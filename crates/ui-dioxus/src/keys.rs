@@ -436,6 +436,8 @@ pub enum Effect {
     /// Save the groups of differences the page "Compare" does not show (off the UI thread, in
     /// `preferences.toml` only; a failure is only logged).
     SaveCompareHidden(std::collections::BTreeSet<kd_api::compare::CompareGroup>),
+    /// What the page "All my clusters" asks of its readings ([`crate::clusters::Ask`]).
+    Clusters(crate::clusters::Ask),
     /// Open this context (Enter or a click in the picker, a context of the palette):
     /// the pick path of rule L2 ([`crate::live::choose_context`]), which starts the
     /// host of a launch with `--context`, or asks first when a dialog or a chain is
@@ -825,6 +827,7 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
         Region::Table if ui.screen == Screen::Talk => crate::talk::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::Upgrade => crate::upgrade::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::Compare => crate::compare::list_key(ui, input, cx),
+        Region::Table if ui.screen == Screen::Clusters => crate::clusters::list_key(ui, input),
         Region::Table if ui.screen == Screen::PortForwards => {
             crate::port_forward::page_key(&mut ui.port_forward, input)
         }
@@ -938,7 +941,7 @@ pub fn shortcuts_locked(ui: &UiState, cx: &KeyContext<'_>) -> bool {
 /// composer of the assistant (their keys type). The palette, the picker and the
 /// confirmation keep their keys before this is asked.
 pub fn in_text_field(ui: &UiState) -> bool {
-    if ui.assistant.focused {
+    if ui.assistant.focused || crate::clusters::typing(ui) {
         return true;
     }
     if ui.focus == Region::Table && ui.table(ui.active_table()).filter_focused {
@@ -947,8 +950,8 @@ pub fn in_text_field(ui: &UiState) -> bool {
     ui.focus == Region::Detail && ui.detail.as_ref().is_some_and(DetailUi::typing)
 }
 
-/// G then I, C, P, E or O within [`crate::state::GO_WINDOW`]: Issues, what changed, Pods,
-/// External Secrets or the dashboard. G starts the sequence (`started`: when the G before this
+/// G then I, C, P, E, O or A within [`crate::state::GO_WINDOW`]: Issues, what changed, Pods,
+/// External Secrets, the dashboard or all the clusters. G starts the sequence (`started`: when the G before this
 /// key was pressed); any other key ends it (and then does what it does alone). `None`:
 /// not a key of the sequence.
 fn go_key(
@@ -971,6 +974,8 @@ fn go_key(
             Some(Screen::Issues)
         } else if input.is_char("c") || input.is_char("C") {
             Some(Screen::Changes)
+        } else if input.is_char("a") || input.is_char("A") {
+            Some(Screen::Clusters)
         } else {
             None
         };
@@ -1376,6 +1381,7 @@ pub fn object_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<ObjectKey> {
                     | Screen::Talk
                     | Screen::Upgrade
                     | Screen::Compare
+                    | Screen::Clusters
                     | Screen::PortForwards
             ) =>
         {
@@ -1413,6 +1419,7 @@ fn rows_shown(ui: &UiState) -> bool {
                 | Screen::Talk
                 | Screen::Upgrade
                 | Screen::Compare
+                | Screen::Clusters
                 | Screen::PortForwards
         )
 }
@@ -1450,6 +1457,7 @@ fn row_menu_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<crate::row_menu:
         | Screen::Talk
         | Screen::Upgrade
         | Screen::Compare
+        | Screen::Clusters
         | Screen::PortForwards => return None,
         Screen::Issues => {
             if ui.issues.header.is_some() {
@@ -1492,6 +1500,7 @@ fn exec_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<ObjectKey> {
                     | Screen::Talk
                     | Screen::Upgrade
                     | Screen::Compare
+                    | Screen::Clusters
                     | Screen::PortForwards
             ) =>
         {

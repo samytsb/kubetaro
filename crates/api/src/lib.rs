@@ -19,6 +19,7 @@ pub mod catalog;
 pub mod chain;
 pub mod changes;
 pub mod charts;
+pub mod clusters;
 pub mod codes;
 pub mod compare;
 pub mod connection;

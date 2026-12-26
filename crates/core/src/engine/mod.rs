@@ -43,7 +43,7 @@
 mod apply;
 mod chain_request;
 mod changes_request;
-mod decode;
+pub(crate) mod decode;
 mod detail_request;
 mod eso_history_request;
 mod fleet_request;

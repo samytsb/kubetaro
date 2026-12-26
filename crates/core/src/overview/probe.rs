@@ -898,6 +898,18 @@ async fn run_once(
     }
 }
 
+/// Runs one probe once, in its usual form, for a reading that is no loop
+/// ([`crate::clusters`]).
+pub(crate) async fn read_once(
+    transport: &dyn ApiTransport,
+    scheduler: &ListScheduler,
+    probe: Probe,
+) -> ProbeResult {
+    run_once(transport, scheduler, probe, probe.form())
+        .await
+        .result
+}
+
 /// What went wrong with one page.
 pub(crate) enum Failure {
     /// 403.

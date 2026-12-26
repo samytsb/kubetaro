@@ -21,7 +21,8 @@
 //!
 //! # Keys
 //!
-//! The filter field keeps the focus: ↑ ↓ move the highlight across the groups, Enter
+//! The filter field keeps the focus: ↑ ↓ move the highlight across the groups, ↑ on the first
+//! row goes to "All my clusters" ([`crate::clusters`]) while nothing is filtered, Enter
 //! opens the highlighted context ([`pick`]), ⌘K opens the palette while the picker is
 //! pinned (over it), Escape closes the picker when it can. Letters type into the field.
 //!
@@ -326,6 +327,7 @@ pub fn open_picker(ui: &mut UiState, highlighted: Option<String>) -> Vec<Effect>
         query: String::new(),
         highlighted,
         highlighted_file: None,
+        on_wall: false,
         return_focus,
         file_error: None,
     };
@@ -364,6 +366,19 @@ pub fn set_query(ui: &mut UiState, text: String) {
     ui.picker.query = text;
     ui.picker.highlighted = None;
     ui.picker.highlighted_file = None;
+    ui.picker.on_wall = false;
+}
+
+/// "All my clusters" is over the rows: not while the field filters them, nor without a context.
+pub fn has_wall(picker: &PickerState, contexts: &[ContextEntry]) -> bool {
+    picker.query.trim().is_empty() && !contexts.is_empty()
+}
+
+/// Highlights "All my clusters": no row is highlighted while it is.
+pub fn highlight_wall(ui: &mut UiState) {
+    ui.picker.on_wall = true;
+    ui.picker.highlighted = None;
+    ui.picker.highlighted_file = None;
 }
 
 /// Highlights the row `name` (the pointer, the keys): the highlight leaves the files
@@ -373,6 +388,7 @@ pub fn highlight(ui: &mut UiState, name: &str) {
         ui.picker.highlighted = Some(name.to_string());
     }
     ui.picker.highlighted_file = None;
+    ui.picker.on_wall = false;
 }
 
 /// Highlights the line of the file `path` of the files box (the pointer, the keys): no
@@ -381,6 +397,7 @@ pub fn highlight_file(ui: &mut UiState, path: &Path) {
     if ui.picker.highlighted_file.as_deref() != Some(path) {
         ui.picker.highlighted_file = Some(path.to_path_buf());
     }
+    ui.picker.on_wall = false;
 }
 
 /// "Forget" the file `path` of the files box (Enter on its line, its button): when the
@@ -446,6 +463,14 @@ pub fn picker_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
         highlight_file(ui, &file.path);
         KeyOutcome::handled(vec![Effect::RevealPickerFile(file.path.clone())])
     };
+    if ui.picker.on_wall && !input.command && !input.alt {
+        match input.key {
+            KeyName::ArrowDown => return moved(ui, 0),
+            KeyName::ArrowUp => return KeyOutcome::handled(Vec::new()),
+            KeyName::Enter => return KeyOutcome::handled(crate::clusters::open(ui)),
+            _ => {}
+        }
+    }
     if let Some(at) = on_file {
         if input.key == KeyName::ArrowDown && !input.command {
             return to_file(ui, (at + 1).min(files.len() - 1));
@@ -472,6 +497,12 @@ pub fn picker_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
         return moved(ui, (cursor + 1).min(last));
     }
     if input.key == KeyName::ArrowUp && !input.command {
+        // Over the first row: "All my clusters", when it shows.
+        if cursor == 0 && !rows.is_empty() && ui.picker.query.trim().is_empty() {
+            highlight_wall(ui);
+            // The top of the list comes into view.
+            return KeyOutcome::handled(vec![Effect::RevealPickerRow(rows[0].name.clone())]);
+        }
         return moved(ui, cursor.saturating_sub(1));
     }
     if input.key == KeyName::Enter && !input.command && !input.alt {

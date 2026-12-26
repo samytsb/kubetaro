@@ -392,6 +392,37 @@ fn the_groups_hidden_in_a_comparison_are_kept() {
     assert_eq!(loaded.language, Locale::Fr);
 }
 
+/// `clusters` holds the contexts of the page "All my clusters" in their order; a value that is
+/// not a name is left alone.
+#[test]
+fn the_clusters_of_the_page_are_kept_in_their_order() {
+    let dir = scratch("preferences-clusters");
+    let path = dir.join("preferences.toml");
+    let writer = PreferencesWriter::new(path.clone());
+    let keep = |contexts: &[&str]| {
+        let contexts: Vec<String> = contexts.iter().map(ToString::to_string).collect();
+        if let Some(write) = writer.set_clusters(&contexts) {
+            write.join().expect("the writer thread");
+        }
+        assert_eq!(settings::load_preferences(&path).clusters, contexts);
+        std::fs::read_to_string(&path).unwrap_or_default()
+    };
+    let text = keep(&["prod \"eu\"", "a"]);
+    assert!(text.contains("\nclusters = ["), "{text}");
+    // Another window changes something else: the list stays.
+    let other = PreferencesWriter::new(path.clone());
+    let write = other.set_language(Locale::De).expect("a write");
+    write.join().expect("the writer thread");
+    assert_eq!(settings::load_preferences(&path).clusters.len(), 2);
+    assert!(!keep(&[]).contains("\nclusters ="));
+
+    let text = "language = \"fr\"\nclusters = [\"b\", 3, \"\", \"b\", \"a\"]\n";
+    std::fs::write(&path, text).expect("write");
+    let loaded = settings::load_preferences(&path);
+    assert_eq!(loaded.clusters, ["b", "a"]);
+    assert_eq!(loaded.language, Locale::Fr);
+}
+
 /// `[new_version]` is absent until the switch is used, then reads back as written, value by
 /// value, and two windows merge it the same way.
 #[test]

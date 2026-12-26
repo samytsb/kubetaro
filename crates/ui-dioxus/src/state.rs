@@ -89,6 +89,9 @@ pub enum Screen {
     /// The page "Compare" ([`crate::compare`]). It has no entry of its own either: the list of
     /// the Namespaces and the palette open it.
     Compare,
+    /// The page "All my clusters" ([`crate::clusters`]). It has no entry: it is about no cluster
+    /// in particular. The list of the contexts and the palette open it.
+    Clusters,
     /// The "Vue d'ensemble" dashboard, the first entry of the sidebar: the landing
     /// view.
     Overview,
@@ -146,6 +149,7 @@ impl Screen {
             | Screen::Talk
             | Screen::Upgrade
             | Screen::Compare
+            | Screen::Clusters
             | Screen::Overview
             | Screen::Pods
             | Screen::PortForwards => TableId::Pods,
@@ -166,6 +170,7 @@ impl Screen {
             | Screen::Talk
             | Screen::Upgrade
             | Screen::Compare
+            | Screen::Clusters
             | Screen::Overview
             | Screen::Pods
             | Screen::ExternalSecrets
@@ -206,6 +211,7 @@ impl Screen {
                 | Screen::Talk
                 | Screen::Upgrade
                 | Screen::Compare
+                | Screen::Clusters
                 | Screen::Overview
                 | Screen::PortForwards
         )
@@ -292,6 +298,8 @@ pub struct PickerState {
     /// path: `Some` puts the highlight there and no row is highlighted; a path no
     /// longer listed is none ([`crate::picker`]).
     pub highlighted_file: Option<std::path::PathBuf>,
+    /// The highlight is on "All my clusters", over the rows.
+    pub on_wall: bool,
     /// The region that gets the focus back when the picker closes.
     pub return_focus: Region,
     /// Why the last "Open a kubeconfig file…" was refused: its code and parameters
@@ -883,6 +891,8 @@ pub struct UiState {
     pub scans: crate::scans::ScansUi,
     /// The page "Compare" ([`crate::compare`]).
     pub compare: crate::compare::CompareUi,
+    /// The page "All my clusters" ([`crate::clusters`]).
+    pub clusters: crate::clusters::ClustersUi,
     /// The shortcuts sheet (`?`) is open.
     pub shortcuts_open: bool,
     /// When G was pressed: the next key within [`GO_WINDOW`] picks a screen.
@@ -1119,6 +1129,7 @@ impl Default for UiState {
             upgrade: crate::upgrade::UpgradeUi::default(),
             scans: crate::scans::ScansUi::default(),
             compare: crate::compare::CompareUi::default(),
+            clusters: crate::clusters::ClustersUi::default(),
             shortcuts_open: false,
             go_pending: None,
             history: Vec::new(),
@@ -1348,6 +1359,7 @@ impl UiState {
         self.upgrade = crate::upgrade::UpgradeUi::default();
         self.scans = crate::scans::ScansUi::default();
         self.compare = self.compare.for_new_context();
+        self.clusters = self.clusters.for_new_context();
         self.live = LiveUi::default();
         self.protected = crate::protected::ProtectedUi::default();
         self.port_forward = crate::port_forward::PortForwardUi::default();

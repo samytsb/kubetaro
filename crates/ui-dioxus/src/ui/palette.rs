@@ -178,8 +178,9 @@ pub fn model(view: &View) -> Model {
 /// can list, the port-forwards. With an empty query only the suggested ones show: the
 /// dashboard, Issues, what changed, Pods, Deployments, External Secrets, Applications and
 /// Certificates when served, the port-forwards while there is one, running or used
-/// before. The page before an upgrade and "Compare", which have no entry, come last, and that
-/// of the scans where no scanner writes reports. None before the first pick (no context open).
+/// before. The page before an upgrade, "Compare" and "All my clusters", which have no entry,
+/// come last, and that of the scans where no scanner writes reports. None before the first
+/// pick (no context open).
 fn go_to_items(view: &View) -> Vec<GoToView> {
     if view.frame.no_context() {
         return Vec::new();
@@ -202,13 +203,14 @@ fn go_to_items(view: &View) -> Vec<GoToView> {
                 Screen::Overview => (&["G", "O"], true),
                 Screen::Issues => (&["G", "I"], true),
                 Screen::Changes => (&["G", "C"], true),
-                // The last two are not in the sidebar (see below).
+                // The last three are not in the sidebar (see below).
                 Screen::Access
                 | Screen::Sizing
                 | Screen::Scans
                 | Screen::Talk
                 | Screen::Upgrade
-                | Screen::Compare => (&[], false),
+                | Screen::Compare
+                | Screen::Clusters => (&[], false),
                 Screen::Pods => (&["G", "P"], true),
                 Screen::ExternalSecrets => (&["G", "E"], true),
                 Screen::PortForwards => (&[], forwards),
@@ -237,11 +239,19 @@ fn go_to_items(view: &View) -> Vec<GoToView> {
                     Screen::Upgrade,
                     kd_catalog::upgrade::keys::TITLE,
                     FrameIcon::Upgrade,
+                    &[][..],
                 ),
                 (
                     Screen::Compare,
                     kd_catalog::compare::keys::TITLE,
                     FrameIcon::Compare,
+                    &[][..],
+                ),
+                (
+                    Screen::Clusters,
+                    kd_catalog::clusters::keys::TITLE,
+                    FrameIcon::Clusters,
+                    &["G", "A"][..],
                 ),
             ]
             .into_iter()
@@ -250,8 +260,9 @@ fn go_to_items(view: &View) -> Vec<GoToView> {
                 Screen::Scans,
                 kd_catalog::scans::keys::TITLE,
                 FrameIcon::Scans,
+                &[][..],
             )))
-            .map(|(screen, title, icon)| GoToView {
+            .map(|(screen, title, icon, keys)| GoToView {
                 item: GoToItem {
                     screen,
                     label: view.catalog().text(title),
@@ -259,7 +270,7 @@ fn go_to_items(view: &View) -> Vec<GoToView> {
                 },
                 icon,
                 count: None,
-                keys: &[],
+                keys,
             }),
         )
         .collect()
@@ -446,6 +457,7 @@ fn list_title(view: &View) -> String {
         Screen::Talk => catalog.text(kd_catalog::talk::keys::TITLE),
         Screen::Upgrade => catalog.text(kd_catalog::upgrade::keys::TITLE),
         Screen::Compare => catalog.text(kd_catalog::compare::keys::TITLE),
+        Screen::Clusters => catalog.text(kd_catalog::clusters::keys::TITLE),
         Screen::Overview => catalog.text(ov_keys::NAV),
         Screen::Pods => catalog.text(keys::NAV_PODS),
         Screen::ExternalSecrets => catalog.text(keys::NAV_EXTERNAL_SECRETS),

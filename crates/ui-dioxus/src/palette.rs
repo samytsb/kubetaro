@@ -993,7 +993,8 @@ fn set_namespace(ui: &mut UiState, namespace: Option<String>) -> Vec<Effect> {
         | Screen::PortForwards
         | Screen::Talk
         | Screen::Upgrade
-        | Screen::Compare => {
+        | Screen::Compare
+        | Screen::Clusters => {
             return Vec::new();
         }
         Screen::Issues

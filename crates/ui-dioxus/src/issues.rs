@@ -573,6 +573,8 @@ pub fn reconcile(ui: &mut UiState, list: Option<&IssueList>) -> Option<String> {
 /// Highlights the issue `id`: the pane shows it (the drawer opens under 1 280 px).
 /// Sends nothing.
 pub fn select(ui: &mut UiState, id: IssueId) {
+    // The one a cluster was opened for from "All my clusters" is waited for no more.
+    ui.clusters.awaited = None;
     ui.issues.header = None;
     if ui.issues.selected.as_ref() != Some(&id) {
         ui.issues.selected = Some(id);

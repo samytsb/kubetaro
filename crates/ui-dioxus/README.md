@@ -128,6 +128,10 @@ and in every language.
 `tests/scans.rs` writes the page of what the scanners found and the tab of a workload: both tools,
 one alone, none, a refusal, what nobody scanned (`scans`, `scans-image`, `scans-rules`,
 `scans-refused`, `scans-tab`...), by day and by night, and at 1100 x 700 in every language.
+`tests/clusters.rs` writes the page of all the clusters: the choice, nothing read yet, a login, an
+approval, readings that are whole, in part, failed or old, its line in the context picker
+(`clusters`, `clusters-choose`, `clusters-login`, `clusters-approval`, `clusters-picker`...), by day
+and by night, and in every language.
 `tests/smoke.rs` writes the picker, the Pods list, the ESO view and its drawer, the chains, the
 Applications and Certificates tables and the diagnostic report (`screen-1`, `screen-2`, `eso`, `eso-drawer`, `chain-s1`,
 `argo`, `cert-manager`, `diagnostic`...); `tests/live.rs` writes the connection states
@@ -283,6 +287,13 @@ keeps the old ones (`kd_tokens::room`). What the UI adds on top of the tokens:
   copies the tab in Markdown (`scans::copy`), `r` reads again. The host is told when the page is
   left (`scans::subscription`). The tab "Scans" of a detail (`c`, X9; `src/scans/tab.rs` +
   `src/ui/scans_tab.rs`) shows with `DetailUi::scanned`.
+- **All my clusters** (`Screen::Clusters`, `src/clusters.rs` + `src/ui/clusters.rs` +
+  `assets/clusters.css`; Z1 to Z12 of `docs/behaviour.md`): no entry in the sidebar, the line at the top
+  of the context picker (`ui::clusters::wall`), the palette and G then A open it, also before any context
+  is open. The choice of the contexts first, then one row per cluster with its three worst problems. The
+  readings (`kd_shell::clusters`) live beside the host, in a root context (`clusters::ClusterNews`), so
+  that they outlive a switch; the page only asks (`clusters::Ask`). `clusters::land` goes to the
+  problem a cluster was opened for.
 - **Issues** (`Screen::Issues`, `src/issues.rs` + `src/ui/issues.rs` +
   `assets/issues.css`): the screen at start (frame A1). Main bar tabs Open / Watching /
   Resolved today (keys 1, 2, 3); group headers Critical and Needs attention (34 px,
@@ -505,6 +516,8 @@ src/
   scans/tab.rs   the tab "Scans" of a workload: what it asks, its containers and its rules in words
   scans/copy.rs  the page in Markdown
   scans/tests.rs  their tests
+  clusters.rs  the page "All my clusters" as plain data: ClustersUi (the contexts, what was read of
+               them, the choice, where a click goes), the rows in words, the sentence, its keys
   frame.rs     the sidebar as plain data: folded or open, its width, the moment the frame
                shows
   light.rs     day or night: the clock or the choice of the user
@@ -656,6 +669,8 @@ src/
     scans.rs     the page "Scan results": tabs, filters, sentence, rows, the packages of an image
                  and the objects of a rule
     scans_tab.rs the tab "Scans" of a workload
+    clusters.rs  the page "All my clusters": rows, a login, the choice of the contexts, and its line
+                 at the top of the context picker
     overview/    the Overview: page.rs (what a render knows), hero.rs, lead.rs,
                  problems.rs, capacity.rs, namespaces.rs, cabinets.rs, table.rs
     lists.rs     the saved-view tabs of the main bar and the filter row of a list
@@ -733,6 +748,7 @@ assets/rollouts.css  a Rollout and an ApplicationSet: steps, versions, analyses,
 assets/upgrade.css   the page before an upgrade: versions, rows, checked lines; appended after it
 assets/compare.css   the page "Compare": groups, sides, rows, unfolded lines; appended after it
 assets/scans.css     the page "Scan results" and the tab "Scans" of a detail; appended after it
+assets/clusters.css  the page "All my clusters": rows, the choice, its line in the picker; appended after it
 assets/assistant.css the assistant panel and its settings dialog; appended after it
 assets/frame.css     the window, the sidebar, the rail and the top bar; appended after it
 assets/overlays.css  the palette, the dialogs, the menus, the sheet and the toasts;

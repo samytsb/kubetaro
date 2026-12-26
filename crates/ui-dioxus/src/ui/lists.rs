@@ -29,6 +29,7 @@ fn counts(view: &View) -> Option<ViewCounts> {
         | Screen::Talk
         | Screen::Upgrade
         | Screen::Compare
+        | Screen::Clusters
         | Screen::Overview
         | Screen::PortForwards => None,
         Screen::Pods => Some(view.frame.pods.view_counts),

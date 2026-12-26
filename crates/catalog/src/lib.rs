@@ -57,6 +57,7 @@ pub mod argo_rollout;
 pub mod chain_copy;
 pub mod chain_look;
 pub mod changes;
+pub mod clusters;
 pub mod codes;
 pub mod compare;
 pub mod create;

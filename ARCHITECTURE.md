@@ -130,6 +130,9 @@ scans/        what Trivy Operator and the policy engines wrote, for the page "Sc
               `wire` (what is kept of a report), `runs` (what the Pods the app holds say of who
               runs what), `image` (the name of an image), `board` (the reports brought to what
               runs), `workload` (what is about one). `ExposedSecretReport` is in none of it
+clusters/     a cluster that is not open, read once, for the page "All my clusters": `read` (the
+              requests: one list of each kind the problems come from), `facts` (the same functions as
+              the page "Issues", on what was read)
 deletion/     why an object that is being deleted is still there: `read` (the object, then what its
               kind needs), `controllers` (who removes each finalizer, and whether it runs),
               `explain` (what keeps it, first to last), `remove` (one finalizer taken away)
@@ -442,6 +445,14 @@ The answers go to the UI whole, as one `kd_api::scans::ScansReport` for the page
 `scans/copy.rs` put them in words and in Markdown, `ui/scans.rs` and `ui/scans_tab.rs` draw them.
 `ExposedSecretReport` never gets into the `KindList`: `kinds::tells_secrets_found` leaves it out of
 the discovery, so no list, detail, editor, comparison or tool of the assistant can name it.
+
+All my clusters: in kd-shell, `clusters.rs` (public, the handle of the UI) holds what was read of each
+context and what is being done for it. It lives beside the live host, since a pick of another context
+starts another host, and it has a thread of its own, which starts with the first click and ends with
+the app: `live_runtime/clusters_io.rs`. Each cluster gets the connection of Compare
+(`live_runtime/second_cluster.rs`); one holds the turn to sign in, two are read at a time, and each
+connection is dropped before the page is told. In the app, `clusters.rs` puts the readings in rows
+and in words, and `ui/clusters.rs` draws them.
 
 Changes of the Helm releases: in kd-shell, `release_changes.rs` (public, the handle of the UI)
 and `helm_changes.rs` (private) hold the one change being prepared and the ones that run, one

@@ -86,6 +86,9 @@
 pub mod app_key_store;
 // The settings of the cluster assistant: base URL, model, the API key store (no kd-core).
 pub mod assistant;
+// The clusters of the page "All my clusters", each read once on a click (plain data;
+// `live_runtime::clusters_io` reads them).
+pub mod clusters;
 pub mod contexts;
 pub mod host;
 // The new problems worth a notification, and who shows it (no kd-core).

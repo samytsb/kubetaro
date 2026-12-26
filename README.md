@@ -56,7 +56,8 @@ the syncs and the failures in order of time. **Access rights** tells you who can
 of a namespace, and which role lets them. **Who can talk to whom** says whether your network
 policies let one Pod reach another, and which rule stops it. **Before an upgrade** lists what
 would break or block on the way to the next version of Kubernetes. **Compare** puts two
-namespaces side by side, of one cluster or of two, and shows what is not the same.
+namespaces side by side, of one cluster or of two, and shows what is not the same. **All my
+clusters** puts the problems of each one on a single page, read when you ask.
 If you run Trivy Operator or Kyverno, **Scan results** says which images have a fix waiting, and
 which rules your workloads break.
 

@@ -103,7 +103,7 @@ pub const CONTENT_SECURITY_POLICY: &str = concat!(
 /// scale-up (`assets/scaling.css`),
 /// the page before an upgrade (`assets/upgrade.css`), the one of who can talk to whom
 /// (`assets/talk.css`), the page "Compare" (`assets/compare.css`), the page of the scans and
-/// its tab in a detail (`assets/scans.css`),
+/// its tab in a detail (`assets/scans.css`), the page "All my clusters" (`assets/clusters.css`),
 /// then the assistant panel and its settings dialog (`assets/assistant.css`), then the
 /// panel of the shells (`assets/shell.css`), then the files of a container
 /// (`assets/files.css`), the popup of a debug container (`assets/debug.css`), then the change
@@ -127,6 +127,7 @@ pub const APP_CSS: &str = concat!(
     include_str!("../assets/talk.css"),
     include_str!("../assets/compare.css"),
     include_str!("../assets/scans.css"),
+    include_str!("../assets/clusters.css"),
     include_str!("../assets/assistant.css"),
     include_str!("../assets/shell.css"),
     include_str!("../assets/files.css"),

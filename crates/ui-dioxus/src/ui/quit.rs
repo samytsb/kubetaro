@@ -16,6 +16,7 @@ use dioxus::desktop::tao::event::{Event as WindowLoopEvent, WindowEvent};
 use dioxus::desktop::{DesktopContext, WindowCloseBehaviour, use_muda_event_handler};
 use dioxus::prelude::*;
 use kd_catalog::pod_shell::keys;
+use kd_shell::clusters::ClusterReadings;
 use kd_shell::release_changes;
 use tokio::sync::Notify;
 
@@ -103,7 +104,10 @@ pub fn use_quit(source: &Source, mut state: Signal<UiState>) {
     };
     let question = use_hook(|| {
         let question = Rc::new(Notify::new());
-        watch_close(&desktop, source.clone(), Rc::clone(&question));
+        // The connections of the page "All my clusters" close too: no context reaches the
+        // handler of the window.
+        let readings = crate::clusters::news().map(|news| news.readings().clone());
+        watch_close(&desktop, source.clone(), readings, Rc::clone(&question));
         let (asked, source) = (Rc::clone(&question), source.clone());
         spawn(async move {
             loop {
@@ -132,12 +136,20 @@ pub fn use_quit(source: &Source, mut state: Signal<UiState>) {
 
 /// The close button. Dioxus does what the window was told to do on a close, right after this
 /// handler: hide while the question is due, and the next event shows the window again.
-fn watch_close(desktop: &DesktopContext, source: Source, question: Rc<Notify>) {
+fn watch_close(
+    desktop: &DesktopContext,
+    source: Source,
+    readings: Option<ClusterReadings>,
+    question: Rc<Notify>,
+) {
     let window = Rc::downgrade(desktop);
     let hidden = Cell::new(false);
     // Kept for the whole life of the window.
     let _handler = desktop.create_wry_event_handler(move |event, _target| {
         if matches!(event, WindowLoopEvent::LoopDestroyed) {
+            if let Some(readings) = &readings {
+                readings.close();
+            }
             source.files().stop_to_quit();
             wait_for_helm();
         }
@@ -169,6 +181,9 @@ fn watch_close(desktop: &DesktopContext, source: Source, question: Rc<Notify>) {
 fn leave(source: &Source) {
     source.shells().close_all();
     source.files().stop_to_quit();
+    if let Some(news) = crate::clusters::news() {
+        news.readings().close();
+    }
     if !release_changes::any_runs() {
         return close();
     }

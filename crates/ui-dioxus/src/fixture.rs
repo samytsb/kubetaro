@@ -46,6 +46,7 @@ pub mod application_set;
 pub mod argo;
 pub mod argo_rollout;
 pub mod changes;
+pub mod clusters;
 pub mod compare;
 pub mod deletion;
 pub mod fleet;

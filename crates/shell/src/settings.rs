@@ -63,6 +63,8 @@
 //! debug_image = "nicolaka/netshoot:v0.13"
 //! # What the page "Compare" does not show.
 //! compare_hidden = ["replicas", "resources"]
+//! # The contexts of the page "All my clusters".
+//! clusters = ["prod-eu-west", "staging"]
 //!
 //! # The newer versions of Kubetaro: the switch, the last request, what it said.
 //! [new_version]
@@ -120,6 +122,9 @@
 //! - `compare_hidden`: the groups of differences the user hid on the page "Compare", by the
 //!   names of [`CompareGroup::id`]; left out when none is. A name the app does not know is
 //!   ignored.
+//! - `clusters`: the contexts the user put on the page "All my clusters", by name, in the
+//!   order of the kubeconfig; left out when there is none. Their names only: what the page
+//!   reads of them is never written ([`crate::clusters`]).
 //! - `[new_version]`: whether the app asks GitHub for its latest version, when it last did
 //!   (kept while the switch is off: a day holds one request at most), the version it named
 //!   and the one the user dismissed ([`crate::new_version`]); left out until the switch is
@@ -725,6 +730,8 @@ pub struct Preferences {
     pub debug_image: Option<String>,
     /// The groups of differences the page "Compare" does not show.
     pub compare_hidden: BTreeSet<CompareGroup>,
+    /// The contexts of the page "All my clusters", in their order.
+    pub clusters: Vec<String>,
     /// The newer versions of the app (`[new_version]`). Off until the user turns it on.
     pub new_version: NewVersionPrefs,
     /// The settings of the cluster assistant (`[assistant]`); never the key.
@@ -817,6 +824,7 @@ fn read_preferences(path: &Path) -> Option<Preferences> {
         Some(_) => ignored("debug_image is not the name of an image"),
     }
     preferences.compare_hidden = read_groups(table.get("compare_hidden"), &ignored);
+    preferences.clusters = read_clusters(table.get("clusters"), &ignored);
     preferences.new_version = NewVersionPrefs::read(table.get("new_version"), &ignored);
     match table.get("assistant") {
         None => {}
@@ -846,6 +854,28 @@ fn read_preferences(path: &Path) -> Option<Preferences> {
     preferences.namespaces = read_namespaces(table.get("namespaces"), &ignored);
     preferences.prometheus = prometheus::read(table.get("prometheus"), &ignored);
     Some(preferences)
+}
+
+/// The contexts of `clusters`, each entry read on its own, once each.
+fn read_clusters(value: Option<&toml::Value>, ignored: &impl Fn(&'static str)) -> Vec<String> {
+    let mut contexts: Vec<String> = Vec::new();
+    match value {
+        None => {}
+        Some(toml::Value::Array(names)) => {
+            for name in names {
+                match name.as_str() {
+                    Some(name) if !name.is_empty() => {
+                        if !contexts.iter().any(|own| own == name) {
+                            contexts.push(name.to_string());
+                        }
+                    }
+                    _ => ignored("a clusters entry is not the name of a context"),
+                }
+            }
+        }
+        Some(_) => ignored("clusters is not a list"),
+    }
+    contexts
 }
 
 /// The groups of `compare_hidden`, each entry read on its own.
@@ -994,6 +1024,9 @@ fn fits_the_file(name: &str) -> bool {
     name.len() <= MAX_SAVED_NAME_BYTES
 }
 
+/// The most contexts of `clusters` the file keeps.
+const MAX_SAVED_CLUSTERS: usize = 100;
+
 /// The most contexts whose namespaces the file keeps (`[namespaces]`). The namespaces
 /// of one more context hold for the run only, until an entry is removed (every
 /// namespace picked again for one of them). It keeps the file small.
@@ -1053,6 +1086,8 @@ struct WrittenPreferences<'a> {
     debug_image: Option<&'a str>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     compare_hidden: Vec<&'static str>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    clusters: Vec<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     new_version: Option<WrittenNewVersion>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1088,6 +1123,7 @@ const PREFERENCES_HEADER: &str = "\
 # notifications: true says each new problem while the window is not in front.
 # debug_image: the image of the debug containers (absent: busybox:1.36).
 # compare_hidden: the groups of differences the page \"Compare\" does not show.
+# clusters: the contexts of the page \"All my clusters\".
 # [new_version]: on = true asks GitHub for the latest version of Kubetaro, once a day
 # at most (checked: the last time; latest: its answer; dismissed: not shown again).
 # [assistant]: base URL and model of the cluster assistant (the API key is
@@ -1150,6 +1186,13 @@ fn preferences_text(preferences: &Preferences) -> io::Result<String> {
             .compare_hidden
             .iter()
             .map(|group| group.id())
+            .collect(),
+        clusters: preferences
+            .clusters
+            .iter()
+            .map(String::as_str)
+            .filter(|name| fits_the_file(name))
+            .take(MAX_SAVED_CLUSTERS)
             .collect(),
         new_version: preferences.new_version.written(),
         assistant,
@@ -1239,6 +1282,7 @@ fn merged_preferences(base: &Preferences, mine: &Preferences, theirs: &Preferenc
     let compare_hidden = pick(mine.compare_hidden != base.compare_hidden)
         .compare_hidden
         .clone();
+    let clusters = pick(mine.clusters != base.clusters).clusters.clone();
     let new_version =
         NewVersionPrefs::merged(&base.new_version, &mine.new_version, &theirs.new_version);
     // The assistant fields merge one by one, like `language`.
@@ -1287,6 +1331,7 @@ fn merged_preferences(base: &Preferences, mine: &Preferences, theirs: &Preferenc
         notifications,
         debug_image,
         compare_hidden,
+        clusters,
         new_version,
         assistant,
         namespaces,
@@ -1451,6 +1496,11 @@ impl PreferencesWriter {
         groups: &BTreeSet<CompareGroup>,
     ) -> Option<std::thread::JoinHandle<()>> {
         self.update(|preferences| preferences.compare_hidden.clone_from(groups))
+    }
+
+    /// Records the contexts of the page "All my clusters".
+    pub fn set_clusters(&self, contexts: &[String]) -> Option<std::thread::JoinHandle<()>> {
+        self.update(|preferences| preferences.clusters = contexts.to_vec())
     }
 
     /// Records the image a debug shell started with. Nothing is written when it is the one kept.
