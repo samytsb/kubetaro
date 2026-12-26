@@ -1287,7 +1287,7 @@ impl Words<'_> {
             )
         });
         let mut section = None;
-        for (index, row) in answer.rows.iter().enumerate() {
+        for row in &answer.rows {
             let own = title(row.group);
             if section != Some(own) {
                 if section == Some(keys::SECTION_SENSITIVE) && by_pod {
@@ -1301,7 +1301,7 @@ impl Words<'_> {
                 lines.push(Line::Section(catalog.text(own), number(count)));
                 section = Some(own);
             }
-            self.right_row(&mut lines, format!("rgt-right-{index}"), row, None);
+            self.right_row(&mut lines, right_id("rgt-right", row), row, None);
         }
         if section == Some(keys::SECTION_SENSITIVE) && by_pod {
             lines.push(Line::Note(catalog.text(keys::NOTE_POD)));
@@ -1315,8 +1315,8 @@ impl Words<'_> {
                 catalog.text(keys::AS_EVERYBODY),
                 catalog.text_count(keys::AS_EVERYBODY_TEXT, count, &[]),
                 |lines, id| {
-                    for (index, row) in answer.as_everybody.iter().enumerate() {
-                        self.right_row(lines, format!("rgt-all-{index}"), row, Some(id));
+                    for row in &answer.as_everybody {
+                        self.right_row(lines, right_id("rgt-all", row), row, Some(id));
                     }
                 },
             );
@@ -1621,6 +1621,20 @@ fn place_of(name: &RbacName) -> AccessPlace {
         None => AccessPlace::Everywhere,
         Some(namespace) => AccessPlace::Namespaces(vec![namespace.clone()]),
     }
+}
+
+/// The DOM key of a right: all that makes it a row of its own (Q4). Its place among the others
+/// would name another one once the roles are read again.
+fn right_id(prefix: &str, row: &RightRow) -> String {
+    let RightRow {
+        group,
+        held,
+        place,
+        names,
+        sources,
+    } = row;
+    let role = sources.first().map(|source| &source.role);
+    format!("{prefix}-{group:?}/{place:?}/{role:?}/{names:?}/{held:?}")
 }
 
 fn right_key(right: SensitiveRight) -> &'static str {
