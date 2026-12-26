@@ -82,7 +82,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
-            libwebkit2gtk-4.1-0 libgtk-3-0t64 libxdo3 xvfb openbox xdotool x11-utils imagemagick \
+            libwebkit2gtk-4.1-0 libgtk-3-0t64 libxdo3 xvfb openbox xdotool xclip x11-utils imagemagick \
             dbus at-spi2-core libglib2.0-bin python3-gi gir1.2-atspi-2.0 > /dev/null
       - name: Install kind, kubectl and helm (pinned)
         run: |

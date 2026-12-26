@@ -5,10 +5,16 @@ the cluster of tests/kind/it.sh, with the kubeconfig that the run gives.
 """
 
 import json
+import pathlib
+import re
 import subprocess
 import time
 
 from window import Failed
+
+KIND = pathlib.Path(__file__).resolve().parent.parent / "kind"
+# The image of the Pods of a scenario: the one that `tools.sh image` pulls in the node.
+BUSYBOX = re.search(r"^BUSYBOX_IMAGE=(\S+)", (KIND / "tools.env").read_text(), re.M).group(1)
 
 
 class Cluster:
