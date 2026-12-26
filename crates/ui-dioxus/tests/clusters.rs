@@ -6,6 +6,7 @@
 
 use dioxus::prelude::*;
 use kd_api::clusters::ClusterReading;
+use kd_api::connection::ConnectionState;
 use kd_api::issues::{IssueList, IssueReason};
 use kd_catalog::{Catalog, Locale};
 use kd_shell::clusters::{ClusterState, ClusterStep};
@@ -441,6 +442,58 @@ fn enter_opens_the_cluster_on_its_problem() {
     // Then the user goes where they like.
     kd_ui_dioxus::issues::select(&mut ui, other.id.clone());
     assert!(show_awaited(&mut ui, Some(&list(vec![other, node]))).is_none());
+}
+
+/// The page as `host` has it, in French, with plain spaces.
+fn hosted(name: &str, host: Fixture, ui: &UiState) -> String {
+    render_in(name, host, ui.clone(), Locale::Fr, WINDOW).replace(['\u{a0}', '\u{202f}'], " ")
+}
+
+/// The problems of the open cluster come again only when they change: an hour without a change
+/// is no old reading.
+#[test]
+fn the_open_cluster_is_never_an_old_reading() {
+    let mut ui = ui_of(&["eks-irlande", OPEN], Default::default());
+    with(&mut ui, "eks-irlande", of(irlande()));
+    let mut host = fixture(true);
+    let issues = host.data.issues.as_mut().expect("its problems");
+    issues.at = NOW - 60 * 60_000;
+    let html = hosted("clusters-open-quiet", host, &ui);
+    let own = text(center(&html));
+    in_order(
+        &own,
+        &[
+            "2 problèmes critiques sur 1 cluster.",
+            "1 cluster n'a rien à signaler.",
+            OPEN,
+            "En direct Ouvrir",
+            "eks-irlande",
+        ],
+    );
+    assert!(!html.contains(" old\""), "no row is dimmed");
+}
+
+/// What is wrong with the connection of the open cluster is on its row. It is neither a
+/// cluster nobody read, nor one that is up to date.
+#[test]
+fn an_open_cluster_that_is_not_connected_is_not_one_never_read() {
+    let offline = || {
+        let mut host = fixture(true);
+        host.status.connection.state = ConnectionState::Offline;
+        host
+    };
+    let mut ui = ui_of(&[OPEN, "eks-irlande"], Default::default());
+    let html = hosted("clusters-open-offline", offline(), &ui);
+    let own = text(center(&html));
+    assert!(own.contains("« Tout lire » se connecte à chacun"), "{own}");
+    assert!(!own.contains("Le cluster ouvert est déjà à jour"), "{own}");
+
+    with(&mut ui, "eks-irlande", of(irlande()));
+    let html = hosted("clusters-open-offline-read", offline(), &ui);
+    let own = text(center(&html));
+    assert!(own.contains("1 cluster n'a rien à signaler."), "{own}");
+    assert!(!own.contains("Tout lire » se connecte"), "{own}");
+    assert!(!own.contains("pas encore été lu"), "{own}");
 }
 
 /// The page came from another context: only the one it asked for lands on its problems.

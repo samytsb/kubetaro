@@ -216,6 +216,15 @@ fn the_menu_of_the_right_side_offers_the_other_clusters() {
         ],
     );
     assert_eq!(menu.matches("option fixed").count(), 1);
+    // The highlight of the keyboard goes over a cluster that cannot be opened too.
+    let options = menu.matches("role=\"option\"").count();
+    ui.compare.menu.as_mut().expect("the menu").cursor = options - 1;
+    let html = page("compare-menu-last", &report(), &ui);
+    let menu = from(center(&html), "cmp-menu");
+    let last = menu.rsplit("<li").next().expect("the last choice");
+    assert!(last.contains("legacy-oidc"), "{last}");
+    assert!(last.contains("class=\"option sel fixed\""), "{last}");
+    assert_eq!(menu.matches("class=\"option sel").count(), 1);
     toggle_menu(&mut ui, Side::Left);
     let html = page("compare-menu-left", &report(), &ui);
     assert!(!text(from(center(&html), "cmp-menu")).contains("Un autre cluster"));

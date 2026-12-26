@@ -69,6 +69,19 @@ pub struct Missing {
     pub read: UpgradeRead,
     /// Why.
     pub why: GapWhy,
+    /// The plural of what was asked for, when `read` has several lists.
+    plural: Option<&'static str>,
+}
+
+impl Missing {
+    /// `read` gave nothing, for the reason `why`.
+    pub fn of(read: UpgradeRead, why: GapWhy) -> Self {
+        Missing {
+            read,
+            why,
+            plural: None,
+        }
+    }
 }
 
 /// What the cluster said. What does not depend on the target is already worked out.
@@ -349,7 +362,7 @@ fn objects(keys: impl IntoIterator<Item = ObjectKey>) -> ObjectList {
 /// the account when it is known.
 pub fn gap(missing: &Missing, context: &str, user: Option<&str>) -> UpgradeGap {
     let refused = missing.why == GapWhy::Forbidden;
-    let command = right_of(&missing.read)
+    let command = right_of(missing)
         .filter(|_| refused)
         .and_then(|(verb, resource)| {
             let check = CanICheck {
@@ -374,8 +387,9 @@ pub fn gap(missing: &Missing, context: &str, user: Option<&str>) -> UpgradeGap {
 }
 
 /// The right a read needs.
-fn right_of(read: &UpgradeRead) -> Option<(&'static str, String)> {
-    let resource = match read {
+fn right_of(missing: &Missing) -> Option<(&'static str, String)> {
+    let plural = |usual| missing.plural.unwrap_or(usual);
+    let resource = match &missing.read {
         UpgradeRead::Version | UpgradeRead::Served => return None,
         UpgradeRead::Calls => return Some(("get", METRICS.to_string())),
         UpgradeRead::Nodes => "nodes".to_string(),
@@ -386,11 +400,12 @@ fn right_of(read: &UpgradeRead) -> Option<(&'static str, String)> {
         }
         UpgradeRead::Pods => "pods".to_string(),
         UpgradeRead::Budgets => "poddisruptionbudgets.policy".to_string(),
-        UpgradeRead::Workloads => "deployments.apps".to_string(),
+        UpgradeRead::Workloads => format!("{}.apps", plural("deployments")),
         UpgradeRead::Volumes => "persistentvolumes".to_string(),
-        UpgradeRead::Webhooks => {
-            "validatingwebhookconfigurations.admissionregistration.k8s.io".to_string()
-        }
+        UpgradeRead::Webhooks => format!(
+            "{}.admissionregistration.k8s.io",
+            plural("validatingwebhookconfigurations")
+        ),
         UpgradeRead::WebhookServices => "endpointslices.discovery.k8s.io".to_string(),
         UpgradeRead::Releases => "secrets".to_string(),
     };

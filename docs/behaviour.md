@@ -234,7 +234,8 @@ chosen.
 a greyed one (an auth the app does not support), only closes the picker (with no
 context open it stays). Choosing another one starts a new live host on it with the same
 configuration: exactly the host of a launch with `--context <name>`, which saves it as
-the last context before its start returns (P1). When a dialog (plugin approval) or the
+the last context before its start returns (P1). When a dialog (plugin approval, the popup or
+the form of an action, a port-forward; the picker covers it, L3) or the
 chain of an object is on screen (the Why tab of a drawer), while a group action, a creation
 or a shell (T6) runs, or while the editor of "Créer depuis un YAML…" holds a text
 (L8, the dialog then says what is lost), a confirmation comes first:
@@ -269,6 +270,12 @@ folded sidebar the foot is the assistant icon, the mark of the state (the dot or
 icon, the whole sentence and the identity in its tooltip), the language button and "⋯".
 It never hides a question: while a login waits, a plugin approval is asked or the
 connection can be cancelled, an "Annuler" icon button stands under the mark (O9).
+New credentials do not end the connection: while they are renewed, what was read stays (the
+values of a Secret too), what is asked waits for them, and a group or a creation that runs sends
+nothing, then goes on. When they cannot be renewed, the connection is lost. Once they are, the
+app asks the cluster whose they are before it says "Connecté" again. Those of another user start
+the connection over: the lists and the open detail are read again as that user, and the foot
+says it as for a cache that belonged to another identity.
 
 The top bar (called the main bar in the Triage documents and in the code) lies above the
 panel of every screen, without a ground of its own. On the left: the fold button of the
@@ -290,7 +297,9 @@ strip over the list only. Beside "Hors ligne · cache local" they are a dot in t
 Over the scrim of a dialog four things stay at full contrast: the strip of the traffic
 lights, the context switcher, the language button and the pill, so that you always read
 which cluster is open and "Protégé". The switcher and the language button stay usable; the
-pill is inert, like the rest of the main panel.
+pill is inert, like the rest of the main panel. The picker takes the place of the dialog while
+it is open, and the rest of the sidebar stays inert; closed without another context, it gives
+the dialog back.
 
 "Redirections de port", the last entry of "Network" in the sidebar, opens the page of
 the port-forwards of the context (L8); the entry shows the number running. The top
@@ -332,7 +341,8 @@ while the panel is open. The "⋯" menu of the foot lists "Créer depuis un YAML
 "Réglages de l'assistant…" (C2), "Historique Prometheus…" (M7) and "Rapport de
 diagnostic…", then, where the system shows
 notifications, the switch "Notifier les nouveaux problèmes" (I8), and the switch "Signaler les
-nouvelles versions" (N1); it opens on the first, and ↑ ↓ move between them. Over the connection,
+nouvelles versions" (N1); it opens on the first, and ↑ ↓ move between them. Opening it closes
+the context picker, as the language menu does. Over the connection,
 the foot shows a newer version of the app once that switch is on (N1).
 
 **L4. Plugin approval.** While an approval request is not answered, a dialog shows over
@@ -425,11 +435,11 @@ Secrets): "Vue limitée à N namespaces (droits)" with the refusal, the `kubectl
 can-i` command in mono, "Copier la commande" and "à demander à un admin"; "N namespaces
 sur M (plafond)" with "Choisir…", which opens the namespace popover of the list (V3):
 the namespaces picked there are watched first, right after the context's default
-namespace; or an unreadable kind with its refusal and
-"non lisible : droits insuffisants". A refused cluster-wide watch is tried again every
-30 to 60 s (after a lost connection, first a few times within about 15 s: a restarting
-API server refuses for a moment). Once it lists, the line goes and the kind is read
-cluster-wide again; while it is still refused, nothing on screen changes.
+namespace, and the line goes once every namespace fits under the cap; or an unreadable
+kind with its refusal and "non lisible : droits insuffisants". A refused cluster-wide
+watch is tried again every 30 to 60 s (after a lost connection, first a few times within
+about 15 s: a restarting API server refuses for a moment). Once it lists, the line goes and
+the kind is read cluster-wide again; while it is still refused, nothing on screen changes.
 
 **L7. Text.** Every word of L1 to L6 comes from kd-catalog. Every string from the
 cluster or a plugin (context, server, user, plugin, URL, device code, stderr, command,
@@ -460,8 +470,9 @@ typed in the popup.
 has the focus: Enter right after ⌘⌫ cancels. Escape cancels; Tab and Shift+Tab move
 between the two buttons (three for a shell, T1; and the box to tick, when there is one) and stay in the popup. A button that cannot act (the request is
 on its way) is dimmed, the red one too. The action button ignores every click
-and key for 500 ms after the popup opened, and it sends once: a second press does
-nothing. The host still checks the confirmation: it must answer the request it has
+and key for 500 ms after the popup opened, or came back from under the context picker or
+another dialog, and it sends once: a second press does nothing.
+The host still checks the confirmation: it must answer the request it has
 pending (else "protected.request_stale"), the context and the identity must be the ones
 the popup showed (for a delete, the same object and uid too; for an edit, the same
 object, uid and resourceVersion; for a scale, a restart, a cordon, a suspend, a
@@ -804,7 +815,7 @@ the popup showed, in the order of the list, 4 at most in flight, 30 s each, no r
 request on a collection. The popup then shows "7 sur 12", a thin bar, how many were not
 accepted so far, and "Arrêter" (focused, its own 500 ms; Escape does the same): what is not sent yet is not
 sent, what is sent cannot be cancelled. "Arrêter" is dimmed once everything was sent. A lost
-connection, an identity change or four requests in a row without an answer stop it the same
+connection (not a renewal of the credentials, L3), an identity change or four requests in a row without an answer stop it the same
 way, and it never starts again by itself. So does one request that finds the cluster out of
 reach (no route, no TLS, no credentials): its object is counted as not sent, never as refused.
 A refusal (a 403, a conflict) does not stop it. A
@@ -1058,7 +1069,11 @@ An opened file is **never a source of `current-context`** (its own is ignored), 
 it adds never carries the `current-context` chip. Exec plugins get every file read in
 `KUBECONFIG`, and a context of an opened file still needs its own exec approval (the
 approval names the file of its user entry); protected actions still ask for their
-confirmation. The sub-line counts the files actually read, each once. **Problems at launch**: an
+confirmation. On macOS and Linux, a file whose path holds a `:` is read, but no `KUBECONFIG`
+can name it: exec plugins run without that list, and a shell in the terminal of the system,
+a drain, a port-forward and a change made with `helm` are refused ("Argument refusé : …"),
+with nothing started, since kubectl and helm would read `~/.kube/config` instead.
+The sub-line counts the files actually read, each once. **Problems at launch**: an
 opened file that is missing, unreadable (Desktop, Documents and Downloads may make macOS
 ask once for access; refused, it reads as "Illisible"), not a regular file, too big, not
 YAML or with a name twice never blocks a launch: the other files are read, the launch
@@ -1174,7 +1189,8 @@ namespace and name only (S1/ENG-24).
 shows) lists "Tous les namespaces" and the namespaces the token offers (V3); picking
 one sets that namespace alone for every list, as the token does. On a screen without
 the namespace token (the dashboard, the port-forwards, a detail, a kind without
-namespaces) the palette says "Pas de filtre de namespace sur cet écran".
+namespaces, "Ce qui a changé" around a failure (J5), the rights of an account (Q4)) the
+palette says "Pas de filtre de namespace sur cet écran".
 
 **K4. History.** The places reached by navigation (a screen shown from the sidebar,
 the palette or the G keys, the drawer of an object opened) are kept, the last 20; ⌘[
@@ -1186,6 +1202,8 @@ back adds nothing to the history; a context switch forgets it.
 in a text field (the filter of a list, the search of the Issues screen, the search of
 the logs, the path of the files, the filter of the resources of an Application, the palette field, the picker search, the question field of the assistant):
 they type. In the terminal of a shell no key at all is the app's, but `⇧Esc` and ⌘5 (T3).
+A field keeps every letter, however fast somebody types: a text drawn by the app before the last
+letter it has read never takes the place of what the field holds.
 In the question field, Enter sends, ⇧Enter adds a line, Escape closes the panel and keeps
 the draft, Tab moves the focus as in any field, and the window chords (⌘K, ⌘J, ⌘O, ⌘⇧N,
 ⌘[, ⌘0 to ⌘4) still work. While a protected flow (the exec
@@ -1253,7 +1271,8 @@ nothing (with what it looks in), the saved view holds nothing, the namespaces ho
 nothing, or there is no such object; "Effacer le filtre" then takes away the one it names
 (the text, the view or the namespaces), as Escape in the field or the × of its token does.
 While the first rows are read, the line over the table says how far it is and the rows to
-come are drawn without a word.
+come are drawn without a word. When the list of a generic kind loses its watch, its failure
+shows over the rows it holds, until a watch opens again.
 
 **V2. Saved views.** The tabs of the top bar, "Tous" first, each with the count of
 its rows (12 px, quieter than the label; "Tous" has none, the count is the one beside the title): Pods
@@ -1579,7 +1598,8 @@ them "Reconnecting 42s" and the last reason; the ports of a container of
 a Pod have the same rows;
 "Ressources à regarder" and "Dernières versions" of an Application (G7);
 "Conditions" (the type, a status dot, the reason, the time; the message of a
-condition in its bad state under it; none for a kind that has no conditions, a
+condition in its bad state under it, "[redacted]" in place of what looks like a token, as in
+the message of an event; none for a kind that has no conditions, a
 ConfigMap, a Secret, a ServiceAccount…); "Versions" for a Deployment (below); "Derniers événements" (the 3 newest, "Tous (n)"
 opens the Events tab; the count column as wide as its widest count in the language
 shown; a message on one line, whole in its tooltip). The Events tab draws every event
@@ -1632,7 +1652,8 @@ ExternalSecret that writes such a Secret, its ServiceAccount and its Node; for a
 ExternalSecret its store, the Secret it writes and the Pods that use that Secret; for a
 generic kind its owners, children and the relations of its group (how each is
 related, "Propriétaire", "Enfant" or the label of its group, in the tooltip of its
-kind); for any other its owner. A state comes from the chain the app holds (its node label and tone), else from
+kind); for any other its owner. When two API groups have a kind of the same name, the link
+opens the one the reference names (its `apiVersion`). A state comes from the chain the app holds (its node label and tone), else from
 the index of the host (memory only, kept up to date while the drawer is open). The kind column is as wide as the longest kind shown (a kind name is never
 cut below 140 px); the names fit the column the layout uses (330 px in two columns, else
 the width of the page), counted in the letters of the font they are drawn in, so that a cut
@@ -1652,7 +1673,9 @@ already; a Secret opens over the screen shown instead, so opening it never start
 list of the Secrets of every namespace: only its metadata GET is sent. The object of the
 generic browser open in the detail is read again when its row changes in the watch of its
 list (one GET and its Events, one at a time, every 2 s at most), so that every tab follows
-it; what was read stays shown meanwhile. Gone from the list, the detail says so.
+it; what was read stays shown meanwhile. Gone from the list, the detail says so. An object
+opens whatever its name holds that a path can carry (`system:node`), though its delete is
+refused (L8).
 "Afficher les valeurs" and the YAML tab of a Secret each send one GET of it in full
 (the YAML tab once more after such a hide). Opening a Service, an Ingress or an HTTPRoute
 also reads what stands on the way of a request (W2). Opening an object that is being deleted
@@ -1706,14 +1729,15 @@ with the search: "3 / 9" counts the matches among the lines shown. A line: its t
 `--text-3` (Horodatage), its level word coloured (error red, warning amber, info
 `--text-3`), its text; every match highlighted, the line of the current match washed
 with a 2 px accent bar. Rows are 22 px (`--log-line-h`): off "Retour à la ligne" one
-row per line and the pane scrolls sideways; on, long lines wrap like a terminal, at the
+row per line and the pane scrolls sideways (a new line leaves it there); on, long lines wrap like a terminal, at the
 last character that fits (spaces included), so that the rows of each line follow from
 its own width: its columns are read once when it arrives, and a hidden probe row
 measures the width of the text column and the advance of a character (mono, CJK,
 emoji) when it changes. The top of every line is known: `n`/`N`, `⇧E` and a level
 click put the match a third down the view whatever the lines before it, scrolling
 never jumps, and the line read stays in place when the width, "Horodatage" or "Retour
-à la ligne" changes. Scrolling up stops following and shows "12 nouvelles lignes · reprendre
+à la ligne" changes, when a full buffer drops its oldest lines and when those of another
+Pod come above it. Scrolling up stops following and shows "12 nouvelles lignes · reprendre
 End" at the bottom right, counting only the lines the level filter shows; End or a click
 follows again. A previous run read to its end shows the pill only for lines that came in
 after the scroll.
@@ -1849,8 +1873,9 @@ stale); a merged issue whose cause was fixed first resolves while its dependants
 fail. The Deployments reading (every 2 minutes) lags the Pods: read before a group of
 failing Pods of a Deployment went, it echoes them and makes no issue (the group
 resolves as itself, with its own length); read since, while the group may come back,
-it keeps the row of the group (its id, its title). Kept by the host since local
-midnight or the start of the app, whichever is later, never stored. The order:
+it keeps the row of the group (its id, its title). A reading that becomes refused (403)
+takes its issues away without "résolu": nobody can tell whether they cleared. Kept by the
+host since local midnight or the start of the app, whichever is later, never stored. The order:
 severity, most affected, oldest, then id. The list recomputes only when what it reads
 changed (a reading counts when its value or its refusal changed, not its time).
 
@@ -2054,11 +2079,11 @@ a Secret, or who started a sync. A journal of 0.4.0 is read as it is.
 **J7. What is sent.** Nothing for the page itself: opening it, its tabs, its period and its
 filters read the journal. The versions come from the Pods the app watches, their number from the
 reading of the Deployments it already makes. One request is new: one GET of an Argo CD Application
-when its reading shows that its sync or its revision changed, at most 10 at each reading
-(`docs/network.md`). So two syncs are not seen: the one of the same revision when the Application
-was never seen OutOfSync, which is also the one of any Application with several sources, whose
-revision that reading does not give; and one that failed without changing the sync nor the
-revision.
+when its reading shows that its sync or its revision changed, at most 10 at each reading, each in
+its turn (`docs/network.md`). So two syncs are not seen: the one of the same revision when the
+Application was never seen OutOfSync, which is also the one of any Application with several
+sources, whose revision that reading does not give; and one that failed without changing the sync
+nor the revision.
 
 ## O1 to O10: the overview, its header and the frame
 
@@ -2070,7 +2095,9 @@ wrong, and since when. From top to bottom:
   sentence of cause, then its buttons. The cause is the sentence of the chain the issue
   already carries (I4), never a new request; it is left out when there is none or when it
   says the title again. "Pourquoi ? `w`" opens the Issues screen on that issue, "280 Pods en
-  échec" the Pods on their view "En échec"; it shows only when some fail.
+  échec" the Pods on their view "En échec"; it shows only when some fail. The Issues screen is
+  then on "Ouverts", its search empty; namespaces that would hide the issue are widened for this
+  time, the saved choice stays (Z11).
 - The title is on one line. A long one is written a little smaller, then on two lines; what
   is still longer ends with an ellipsis, whole in its tooltip and for a screen reader. It is
   never under the picture.
@@ -2088,7 +2115,8 @@ wrong, and since when. From top to bottom:
   the history the app keeps: from when to when, how many Pods. A click on one pins that moment
   (O5).
 - Under them: the Nodes in their cabinets (O2); "Hors Running par namespace" (six rows; with
-  more namespaces, five and "n autres", which opens the table); "Place libre" (cores, memory and
+  more namespaces, five and "n autres", which opens the table; a namespace whose last Pod is gone
+  is not counted); "Place libre" (cores, memory and
   Pod places that no Pod has asked for: the bar is "demandé"; with metrics-server a thin bar
   inside it is "utilisé", M5); and a last line with the volume claims and the Services.
 
@@ -2105,8 +2133,10 @@ one refresh: the number, the last point of its curve, the legend, the namespaces
 cabinets are the same count of the same second; the past of the curves is the
 history the app keeps in whole periods (a minute, an hour or six hours, in UTC), so a
 figure of the period under way names its start ("depuis 08:00") and never says "last
-hour". A period when the app was closed is hatched and named, never a zero. The failing
-count is the one of the sidebar and of the list.
+hour". A period when the app was closed is hatched and named, never a zero. The restarts,
+the Warning Events and the syncs of a time nobody watched (a lost connection, a sleep) are
+not counted: they would all fall in the minute the app is back. The failing count is the
+one of the sidebar and of the list.
 
 What the page says when it has no answer: "Lecture du cluster…" until the first Pods are
 read, and "Lecture en cours…" at a chart whose reading has not answered; "Tout va bien",
@@ -2318,7 +2348,9 @@ of room, "Nœud" goes first, then "Mémoire" and "CPU", before a name is cut.
 
 **M3. A container.** Under its name in "Conteneurs": the CPU and the memory it uses, each
 with its bar and its limit ("212m / 1 cœur", "18m sans limite"). Not measured, what it asks
-for and its limit are written instead. Nothing when nothing is known.
+for and its limit are written instead. Nothing when nothing is known. Here as everywhere, the
+word after an amount agrees with the number as it is written: "1,5 cœur" in French, "1.5 cores"
+in English, "2 cœurs" for 1 960 thousandths.
 
 **M4. "Consommation".** In the Overview of a Pod (after its cause), of a Node and of a
 workload (Deployment, ReplicaSet, StatefulSet, DaemonSet, Job), before the rest: two
@@ -2504,7 +2536,8 @@ block device, whose Pod alone knows what it holds; its storage driver gives no m
 just started. A driver that gives a size without what is used and what is free is not measured
 either. hostPath volumes are never measured by the kubelet. The reason about the Pods is only
 given when the app holds them. When the Prometheus keeps the measure of no volume at all, there is
-no column, and the word over the list says so.
+no column, and the word over the list says so. Only a request for every namespace can tell: with
+namespaces picked, a claim without a number has its dash and its reason, whatever the others have.
 
 **M21. The disk behind.** A volume that is a folder of a disk shared with others (`local`, NFS, some
 provisioners) is measured as that whole disk, the same for every claim on it. The app says it when
@@ -2661,7 +2694,8 @@ one. Its popup has no box.
 
 **H9. While `helm` runs.** The page of the change closes. A band over the Overview says what
 runs and for how long; both actions of that release are off until it ends, and those of the
-other releases are not. The user may leave: a toast says how it ended. A failure or a stop
+other releases are not. The user may leave: a toast says how it ended (one at a time: of the
+changes that end together, a failure before a success). A failure or a stop
 stays over the Overview until "Fermer", with what `helm` said, and "Revenir à la révision
 14…" when Helm wrote the revision that failed.
 
@@ -3342,6 +3376,9 @@ peut entrer", for the Service it is about.
 - A list refused (403) or cut (more than 500 policies in a namespace) leaves its half "Pas sûr",
   unless a rule already refuses, and "Réponse incomplète" names the right that misses, with the
   `kubectl auth can-i` to copy.
+- An end whose Pods the app was refused, or does not follow, is not known: "api n'a pas pu être lu",
+  never "Aucun Pod derrière api" nor "0 Pod", for a workload that has a template too. A right that
+  misses is named the same way.
 - The app counts the policies of other kinds without reading them: AdminNetworkPolicy and its
   successors, those of Calico, of Antrea, of Istio, of Amazon, of Google and of OVN. When there are
   some for an end, "Réponse incomplète" says how many, and the sentence ends with ", mais d'autres
@@ -3387,9 +3424,10 @@ nothing to fill the column.
 
 **G4. Another cluster.** When the destination is not the cluster the Application is read from,
 one line names it, and no resource opens: an object of the same name here would be another
-one. That cluster is the one named `in-cluster` or whose address is
-`kubernetes.default.svc`. The same cluster under another name, or by its public address, counts
-as another one: only a Secret of Argo CD says they are the same, and the app does not read it.
+one. In "Pourquoi ?" (R9) the button then opens the Application. That cluster is the one named
+`in-cluster` or whose address is `kubernetes.default.svc`. The same cluster under another name,
+or by its public address, counts as another one: only a Secret of Argo CD says they are the
+same, and the app does not read it.
 
 **G5. "Historique".** One row per entry of `status.history`, the newest first: number, revision
 (a commit is cut to 12 characters; "et 1 de plus" for several sources), when, who started it
@@ -3536,10 +3574,11 @@ le message".
   assistant: they can hold a password. An address loses its user name and its password.
 
 **G14. The Applications it made.** The tab "Applications" and the 5 first in the Overview: sync,
-health, message, the ones to look at first. A click or Enter opens the Application. They come from
-`status.resources` of the ApplicationSet: the app sends nothing for them. Argo CD writes it since its
-version 2.12: before, the app says so rather than "none". 1 000 at most, then how many more; only
-the rows in view are drawn.
+health, message, the ones to look at first: each goes as in the list of Applications, and one that
+Argo CD cannot compare or judge comes before the healthy ones. A click or Enter opens the
+Application. They come from `status.resources` of the ApplicationSet: the app sends nothing for
+them. Argo CD writes it since its version 2.12: before, the app says so rather than "none". 1 000
+at most, then how many more; only the rows in view are drawn.
 
 **G15. A progressive sync.** The Applications are grouped by step, with the labels of each step and
 how many it takes at a time. One line says which step waits for which, and the names that are not
@@ -3942,6 +3981,9 @@ not have the same mode, who manages it, and its YAML. An object opens its worklo
 - The page has no word of CEL or of Rego: they are in the YAML.
 - What an engine says goes through the care of every message of the cluster (R1, X2). The credential
   of a registry that a rule names is a name, never its content.
+- The conditions of a rule of Kyverno that must hold together (`match.all`) are never said to cover
+  more than they do: the page gives their kinds and their namespaces, and says that other conditions
+  narrow them. An exception written that way is said by its YAML.
 - Kyverno takes exceptions only when it was started for it (`--enablePolicyException`), and
   sometimes in one namespace only (`--exceptionNamespace`). An exception it does not take is said to
   do nothing.
@@ -3986,8 +4028,12 @@ for a workload and its Pods, or for a namespace. Gatekeeper only knows how to le
 namespaces: the app adds one to `spec.match.excludedNamespaces` of the rule, and the form says so.
 - A reason is asked for, and the form does not go on without one. It stays in the cluster: in the
   annotation `kubernetes.io/description` of the exception, or in `exception.kubetaro/<namespace>` of
-  the rule of Gatekeeper. An exception without a reason says "Personne n'a écrit pourquoi."
+  the rule of Gatekeeper. An exception without a reason says "Personne n'a écrit pourquoi."; a reason
+  is between the quotes of the language.
 - It is two steps: the form, then the popup with what is about to change.
+- The name of a `PolicyException` is made of the kind, the namespace and the name of its rule, then
+  of what it covers. The same exception is refused the second time, and another rule of that name
+  has its own.
 - The app does not offer an exception that would do nothing: when Kyverno takes none, the button is
   dimmed with the setting to change. When the settings could not be read, the popup says that it may
   do nothing.
@@ -4313,7 +4359,8 @@ closing the dialog stops what is being read ([network.md](network.md)).
   of a token stays. The dialog and the last line of the text say how many values were hidden,
   and the dialog says that this is no guarantee: "relisez le texte avant de le coller".
 - *Neither the address of the API server, nor the account, nor a path of this computer.* The
-  address of the context is hidden where a message of the cluster holds it, and the name of a context that
+  address of the context is hidden where a message of the cluster holds it (`10.0.0.1` in `10.0.0.15`
+  is another one, and stays), and the name of a context that
   `oc login` wrote loses its account. The names of the context, of the namespaces and of the
   objects do get in, and the dialog says so.
 - *A text of the cluster stays a text*: it is in code or escaped, without control nor bidi
@@ -4421,7 +4468,8 @@ track of 32 px, 16 px from the edge; the name starts at 42 px. A
   FlowSchemas and PriorityLevelConfigs (Cluster); CSRs, the
   CertificateSigningRequests (Contrôle d'accès). They are plain lists with the
   columns of the server (a CSR shows its condition right after its name) and the
-  common actions, Edit and Delete. Other built-in kinds (PodTemplates,
+  common actions, Edit and Delete. When the cluster does not say which kinds it serves (`/api`
+  or `/apis` fails), the sidebar lists the built-in ones, without the custom resources. Other built-in kinds (PodTemplates,
   ControllerRevisions, ValidatingAdmissionPolicies, CSIStorageCapacities…) have no
   entry. A kind the cluster does not serve, or that the user cannot list, has no
   entry, and a section without entry is left out. Every section starts open; a click on its title folds it,

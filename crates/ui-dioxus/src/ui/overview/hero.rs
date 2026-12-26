@@ -247,11 +247,7 @@ fn buttons(page: &Page<'_>) -> Vec<Button> {
         Story::Issue(issue) => {
             let why = Button {
                 keycap: Some("w"),
-                ..button(
-                    catalog.text(keys::WHY),
-                    Target::Issue(issue.id.clone()),
-                    "first",
-                )
+                ..button(catalog.text(keys::WHY), Target::issue(issue), "first")
             };
             // The other issues are in their list, beside the chart.
             std::iter::once(why).chain(pods()).collect()

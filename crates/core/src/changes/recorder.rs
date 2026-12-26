@@ -3,9 +3,11 @@
 //! read ([`ChangeRecorder::wanted_applications`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ops::Bound;
 
 use kd_api::changes::CHANGES_MAX_NAMES;
 use kd_api::resources::argo;
+use kd_api::time::is_due;
 use kd_api::{Kind, ObjectKey, UnixMillis};
 use serde::{Deserialize, Serialize};
 
@@ -188,6 +190,8 @@ pub struct ChangeRecorder {
     last_version: HashMap<ObjectKey, u64>,
     /// The Applications to read, with the reads that failed.
     wanted: BTreeMap<String, u8>,
+    /// The last Application asked for: the next reading goes on after it.
+    asked: Option<String>,
     settled_at: Option<UnixMillis>,
     pruned_at: Option<UnixMillis>,
 }
@@ -225,6 +229,7 @@ impl ChangeRecorder {
             blind: HashMap::new(),
             last_version: HashMap::new(),
             wanted: BTreeMap::new(),
+            asked: None,
             settled_at: None,
             pruned_at: None,
         };
@@ -848,13 +853,22 @@ impl ChangeRecorder {
 
     /// The Applications to read now, at most [`MAX_APPLICATIONS_READ`]: the host reads each
     /// once and gives the answer to [`ChangeRecorder::note_application`]. The others wait
-    /// for the next reading.
-    pub fn wanted_applications(&self) -> Vec<ObjectKey> {
-        self.wanted
-            .keys()
-            .take(MAX_APPLICATIONS_READ)
-            .map(|id| application_key(id))
-            .collect()
+    /// for the next reading, which goes on after the last one asked for: an Application stays
+    /// wanted as long as its sync runs, and it must not hold the place of another.
+    pub fn wanted_applications(&mut self) -> Vec<ObjectKey> {
+        let after = match self.asked.take() {
+            Some(asked) => Bound::Excluded(asked),
+            None => Bound::Unbounded,
+        };
+        let next: Vec<String> = self
+            .wanted
+            .range((after, Bound::Unbounded))
+            .chain(&self.wanted)
+            .map(|(id, _)| id.clone())
+            .take(MAX_APPLICATIONS_READ.min(self.wanted.len()))
+            .collect();
+        self.asked = next.last().cloned();
+        next.iter().map(|id| application_key(id)).collect()
     }
 
     /// What the read of an Application gave; `None` when it failed.
@@ -935,10 +949,7 @@ impl ChangeRecorder {
             self.failures.note_gap();
             self.revision += 1;
         }
-        let due = self
-            .settled_at
-            .is_none_or(|at| now < at || now - at >= SETTLE_EVERY_MS);
-        if live && due {
+        if live && is_due(self.settled_at, now, SETTLE_EVERY_MS) {
             self.settled_at = Some(now);
             for (id, over) in self.failures.settle(state, now) {
                 if let Some(record) = self.records.get_mut(&id)
@@ -959,10 +970,7 @@ impl ChangeRecorder {
                 self.push_version(workload, kind, version, now);
             }
         }
-        let prune = self
-            .pruned_at
-            .is_none_or(|at| now < at || now - at >= PRUNE_EVERY_MS);
-        if clock_trusted && prune {
+        if clock_trusted && is_due(self.pruned_at, now, PRUNE_EVERY_MS) {
             self.pruned_at = Some(now);
             self.prune(now);
         }
@@ -1024,6 +1032,18 @@ impl ChangeRecorder {
             spans_before: self.spans_before.take(),
             baselines,
         }
+    }
+
+    /// The store could not write `writes`: they are to write again.
+    pub fn put_back(&mut self, writes: &ChangeWrites) {
+        self.dirty
+            .extend(writes.records.iter().map(|record| record.id));
+        self.removed.extend(&writes.removed);
+        if !writes.spans.is_empty() {
+            self.watched.write_again();
+        }
+        self.spans_before = self.spans_before.max(writes.spans_before);
+        self.baselines_changed |= writes.baselines.is_some();
     }
 }
 

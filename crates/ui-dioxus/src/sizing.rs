@@ -1101,8 +1101,8 @@ pub fn amount(catalog: &Catalog, resource: Resource, value: u64) -> String {
     match resource {
         Resource::Cpu if value < 1_000 => format!("{value}m"),
         Resource::Cpu => {
-            let (text, whole) = decimal(catalog, value, 1_000);
-            catalog.text_count(room::keys::CORES, whole, &[("value", &text)])
+            let (text, shown) = decimal(catalog, value, 1_000);
+            catalog.text_amount(room::keys::CORES, shown, &[("value", &text)])
         }
         Resource::Memory => {
             let (unit, size) = match value {
@@ -1115,9 +1115,9 @@ pub fn amount(catalog: &Catalog, resource: Resource, value: u64) -> String {
     }
 }
 
-/// `value` in units of `size`, with its whole part: a number under ten has one decimal, or
-/// the two of a quarter, as people write requests.
-fn decimal(catalog: &Catalog, value: u64, size: u64) -> (String, u64) {
+/// `value` in units of `size`, as a text and as the number this text holds: under ten it has
+/// one decimal, or the two of a quarter, as people write requests.
+fn decimal(catalog: &Catalog, value: u64, size: u64) -> (String, f64) {
     let exact = value as f64 / size as f64;
     let digits = if value >= size * 10 || value.is_multiple_of(size) {
         0
@@ -1127,18 +1127,14 @@ fn decimal(catalog: &Catalog, value: u64, size: u64) -> (String, u64) {
         1
     };
     let text = format!("{exact:.digits$}");
-    let whole = text
-        .split('.')
-        .next()
-        .and_then(|whole| whole.parse().ok())
-        .unwrap_or(0);
+    let shown = text.parse().unwrap_or(exact);
     // "2.0" is written "2".
     match text.strip_suffix(".0").unwrap_or(&text).split_once('.') {
         Some((before, after)) => {
             let separator = catalog.locale().decimal_separator();
-            (format!("{before}{separator}{after}"), whole)
+            (format!("{before}{separator}{after}"), shown)
         }
-        None => (catalog.count(whole), whole),
+        None => (catalog.count(shown as u64), shown),
     }
 }
 

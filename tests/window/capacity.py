@@ -1,0 +1,628 @@
+"""What the workloads take of the cluster, and why one of them does not grow: the CPU and the memory
+in the lists and over a week, "Dimensionnement", how full the volumes are, "Pourquoi" of a scale-up.
+
+Rules M1 to M25 and A1 to A5 of docs/behaviour.md. The Prometheus of tests/kind/tools/prometheus.yaml
+holds an invented week for three names only: the Deployments `tight` and `roomy` of `kd-it-usage`, and
+the claim `data` of `kd-it-volumes`. So this scenario makes these two namespaces beside its own.
+"""
+
+import json
+import os
+import pathlib
+import re
+import subprocess
+import time
+
+from cluster import BUSYBOX
+from window import clipboard
+
+NS = "kd-win-capacity"
+QUOTA = "kd-win-capacity-quota"
+USAGE = "kd-it-usage"
+VOLUMES = "kd-it-volumes"
+NODE = "kd-it-control-plane"
+PROMETHEUS = "kd-it-monitoring/prometheus:9090"
+PREFERENCES = pathlib.Path(os.environ["XDG_CONFIG_HOME"], "kubetaro", "preferences.toml")
+FILTER = re.compile(r"^Filtrer")
+
+# --- the pages (keda.py and upgrade.py use these too) -------------------------------------------
+
+
+def clear(window):
+    """Nothing is over the page, and no editor holds a draft: a step that failed may have left one.
+    `window.clear()` closes what is over the page, and an editor is in it."""
+    for _ in range(4):
+        there = {node.name for node in window.nodes() if node.role == "push button" and node.shown()}
+        over = [name for name in ("Abandonner", "Annuler", "Fermer") if name in there]
+        if not over:
+            return
+        window.click(over[0], role="push button")
+
+
+def find_row(window, page, name):
+    """The row of `name` in the list `page`, in any namespace. The list is filtered: it only draws
+    the rows that are in sight."""
+    clear(window)
+    window.go(page)
+    picked = window.find(re.compile(r"^Retirer le filtre Namespace "), role="push button")
+    if picked:
+        window.click(picked)
+    window.fill(FILTER, name, role="entry")
+    return window.row(name)
+
+
+def open_object(window, page, name, tab=None):
+    """Opens `name` from the list `page`, then one of its tabs."""
+    window.click(find_row(window, page, name))
+    window.wait_for(f"the detail of {name!r} is not open", lambda: titled(window, name))
+    if tab:
+        # "Pourquoi" comes once the app knows that there is something to say.
+        window.click(tab, role="page tab", whole=False, timeout=60)
+
+
+def titled(window, name):
+    """The object that is open is `name`."""
+    return window.object() == name
+
+
+def why(window, page, name, sentence, timeout=90):
+    """Opens "Pourquoi" of an object and waits for its answer: `sentence` is the pattern of the whole
+    title. The page reads again every 30 s while something blocks (A8)."""
+    open_object(window, page, name, "Pourquoi")
+    return answer(window, sentence, timeout)
+
+
+def answer(window, sentence, timeout=90):
+    return window.wait_for(f"no title {sentence!r}",
+                           lambda: window.find(re.compile(rf"^{sentence}$"), role="heading"), timeout)
+
+
+def line(window, start):
+    """The line of a page that starts with `start`, or None."""
+    return next((node for node in window.nodes()
+                 if node.role == "list item" and node.shown() and node.words().startswith(start)), None)
+
+
+def cell(window, name, pattern, timeout=20):
+    """The cell of the row `name` whose words or tooltip match `pattern`."""
+    wanted = re.compile(pattern)
+    return window.wait_for(
+        f"no cell {pattern!r} in the row {name!r}",
+        lambda: next((node for node in window.row(name).all() if node.role == "table cell"
+                      and (wanted.search(node.tip) or wanted.search(node.words()))), None),
+        timeout,
+    )
+
+
+def tab_named(window, name, timeout=20):
+    """A tab with its count, as "À relever 1"."""
+    return window.wait_for(f"no tab {name!r}", lambda: window.find(name, role="page tab"), timeout)
+
+
+# --- the objects --------------------------------------------------------------------------------
+
+
+def deployment(name, resources="{}", replicas=1, command="sleep 86400"):
+    return f"""
+apiVersion: apps/v1
+kind: Deployment
+metadata: {{name: {name}}}
+spec:
+  replicas: {replicas}
+  selector: {{matchLabels: {{app: {name}}}}}
+  template:
+    metadata: {{labels: {{app: {name}}}}}
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+        - name: {name}
+          image: {BUSYBOX}
+          command: [sh, -c, "{command}"]
+          resources: {resources}
+---"""
+
+
+HALF = "{type: Resource, resource: {name: cpu, target: {type: Utilization, averageUtilization: 50}}}"
+NOBODY = ("{type: External, external: {metric: {name: orders_waiting}, "
+          "target: {type: AverageValue, averageValue: '5'}}}")
+
+
+def autoscaler(name, maximum=5, metric=HALF):
+    return f"""
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {{name: {name}}}
+spec:
+  minReplicas: 1
+  maxReplicas: {maximum}
+  scaleTargetRef: {{apiVersion: apps/v1, kind: Deployment, name: {name}}}
+  metrics: [{metric}]
+---"""
+
+
+SMALL = "{requests: {cpu: 20m}, limits: {cpu: 100m}}"
+LOOP = "while :; do :; done"
+
+GROWTH = "".join([
+    # Its loop takes the 100 thousandths of a core of its limit: five times what it asks for.
+    deployment("busy", SMALL, command=LOOP), autoscaler("busy", maximum=2),
+    deployment("queue", SMALL), autoscaler("queue", metric=NOBODY),
+    deployment("silent"), autoscaler("silent"),
+    deployment("asleep", SMALL, replicas=0), autoscaler("asleep"),
+    autoscaler("orphan"),
+    deployment("calm", SMALL), autoscaler("calm"),
+    deployment("huge", "{requests: {cpu: '1000'}}", replicas=2),
+    f"""
+apiVersion: v1
+kind: Pod
+metadata: {{name: load}}
+spec:
+  terminationGracePeriodSeconds: 0
+  containers:
+    - name: main
+      image: {BUSYBOX}
+      command: [sh, -c, "{LOOP}"]
+      resources: {{requests: {{cpu: 50m, memory: 16Mi}}, limits: {{cpu: 100m, memory: 64Mi}}}}
+""",
+])
+
+REFUSED = """
+apiVersion: v1
+kind: ResourceQuota
+metadata: {name: team}
+spec: {hard: {pods: "1", requests.cpu: "1"}}
+"""
+
+WEEK = "".join([
+    deployment("tight", "{requests: {cpu: 100m, memory: 64Mi}, limits: {memory: 512Mi}}"),
+    deployment("roomy", "{requests: {cpu: 500m, memory: 512Mi}}"),
+    deployment("unseen", "{requests: {cpu: 10m, memory: 16Mi}}"),
+])
+
+
+def claim(name, more=""):
+    return f"""
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {{name: {name}}}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {{requests: {{storage: 64Mi}}}}{more}
+---"""
+
+
+# The kubelet does not measure the volumes that kind gives by default (folders of the node): `data` is
+# on a small disk in memory, as in crates/shell/tests/kind_volumes.rs. `a-folder` comes before it by
+# its name: the sort by how full they are has something to move.
+DISK = "mkdir -p /var/kd-it-disk && mount -t tmpfs -o size=64m tmpfs /var/kd-it-disk"
+CLAIMS = "".join([
+    f"""
+apiVersion: v1
+kind: PersistentVolume
+metadata: {{name: kd-it-disk}}
+spec:
+  capacity: {{storage: 64Mi}}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: kd-it-local
+  local: {{path: /var/kd-it-disk}}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions: [{{key: kubernetes.io/hostname, operator: In, values: [{NODE}]}}]
+---""",
+    claim("data", "\n  storageClassName: kd-it-local\n  volumeName: kd-it-disk"),
+    claim("a-folder"),
+    claim("waiting"),
+    f"""
+apiVersion: v1
+kind: Pod
+metadata: {{name: writer}}
+spec:
+  terminationGracePeriodSeconds: 0
+  containers:
+    - name: main
+      image: {BUSYBOX}
+      command: [sh, -c, "head -c 62914560 /dev/zero > /data/full; sleep 86400"]
+      volumeMounts:
+        - {{name: data, mountPath: /data}}
+        - {{name: folder, mountPath: /folder}}
+  volumes:
+    - {{name: data, persistentVolumeClaim: {{claimName: data}}}}
+    - {{name: folder, persistentVolumeClaim: {{claimName: a-folder}}}}
+""",
+])
+
+# --- what the steps ask more than once -----------------------------------------------------------
+
+
+def kept():
+    """What the app wrote of the choices of its user."""
+    return PREFERENCES.read_text() if PREFERENCES.exists() else ""
+
+
+def measured(cluster):
+    """The Prometheus has the measure of the real volume at the last whole minute: the app asks for
+    that one, then not again for 5 minutes."""
+    minute = int(time.time()) // 60 * 60
+    return '"persistentvolumeclaim":"data"' in cluster.kubectl(
+        "get", "--raw", "/api/v1/namespaces/kd-it-monitoring/services/prometheus:9090/proxy/api/v1/"
+        f"query?query=kubelet_volume_stats_available_bytes&time={minute}", check=False)
+
+
+def requests(cluster):
+    """What `tight` asks for in the cluster."""
+    found = cluster.get("deployment", "tight", USAGE)
+    return found["spec"]["template"]["spec"]["containers"][0]["resources"]
+
+
+def sizing(window):
+    """"Dimensionnement", narrowed to the namespace of the invented week: the Prometheus measures the
+    Pods of the tools too. Every line is folded."""
+    clear(window)
+    window.go("Dimensionnement")
+    if not window.find(f"Namespace {USAGE}", role="combo box"):
+        window.click(re.compile(r"^Namespace "), role="combo box")
+        window.type(USAGE)
+        window.click(re.compile(rf"^{USAGE}(\W|$)"), role="list item")
+        window.key("Escape")
+        window.wait_for("the namespace is not picked",
+                        lambda: window.find(f"Namespace {USAGE}", role="combo box"))
+    window.see("7 jours, lus à", timeout=90)
+    window.key("2", "1")
+
+
+def unfold(window, name):
+    window.click(window.wait_for(f"no line {name!r}", lambda: line(window, name)))
+    window.see("Copier le YAML")
+
+
+def draft(window):
+    """What the editor of the YAML holds."""
+    return next((node.value for node in window.nodes() if node.name == "YAML" and node.value), "")
+
+
+def propose(window):
+    """From the line of `tight` to the popup that asks before the proposed values are written."""
+    sizing(window)
+    unfold(window, "tight")
+    window.click("Éditer…", role="push button")
+    window.wait_for("the editor does not hold the proposed values",
+                    lambda: "384Mi" in draft(window) and "200m" in draft(window), 60)
+    window.click("Vérifier…", role="push button")
+    window.see("Modifier Deployment tight", timeout=60)
+
+
+def play(window, cluster):
+    with window.step("make workloads that do not grow, volumes, and the names of the invented week"):
+        for namespace in (NS, QUOTA, USAGE, VOLUMES):
+            cluster.kubectl("create", "namespace", namespace)
+        cluster.apply(GROWTH, NS)
+        # The quota counts before the first Pod comes.
+        cluster.apply(REFUSED, QUOTA)
+        cluster.wait("the quota counts nothing yet", lambda: "used" in
+                     cluster.get("resourcequota", "team", QUOTA).get("status", {}))
+        cluster.apply(deployment("api", "{requests: {cpu: 10m}}", replicas=3), QUOTA)
+        cluster.apply(WEEK, USAGE)
+        subprocess.run(["docker", "exec", NODE, "sh", "-c", DISK], check=True, capture_output=True, timeout=60)
+        cluster.apply(CLAIMS, VOLUMES)
+        for name in ("tight", "roomy", "unseen"):
+            cluster.ready("deployment", name, USAGE)
+
+    usage(window, cluster)
+    setting(window, cluster)
+    right_sizing(window, cluster)
+    week(window)
+    volumes(window)
+    growth(window, cluster)
+
+    with window.step("turn the Prometheus off again"):
+        clear(window)
+        window.go("Dimensionnement")
+        window.click("Prometheus", role="push button")
+        window.see("Historique Prometheus")
+        window.click("Désactiver", role="push button")
+        window.see("Il faut le Prometheus du cluster")
+        window.wait_for("the choice is still written", lambda: PROMETHEUS not in kept())
+
+
+def usage(window, cluster):
+    """M1 to M5: what metrics-server gives, before anybody picks a Prometheus."""
+    with window.step("read the CPU and the memory of a busy Pod in the list"):
+        find_row(window, "Pods", "load")
+        # 100m is its limit: the measure turns around it.
+        cell(window, "load", r"^Utilisé : ([5-9]\d|1[0-4]\d)m, Demandé : 50m, Limite : 100m$", timeout=150)
+        cell(window, "load", r"^Utilisé : \d+ Mi, Demandé : 16 Mi, Limite : 64 Mi$")
+        said = cluster.kubectl("-n", NS, "top", "pod", "load", "--no-headers").split()
+        assert int(said[1].removesuffix("m")) >= 50, said
+
+    with window.step("read the curves of that Pod, then their table"):
+        open_object(window, "Pods", "load")
+        window.see("Consommation", "% de la limite")
+        window.wait_for("no curve of the CPU", lambda: window.find(
+            re.compile(r"^CPU : Utilisé : \d+m, Demandé : 50m, Limite : 100m\. Le plus haut : \d+m à ")))
+        assert not window.find("7 j", role="radio button"), "a period, and nothing keeps the past"
+        window.key("t")
+        window.wait_for("the table is not open", lambda: window.find("Fermer le tableau", whole=False))
+        # Its first two lines are the limit and the request, then the readings.
+        table = [row[-2:] for row in window.rows()]
+        assert ["100m", "64 Mi"] in table and ["50m", "16 Mi"] in table, table
+        assert len(table) > 2, table
+        window.key("t")
+        window.wait_for("the table stays", lambda: window.find("En tableau", whole=False))
+
+    with window.step("read what the Node uses of what it offers"):
+        offered = cluster.get("node", NODE)["status"]["allocatable"]["cpu"]
+        find_row(window, "Nodes", NODE)
+        cell(window, NODE, rf"^Utilisé : .+, Demandé : .+, Allouable : {offered} cœurs?$", timeout=60)
+        cell(window, NODE, r"^Utilisé : .+ [MGT]i, Demandé : .+ [MGT]i, Allouable : .+ [MGT]i$")
+        open_object(window, "Nodes", NODE)
+        window.see("Consommation", "% de l'allouable")
+        window.wait_for("no curve of the memory", lambda: window.find(
+            re.compile(r"^Mémoire : Utilisé : .+ Allouable : .+ Le plus haut : ")))
+
+
+def setting(window, cluster):
+    """M6 to M10, M19: what the pages say without a Prometheus, and how one is picked."""
+    with window.step("without a Prometheus, the volumes say who knows"):
+        clear(window)
+        window.go("PersistentVolumeClaims")
+        window.see("Occupation des volumes :", "choisir un Prometheus…")
+        open_object(window, "PersistentVolumeClaims", "data")
+        window.see("Seul un Prometheus sait à quel point ce volume est plein :")
+
+    with window.step("without a Prometheus, the right-sizing asks for one; a Service written wrong is refused"):
+        clear(window)
+        window.go("Dimensionnement")
+        window.see("Il faut le Prometheus du cluster", "Il faut une semaine de mesures")
+        window.click("Choisir le Prometheus…", role="push button")
+        window.see("Historique Prometheus")
+        window.wait_for("it is not found", lambda: window.find(PROMETHEUS, role="radio button"))
+        window.fill("Service", "prometheus", role="entry")
+        window.click("Utiliser", role="push button")
+        window.see("À écrire comme monitoring/prometheus-operated:9090")
+        window.shot("the setting refuses a Service")
+        window.key("Escape")
+        window.gone("Historique Prometheus")
+        window.see("Il faut le Prometheus du cluster")
+        assert "monitoring/prometheus" not in kept(), kept()
+
+    with window.step("the Prometheus measures the new volume"):
+        cluster.wait("no measure of the volume of `data`", lambda: measured(cluster), timeout=240)
+
+    with window.step("pick the Prometheus that the app found"):
+        clear(window)
+        window.go("Dimensionnement")
+        window.click("Choisir le Prometheus…", role="push button")
+        window.click(PROMETHEUS, role="radio button")
+        window.wait_for("the choice is not checked", lambda: "checked" in window.find(
+            PROMETHEUS, role="radio button").states)
+        window.click("Utiliser", role="push button")
+        window.gone("Il faut le Prometheus du cluster")
+        window.wait_for("no tabs", lambda: window.find("À relever", role="page tab", whole=False), 60)
+        window.wait_for("the choice is not written", lambda: PROMETHEUS in kept())
+
+
+def right_sizing(window, cluster):
+    """M11 to M18."""
+    with window.step("compare what the workloads ask for with their week"):
+        sizing(window)
+        window.see("480m et 384 Mi sont réservés pour rien, et 1 workload risque de manquer")
+        window.see("de la mémoire que les Nodes offrent.")
+        for name in ("Tout 3", "À relever 1", "À baisser 1"):
+            tab_named(window, name)
+        lines = [node.words() for node in window.nodes() if node.role == "list item" and node.shown()]
+        tight = next(at for at, words in enumerate(lines) if words.startswith("tight"))
+        roomy = next(at for at, words in enumerate(lines) if words.startswith("roomy"))
+        assert tight < roomy, "what lacks something comes first"
+        assert "Pic au-dessus du demandé" in lines[tight], lines[tight]
+        assert "480m" in lines[roomy] and "384 Mi" in lines[roomy], lines[roomy]
+        # Nothing is proposed on a few minutes of measures.
+        window.click("Pas assez de mesures", role="push button", whole=False)
+        window.wait_for("the line does not unfold", lambda: line(window, "unseen"))
+
+    with window.step("open each tab of the right-sizing"):
+        sizing(window)
+        window.click("À relever", role="page tab", whole=False)
+        window.wait_for("roomy stays", lambda: not line(window, "roomy"))
+        assert line(window, "tight"), window.said()
+        window.click("À baisser", role="page tab", whole=False)
+        window.wait_for("tight stays", lambda: not line(window, "tight"))
+        assert line(window, "roomy"), window.said()
+
+    with window.step("unfold a workload with the keyboard, and fold it"):
+        sizing(window)
+        window.key("3")
+        window.key("Right")
+        window.see("Copier le YAML")
+        wanted = ["Mémoire", "100 Mi", "512 Mi", "128 Mi", "sans limite"]
+        assert wanted in [row[-5:] for row in window.rows()], window.rows()
+        window.key("Left")
+        window.gone("Copier le YAML")
+
+    with window.step("read the proposal of a workload, and copy its YAML"):
+        sizing(window)
+        unfold(window, "tight")
+        wanted = ["Mémoire", "300 Mi", "64 Mi", "384 Mi", "512 Mi"]
+        assert wanted in [row[-5:] for row in window.rows()], window.rows()
+        window.see("CPU : ce que son Pod le plus chargé ne dépasse que 5 % du temps. Mémoire : son pic, plus 20 %.")
+        window.click("Copier le YAML", role="push button", whole=False)
+        window.see("Copié dans le presse-papiers")
+        copied = clipboard()
+        assert "200m" in copied and "384Mi" in copied, copied
+        window.shot("a proposal")
+
+    with window.step("edit from the proposal: the popup says each value before and after"):
+        propose(window)
+        window.shot("the popup of the proposal")
+        window.see("64Mi", "384Mi", "100m", "200m")
+
+    with window.step("edit from the proposal: Escape in the popup writes nothing"):
+        propose(window)
+        window.key("Escape")
+        window.gone("Modifier Deployment tight")
+        assert requests(cluster)["requests"] == {"cpu": "100m", "memory": "64Mi"}, requests(cluster)
+
+    with window.step("edit from the proposal: Apply writes it"):
+        propose(window)
+        # The button takes no press in the first half second.
+        time.sleep(0.8)
+        window.click("Appliquer", role="push button")
+        window.see("Modification appliquée : Deployment tight")
+        wanted = {"requests": {"cpu": "200m", "memory": "384Mi"}, "limits": {"memory": "512Mi"}}
+        cluster.wait("the proposal is not written", lambda: requests(cluster) == wanted)
+
+    with window.step("read the 7 days again: the workload lacks nothing any more"):
+        sizing(window)
+        window.key("r")
+        tab_named(window, "À relever 0", timeout=90)
+        tab_named(window, "À baisser 1")
+        window.click("Rien à changer", role="push button", whole=False)
+        window.wait_for("tight is not there", lambda: line(window, "tight"))
+
+
+def week(window):
+    """M6: the curves go back in time."""
+    with window.step("read a week of a Deployment, as curves then as a table"):
+        open_object(window, "Deployments", "tight")
+        window.click("7 j", role="radio button", timeout=60)
+        window.wait_for("the peak of the week is not there", lambda: window.find(
+            re.compile(r"^Mémoire : .+ Le plus haut : 300 Mi à ")), 60)
+        source = window.find("Prometheus")
+        assert source and PROMETHEUS in source.tip, source
+        window.shot("a week of a Deployment")
+        window.key("t")
+        window.wait_for("the table is not open", lambda: window.find("Fermer le tableau", whole=False))
+        full = [row for row in window.rows() if row[-1:] == ["300 Mi"]]
+        # A point an hour, over seven days.
+        assert len(full) > 100, f"{len(full)} readings at 300 Mi"
+        window.key("t")
+
+    with window.step("change the period with the keyboard"):
+        open_object(window, "Deployments", "tight")
+        for key, period in (("1", "1 h"), ("2", "24 h"), ("3", "7 j")):
+            window.key(key)
+            window.wait_for(f"the period is not {period}", lambda p=period: "checked" in window.find(
+                p, role="radio button").states)
+
+    with window.step("walk on a curve with the keyboard"):
+        open_object(window, "Deployments", "tight")
+        window.click("7 j", role="radio button", timeout=60)
+        chart = window.wait_for("no curve", lambda: window.find(
+            re.compile(r"^Mémoire : .+ Le plus haut : 300 Mi à ")), 60)
+        window.click(chart)
+        window.key("Home")
+        # The reading under the mark, as a screen reader hears it.
+        reading = re.compile(r", CPU : [^,]+, Mémoire : 300 Mi")
+        window.wait_for("the first reading is not marked", lambda: reading.search(window.said()))
+        window.key("Escape")
+        window.wait_for("the mark stays", lambda: not reading.search(window.said()))
+        assert titled(window, "tight"), "Escape left the detail too"
+
+
+def volumes(window):
+    """M19 to M25."""
+    with window.step("see how full the volumes are, and sort by it"):
+        clear(window)
+        window.go("PersistentVolumeClaims")
+        # Without a filter: the three claims of the cluster.
+        window.click(FILTER, role="entry")
+        window.key("ctrl+a", "BackSpace")
+        # 1 MiB more an hour, 4 left.
+        cell(window, "data", r"^94 %, 60 Mi utilisés sur 64 Mi, reste 4 Mi\. "
+             r"Plein dans [2-6] heures environ, au rythme des dernières 24 h$", timeout=90)
+        # The cell of "Plein dans" shows "≈ 4 heures": its name is the whole sentence.
+        cell(window, "data", r"^Plein dans [2-6] heures environ, au rythme des dernières 24 h$")
+        cell(window, "a-folder", r"^Non mesuré : son stockage ne donne pas ce chiffre")
+        cell(window, "waiting", r"^Non mesuré : ce claim n'a pas encore de volume$")
+        names = [row[0] for row in window.rows() if row]
+        assert names[0] != "data", f"nothing for the sort to move: {names}"
+        window.click(next(node for node in window.nodes() if node.role == "column header"
+                          and "Occupation" in [part.name for part in node.all()]))
+        window.wait_for("the fullest is not the first", lambda: [
+            row[0] for row in window.rows() if row][0] == "data")
+
+    with window.step("open a volume that is nearly full: its amounts, its curve, its table"):
+        open_object(window, "PersistentVolumeClaims", "data")
+        window.see("Occupation", "60 Mi utilisés sur 64 Mi, reste 4 Mi", "au rythme des dernières 24 h")
+        window.click("7 j", role="radio button")
+        window.wait_for("no curve of a week", lambda: window.find(
+            re.compile(r"^Occupation : 94 %, 60 Mi utilisés sur 64 Mi")), 60)
+        window.shot("a volume nearly full")
+        window.key("t")
+        window.wait_for("the table is not open", lambda: window.find("Fermer le tableau", whole=False))
+        table = [row for row in window.rows() if len(row) >= 2]
+        # The size, then what is used now, then a point an hour down to the 4 MiB of a week ago.
+        assert ["60 Mi", "94 %"] in [row[-2:] for row in table], table[:4]
+        assert len(table) > 100 and table[-1][-2] == "4 Mi", (len(table), table[-1])
+        window.key("t")
+
+    with window.step("open a volume that nobody measures, and one that does not exist yet"):
+        open_object(window, "PersistentVolumeClaims", "a-folder")
+        window.see("Non mesuré : son stockage ne donne pas ce chiffre, ou son Pod vient de démarrer", timeout=60)
+        open_object(window, "PersistentVolumeClaims", "waiting")
+        window.see("Non mesuré : ce claim n'a pas encore de volume", timeout=60)
+
+    with window.step("find the volume in the problems"):
+        clear(window)
+        window.go("Problèmes")
+        window.see("data est plein à 94 %", timeout=60)
+
+
+def growth(window, cluster):
+    """A1 to A5: "Pourquoi" follows a scale-up up to the step that stops it."""
+    with window.step("why an autoscaler at its maximum adds nothing, then after somebody raises it"):
+        why(window, "HPA", "busy", r"busy est à son maximum de 2 Pods, et sa métrique en demande \d+", timeout=150)
+        window.see("Le chemin", "Bloque ici", "Maximum de 2 atteint", "Entre 1 et 2 Pods")
+        window.shot("an autoscaler at its maximum")
+        cluster.kubectl("-n", NS, "patch", "hpa", "busy", "--type=merge", "-p", '{"spec":{"maxReplicas":3}}')
+        cluster.wait("the third Pod", lambda: cluster.get("deployment", "busy", NS)["spec"]["replicas"] == 3, 150)
+        answer(window, r"busy est à son maximum de 3 Pods, et sa métrique en demande \d+", timeout=120)
+
+    nobody = r"queue n'a pas de métrique : v1beta1\.external\.metrics\.k8s\.io n'est pas installée"
+    with window.step("why a metric that nobody serves adds nothing, and copy the answer"):
+        why(window, "HPA", "queue", nobody)
+        window.click("Copier la chaîne", role="push button", whole=False)
+        window.see("Copié dans le presse-papiers")
+        copied = clipboard()
+        assert "v1beta1.external.metrics.k8s.io" in copied and "queue" in copied, copied
+
+    with window.step("the Deployment of that autoscaler gives the same answer"):
+        why(window, "Deployments", "queue", nobody)
+
+    for name, sentence in (
+        ("silent", r"silent ne peut pas compter sa métrique cpu : le conteneur silent n'a pas de request"),
+        ("asleep", r"asleep est réglé sur 0 : son autoscaler est éteint"),
+        ("orphan", r"Deployment orphan n'existe pas : orphan n'a rien à faire monter"),
+    ):
+        with window.step(f"why the autoscaler {name} adds nothing"):
+            why(window, "HPA", name, sentence)
+            window.see("Bloque ici")
+
+    with window.step("an autoscaler that nothing stops says its numbers"):
+        why(window, "HPA", "calm", r"1 Pod suffit : [\d,]+ % pour une cible de 50 %")
+        window.see("Rien ne bloque sur le chemin vérifié.")
+        assert "Bloque ici" not in window.said(), window.said()
+
+    with window.step("why a quota stops a Deployment, then after somebody raises it"):
+        why(window, "Deployments", "api", r"api ne peut pas créer ses Pods : le quota team est épuisé")
+        window.see("Refusés par ResourceQuota team", "2 Pods manquent sur 3", "1 utilisés sur 1", "+1 par Pod")
+        window.shot("a quota that is used up")
+        cluster.kubectl("-n", QUOTA, "patch", "resourcequota", "team", "--type=merge",
+                        "-p", '{"spec":{"hard":{"pods":"5"}}}')
+        # A new ReplicaSet does not wait for the next try of the old one, minutes later.
+        cluster.kubectl("-n", QUOTA, "rollout", "restart", "deployment/api")
+        cluster.ready("deployment", "api", QUOTA)
+        window.gone("le quota team est épuisé", timeout=60)
+
+    with window.step("why no Node has room for the Pods of a Deployment"):
+        why(window, "Deployments", "huge", r"2 Pods de huge attendent : aucun Node n'a la place")
+        window.see("Place sur les Nodes", "1 Node sur 1", "Pas assez de CPU libre",
+                   "L'app ne voit rien qui ajoute des Nodes.")
+        window.shot("no room on the Nodes")
+
+    with window.step("one of these Pods says the same"):
+        pods = json.loads(cluster.kubectl("-n", NS, "get", "pods", "-l", "app=huge", "-o", "json"))["items"]
+        # A long name may be cut in the title.
+        why(window, "Pods", pods[0]["metadata"]["name"], r"huge-.+ attend : aucun Node n'a la place")
+        window.see("Pas assez de CPU libre")

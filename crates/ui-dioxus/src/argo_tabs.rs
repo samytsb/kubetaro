@@ -308,6 +308,18 @@ pub fn cursor(rows: &[Row<'_>], resource: Option<&Named>) -> Option<usize> {
     found.or(first.then_some(0))
 }
 
+/// The place of the cursor in the Applications of an ApplicationSet, by the namespace and
+/// the name of each: the one it was put on, else the first one.
+pub fn made_cursor<'a>(
+    mut names: impl Iterator<Item = (Option<&'a str>, &'a str)>,
+    made: Option<&MadeName>,
+) -> usize {
+    made.and_then(|(namespace, name)| {
+        names.position(|own| own == (namespace.as_deref(), name.as_str()))
+    })
+    .unwrap_or(0)
+}
+
 /// The version chosen: the one asked for, else the newest.
 pub fn chosen(depth: &ApplicationDepth, version: Option<u64>) -> Option<&DeployedVersion> {
     version
@@ -461,7 +473,7 @@ pub fn key(ui: &mut UiState, input: &KeyInput, kinds: &KindList) -> KeyOutcome {
                     DetailTab::Overview,
                 ));
             }
-            let Some(to) = moved(input, at, rows.len(), tabs.resources_at) else {
+            let Some(to) = moved(input, at, rows.len(), tabs.resources_at, ROW) else {
                 return KeyOutcome::ignored();
             };
             tabs.resource = rows.get(to).map(|(named, _)| named.clone());
@@ -486,7 +498,7 @@ pub fn key(ui: &mut UiState, input: &KeyInput, kinds: &KindList) -> KeyOutcome {
                 };
                 return KeyOutcome::handled(vec![effect]);
             }
-            let Some(to) = moved(input, Some(at), rows.len(), tabs.versions_at) else {
+            let Some(to) = moved(input, Some(at), rows.len(), tabs.versions_at, ROW) else {
                 return KeyOutcome::ignored();
             };
             tabs.version = rows.get(to).map(|(id, _)| *id);
@@ -497,17 +509,17 @@ pub fn key(ui: &mut UiState, input: &KeyInput, kinds: &KindList) -> KeyOutcome {
                 .iter()
                 .position(|name| Some(name) == tabs.run.as_ref())
                 .unwrap_or(0);
-            let Some(to) = moved(input, Some(at), names.len(), tabs.runs_at) else {
+            let Some(to) = moved(input, Some(at), names.len(), tabs.runs_at, RUN_ROW) else {
                 return KeyOutcome::ignored();
             };
             tabs.run = names.get(to).cloned();
             KeyOutcome::handled(reveal_at(&mut tabs.runs_at, to, RUN_ROW))
         }
         Drawn::Made(rows) => {
-            let at = rows
+            let names = rows
                 .iter()
-                .position(|(_, name, _)| Some(name) == tabs.made.as_ref())
-                .unwrap_or(0);
+                .map(|(_, (namespace, name), _)| (namespace.as_deref(), name.as_str()));
+            let at = made_cursor(names, tabs.made.as_ref());
             if input.is(&KeyName::Enter) {
                 let Some(key) = rows.get(at).and_then(|(_, _, key)| key.clone()) else {
                     return KeyOutcome::handled(Vec::new());
@@ -520,7 +532,7 @@ pub fn key(ui: &mut UiState, input: &KeyInput, kinds: &KindList) -> KeyOutcome {
                     DetailTab::Overview,
                 ));
             }
-            let Some(to) = moved(input, Some(at), rows.len(), tabs.made_at) else {
+            let Some(to) = moved(input, Some(at), rows.len(), tabs.made_at, ROW) else {
                 return KeyOutcome::ignored();
             };
             let Some((place, name, _)) = rows.get(to) else {
@@ -547,10 +559,16 @@ fn filter_key(tabs: &mut ArgoTabs, input: &KeyInput) -> KeyOutcome {
     KeyOutcome::handled(vec![Effect::Focus(FocusTarget::Detail)])
 }
 
-/// Where a key moves the cursor from the row `at` of `count` rows (from nowhere, to the
-/// first one). `None`: not a key that moves it.
-fn moved(input: &KeyInput, at: Option<usize>, count: usize, area: Scrolled) -> Option<usize> {
-    let page = ((area.height / ROW) as usize).saturating_sub(1).max(1);
+/// Where a key moves the cursor from the row `at` of `count` rows of `height` pixels (from
+/// nowhere, to the first one). `None`: not a key that moves it.
+fn moved(
+    input: &KeyInput,
+    at: Option<usize>,
+    count: usize,
+    area: Scrolled,
+    height: f64,
+) -> Option<usize> {
+    let page = ((area.height / height) as usize).saturating_sub(1).max(1);
     let from = at.unwrap_or(0);
     let to = if input.is_char("j") || input.is(&KeyName::ArrowDown) {
         at.map_or(0, |at| at.saturating_add(1))

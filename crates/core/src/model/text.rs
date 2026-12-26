@@ -3,6 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::auth::sanitize::{has_secret_prefix, is_aws_key_id};
+
 /// Longest raw message kept, in bytes. Longer messages are cut on a character boundary.
 pub const MAX_MESSAGE_BYTES: usize = 2048;
 
@@ -12,9 +14,12 @@ pub const REDACTED: &str = "[redacted]";
 /// A sanitized raw message.
 ///
 /// Built only through [`RawMessage::sanitized`] (serde goes through it too), which:
-/// - removes C0 and C1 control characters (except newline and tab) and bidi overrides;
-/// - redacts token-like words (JWT `eyJ…`, Google `ya29.…`, AWS `AKIA…`/`ASIA…`, the word
-///   after `Bearer`) and PEM blocks;
+/// - removes the colors of a terminal, the C0 and C1 control characters (except newline and
+///   tab) and the bidi overrides;
+/// - redacts token-like words (JWT `eyJ…`, the vendor tokens of [`crate::auth`] such as
+///   `ya29.…` or `hvs.…`, AWS key ids, the word after `Bearer`), alone, beside a label, a
+///   quote or a bracket (`token=eyJ…`) or in a URL, and PEM blocks. The value of a label alone
+///   (`secret: api-token`) stays: it is most often the name of an object;
 /// - cuts the message to [`MAX_MESSAGE_BYTES`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(from = "String", into = "String")]
@@ -23,9 +28,14 @@ pub struct RawMessage(Box<str>);
 impl RawMessage {
     /// Sanitizes `text` and keeps the result.
     pub fn sanitized(text: &str) -> Self {
-        let without_pem = redact_pem_blocks(text);
+        // First, so that none hides the start of a token; those that end a word (`\r`) go
+        // once the words are read.
+        let words_kept = remove_characters(&remove_colors(text), |character| {
+            is_removed_character(character) && !character.is_whitespace()
+        });
+        let without_pem = redact_pem_blocks(&words_kept);
         let without_tokens = redact_tokens(&without_pem);
-        let without_controls = remove_control_characters(&without_tokens);
+        let without_controls = remove_characters(&without_tokens, is_removed_character);
         let cut = cut_to_boundary(&without_controls, MAX_MESSAGE_BYTES);
         RawMessage(cut.into())
     }
@@ -57,37 +67,103 @@ fn is_removed_character(character: char) -> bool {
     is_control || is_bidi
 }
 
-fn remove_control_characters(text: &str) -> String {
+/// Without the `ESC [ 1 ; 33 m` of a program that colors its words: what is left of one would
+/// stick to the start of a token.
+fn remove_colors(text: &str) -> String {
+    let mut pieces = text.split("\u{1b}[");
+    let mut output = pieces.next().unwrap_or_default().to_string();
+    for piece in pieces {
+        let numbers = |character: char| character.is_ascii_digit() || character == ';';
+        if let Some(after) = piece.trim_start_matches(numbers).strip_prefix('m') {
+            output.push_str(after);
+        } else {
+            output.push('[');
+            output.push_str(piece);
+        }
+    }
+    output
+}
+
+fn remove_characters(text: &str, removed: impl Fn(char) -> bool) -> String {
     text.chars()
-        .filter(|character| !is_removed_character(*character))
+        .filter(|character| !removed(*character))
         .collect()
 }
 
-fn looks_like_token(word: &str) -> bool {
-    let trimmed = word.trim_matches(|character: char| {
-        matches!(character, '"' | '\'' | ',' | ';' | '(' | ')' | '[' | ']')
+fn is_quote(character: char) -> bool {
+    matches!(character, '"' | '\'' | '`')
+}
+
+/// What may stand right before a token.
+fn is_separator(character: char) -> bool {
+    character.is_whitespace()
+        || is_quote(character)
+        || matches!(
+            character,
+            '=' | ':' | ',' | ';' | '{' | '}' | '[' | ']' | '(' | ')' | '<' | '>'
+        )
+}
+
+/// What may stand between `Bearer` and its token.
+fn follows_bearer(character: char) -> bool {
+    character.is_whitespace() || is_quote(character) || matches!(character, '=' | ':')
+}
+
+/// What is hidden at the start of `text` when a token starts there, up to a space and without
+/// the punctuation at its end. A `:` or a `=` does not end it (the padding of base64), and a
+/// `]` is part of it, so that [`REDACTED`] stays as it is.
+fn token_at_start(text: &str, after_bearer: bool) -> Option<&str> {
+    let word = &text[..text.find(is_separator).unwrap_or(text.len())];
+    let capitals = word
+        .find(|character: char| !(character.is_ascii_uppercase() || character.is_ascii_digit()))
+        .unwrap_or(word.len());
+    // The secret may come after a quote: `Bearer token="…"`, `"AKIA…","<its key>"`.
+    let past_quotes = after_bearer || is_aws_key_id(&word[..capitals]);
+    let is_jwt = word.starts_with("eyJ");
+    if !(past_quotes || is_jwt || has_secret_prefix(word)) {
+        return None;
+    }
+    let end = text
+        .find(|character: char| character.is_whitespace() || (is_quote(character) && !past_quotes))
+        .unwrap_or(text.len());
+    let token = text[..end].trim_end_matches(|character: char| {
+        is_quote(character) || matches!(character, ',' | ';' | ':' | '.' | ')' | '}' | '>')
     });
-    let long_jwt = trimmed.starts_with("eyJ") && trimmed.len() > 20;
-    let google = trimmed.starts_with("ya29.");
-    let aws = (trimmed.starts_with("AKIA") || trimmed.starts_with("ASIA")) && trimmed.len() >= 16;
-    long_jwt || google || aws
+    // Three letters alone say little.
+    let is_whole = past_quotes || !is_jwt || token.len() > 20;
+    (is_whole && !token.is_empty()).then_some(token)
 }
 
 fn redact_tokens(text: &str) -> String {
     let mut output = String::with_capacity(text.len());
-    let mut previous_was_bearer = false;
-    for piece in text.split_inclusive(char::is_whitespace) {
-        let word = piece.trim_end_matches(char::is_whitespace);
-        let separator = &piece[word.len()..];
-        if !word.is_empty() && (previous_was_bearer || looks_like_token(word)) {
-            output.push_str(REDACTED);
+    let mut rest = text;
+    let mut after_bearer = false;
+    while !rest.is_empty() {
+        let is_between = if after_bearer {
+            follows_bearer
         } else {
+            is_separator
+        };
+        let mut start = rest
+            .find(|character| !is_between(character))
+            .unwrap_or(rest.len());
+        // `https://<token>@host`
+        if !after_bearer && rest[start..].starts_with("//") {
+            start += 2;
+        }
+        output.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let word = if let Some(token) = token_at_start(rest, after_bearer) {
+            output.push_str(REDACTED);
+            token
+        } else {
+            let word = &rest[..rest.find(is_separator).unwrap_or(rest.len())];
             output.push_str(word);
-        }
-        output.push_str(separator);
-        if !word.is_empty() {
-            previous_was_bearer = word.eq_ignore_ascii_case("bearer");
-        }
+            word
+        };
+        rest = &rest[word.len()..];
+        after_bearer = word.eq_ignore_ascii_case("bearer")
+            && rest.starts_with(|next: char| follows_bearer(next) && !is_quote(next));
     }
     output
 }
@@ -136,7 +212,7 @@ mod tests {
     #[test]
     fn removes_controls_and_bidi_but_keeps_newlines() {
         let message = RawMessage::sanitized("a\u{1b}[31mb\u{202E}c\nd");
-        assert_eq!(message.as_str(), "a[31mbc\nd");
+        assert_eq!(message.as_str(), "abc\nd", "the color goes whole");
     }
 
     #[test]
@@ -146,6 +222,131 @@ mod tests {
             message.as_str(),
             "auth Bearer [redacted] failed for [redacted]"
         );
+    }
+
+    #[test]
+    fn redacts_tokens_beside_a_label_or_a_quote() {
+        let jwt = "eyJhbGciOiJub25lIn0.kd-witness.sig"; // gitleaks:allow (fake test value)
+        for (text, expected) in [
+            ("sent \"Bearer kd-witness\"", "sent \"Bearer [redacted]\""),
+            (
+                "Authorization:Bearer kd-witness failed",
+                "Authorization:Bearer [redacted] failed",
+            ),
+            (
+                "'authorization': 'Bearer kd-witness', code 401",
+                "'authorization': 'Bearer [redacted]', code 401",
+            ),
+            ("Bearer: \"kd-witness\"", "Bearer: \"[redacted]\""),
+            // The secret half of a token goes with it.
+            ("Bearer token-x:kd-witness", "Bearer [redacted]"),
+            (&format!("token={jwt} expired"), "token=[redacted] expired"),
+            (
+                &format!("{{\"token\":\"{jwt}\",\"code\":401}}"),
+                "{\"token\":\"[redacted]\",\"code\":401}",
+            ),
+            (&format!("refused ({jwt})."), "refused ([redacted])."),
+            (&format!("sent \u{200E}{jwt}"), "sent [redacted]"),
+            (&format!("sent \u{1b}{jwt}"), "sent [redacted]"),
+            ("Bearer\rkd-witness", "Bearer[redacted]"),
+            (
+                "keys AKIAABCDEFGHIJKLMNOP:kd-witness", // gitleaks:allow (fake test value)
+                "keys [redacted]",
+            ),
+            // The padding of base64 ends no token.
+            ("eyJhbGciOiJub25lIn0=.kd-witness==.sig", "[redacted]"), // gitleaks:allow
+        ] {
+            let message = RawMessage::sanitized(text);
+            assert_eq!(message.as_str(), expected, "{text:?}");
+            // The store reads it through the sanitizer again.
+            assert_eq!(RawMessage::sanitized(expected), message, "{text:?}");
+        }
+    }
+
+    /// The secret can come after a quote: a key id does not end what is hidden.
+    #[test]
+    fn redacts_what_follows_a_token_in_quotes() {
+        for (text, expected) in [
+            (
+                "Bearer token=\"kd-witness\", code 401",
+                "Bearer [redacted]\", code 401",
+            ),
+            (
+                "sent Bearer \\\"kd-witness\\\" twice",
+                "sent Bearer [redacted]\" twice",
+            ),
+            (
+                "keys ('AKIAABCDEFGHIJKLMNOP','kd-witness') refused", // gitleaks:allow (fake test value)
+                "keys ('[redacted]') refused",
+            ),
+            (
+                "{\"id\":\"AKIAABCDEFGHIJKLMNOP\",\"key\":\"kd-witness\"}", // gitleaks:allow (fake test value)
+                "{\"id\":\"[redacted]\"}",
+            ),
+        ] {
+            let message = RawMessage::sanitized(text);
+            assert_eq!(message.as_str(), expected, "{text:?}");
+            assert_eq!(RawMessage::sanitized(expected), message, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn redacts_a_token_after_a_color_or_in_a_url() {
+        let jwt = "eyJhbGciOiJub25lIn0.kd-witness.sig"; // gitleaks:allow (fake test value)
+        for (text, expected) in [
+            (
+                format!("token \u{1b}[1;33m{jwt}\u{1b}[0m expired"),
+                "token [redacted] expired",
+            ),
+            (
+                "clone https://ghp_kdwitness@git.test/shop.git: 403".to_string(),
+                "clone https://[redacted]: 403",
+            ),
+        ] {
+            let message = RawMessage::sanitized(&text);
+            assert_eq!(message.as_str(), expected, "{text:?}");
+        }
+    }
+
+    /// The whole message is read before it is cut: its length must not count twice.
+    #[test]
+    fn a_very_long_message_without_a_space_is_read_at_once() {
+        let started = std::time::Instant::now();
+        let message = RawMessage::sanitized(&"1,".repeat(50_000));
+        assert_eq!(message.as_str().len(), MAX_MESSAGE_BYTES);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    }
+
+    #[test]
+    fn redacts_the_tokens_of_the_vendors() {
+        for token in [
+            "hvs.kd-witness",
+            "ghp_kd-witness",
+            "glpat-kd-witness",
+            "xoxb-kd-witness",
+        ] {
+            let message = RawMessage::sanitized(&format!("vault answered: token={token}, denied"));
+            assert_eq!(
+                message.as_str(),
+                "vault answered: token=[redacted], denied",
+                "{token}"
+            );
+        }
+    }
+
+    /// What says which object is wrong stays as it is.
+    #[test]
+    fn keeps_the_names_of_objects() {
+        for text in [
+            "secret: api-token not found",
+            "secrets \"bearer\" not found",
+            "couldn't find key password in Secret payments/db",
+            "MountVolume.SetUp failed for volume \"token\" : secret \"db-password\" not found",
+            "Back-off pulling image \"registry.test/api@sha256:0123456789abcdef0123456789abcdef\"",
+            "{\"reason\":\"Forbidden\",\"key\":\"payments/db\"}",
+        ] {
+            assert_eq!(RawMessage::sanitized(text).as_str(), text);
+        }
     }
 
     #[test]

@@ -166,6 +166,20 @@ fn a_repeat_draws_no_more_than_a_screen() {
     assert_eq!(shown(&terminal)[0], "abbbb");
 }
 
+/// `printf '\\033[%0254db' 0` in a container: a sequence longer than what is kept of one.
+#[test]
+fn a_repeat_with_a_very_long_count_breaks_nothing() {
+    for digits in 250..=260 {
+        let mut terminal = terminal(20, 3);
+        let sequence = format!("x\x1b[{}b\r\nafter", "0".repeat(digits));
+        terminal.write(sequence.as_bytes());
+        assert!(
+            shown(&terminal).contains(&String::from("after")),
+            "{digits}"
+        );
+    }
+}
+
 #[test]
 fn a_wide_character_is_put_in_its_own_place() {
     let mut terminal = terminal(20, 2);

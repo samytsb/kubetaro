@@ -303,9 +303,10 @@ impl Engine {
         self.set_scope_freshness(scope, Freshness::Live);
     }
 
-    /// A Pod or Event scope comes back after a gap ("possibly stale" or refused before
-    /// its list, "possibly stale" before its next proof of life): the restarts and the
-    /// Warning Event occurrences of the gap are not counted in the minute it comes back.
+    /// A Pod, Event or ExternalSecret scope comes back after a gap ("possibly stale" or
+    /// refused before its list, "possibly stale" before its next proof of life): the restarts,
+    /// the Warning Event occurrences and the syncs of the gap are not counted in the minute it
+    /// comes back.
     fn note_source_back(&mut self, scope: &Scope, now: UnixMillis) {
         match scope.kind {
             Kind::Pod if scope.namespace.is_none() => {
@@ -317,6 +318,7 @@ impl Engine {
                 }
             }
             Kind::Event => self.overview.sampler.restart_event_counting(now),
+            Kind::ExternalSecret => self.overview.sampler.restart_sync_counting(now),
             _ => {}
         }
     }

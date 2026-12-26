@@ -580,6 +580,11 @@ impl ProtectedHost {
         self.create.is_busy()
     }
 
+    /// Whether the check or the creation still has requests to send.
+    pub(crate) fn create_sends(&self) -> bool {
+        self.create.sends()
+    }
+
     /// The next request of the check or of the creation.
     pub(crate) fn pump_create(&mut self, gate: &Gate<'_>) -> Vec<ProtectedTask> {
         let last_id = &mut self.last_id;
@@ -599,6 +604,11 @@ impl ProtectedHost {
     /// Whether a confirmed group is not finished.
     pub(crate) fn group_runs(&self) -> bool {
         self.group.is_running()
+    }
+
+    /// Whether the running group still has requests to send.
+    pub(crate) fn group_sends(&self) -> bool {
+        self.group.sends()
     }
 
     /// The session changed: stops a group, or a creation, that was confirmed for another

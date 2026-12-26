@@ -103,11 +103,11 @@ pub struct AffectedObject {
 }
 
 /// An issue being built: the issue, every object it affects (the sample and counts are
-/// made from them at the end), the start of its chain, and the other objects whose
-/// Warning Events concern it.
+/// made from them at the end), the start of its chain, the other objects whose Warning
+/// Events concern it, and the Warning Events of them all.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Draft {
-    /// The issue (its `affected` is filled by [`Draft::finish`]).
+    /// The issue (its `affected` and its `warnings` are filled by [`Draft::finish`]).
     pub issue: Issue,
     /// Every affected object.
     pub objects: BTreeMap<ObjectKey, AffectedObject>,
@@ -115,8 +115,14 @@ pub struct Draft {
     pub representative: Option<ObjectKey>,
     /// More objects (kind, namespace, name) whose Warning Events concern the issue (the
     /// ReplicaSet of a Pod group folded into its Deployment).
-    pub event_objects: Vec<(String, Option<String>, String)>,
+    pub event_objects: Vec<EventObject>,
+    /// The occurrences of the Warning Events of each object that has some, so that a merge
+    /// counts an object of two of its members once.
+    pub warnings: BTreeMap<EventObject, u32>,
 }
+
+/// An object as an Event names it: kind, namespace, name.
+pub type EventObject = (String, Option<String>, String);
 
 impl Draft {
     /// A draft of `reason` on `cause`, with no affected object yet.
@@ -145,6 +151,7 @@ impl Draft {
             objects: BTreeMap::new(),
             representative: None,
             event_objects: Vec::new(),
+            warnings: BTreeMap::new(),
         }
     }
 
@@ -166,11 +173,12 @@ impl Draft {
         }
     }
 
-    /// The issue with its affected objects counted: every object, the first
+    /// The issue with its warnings and its affected objects counted: every object, the first
     /// [`ISSUE_MAX_SAMPLE`] keys, and the count by kind and state (Pods first, then the
     /// largest).
     pub fn finish(mut self) -> Issue {
         self.issue.affected = affected_of(&self.objects);
+        self.issue.warnings = self.warnings.values().copied().fold(0, u32::saturating_add);
         self.issue
     }
 }

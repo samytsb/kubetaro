@@ -32,9 +32,14 @@ use kd_core::live::fake::{FakeResponse, RouteMatch};
 use serde_json::json;
 
 use super::protected_tests::{CAPTURING, capture_turn, captured_logs};
-use super::tests::{Fixture, STEP, pods_cluster, start_live, wait_live};
+use super::tests::{
+    Fixture, STEP, fake_server, pods_cluster, serve, serve_events, start_live, wait_live,
+};
 use crate::app_key_store::AppKeyStore;
-use crate::assistant::{ApiKey, ApiKeyStore, AssistantPrefs, MemoryKeyStore, UnavailableKeyStore};
+use crate::assistant::{
+    ApiKey, ApiKeyStore, AssistantPrefs, KeyPlace, KeyStoreError, MemoryKeyStore,
+    UnavailableKeyStore,
+};
 use crate::generation_of;
 use crate::live::LiveHost;
 use crate::settings::PreferencesWriter;
@@ -913,7 +918,6 @@ fn waiting_worker() -> serde_json::Value {
 /// `full_on_metadata`: the GET of `db` answers the full Secret whatever its `Accept` (a
 /// proxy that drops `as=`).
 fn values_cluster(full_on_metadata: bool) -> kd_core::live::fake::FakeApiServer {
-    use super::tests::serve;
     let server = pods_cluster("jane", &[crashing_pod(), waiting_worker()]);
     let db = "/api/v1/namespaces/payments/secrets/db";
     if full_on_metadata {
@@ -1538,6 +1542,166 @@ fn a_key_kept_in_memory_answers_without_a_saved_one() {
             .any(|window| window == KEY.as_bytes()),
         "the key is in a file"
     );
+}
+
+/// An ExternalSecret whose entries each name their own store has none of its own: the model
+/// reads no store, never one without a name.
+#[test]
+fn an_external_secret_without_a_store_has_none_in_a_list() {
+    let _turn = capture_turn();
+    let fixture = Fixture::new();
+    let server = fake_server("jane", true);
+    serve(&server, "/api/v1/pods", "PodList", "v1", &[crashing_pod()]);
+    serve_events(&server, &[]);
+    let external_secret = |name: &str, uid: &str, spec: serde_json::Value| {
+        json!({
+            "kind": "ExternalSecret",
+            "apiVersion": "external-secrets.io/v1",
+            "metadata": {"name": name, "namespace": "payments", "uid": uid,
+                "resourceVersion": "1"},
+            "spec": spec,
+        })
+    };
+    let entry = json!({"secretKey": "password", "remoteRef": {"key": "db/password"}});
+    let mut own = entry.clone();
+    own["sourceRef"] = json!({"storeRef": {"name": "vault"}});
+    let api = "external-secrets.io/v1";
+    let listed = [
+        external_secret(
+            "main",
+            DB_UID,
+            json!({"secretStoreRef": {"name": "vault"}, "data": [entry]}),
+        ),
+        external_secret("own", TOKEN_UID, json!({"data": [own]})),
+    ];
+    for (plural, kind, items) in [
+        ("externalsecrets", "ExternalSecretList", &listed[..]),
+        ("secretstores", "SecretStoreList", &[]),
+        ("clustersecretstores", "ClusterSecretStoreList", &[]),
+    ] {
+        serve(&server, &format!("/apis/{api}/{plural}"), kind, api, items);
+    }
+    for plural in ["secrets", "configmaps"] {
+        let path = format!("/api/v1/namespaces/payments/{plural}");
+        let kind = "PartialObjectMetadataList";
+        serve(&server, &path, kind, "meta.k8s.io/v1", &[]);
+    }
+    server.on(
+        RouteMatch::post(CHAT_PATH),
+        streamed(vec![
+            sse(&tool_call(
+                0,
+                "call_0",
+                "list_objects",
+                r#"{"kind":"ExternalSecret"}"#,
+            )),
+            sse(&finish("tool_calls")),
+            "data: [DONE]\n\n".to_string(),
+        ]),
+    );
+    serve_the_answer(&server);
+    let mut config = fixture.config(Some("token-context"));
+    config.preferences = Some(preferences(&fixture, true));
+    config.key_store = Arc::new(MemoryKeyStore::holding(
+        ApiKey::new(KEY).expect("a valid key"),
+    ));
+    let host = start_live(config, &server);
+    wait_live(&host, |status| {
+        status.object_count(Kind::ExternalSecret) == listed.len()
+    });
+    let mut seen: Vec<EventMessage> = Vec::new();
+    ask(&host, &mut seen, 1, QUESTION, None);
+    let bodies = llm_bodies(&server);
+    let results = tool_results(bodies.last().expect("the model was told"));
+    let list: serde_json::Value = serde_json::from_str(&results[0]).expect("a JSON answer");
+    let stores: Vec<_> = list["rows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|row| (row["name"].clone(), row["store"].clone()))
+        .collect();
+    assert_eq!(
+        stores,
+        [
+            (json!("main"), json!("SecretStore/vault")),
+            (json!("own"), json!(null)),
+        ]
+    );
+    host.shutdown().expect("host stops");
+}
+
+/// A key store that waits for the user, as a Keychain prompt does.
+#[derive(Debug)]
+struct WaitingKeyStore {
+    /// Told of each read.
+    asked: crossbeam_channel::Sender<()>,
+    /// A read waits until its other end is dropped.
+    answered: crossbeam_channel::Receiver<()>,
+}
+
+impl ApiKeyStore for WaitingKeyStore {
+    fn read(&self) -> Result<Option<ApiKey>, KeyStoreError> {
+        let _ = self.asked.send(());
+        let _ = self.answered.recv();
+        Ok(ApiKey::new(KEY).ok())
+    }
+
+    fn save(&self, _key: &ApiKey) -> Result<(), KeyStoreError> {
+        Ok(())
+    }
+
+    fn forget(&self) -> Result<(), KeyStoreError> {
+        Ok(())
+    }
+
+    fn place(&self) -> KeyPlace {
+        KeyPlace::Keychain
+    }
+}
+
+/// "Arrêter" ends a question whose key is not read yet (C6), and the next question runs: the
+/// late answer of the key store sends nothing.
+#[test]
+fn a_question_that_waits_for_the_key_store_stops_at_once() {
+    // Not while another test reads the captured logs (it counts the turns logged).
+    let _turn = capture_turn();
+    let fixture = Fixture::new();
+    let server = values_cluster(true);
+    serve_the_answer(&server);
+    let (asked, reads) = crossbeam_channel::unbounded();
+    let (user, answered) = crossbeam_channel::bounded(0);
+    let mut config = fixture.config(Some("token-context"));
+    config.preferences = Some(preferences(&fixture, true));
+    config.key_store = Arc::new(WaitingKeyStore { asked, answered });
+    let host = start_live(config, &server);
+    // Dropped before the host, which waits for the thread of the read, when a check fails.
+    let user = user;
+    wait_live(&host, |status| status.object_count(Kind::Pod) == 2);
+    let mut seen: Vec<EventMessage> = Vec::new();
+    let turn = AssistantTurn(1);
+    send(
+        &host,
+        Command::AssistantAsk {
+            turn,
+            text: QUESTION.to_string(),
+            focus: None,
+            language: "en".to_string(),
+        },
+    );
+    reads.recv_timeout(STEP).expect("the key is read");
+    send(&host, Command::AssistantStop { turn });
+    assert_eq!(
+        next_matching(&host, &mut seen, ended(turn)),
+        Event::AssistantTurnEnded {
+            turn,
+            end: TurnEnd::Stopped
+        }
+    );
+
+    drop(user);
+    ask(&host, &mut seen, 2, QUESTION, None);
+    assert_eq!(server.requests_to(CHAT_PATH).len(), 1);
+    host.shutdown().expect("host stops");
 }
 
 /// The reports of the secrets Trivy found in the images (X2): every tool that takes a kind is

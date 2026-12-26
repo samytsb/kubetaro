@@ -56,6 +56,14 @@ fn render_with(
     let mut dom = VirtualDom::new(App).with_root_context(context);
     dom.rebuild_in_place();
     let html = dioxus_ssr::render(&dom);
+    // A field is named by what it asks for, whatever it holds.
+    for field in html.split("<input ").skip(1) {
+        let field = field.split('>').next().unwrap_or_default();
+        assert!(
+            !field.contains("placeholder=") || field.contains("aria-label="),
+            "{field}"
+        );
+    }
     // The window draws every page again, at least with the clock: a list where some elements
     // have a key and others none stops there, not here.
     dom.mark_all_dirty();
@@ -183,6 +191,13 @@ fn screen_two_shows_the_pods_table_like_the_reference() {
         count(&html, "role=\"row\" ") + count(&html, "role=\"row\">"),
         22
     );
+    // A screen reader reaches each cell of the rows, and knows which entry is the page.
+    assert!(count(&html, "role=\"gridcell\"") > 100);
+    assert_eq!(
+        count(&html, "role=\"gridcell\""),
+        count(&html, "class=\"cell")
+    );
+    assert_eq!(count(&html, "aria-current=\"page\""), 1);
 
     // Selected row with its wash and accent bar class.
     let rows = html.find("class=\"table\"").expect("the table");
@@ -1147,6 +1162,26 @@ fn the_certificates_table_counts_expiries_and_tones_the_certificates() {
         html.contains("class=\"nav kind grouped active\""),
         "the Certificates entry active"
     );
+}
+
+/// The API server sends the columns as the CRD declares them: two may have one name (the name
+/// of a report and the one of what it is about), or the name of the column of the app.
+#[test]
+fn columns_with_one_name_each_have_their_header() {
+    let mut fixture = cert_manager_fixture();
+    let view = std::sync::Arc::make_mut(&mut fixture.kind_view);
+    view.columns[1].name = "Namespace".to_string();
+    view.columns[2].name = "Name".to_string();
+    let ui = UiState {
+        screen: certificates_screen(),
+        ..UiState::default()
+    };
+    // `render` draws the page twice: Dioxus refuses a list with one key twice.
+    let html = render(fixture, ui, "columns-one-name");
+    for (name, headers) in [("Name", 2), ("Namespace", 2)] {
+        let label = format!("<span class=\"label\" title=\"{name}\">");
+        assert_eq!(count(&html, &label), headers, "{name}");
+    }
 }
 
 #[test]

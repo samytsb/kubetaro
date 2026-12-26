@@ -225,6 +225,9 @@ pub struct LiveConfig {
     /// Shows the notifications of the new problems ([`crate::issue_news`]); `None`: none
     /// (`kd`, tests, a system without support).
     pub notifier: Option<Arc<dyn crate::issue_news::IssueNotifier>>,
+    /// Whether this session is the last opening of its context for the picker (rule P3): it
+    /// then leaves a file in the `data` folder. `false` for `kd probe`, which is not the app.
+    pub keep_last_opened: bool,
 }
 
 impl LiveConfig {
@@ -248,6 +251,7 @@ impl LiveConfig {
             exec: crate::terminal::ExecConfig::default(),
             key_store: Arc::new(crate::assistant::MemoryKeyStore::default()),
             notifier: None,
+            keep_last_opened: true,
         }
     }
 }

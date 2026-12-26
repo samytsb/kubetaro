@@ -212,7 +212,7 @@ fn fixable(view: &View) -> Element {
 /// "Copier en Markdown", then that it is copied.
 fn copy_button(view: &View) -> Element {
     let label = view.catalog().text(keys::COPY);
-    let copied = super::banner::copied_text(view, MARKDOWN_ID);
+    let copied = super::banner::copied_text(view, MARKDOWN_ID, &reading(view));
     let source = clipboard::COPIES_IN_WEBVIEW
         .then(|| markdown(view, &view.ui))
         .flatten();
@@ -256,10 +256,19 @@ pub fn copy(view: &View) {
     } else if !text.is_some_and(|text| clipboard::copy_text(&text)) {
         return;
     }
-    view.update(|ui| {
-        ui.live.copied = Some(MARKDOWN_ID.to_string());
-        Vec::new()
-    });
+    note_copy(view);
+}
+
+/// The page is in the clipboard: its button says so.
+pub(super) fn note_copy(view: &View) {
+    super::banner::note_copied(view, MARKDOWN_ID, &reading(view));
+}
+
+/// What the page shows, for its note ([`crate::state::CopiedText`]): when the lists were read,
+/// and how many whole reports since.
+fn reading(view: &View) -> String {
+    let read = report(view).map(|report| (report.read_at, report.images_read));
+    format!("{read:?}")
 }
 
 /// "Lu à 14:06" and the button that reads the reports again.
@@ -391,9 +400,12 @@ pub(super) fn gaps(view: &View, gaps: &[GapText], prefix: &str) -> Option<Elemen
         .enumerate()
         .map(|(index, gap)| {
             let id = format!("{prefix}-{index}");
-            let copied = super::banner::copied_text(view, &id);
+            let command = gap.command.as_deref();
+            let copied =
+                command.and_then(|command| super::banner::copied_text(view, &id, command));
             let click_view = view.clone();
             let click_id = id.clone();
+            let click_text = command.unwrap_or_default().to_string();
             rsx! {
                 div { key: "{index}", class: "scn-gap",
                     div {
@@ -412,7 +424,7 @@ pub(super) fn gaps(view: &View, gaps: &[GapText], prefix: &str) -> Option<Elemen
                         button {
                             class: "btn small",
                             r#type: "button",
-                            onclick: move |_| super::banner::copy_command(&click_view, &click_id),
+                            onclick: move |_| super::banner::copy_command(&click_view, &click_id, &click_text),
                             "{copy}"
                         }
                     }

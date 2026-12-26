@@ -206,9 +206,8 @@ wait_crd() {
 # Sets the status of an ESO object through the status subresource (no controller).
 set_status() {
   local resource=$1 namespace=$2 name=$3 status=$4
-  local scope=()
-  if [ -n "$namespace" ]; then scope=(-n "$namespace"); fi
-  kc "${scope[@]}" patch "$resource" "$name" --subresource=status --type=merge \
+  # An empty array is an unbound variable for bash 3.2.
+  kc ${namespace:+-n "$namespace"} patch "$resource" "$name" --subresource=status --type=merge \
     -p "{\"status\": $status}" >/dev/null
 }
 

@@ -67,7 +67,7 @@ pub fn cell(catalog: &Catalog, volume: Option<&VolumeUse>) -> Element {
     };
     let bar = if near { "use-bar vol-near" } else { "use-bar" };
     rsx! {
-        div { class: class, title: title,
+        div { class: class, role: "gridcell", title: title,
             span { class: "of", "{amounts}" }
             if let Some((share, filled)) = share {
                 b { "{share}" }
@@ -108,7 +108,7 @@ pub fn soon_cell(catalog: &Catalog, volume: Option<&VolumeUse>) -> Element {
         )
     });
     rsx! {
-        div { class: "cell num vol-soon", title: title,
+        div { class: "cell num vol-soon", role: "gridcell", title: title,
             span { "{text}" }
         }
     }
@@ -124,9 +124,13 @@ pub fn list_word(view: &View) -> Element {
         (Some(_), Some(VolumesState::Failed { code, params })) => {
             (keys::WORD_FAILED, Some(reason_text(view, *code, params)))
         }
-        (Some(_), Some(VolumesState::Read { measured: 0, .. })) => {
-            (keys::WORD_NONE, Some(catalog.text(keys::NO_MEASURE)))
-        }
+        (
+            Some(_),
+            Some(VolumesState::Read {
+                none_measured: true,
+                ..
+            }),
+        ) => (keys::WORD_NONE, Some(catalog.text(keys::NO_MEASURE))),
         _ => return rsx! {},
     };
     let name = catalog.text(keys::WORD);
@@ -520,9 +524,13 @@ fn notes(
                 said.push(catalog.text(keys::EMPTY));
             }
         }
-        (None, Some(VolumesState::Read { measured: 0, .. })) => {
-            said.push(catalog.text(keys::NO_MEASURE));
-        }
+        (
+            None,
+            Some(VolumesState::Read {
+                none_measured: true,
+                ..
+            }),
+        ) => said.push(catalog.text(keys::NO_MEASURE)),
         (None, _) if refusal.is_none() => said.push(catalog.text(history_keys::READING)),
         (None, _) => {}
     }

@@ -18,7 +18,8 @@ use super::groups::Claim;
 use super::keda::KedaFacts;
 use super::read::{KarpenterEvent, RoomFacts, ScalingFacts, TargetFacts};
 use super::says;
-use crate::issues::issue_message;
+use crate::argo_rollout::rollout_of;
+use crate::issues::{deployment_of, issue_message};
 use crate::model::condition::ConditionStatus;
 use crate::model::pod::PodPhase;
 use crate::model::{Pod, State};
@@ -96,26 +97,16 @@ fn pods<'s>(facts: &ScalingFacts, state: &'s State) -> Vec<(&'s ObjectKey, &'s P
         .collect()
 }
 
-/// Whether `pod` is one of the workload `name`: its own, or one of its ReplicaSets, whose
-/// names end with the hash of the template.
+/// Whether `pod` is one of the workload `name`: its own, or one of its ReplicaSets. A
+/// Deployment and a Rollout can have the same name.
 fn is_owned(pod: &Pod, kind_name: &str, name: &str) -> bool {
     pod.meta.owner_references.iter().any(|owner| {
-        if owner.kind.as_str() == kind_name {
-            return owner.name.as_str() == name;
+        let owned_by = owner.name.as_str();
+        match (kind_name, owner.kind.as_str()) {
+            ("Deployment", "ReplicaSet") => deployment_of(owned_by, pod) == Some(name),
+            ("Rollout", "ReplicaSet") => rollout_of(owned_by, pod) == Some(name),
+            (_, kind) => kind == kind_name && owned_by == name,
         }
-        owner.kind.as_str() == "ReplicaSet"
-            && matches!(kind_name, "Deployment" | "Rollout")
-            && ["pod-template-hash", "rollouts-pod-template-hash"]
-                .into_iter()
-                .filter_map(|label| pod.meta.labels.get(label))
-                .any(|hash| {
-                    owner
-                        .name
-                        .as_str()
-                        .strip_suffix(hash.as_str())
-                        .and_then(|rest| rest.strip_suffix('-'))
-                        == Some(name)
-                })
     })
 }
 

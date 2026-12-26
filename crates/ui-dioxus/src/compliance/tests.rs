@@ -413,6 +413,29 @@ fn a_mode_that_cannot_change_says_why() {
     assert_eq!(mode_block(&fixed), Some(keys::FIXED_UNKNOWN));
 }
 
+/// The words of somebody are between the quotes of the language of the page.
+#[test]
+fn the_reason_of_an_exception_is_quoted_as_the_language_does() {
+    use kd_catalog::Locale;
+    let report = report();
+    let reason = |locale| {
+        let catalog = catalog().with_locale(locale);
+        let card = rule::card(&catalog, &report, named(&report, REQUESTS), COMPLIANCE_NOW);
+        let exceptions = card.exceptions.expect("its exceptions");
+        exceptions[0].reason.clone().expect("a reason")
+    };
+    const WRITTEN: &str = "Remplacé en mars, voir OPS-412";
+    for (locale, quoted) in [
+        (Locale::En, format!("“{WRITTEN}”")),
+        (Locale::Fr, format!("«\u{a0}{WRITTEN}\u{a0}»")),
+        (Locale::Es, format!("«{WRITTEN}»")),
+        (Locale::De, format!("„{WRITTEN}“")),
+        (Locale::Pt, format!("“{WRITTEN}”")),
+    ] {
+        assert_eq!(reason(locale), quoted, "{locale}");
+    }
+}
+
 #[test]
 fn an_exception_is_offered_where_the_engine_takes_it() {
     let mut report = report();

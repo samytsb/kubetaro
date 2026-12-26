@@ -13,7 +13,8 @@
 //! 3. Else a WATCH from the resource version of the list, in the same form; a watch
 //!    event holds a one-row `Table` (its columns may be absent: the last ones stay). A
 //!    410 relists; a 403 is a limited view (the list is tried again every minute);
-//!    other failures back off (1 s to 30 s).
+//!    other failures back off (1 s to 30 s), and so does a watch closed at once; the
+//!    failure goes when a watch opens.
 //!
 //! The releases of Helm are not a resource of the cluster: their table and their detail
 //! come from [`crate::helm`], which reads the labels of its Secrets.
@@ -28,16 +29,16 @@ use bytes::Bytes;
 use http::{HeaderValue, StatusCode, header};
 use kd_api::Code;
 use kd_api::codes::param;
-use kd_api::detail::{DetailEvent, DetailEventType};
+use kd_api::detail::DetailEvent;
 use kd_api::resources::{
     KIND_PAGE_SIZE, KindMode, KindStatus, ResourceKind, SNAPSHOT_ROW_LIMIT, WATCH_ROW_LIMIT,
 };
 use kd_api::{Kind, ObjectKey, Params};
 use kube_core::Request;
 use kube_core::params::{ListParams, WatchParams};
-use serde::Deserialize;
 use serde_json::Value;
 use tokio::sync::Notify;
+use tokio::time::Instant;
 
 use super::browser::KindFeed;
 use super::sanitize::sanitize_object;
@@ -45,10 +46,11 @@ use super::table::{
     TableConverter, TablePage, TableWatchEvent, parse_metadata_list, parse_table_with,
     parse_watch_line_with,
 };
-use crate::decode_meta::{METADATA_MEDIA_TYPE, METADATA_OBJECT_MEDIA_TYPE};
+use crate::decode_meta::{METADATA_MEDIA_TYPE, METADATA_OBJECT_MEDIA_TYPE, decode_event_list};
+use crate::detail::event_view;
 use crate::live::{ApiRequest, ApiTransport, HasCode, ResourceSpec, code_for_status, params_of};
-use crate::model::time::parse_rfc3339_millis;
-use crate::watch::{GetOutcome, get_metadata, get_object};
+use crate::model::Interner;
+use crate::watch::{GetOutcome, MIN_HEALTHY_WATCH, get_metadata, get_object};
 
 /// `Accept` of the lists and watches of the generic browser.
 pub const TABLE_MEDIA_TYPE: &str = "application/json;as=Table;v=v1;g=meta.k8s.io";
@@ -73,6 +75,9 @@ const REQUEST_DEADLINE: Duration = Duration::from_secs(30);
 
 /// Wait before listing again after a 403.
 const FORBIDDEN_RETRY: Duration = Duration::from_secs(60);
+
+/// First backoff after a failure.
+const MIN_BACKOFF: Duration = Duration::from_secs(1);
 
 /// Longest backoff after a failure.
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
@@ -108,16 +113,36 @@ enum Listed {
 
 /// How a WATCH ended.
 enum Watched {
-    /// The server closed it (`timeoutSeconds`): resume from this version.
-    Closed(Option<String>),
+    /// The server closed it. Not `healthy` when it did so at once and without an event (a
+    /// server or a proxy that closes every watch): the next one waits for the backoff.
+    Closed { healthy: bool },
     /// 410: list again.
     Relist,
     /// 403.
     Forbidden,
-    /// Another failure: resume from this version after a backoff.
-    Failed(Code, Option<String>),
+    /// Another failure: resume after a backoff.
+    Failed(Code),
     /// "Rafraîchir": list again.
     Refresh,
+}
+
+/// What a WATCH leaves to the next one of the same list.
+struct Resume {
+    /// The last resource version seen.
+    version: Option<String>,
+    /// The wait before the next try, when one is needed.
+    backoff: Duration,
+    /// Whether the last status sent is a failure.
+    failed: bool,
+}
+
+impl Resume {
+    /// Takes the version of an event, when it has one.
+    fn saw(&mut self, version: Option<String>) {
+        if version.is_some() {
+            self.version = version;
+        }
+    }
 }
 
 /// Lists, then watches (or snapshots) `kind` in `namespace` forever; each answer goes
@@ -144,7 +169,7 @@ pub async fn run_table<F>(
         return;
     };
     let mut converter = TableConverter::new(kind.clone());
-    let mut backoff = Duration::from_secs(1);
+    let mut backoff = MIN_BACKOFF;
     loop {
         sink(KindFeed::ListStarted);
         match list_all(&*transport, &collection, &mut converter, &mut sink).await {
@@ -166,7 +191,7 @@ pub async fn run_table<F>(
                 resource_version,
                 truncated,
             } => {
-                backoff = Duration::from_secs(1);
+                backoff = MIN_BACKOFF;
                 if count > WATCH_ROW_LIMIT || truncated || !kind.can_watch {
                     let taken_at = jiff::Timestamp::now().as_millisecond();
                     sink(KindFeed::ListDone {
@@ -181,17 +206,22 @@ pub async fn run_table<F>(
                 sink(KindFeed::ListDone {
                     mode: KindMode::Watching,
                 });
-                let mut version = resource_version;
+                let mut resume = Resume {
+                    version: resource_version,
+                    backoff: MIN_BACKOFF,
+                    failed: false,
+                };
                 loop {
                     let watched = tokio::select! {
-                        watched = watch_once(&*transport, &collection, &mut converter, version.clone(), &mut sink) => watched,
+                        watched = watch_once(&*transport, &collection, &mut converter, &mut resume, &mut sink) => watched,
                         () = refresh.notified() => Watched::Refresh,
                     };
                     match watched {
-                        Watched::Closed(next) => {
-                            backoff = Duration::from_secs(1);
-                            version = next.or(version);
+                        Watched::Closed { healthy: true } => {
+                            resume.backoff = MIN_BACKOFF;
+                            continue;
                         }
+                        Watched::Closed { healthy: false } => {}
                         Watched::Relist | Watched::Refresh => break,
                         Watched::Forbidden => {
                             sink(KindFeed::Status(KindStatus::Forbidden {
@@ -200,23 +230,26 @@ pub async fn run_table<F>(
                             wait_or_refresh(FORBIDDEN_RETRY, &refresh).await;
                             break;
                         }
-                        Watched::Failed(code, next) => {
+                        Watched::Failed(code) => {
                             sink(KindFeed::Status(KindStatus::Failed { code }));
-                            tokio::time::sleep(backoff).await;
-                            backoff = (backoff * 2).min(MAX_BACKOFF);
-                            version = next.or(version);
+                            resume.failed = true;
                         }
                     }
+                    if wait_or_refresh(resume.backoff, &refresh).await {
+                        break;
+                    }
+                    resume.backoff = (resume.backoff * 2).min(MAX_BACKOFF);
                 }
             }
         }
     }
 }
 
-async fn wait_or_refresh(delay: Duration, refresh: &Notify) {
+/// Waits for `delay`, or for "Rafraîchir": whether it came.
+async fn wait_or_refresh(delay: Duration, refresh: &Notify) -> bool {
     tokio::select! {
-        () = tokio::time::sleep(delay) => {}
-        () = refresh.notified() => {}
+        () = tokio::time::sleep(delay) => false,
+        () = refresh.notified() => true,
     }
 }
 
@@ -327,12 +360,12 @@ fn take_columns<F: FnMut(KindFeed)>(
     }
 }
 
-/// One watch request, read until it ends.
+/// One watch request from the version of `resume`, read until it ends.
 async fn watch_once<F: FnMut(KindFeed)>(
     transport: &dyn ApiTransport,
     collection: &str,
     converter: &mut TableConverter,
-    resource_version: Option<String>,
+    resume: &mut Resume,
     sink: &mut F,
 ) -> Watched {
     let fallback = converter.is_fallback();
@@ -344,17 +377,17 @@ async fn watch_once<F: FnMut(KindFeed)>(
     let status_columns = converter.status_columns();
     let Ok(request) = watch_request(
         collection,
-        resource_version.as_deref(),
+        resume.version.as_deref(),
         accept,
         include_object(status_columns),
     ) else {
-        return Watched::Failed(Code::WatchError, resource_version);
+        return Watched::Failed(Code::WatchError);
     };
     let deadline = Duration::from_secs(u64::from(WATCH_TIMEOUT_SECONDS)) + WATCH_DEADLINE_MARGIN;
     let response = match tokio::time::timeout(REQUEST_DEADLINE, transport.send(request)).await {
         Ok(Ok(response)) => response,
-        Ok(Err(error)) => return Watched::Failed(error.code(), resource_version),
-        Err(_) => return Watched::Failed(Code::WatchUnreachable, resource_version),
+        Ok(Err(error)) => return Watched::Failed(error.code()),
+        Err(_) => return Watched::Failed(Code::WatchUnreachable),
     };
     let status = response.status();
     match status {
@@ -362,47 +395,57 @@ async fn watch_once<F: FnMut(KindFeed)>(
         StatusCode::FORBIDDEN => return Watched::Forbidden,
         _ if !status.is_success() => {
             let code = code_for_status(status).unwrap_or(Code::WatchError);
-            return Watched::Failed(code, resource_version);
+            return Watched::Failed(code);
         }
         _ => {}
     }
+    if std::mem::take(&mut resume.failed) {
+        sink(KindFeed::Status(KindStatus::Ok));
+    }
+    let opened_at = Instant::now();
     let mut body = response.into_body();
-    let mut version = resource_version;
+    let mut saw_event = false;
     loop {
         let line = match tokio::time::timeout(deadline, body.next_line(MAX_LINE_BYTES)).await {
             Ok(Some(Ok(line))) => line,
-            Ok(Some(Err(error))) => return Watched::Failed(error.code(), version),
-            Ok(None) => return Watched::Closed(version),
-            Err(_) => return Watched::Failed(Code::WatchUnreachable, version),
+            Ok(Some(Err(error))) => return Watched::Failed(error.code()),
+            Ok(None) => {
+                return Watched::Closed {
+                    healthy: saw_event || opened_at.elapsed() >= MIN_HEALTHY_WATCH,
+                };
+            }
+            Err(_) => return Watched::Failed(Code::WatchUnreachable),
         };
         let Ok(event) = parse_watch_line_with(&line, fallback, status_columns) else {
             continue;
         };
+        if !matches!(event, TableWatchEvent::Error { .. }) {
+            saw_event = true;
+            resume.backoff = MIN_BACKOFF;
+        }
         match event {
             TableWatchEvent::Upsert(page) => {
                 take_columns(converter, &page, sink);
-                version = page.resource_version.clone().or(version);
+                resume.saw(page.resource_version.clone());
                 converter.set_now(jiff::Timestamp::now().as_millisecond());
                 for row in converter.rows(&page) {
                     sink(KindFeed::Upsert(Box::new(row)));
                 }
             }
             TableWatchEvent::Delete(page) => {
-                version = page.resource_version.clone().or(version);
+                resume.saw(page.resource_version.clone());
                 for row in &page.rows {
                     sink(KindFeed::Delete(converter.key_of(&row.meta)));
                 }
             }
-            TableWatchEvent::Bookmark { resource_version } => {
-                version = resource_version.or(version);
-            }
+            TableWatchEvent::Bookmark { resource_version } => resume.saw(resource_version),
             TableWatchEvent::Error { code: 410 } => return Watched::Relist,
             TableWatchEvent::Error { code } => {
                 let code = StatusCode::from_u16(code)
                     .ok()
                     .and_then(code_for_status)
                     .unwrap_or(Code::WatchError);
-                return Watched::Failed(code, version);
+                return Watched::Failed(code);
             }
         }
     }
@@ -615,81 +658,21 @@ pub async fn fetch_events(
         return Vec::new();
     }
     match exchange(transport, request).await {
-        Ok(body) => parse_event_list(&body),
+        Ok(body) => events_of(&body),
         Err(_) => Vec::new(),
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-struct WireEventList {
-    items: Vec<WireEvent>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-struct WireEvent {
-    #[serde(rename = "type")]
-    event_type: Option<String>,
-    reason: Option<String>,
-    message: Option<String>,
-    count: Option<u32>,
-    first_timestamp: Option<String>,
-    last_timestamp: Option<String>,
-    event_time: Option<String>,
-    series: Option<WireSeries>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-struct WireSeries {
-    count: Option<u32>,
-    last_observed_time: Option<String>,
-}
-
-/// The Events of an `EventList`, newest first, at most 20 (messages sanitized).
-pub fn parse_event_list(body: &[u8]) -> Vec<DetailEvent> {
-    let Ok(list) = serde_json::from_slice::<WireEventList>(body) else {
+/// The Events of an `EventList`, newest first, at most 20: those of a Pod read the same.
+fn events_of(body: &[u8]) -> Vec<DetailEvent> {
+    let Ok(json) = std::str::from_utf8(body) else {
         return Vec::new();
     };
-    let time = |text: &Option<String>| {
-        text.as_deref()
-            .and_then(|text| parse_rfc3339_millis(text).ok())
+    let Ok(list) = decode_event_list(json, &mut Interner::new()) else {
+        return Vec::new();
     };
-    let mut events: Vec<DetailEvent> = list
-        .items
-        .into_iter()
-        .map(|event| {
-            let first_at = time(&event.first_timestamp).or(time(&event.event_time));
-            let last_at = event
-                .series
-                .as_ref()
-                .and_then(|series| time(&series.last_observed_time))
-                .or(time(&event.last_timestamp))
-                .or(first_at);
-            DetailEvent {
-                event_type: match event.event_type.as_deref() {
-                    Some("Normal") | None => DetailEventType::Normal,
-                    Some("Warning") => DetailEventType::Warning,
-                    Some(other) => DetailEventType::Other(safe(other)),
-                },
-                reason: event.reason.as_deref().map(safe),
-                message: event.message.as_deref().map(safe),
-                count: event
-                    .series
-                    .and_then(|series| series.count)
-                    .or(event.count)
-                    .unwrap_or(1),
-                first_at,
-                last_at,
-            }
-        })
-        .collect();
-    events.sort_by_key(|event| std::cmp::Reverse(event.last_at));
+    let mut events = list.items;
+    events.sort_by_key(|event| std::cmp::Reverse(event.sort_time()));
     events.truncate(MAX_EVENTS);
-    events
-}
-
-fn safe(text: &str) -> String {
-    kd_api::text::display_safe(text).into_owned()
+    events.iter().map(event_view).collect()
 }

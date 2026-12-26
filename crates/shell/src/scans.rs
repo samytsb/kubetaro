@@ -16,7 +16,7 @@
 use std::collections::VecDeque;
 
 use kd_api::scans::{ImageFixes, ScanGap, ScanTools, ScansReport, WorkloadScans};
-use kd_api::time::DurationMillis;
+use kd_api::time::{DurationMillis, is_due};
 use kd_api::upgrade::GapWhy;
 use kd_api::{Command, Event, EventMessage, Freshness, Generation, Kind, ObjectKey, UnixMillis};
 use kd_core::model::State;
@@ -567,9 +567,9 @@ impl ScansHost {
     }
 }
 
-/// Whether what was read at `at` must be read again. The clock may go back.
+/// Whether what was read at `at` must be read again.
 pub(crate) fn is_old(at: UnixMillis, now: UnixMillis) -> bool {
-    now < at || now - at >= FRESH_MS
+    is_due(Some(at), now, FRESH_MS)
 }
 
 #[cfg(test)]

@@ -200,6 +200,20 @@ fn what_is_not_known_is_said_as_not_known() {
     assert_eq!(step_of(&scaling, Step::Bounds).0, Mark::Passed);
 }
 
+/// What adds Nodes says its state in a ConfigMap of `kube-system`, wherever the Pod is.
+#[test]
+fn a_refused_step_says_the_right_with_the_namespace_that_was_read() {
+    let mut scaling = pod_waits_full();
+    scaling.unread = vec![refused("events"), refused("configmaps")];
+    let copied = plain_spaces(&draw(scaling).markdown());
+    for command in [
+        "kubectl auth can-i get events --namespace shop",
+        "kubectl auth can-i get configmaps --namespace kube-system",
+    ] {
+        assert!(copied.contains(command), "{command} in {copied}");
+    }
+}
+
 #[test]
 fn a_kind_the_app_may_not_read_has_no_road() {
     let start = at_maximum().start;

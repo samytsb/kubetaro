@@ -8,6 +8,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::port_forward::is_port_number;
+
 /// The image of a debug container, until the user takes another one.
 pub const DEFAULT_IMAGE: &str = "busybox:1.36";
 
@@ -68,7 +70,7 @@ fn host_fits(host: &str) -> bool {
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'-')
     };
-    name.split('.').all(label) && port.is_none_or(|port| port.parse::<u16>().is_ok())
+    name.split('.').all(label) && port.is_none_or(is_port_number)
 }
 
 /// Lower case letters and digits, with `.`, `_` and `-` between them.
@@ -314,6 +316,9 @@ mod tests {
         let long_tag = format!("busybox:{}", "a".repeat(MAX_TAG_CHARS + 1));
         for text in [
             "",
+            "registry.example.com:+5000/debug",
+            "registry.example.com:0/debug",
+            "registry.example.com:/debug",
             " busybox",
             "busybox 1.36",
             "busybox:1.36 --privileged",

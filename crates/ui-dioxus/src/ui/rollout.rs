@@ -242,7 +242,10 @@ fn failure(view: &View, code: Code, params: &Params) -> Element {
         .get(kd_api::codes::param::COMMAND)
         .map(|command| display_safe(command).into_owned());
     let copy_label = catalog.text(keys::ACTION_COPY_COMMAND);
-    let copied = super::banner::copied_text(view, HISTORY_COMMAND_ID);
+    let copied = command
+        .as_deref()
+        .and_then(|command| super::banner::copied_text(view, HISTORY_COMMAND_ID, command));
+    let copy_text = command.clone().unwrap_or_default();
     let has_command = command.is_some();
     let code_text = code.as_str();
     let copy_view = view.clone();
@@ -265,7 +268,7 @@ fn failure(view: &View, code: Code, params: &Params) -> Element {
                     button {
                         class: "btn small",
                         r#type: "button",
-                        onclick: move |_| super::banner::copy_command(&copy_view, HISTORY_COMMAND_ID),
+                        onclick: move |_| super::banner::copy_command(&copy_view, HISTORY_COMMAND_ID, &copy_text),
                         "{copy_label}"
                     }
                     if let Some(copied) = copied {

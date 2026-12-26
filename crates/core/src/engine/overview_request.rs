@@ -4,7 +4,8 @@
 //! - Every tick gives the sampler a chance to close its minute; a closed minute is
 //!   written to the store at once (one small transaction per minute, with the readings
 //!   when they changed). A failed write is logged and the history stays in memory: it
-//!   never sends the engine to memory-only mode.
+//!   never sends the engine to memory-only mode. The readings are written again with the
+//!   next minute.
 //! - Every tick also tells the sampler its wall clock (a jump starts the grace period
 //!   that prunes nothing, even before the host detects the wake-up) and whether the
 //!   counter sources this session watches are live (a minute with a tick without them
@@ -16,6 +17,7 @@
 
 use kd_api::UnixMillis;
 use kd_api::overview::{OVERVIEW_SUMMARY_INTERVAL_MS, OverviewRange, OverviewSummary};
+use kd_api::time::is_due;
 
 use super::Engine;
 use crate::overview::{
@@ -37,6 +39,13 @@ struct Subscription {
     /// The last summary sent, with `at` set to 0 (to compare).
     last_summary: Option<OverviewSummary>,
     series_due: bool,
+}
+
+impl Subscription {
+    /// Whether the summary may be sent again at `now`.
+    fn summary_due(&self, now: UnixMillis) -> bool {
+        is_due(self.summary_sent_at, now, OVERVIEW_SUMMARY_INTERVAL_MS)
+    }
 }
 
 impl Overview {
@@ -111,10 +120,7 @@ impl Engine {
                 .subscription
                 .as_ref()
                 .is_some_and(|subscription| {
-                    subscription.series_due
-                        || subscription
-                            .summary_sent_at
-                            .is_none_or(|sent| now - sent >= OVERVIEW_SUMMARY_INTERVAL_MS)
+                    subscription.series_due || subscription.summary_due(now)
                 });
         if !due {
             return;
@@ -137,10 +143,7 @@ impl Engine {
             let series = build_series(subscription.range, &self.overview.sampler, &gauges, now);
             self.outbox.send_overview_series(generation, series);
         }
-        let summary_due = subscription
-            .summary_sent_at
-            .is_none_or(|sent| now - sent >= OVERVIEW_SUMMARY_INTERVAL_MS);
-        if !summary_due {
+        if !subscription.summary_due(now) {
             return;
         }
         let summary = build_summary(&self.state, &self.overview.sampler, now);
@@ -174,6 +177,9 @@ impl Engine {
         };
         if let Err(error) = store.write_overview(change, readings) {
             tracing::warn!(code = error.code().as_str(), "overview history not written");
+            if readings.is_some() {
+                self.overview.sampler.note_readings_unwritten();
+            }
         }
     }
 }

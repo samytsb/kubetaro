@@ -9,11 +9,11 @@ use std::path::PathBuf;
 use std::sync::{Arc, Once};
 use std::time::Duration;
 
-use kd_api::ObjectKey;
 use kd_api::helm::ReleaseSummary;
 use kd_api::helm_change::{
     ChangeGoal, ChangeProblem, ChangeReview, ChartSource, ChartVersion, KeptChart, OperationState,
 };
+use kd_api::{ObjectKey, Params};
 use kd_core::helm::{
     Call, Helm, HelmEnd, HelmVersion, Output, Place, PrivateFolder, Remote, Upgradable,
 };
@@ -66,13 +66,20 @@ pub(super) async fn serve(mut service: HelmService, session: watch::Receiver<Opt
     let mut running = JoinSet::new();
     while let Some((number, task)) = service.tasks.recv().await {
         while running.try_join_next().is_some() {}
-        let session = session.borrow().clone();
         if matches!(task, HelmTask::Look) {
-            if let Some(session) = session {
-                service.changes.found(find_helm(&session.environment));
-            }
+            // The page of a release asks once, when it opens: the answer waits for a session.
+            let changes = Arc::clone(&service.changes);
+            let mut session = session.clone();
+            running.spawn(async move {
+                if let Ok(session) = session.wait_for(Option::is_some).await
+                    && let Some(session) = session.as_ref()
+                {
+                    changes.found(find_helm(&session.environment));
+                }
+            });
             continue;
         }
+        let session = session.borrow().clone();
         if !service.changes.wants(number) {
             continue;
         }
@@ -134,7 +141,11 @@ impl Work {
     async fn helm(&self) -> Result<(Helm, HelmVersion), ChangeProblem> {
         if self.changes.helm().is_none() {
             let found = find_helm(&self.session()?.environment);
-            self.changes.found(found);
+            self.changes.found(found.clone());
+            found.map_err(|error| ChangeProblem::Unread {
+                code: error.code(),
+                params: Params::new(),
+            })?;
         }
         let (helm, version) = self.changes.helm().ok_or(ChangeProblem::NoHelm)?;
         if let Some(version) = version {
@@ -382,7 +393,7 @@ fn latest_is(read: ObjectOutcome, from: u32) -> Result<(), ChangeProblem> {
         ObjectOutcome::Forbidden(params) => {
             return unread(kd_api::Code::RevealForbidden, params);
         }
-        ObjectOutcome::Failed(code) => return unread(code, kd_api::Params::new()),
+        ObjectOutcome::Failed(code) => return unread(code, Params::new()),
     };
     let release = release.ok_or(ChangeProblem::BadAnswer)?;
     let latest = release.history.first().ok_or(ChangeProblem::Changed)?;

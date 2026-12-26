@@ -270,18 +270,26 @@ fn free_name<T>(
 }
 
 /// Gives the name `place` to `path`. The name is taken first, with an empty file or folder: a
-/// rename alone would replace what is there.
+/// rename alone would replace what is there. When the rename fails, the name is given back.
 fn take_name(path: &Path, place: &Path, folder: bool) -> std::io::Result<()> {
     if folder {
         make_folder(place)?;
         // Windows moves no folder over another, even an empty one.
         if cfg!(windows) {
             std::fs::remove_dir(place)?;
+            return std::fs::rename(path, place);
         }
     } else {
         drop(make_file(place)?);
     }
-    std::fs::rename(path, place)
+    std::fs::rename(path, place).inspect_err(|_| {
+        // Not `remove`: a folder that is not empty is somebody else's by then.
+        let _ = if folder {
+            std::fs::remove_dir(place)
+        } else {
+            std::fs::remove_file(place)
+        };
+    })
 }
 
 /// What an archive becomes on the disk.

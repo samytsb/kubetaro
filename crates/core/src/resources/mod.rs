@@ -29,8 +29,7 @@ pub use self::browser::{KindBrowser, KindFeed, Published};
 pub(crate) use self::detail::tabs_of;
 pub use self::detail::{ObjectState, resource_detail_view};
 pub use self::fetch::{
-    ObjectOutcome, TABLE_MEDIA_TYPE, fetch_events, fetch_object, parse_event_list, resource_spec,
-    run_table,
+    ObjectOutcome, TABLE_MEDIA_TYPE, fetch_events, fetch_object, resource_spec, run_table,
 };
 pub use self::row::compare_cells;
 pub use self::sanitize::sanitize_object;

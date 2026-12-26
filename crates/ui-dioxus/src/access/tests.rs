@@ -519,6 +519,113 @@ fn the_sentence_of_an_account_says_its_sensitive_rights() {
     );
 }
 
+/// The rows of the rights of `payments/api`, out of any other row.
+fn right_rows(rows: Vec<RightRow>, ui: &UiState) -> Vec<Row> {
+    let answer = AccountAnswer {
+        total: rows.len(),
+        rows,
+        ..AccountAnswer::default()
+    };
+    let report = report(account_query(), AccessAnswer::Account(answer));
+    let lines = french(&report, &ui.access).lines.into_iter();
+    lines
+        .filter_map(|line| match line {
+            Line::Row(row) if row.parent.is_none() => Some(*row),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_right_to_create_pods_counts_the_ways_it_does_not_name() {
+    let said = |resources: &[&str]| {
+        let held: Vec<Held> = resources
+            .iter()
+            .map(|resource| held(resource, &["create"]))
+            .collect();
+        let group = RightGroup::Sensitive(SensitiveRight::CreatePods);
+        let row = right(group, &held, "payments", &[], &[source("all", "all")]);
+        joined(&right_rows(vec![row], &account_ui())[0].name)
+    };
+    let mut ways = vec![
+        "deployments.apps",
+        "statefulsets.apps",
+        "daemonsets.apps",
+        "jobs.batch",
+    ];
+    assert_eq!(
+        said(&ways),
+        "Créer des Pods avec des Deployments, StatefulSets, DaemonSets et Jobs"
+    );
+    ways.push("cronjobs.batch");
+    assert_eq!(
+        said(&ways),
+        "Créer des Pods avec des Deployments, StatefulSets, DaemonSets, Jobs et 1 autre"
+    );
+}
+
+/// The roles are read again: the right the user unfolded is the one that stays unfolded.
+#[test]
+fn a_right_keeps_its_row_when_another_comes_before_it() {
+    let mut rows = account_answer().rows;
+    let mut ui = account_ui();
+    let nodes = right_rows(rows.clone(), &ui).pop().expect("the Nodes");
+    ui.access.unfolded = [nodes.id.clone()].into();
+    let more = right(
+        RightGroup::Delete,
+        &[held("pods", &["delete"])],
+        "payments",
+        &[],
+        &[source("payments/api-pods", "payments/api-pods")],
+    );
+    rows.insert(3, more);
+    let open: Vec<String> = right_rows(rows, &ui)
+        .iter()
+        .filter(|row| row.open == Some(true))
+        .map(|row| joined(&row.name))
+        .collect();
+    assert_eq!(open, ["Nodes"]);
+}
+
+/// The same role in one more namespace is still one row (Q4).
+#[test]
+fn a_right_given_in_one_more_namespace_keeps_its_row() {
+    let row = |namespaces: &[&str]| RightRow {
+        place: AccessPlace::Namespaces(namespaces.iter().map(ToString::to_string).collect()),
+        ..account_answer().rows.pop().expect("a right")
+    };
+    let id = |namespaces: &[&str]| right_id("rgt-right", &row(namespaces));
+    assert_eq!(id(&["payments", "shop"]), id(&["shop"]));
+}
+
+/// One row is what one role gives with the same verbs (Q4): two of them can be about the same
+/// resources in the same place.
+#[test]
+fn no_two_rights_share_a_row() {
+    let row = |verbs: &[&str], namespace: &str, names: &[&str], role: &str| {
+        let held = [held("deployments.apps", verbs)];
+        let binding = [source("payments/api", role)];
+        right(RightGroup::Read, &held, namespace, names, &binding)
+    };
+    let other_group = RightRow {
+        held: vec![held("deployments.example.com", &["get"])],
+        ..row(&["get"], "payments", &[], "view")
+    };
+    let rows = vec![
+        row(&["get"], "payments", &[], "view"),
+        row(&["get", "list"], "payments", &[], "view"),
+        row(&["get"], "payments", &["api"], "view"),
+        row(&["get"], "payments", &[], "payments/view"),
+        row(&["get"], "", &[], "view"),
+        other_group,
+    ];
+    let ids: BTreeSet<String> = right_rows(rows.clone(), &account_ui())
+        .into_iter()
+        .map(|row| row.id)
+        .collect();
+    assert_eq!(ids.len(), rows.len(), "{ids:?}");
+}
+
 /// What was read in the namespaces the question is about misses nothing.
 #[test]
 fn a_list_read_in_the_picked_namespaces_is_not_missing() {
@@ -817,7 +924,8 @@ fn enter_goes_from_an_account_to_its_role_and_back_again() {
         (ui.screen, ui.access.tab, &ui.access.account),
         (Screen::Access, AccessTab::Account, &Some(api))
     );
-    assert_eq!(ui.access.selected.as_deref(), Some("rgt-right-0"));
+    let first = right_id("rgt-right", &account_answer().rows[0]);
+    assert_eq!(ui.access.selected, Some(first));
     go_back(&mut ui);
     assert_eq!(ui.access.tab, AccessTab::Who);
     assert_eq!(

@@ -233,7 +233,7 @@ fn chip(view: &View, group: CompareGroup, count: usize) -> Element {
 /// "Copier en Markdown", then that it is copied.
 fn copy_button(view: &View) -> Element {
     let label = view.catalog().text(keys::COPY);
-    let copied = super::banner::copied_text(view, MARKDOWN_ID);
+    let copied = super::banner::copied_text(view, MARKDOWN_ID, &reading(view));
     let source = clipboard::COPIES_IN_WEBVIEW
         .then(|| markdown(view))
         .flatten();
@@ -272,10 +272,18 @@ pub fn copy(view: &View) {
     } else if !markdown(view).is_some_and(|text| clipboard::copy_text(&text)) {
         return;
     }
-    view.update(|ui| {
-        ui.live.copied = Some(MARKDOWN_ID.to_string());
-        Vec::new()
-    });
+    note_copy(view);
+}
+
+/// The page is in the clipboard: its button says so.
+pub(super) fn note_copy(view: &View) {
+    super::banner::note_copied(view, MARKDOWN_ID, &reading(view));
+}
+
+/// What the page shows, for its note ([`crate::state::CopiedText`]): when it was read.
+fn reading(view: &View) -> String {
+    let sides = Sides::of(view, &view.ui);
+    format!("{:?}", sides.report.and_then(|report| report.read_at))
 }
 
 /// "Lu à 14:06" and the button that reads both sides again.
@@ -567,7 +575,8 @@ fn choice_row(view: &View, index: usize, keyboard: bool, choice: Choice) -> Elem
         None => label.clone(),
     };
     let class = match (keyboard, &pick) {
-        (_, Pick::Nothing) => "option fixed",
+        (true, Pick::Nothing) => "option sel fixed",
+        (false, Pick::Nothing) => "option fixed",
         (true, _) => "option sel",
         (false, _) => "option",
     };
@@ -765,7 +774,9 @@ fn ask(view: &View, question: &Question) -> Element {
 /// failed, with the command that logs in again.
 fn state(view: &View, banner: &Banner, failed: bool, over: bool) -> Element {
     let catalog = view.catalog();
-    let copied = super::banner::copied_text(view, COMMAND_ID);
+    let command = banner.command.as_ref().map(|command| command.mono.as_str());
+    let copied = command.and_then(|command| super::banner::copied_text(view, COMMAND_ID, command));
+    let copy_text = command.unwrap_or_default().to_string();
     let go = failed.then(|| catalog.text(kd_catalog::keys::ACTION_RETRY));
     // Going back to another namespace would take away the answer under a failure.
     let back = (!failed || !over).then(|| catalog.text(kd_catalog::keys::ACTION_CANCEL));
@@ -794,7 +805,7 @@ fn state(view: &View, banner: &Banner, failed: bool, over: bool) -> Element {
                     button {
                         class: "btn",
                         r#type: "button",
-                        onclick: move |_| super::banner::copy_command(&copy_view, COMMAND_ID),
+                        onclick: move |_| super::banner::copy_command(&copy_view, COMMAND_ID, &copy_text),
                         "{copy}"
                     }
                 }
@@ -869,10 +880,11 @@ fn gaps(view: &View, gaps: &[GapText]) -> Element {
         .enumerate()
         .map(|(index, gap)| {
             let id = format!("cmp-command-{index}");
-            let copied = super::banner::copied_text(view, &id);
+            let commands = gap.commands.join("\n");
+            let copied = super::banner::copied_text(view, &id, &commands);
             let click_view = view.clone();
             let click_id = id.clone();
-            let commands = gap.commands.join("\n");
+            let click_text = commands.clone();
             rsx! {
                 div { key: "{index}", class: "cmp-gap",
                     div {
@@ -890,7 +902,7 @@ fn gaps(view: &View, gaps: &[GapText]) -> Element {
                         button {
                             class: "btn small",
                             r#type: "button",
-                            onclick: move |_| super::banner::copy_command(&click_view, &click_id),
+                            onclick: move |_| super::banner::copy_command(&click_view, &click_id, &click_text),
                             "{copy}"
                         }
                     }

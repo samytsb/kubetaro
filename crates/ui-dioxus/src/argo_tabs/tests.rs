@@ -308,6 +308,20 @@ fn the_keys_choose_an_analysis_and_enter_does_nothing() {
     assert_eq!(tabs_of(&ui).run.as_deref(), Some("b"));
 }
 
+/// An analysis is higher than the rows of the other lists: a page has fewer of them.
+#[test]
+fn a_page_of_analyses_skips_none() {
+    let names: Vec<String> = (0..30).map(|run| run.to_string()).collect();
+    let rollout = crate::fixture::argo_rollout::rollout();
+    let mut ui = list(rollout, DetailTab::Analyses, Drawn::Runs(names));
+    measured(&mut ui, List::Runs, 10.0 * RUN_ROW);
+    press(&mut ui, KeyName::PageDown);
+    assert_eq!(tabs_of(&ui).run.as_deref(), Some("9"), "the last one shown");
+    press(&mut ui, KeyName::PageDown);
+    press(&mut ui, KeyName::PageUp);
+    assert_eq!(tabs_of(&ui).run.as_deref(), Some("9"));
+}
+
 #[test]
 fn the_keys_skip_the_titles_of_the_steps_and_open_an_application() {
     let detail =
@@ -327,4 +341,20 @@ fn the_keys_skip_the_titles_of_the_steps_and_open_an_application() {
         (open.key.name.as_str(), open.tab),
         ("tenant-boreal", DetailTab::Overview)
     );
+}
+
+#[test]
+fn an_application_the_set_deleted_leaves_the_keys_on_the_first_one() {
+    let detail =
+        crate::fixture::application_set::detail(crate::fixture::application_set::by_steps());
+    let rows = crate::ui::application_set::rows(&detail);
+    let first = rows[0].1.1.clone();
+    let mut ui = list(
+        detail.key.clone(),
+        DetailTab::Applications,
+        Drawn::Made(rows),
+    );
+    ui.detail.as_mut().expect("a detail").argo.made = Some((None, "gone".to_string()));
+    press(&mut ui, KeyName::Enter);
+    assert_eq!(ui.detail.as_ref().expect("a detail").key.name, first);
 }

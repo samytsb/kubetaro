@@ -11,6 +11,7 @@ use kd_api::issues::{
     IssueSource, ResolvedIssue, issue_order,
 };
 use kd_api::overview::{DeletingObject, KindReadings};
+use kd_api::time::is_due;
 use kd_api::{ObjectKey, Scope, UnixMillis};
 
 use super::deletion::stuck_issues;
@@ -65,6 +66,23 @@ fn source_of(reason: IssueReason) -> Option<IssueSource> {
         | R::ApplicationSuspended => IssueSource::Applications,
         R::StuckDeletion | R::VolumeNearlyFull | R::ChainCause | R::Unknown => return None,
     })
+}
+
+/// The periodic reading that tells `issue`: the one of its reason, and for an object that
+/// does not go away the one of its kind. `None` for what a watch tells: refused, it keeps its
+/// objects, so their issues stay.
+fn read_by(issue: &Issue) -> Option<IssueSource> {
+    use IssueSource as S;
+    if issue.reason == IssueReason::StuckDeletion {
+        return match issue.cause.kind.as_str() {
+            "PersistentVolumeClaim" => Some(S::PersistentVolumeClaims),
+            "Application" => Some(S::Applications),
+            "Certificate" => Some(S::Certificates),
+            _ => None,
+        };
+    }
+    source_of(issue.reason)
+        .filter(|source| !matches!(source, S::Pods | S::ExternalSecrets | S::SecretStores))
 }
 
 /// Whether `issue` is a group of failing Pods.
@@ -225,11 +243,16 @@ impl IssueTracker {
     pub fn note_volumes(&mut self, volumes: Option<Vec<FullVolume>>) {
         self.changed |= volumes != self.volumes;
         if volumes.is_none() {
-            let other = |issue: &Issue| issue.reason != IssueReason::VolumeNearlyFull;
-            self.open.retain(other);
-            self.leaving.retain(|leaving| other(&leaving.issue));
+            self.forget(|issue| issue.reason == IssueReason::VolumeNearlyFull);
         }
         self.volumes = volumes;
+    }
+
+    /// Forgets the issues that `untold` picks, because nobody can tell any more whether they
+    /// cleared: they never become "resolved today".
+    fn forget(&mut self, untold: impl Fn(&Issue) -> bool) {
+        self.open.retain(|issue| !untold(issue));
+        self.leaving.retain(|leaving| !untold(&leaving.issue));
     }
 
     /// Records that everything may have changed (a new state).
@@ -249,18 +272,13 @@ impl IssueTracker {
     /// has chains left to compute) and the throttle allows it; an issue that is gone has
     /// waited long enough to resolve; or the states that change with time need it.
     pub fn due(&self, now: UnixMillis) -> bool {
-        match self.last_at {
-            None => true,
-            Some(last) => {
-                let changed = self.changed || self.chains_pending;
-                (changed && (self.hurry || now - last >= ISSUES_INTERVAL_MS))
-                    || self
-                        .leaving
-                        .iter()
-                        .any(|leaving| now - leaving.gone_at >= RESOLVE_AFTER_MS)
-                    || now - last >= ISSUES_REFRESH_MS
-            }
-        }
+        let changed = self.changed || self.chains_pending;
+        is_due(self.last_at, now, ISSUES_REFRESH_MS)
+            || (changed && (self.hurry || is_due(self.last_at, now, ISSUES_INTERVAL_MS)))
+            || self
+                .leaving
+                .iter()
+                .any(|leaving| now - leaving.gone_at >= RESOLVE_AFTER_MS)
     }
 
     /// Whether the list was computed at least once.
@@ -343,6 +361,8 @@ impl IssueTracker {
         self.hurry = false;
         self.last_at = Some(now);
         self.revision += 1;
+        let unreadable = unreadable_sources(state, readings);
+        self.forget(|issue| read_by(issue).is_some_and(|source| unreadable.contains(&source)));
 
         let started = Instant::now();
         let mut drafts = phase_one(state, readings, now);
@@ -360,7 +380,7 @@ impl IssueTracker {
         self.note_seen(&mut issues, now);
         issues.sort_by(issue_order);
         self.note_resolutions(&issues, &held, now);
-        self.list = self.build_list(issues, state, readings, now);
+        self.list = self.build_list(issues, state, unreadable, now);
         self.timing = Some(IssueTiming {
             phase_one: phase_one_done - started,
             phase_two: phase_two_done - phase_one_done,
@@ -541,6 +561,8 @@ impl IssueTracker {
             if replaced(&gone.issue) {
                 continue;
             }
+            // A clock set back starts the wait again: it would last as long as the step.
+            gone.gone_at = gone.gone_at.min(now);
             if reached(&gone.issue) {
                 gone.gone_at = now;
                 self.leaving.push(gone);
@@ -582,7 +604,7 @@ impl IssueTracker {
         &self,
         issues: Vec<Issue>,
         state: &State,
-        readings: &KindReadings,
+        unreadable: Vec<IssueSource>,
         now: UnixMillis,
     ) -> IssueList {
         let mut counts = IssueCounts {
@@ -635,7 +657,7 @@ impl IssueTracker {
                 .cloned()
                 .collect(),
             resolved_since: self.resolved_since(now),
-            unreadable: unreadable_sources(state, readings),
+            unreadable,
         }
     }
 }

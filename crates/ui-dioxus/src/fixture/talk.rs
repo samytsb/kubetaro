@@ -174,7 +174,6 @@ pub fn report(query: TalkQuery, answer: TalkAnswer) -> TalkReport {
             ObjectKey::namespaced(Kind::Pod, "payments", "debug"),
             storefront(),
         ],
-        holds_pods: true,
         answer: Some(answer),
         gaps: Vec::new(),
         kinds_unknown: false,

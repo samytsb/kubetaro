@@ -146,6 +146,12 @@ impl Volumes {
             || (!namespaces.is_empty()
                 && namespaces.iter().all(|name| self.namespaces.contains(name)))
     }
+
+    /// Whether the Prometheus keeps the measure of no volume at all. Never known when some
+    /// namespaces only were asked for: the others may have some.
+    pub fn knows_nothing(&self) -> bool {
+        self.namespaces.is_empty() && self.measured.is_empty()
+    }
 }
 
 /// Reads how full the volumes of the claims of `namespaces` (empty: all of them) are now, and
@@ -491,7 +497,7 @@ impl VolumesSeen {
     pub fn of(&self, key: &ObjectKey, facts: ClaimFacts) -> Option<VolumeUse> {
         let volumes = self.volumes.as_ref()?;
         let namespace = key.namespace.clone().unwrap_or_default();
-        if volumes.measured.is_empty() || !volumes.covers(std::slice::from_ref(&namespace)) {
+        if volumes.knows_nothing() || !volumes.covers(std::slice::from_ref(&namespace)) {
             return None;
         }
         let claim = (namespace, key.name.clone());

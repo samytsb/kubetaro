@@ -40,7 +40,7 @@ pub struct ExceptionRow {
     pub who: String,
     /// "Deployment · orders", "the whole namespace".
     pub place: String,
-    /// Why, by whoever made it.
+    /// Why, by whoever made it, between quotes.
     pub reason: Option<String>,
     /// Why it does nothing.
     pub off: Option<String>,
@@ -319,7 +319,8 @@ impl Reader<'_> {
         ExceptionRow {
             who,
             place,
-            reason: (!exception.reason.is_empty()).then(|| safe(&exception.reason)),
+            reason: (!exception.reason.is_empty())
+                .then(|| self.with(keys::EXC_REASON, &[("reason", &safe(&exception.reason))])),
             off: self.off(rule, exception.works),
             notes,
             remove,

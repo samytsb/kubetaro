@@ -170,8 +170,12 @@ impl FilesUi {
             return;
         }
         let read_before = self.folder().is_some();
+        let views = self.shown.as_ref().zip(folder.as_ref());
+        let same = views.is_some_and(|(old, new)| {
+            old.pod == new.pod && old.container == new.container && old.path == new.path
+        });
         // Read again after a file was sent: the same row stays under the keyboard.
-        if read_before && self.land_on.is_none() {
+        if read_before && same && self.land_on.is_none() {
             self.land_on = self.current().map(|entry| entry.name.clone());
         }
         self.shown = folder;

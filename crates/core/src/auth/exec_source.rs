@@ -498,11 +498,18 @@ impl Runner {
             "KUBERNETES_EXEC_INFO",
             SecretString::from(exec_info_json(&self.spec, &self.target)),
         );
-        if let Ok(files) = std::env::join_paths(&self.kubeconfig_files)
-            && let Some(files) = files.to_str()
-            && !files.is_empty()
-        {
-            set("KUBECONFIG", SecretString::from(files.to_string()));
+        if !self.kubeconfig_files.is_empty() {
+            let files = std::env::join_paths(&self.kubeconfig_files)
+                .ok()
+                .and_then(|files| files.into_string().ok());
+            match files {
+                Some(files) => set("KUBECONFIG", SecretString::from(files)),
+                // A path that holds a `:` (not on Windows), or that is not UTF-8.
+                None => tracing::warn!(
+                    plugin = %self.plugin,
+                    "the plugin runs without the KUBECONFIG of the app: a path cannot go in it"
+                ),
+            }
         }
         env
     }

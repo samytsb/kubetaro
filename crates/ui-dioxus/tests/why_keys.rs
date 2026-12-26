@@ -7,6 +7,7 @@
 //! its nodes opens nothing. The keyboard order is the one the component draws
 //! ([`kd_ui_dioxus::why_chain::focus_order`]).
 
+use kd_api::application::{ApplicationDepth, DeployedResource};
 use kd_api::detail::DetailTab;
 use kd_api::resources::{GenericRow, ResourceId, SummaryField};
 use kd_api::view::{TableId, TableSnapshot};
@@ -18,7 +19,7 @@ use kd_ui_dioxus::keys::{Effect, KeyContext, KeyInput, KeyName, KeyOutcome, hand
 use kd_ui_dioxus::state::{Region, Screen, UiState};
 use kd_ui_dioxus::why_chain::{
     ArgoInput, CertInput, SIBLINGS_GROUP, WhyChain, WhyState, WhyStep, argo_chain, cert_chain,
-    double_click_object, focus_order, node_objects, steps,
+    double_click_object, focus_order, node_objects, parse_resource, steps,
 };
 
 /// The table of the screen, with the row of `key`.
@@ -44,8 +45,8 @@ fn table_of(key: &ObjectKey) -> TableSnapshot<GenericRow> {
     table
 }
 
-/// The kinds the app knows, as the sidebar names them: every resource of the Argo CD
-/// fixture can be opened (a Pod and a Secret too).
+/// The kinds the cluster serves: every resource of the Argo CD fixture can be opened (a Pod
+/// and a Secret too).
 fn kind_of(word: &str) -> Option<Kind> {
     match word {
         "Pod" => Some(Kind::Pod),
@@ -55,6 +56,29 @@ fn kind_of(word: &str) -> Option<Kind> {
         "Service" => Some(Kind::Resource(ResourceId::of("", "services"))),
         "Job" => Some(Kind::Resource(ResourceId::of("batch", "jobs"))),
         _ => None,
+    }
+}
+
+/// What the host says of the resources of `fields`: each has its key.
+fn deployed(fields: &[SummaryField]) -> ApplicationDepth {
+    let resources = (fields.iter())
+        .filter(|line| line.label == kd_api::resources::argo::fields::RESOURCE)
+        .filter_map(|line| parse_resource(&line.value))
+        .map(|found| DeployedResource {
+            key: kind_of(&found.kind).map(|kind| ObjectKey {
+                kind,
+                namespace: found.namespace.clone(),
+                name: found.name.clone(),
+            }),
+            kind: found.kind,
+            namespace: found.namespace,
+            name: found.name,
+            ..DeployedResource::default()
+        })
+        .collect();
+    ApplicationDepth {
+        resources,
+        ..ApplicationDepth::default()
     }
 }
 
@@ -85,11 +109,11 @@ fn chain_of(key: &ObjectKey, fields: &[SummaryField], expanded: bool) -> WhyChai
             ArgoInput {
                 key,
                 fields: Some(fields),
+                depth: Some(&deployed(fields)),
                 row_sync: None,
                 row_health: None,
             },
             expanded,
-            &kind_of,
             None,
             fixture::NOW,
         )

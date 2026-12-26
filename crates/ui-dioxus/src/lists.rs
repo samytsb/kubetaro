@@ -203,6 +203,10 @@ pub fn set_namespace(ui: &mut UiState, namespace: NamespaceFilter) -> Vec<Effect
         .map(|(table, command)| Effect::Send { table, command })
         .collect();
     effects.push(Effect::SaveNamespaces(namespace.clone()));
+    if ui.namespace != namespace {
+        // "Copied" was about what the other namespaces showed.
+        ui.live.copied = None;
+    }
     ui.namespace = namespace;
     effects
 }
@@ -472,6 +476,18 @@ pub fn shows_namespace_token(screen: Screen, covered: bool, namespaced: Option<b
         | Screen::Pods
         | Screen::ExternalSecrets => true,
         Screen::Changes | Screen::Access | Screen::Kind(_) => namespaced.unwrap_or(true),
+    }
+}
+
+/// Whether the page `ui` shows has its namespace token, for the pages that have it in one of
+/// their states only (the `namespaced` of [`shows_namespace_token`]); `None` for the others.
+pub fn token_of_page(ui: &UiState) -> Option<bool> {
+    match ui.screen {
+        // Around a failure, the page of what changed has its token instead.
+        Screen::Changes => Some(ui.changes.focus.is_none()),
+        // The rights of an account are shown wherever they hold.
+        Screen::Access => Some(ui.access.tab == crate::access::AccessTab::Who),
+        _ => None,
     }
 }
 

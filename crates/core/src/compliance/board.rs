@@ -177,7 +177,7 @@ impl ComplianceBoard<'_> {
         let checked: HashSet<usize> = self
             .reports
             .checked(self.wholes)
-            .filter_map(|(engine, policy)| names.find(engine, policy, None))
+            .filter_map(|(namespace, (engine, policy))| names.find(engine, policy, namespace))
             .collect();
         let served = PolicyKinds::of(self.kinds);
         let mut debtors = Debtors::new();

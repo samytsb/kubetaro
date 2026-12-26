@@ -7,6 +7,7 @@
 
 use std::collections::BTreeSet;
 
+use kd_api::time::is_due;
 use kd_api::view::{SectionFreshness, TableId};
 use kd_api::{Kind, ObjectKey, Scope, TableSnapshot, UnixMillis, ViewCell};
 
@@ -111,9 +112,7 @@ impl<R: TableRow> PublishedTable<R> {
 
     /// Whether the table should be published at `now` (`force` ignores the interval).
     pub(crate) fn is_due(&self, now: UnixMillis, force: bool) -> bool {
-        let interval_elapsed = self
-            .last_published_at
-            .is_none_or(|last| now - last >= PUBLISH_INTERVAL_MS);
+        let interval_elapsed = is_due(self.last_published_at, now, PUBLISH_INTERVAL_MS);
         self.dirty && (force || self.urgent || interval_elapsed)
     }
 

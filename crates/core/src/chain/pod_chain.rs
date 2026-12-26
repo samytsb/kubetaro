@@ -433,18 +433,11 @@ fn missing_key_findings(
     writers: &SecretWriters<'_>,
 ) -> Vec<Finding> {
     let mut findings = Vec::new();
-    let mut seen_keys = BTreeSet::new();
     let certainty = weakest(
         scope_certainty(context.state, target),
         external_secret_certainty(context.state, target),
     );
-    for reference in required {
-        let Some(key) = reference.key.as_deref() else {
-            continue;
-        };
-        if !seen_keys.insert(key) || !is_key_missing(&secret.keys, context, reference, key) {
-            continue;
-        }
+    for (reference, key) in missing_keys(&secret.keys, context, required) {
         let (rule, branch) = classify_missing_key(&writers.branches, key);
         findings.push(Finding {
             rule,
@@ -459,7 +452,24 @@ fn missing_key_findings(
     findings
 }
 
-/// A key is missing when the Secret is not known to have it and a message names it.
+/// The missing keys of a Secret or of a ConfigMap, each once, with the first reference that a
+/// message names: of a key read by a variable and by a volume, the kubelet may name one only.
+fn missing_keys<'r>(
+    keys: &KeyNames,
+    context: &PodContext<'_>,
+    required: &[&'r Reference],
+) -> Vec<(&'r Reference, &'r str)> {
+    let mut seen_keys = BTreeSet::new();
+    required
+        .iter()
+        .filter_map(|reference| Some((*reference, reference.key.as_deref()?)))
+        .filter(|(reference, key)| {
+            is_key_missing(keys, context, reference, key) && seen_keys.insert(*key)
+        })
+        .collect()
+}
+
+/// A key is missing when the object is not known to have it and a message names it.
 fn is_key_missing(
     keys: &KeyNames,
     context: &PodContext<'_>,
@@ -660,14 +670,7 @@ fn missing_config_map_keys(
     required: &[&Reference],
 ) -> Vec<Finding> {
     let mut findings = Vec::new();
-    let mut seen_keys = BTreeSet::new();
-    for reference in required {
-        let Some(key) = reference.key.as_deref() else {
-            continue;
-        };
-        if !seen_keys.insert(key) || !is_key_missing(&config_map.keys, context, reference, key) {
-            continue;
-        }
+    for (reference, key) in missing_keys(&config_map.keys, context, required) {
         let mut pairs = object_params(target);
         pairs.push((param::KEY, key));
         findings.push(Finding {

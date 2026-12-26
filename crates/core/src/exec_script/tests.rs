@@ -150,6 +150,32 @@ fn nul_and_newline_are_refused_everywhere() {
     );
 }
 
+/// `KUBECONFIG` is a list with `:` between its paths: a path that holds one cannot go in it.
+/// Without the list, kubectl would read `~/.kube/config`: nothing is made.
+#[test]
+fn a_kubeconfig_path_that_no_list_can_hold_is_refused_everywhere() {
+    let files = vec![
+        PathBuf::from("/Users/me/.kube/config"),
+        PathBuf::from("/Users/me/24:12/prod.yaml"),
+    ];
+    let refused = Some(ExecScriptError::InvalidArgument);
+    let mut exec = plan("prod", "/tmp/kd-exec.command", DeleteAt::Launch);
+    exec.kubeconfig.clone_from(&files);
+    assert_eq!(script(&exec, &texts()).err(), refused);
+    let mut drain = drain_plan("prod", "/tmp/kd-drain.command", DeleteAt::Launch);
+    drain.kubeconfig.clone_from(&files);
+    assert_eq!(drain_script(&drain, &drain_texts()).err(), refused);
+    let shell = ExecProgram::Shell("sh".to_string());
+    assert_eq!(
+        copy_command_line(&files, &target("prod"), &shell).err(),
+        refused
+    );
+    assert_eq!(drain_copy_line(&files, "prod", "worker-1").err(), refused);
+    // No file at all is not an error: kubectl finds its own.
+    exec.kubeconfig.clear();
+    assert!(script_text(&exec).contains("\nunset KUBECONFIG\n"));
+}
+
 #[test]
 fn the_hint_and_copied_commands_name_every_option() {
     let arn = "arn:aws:eks:eu-west-1:123456789012:cluster/payments";

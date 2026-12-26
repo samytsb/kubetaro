@@ -67,7 +67,7 @@ use crate::keys::{
 };
 use crate::matcher::{self, Found};
 use crate::release_changes::Wanted;
-use crate::state::{Region, Screen, ShowPending, UiState};
+use crate::state::{DetailUi, Region, Screen, ShowPending, UiState};
 
 /// How many objects the "Ressources" group shows at most.
 pub const RESOURCE_LIMIT: usize = 8;
@@ -572,23 +572,36 @@ pub fn list_screen(key: &ObjectKey, kinds: &kd_api::resources::KindList) -> Opti
 }
 
 /// The focus target of the place the keyboard is now: the field of the context picker
-/// while it is open, the filter of the list or the search of the logs when they have
-/// it, else the region.
+/// while it is open, the question field of the assistant, the filter of the list or a field
+/// of the drawer when they have it, else the region.
 pub fn focus_target(ui: &UiState) -> FocusTarget {
     if ui.picker.open {
         return FocusTarget::PickerSearch;
     }
-    match ui.focus {
-        Region::Table if ui.table(ui.active_table()).filter_focused => FocusTarget::Filter,
-        Region::Detail
-            if ui.detail.as_ref().is_some_and(|detail| {
-                detail.tab == DetailTab::Logs && detail.logs.search.focused
-            }) =>
-        {
-            FocusTarget::LogSearch
-        }
-        region => FocusTarget::of_region(region),
+    if ui.assistant.focused {
+        return FocusTarget::Composer;
     }
+    let field = match ui.focus {
+        Region::Table if ui.table(ui.active_table()).filter_focused => Some(FocusTarget::Filter),
+        Region::Detail => ui.detail.as_ref().and_then(field_of_drawer),
+        _ => None,
+    };
+    field.unwrap_or(FocusTarget::of_region(ui.focus))
+}
+
+/// The text field of the tab shown that has the keyboard, as [`DetailUi::typing`] reads it.
+fn field_of_drawer(detail: &DetailUi) -> Option<FocusTarget> {
+    let (field, focused) = match detail.tab {
+        DetailTab::Logs => (FocusTarget::LogSearch, detail.logs.search.focused),
+        DetailTab::Yaml => (
+            FocusTarget::Editor,
+            detail.edit.as_ref().is_some_and(|edit| edit.focused),
+        ),
+        DetailTab::Files => (FocusTarget::FilesPath, detail.files.path_focused),
+        DetailTab::Resources => (FocusTarget::ArgoFilter, detail.argo.filter_focused),
+        _ => return None,
+    };
+    focused.then_some(field)
 }
 
 /// Opens the palette in `mode` (⌘K, ⌘⇧N, the "Rechercher ou lancer…" row): its field
@@ -651,7 +664,8 @@ pub fn open_sheet_from_palette(ui: &mut UiState) -> Vec<Effect> {
 }
 
 /// The focus goes back to where it was before the palette opened (or, after it, the
-/// shortcuts sheet): the filter of the list and the search of the logs take it again.
+/// shortcuts sheet): the filter of the list and the search of the logs take it again at
+/// once, the other fields when the webview gives it to them.
 pub(crate) fn return_focus(ui: &mut UiState) -> Vec<Effect> {
     let target = ui.palette.return_focus;
     match target {
@@ -989,27 +1003,9 @@ pub fn resolve_show_pending(ui: &mut UiState, view: &dyn NavTable, filtered: boo
 /// every namespace), as the popover of its namespace token does
 /// ([`crate::lists::set_namespace`]); nothing on a screen without that token.
 fn set_namespace(ui: &mut UiState, namespace: Option<String>) -> Vec<Effect> {
-    if ui.list_covered() {
+    let of_page = crate::lists::token_of_page(ui);
+    if !crate::lists::shows_namespace_token(ui.screen, ui.list_covered(), of_page) {
         return Vec::new();
-    }
-    match ui.screen {
-        Screen::Overview
-        | Screen::PortForwards
-        | Screen::Talk
-        | Screen::Upgrade
-        | Screen::Compare
-        | Screen::Clusters => {
-            return Vec::new();
-        }
-        Screen::Issues
-        | Screen::Changes
-        | Screen::Access
-        | Screen::Sizing
-        | Screen::Scans
-        | Screen::Compliance
-        | Screen::Pods
-        | Screen::ExternalSecrets
-        | Screen::Kind(_) => {}
     }
     let namespace = kd_api::view::NamespaceFilter::from_names(namespace);
     let mut effects = crate::lists::set_namespace(ui, namespace);

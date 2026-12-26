@@ -100,7 +100,8 @@ fn rank(severity: Severity) -> u8 {
         Severity::Failing => 0,
         Severity::Warning => 1,
         Severity::Progressing => 2,
-        _ => 3,
+        Severity::Unknown => 3,
+        Severity::Healthy => 4,
     }
 }
 

@@ -15,7 +15,9 @@ use kd_api::deletion::{
 use kd_catalog::deletion::{keys as words, waits_key};
 use kd_catalog::reach::keys as reach_keys;
 
-use super::reach::{Said, empty_chain, link, say, say_count, unread_note};
+use super::reach::{
+    Said, Where, Words, counted, empty_chain, link, say, say_count, unread_note, words_of,
+};
 use super::*;
 
 /// The ids of the steps that stand alone; those of siblings come from their names.
@@ -64,10 +66,10 @@ pub fn deletion_chain(
         DeletionState::Gone => WhyState::Empty(catalog.text(reach_keys::GONE)),
         DeletionState::Unread { read } => {
             let mut whole = empty_chain(input.key, heading);
-            let namespace = input.key.namespace.as_deref();
+            let place = Where::of(input.key.namespace.as_deref());
             whole
                 .notes
-                .extend(unread_note(catalog, &step_of(read, &name), read, namespace));
+                .extend(unread_note(catalog, &step_of(read, &name), read, place));
             whole.reveal_key = reveal_key_of(&[&input.key.name, "unread"]);
             whole.copy = summary_copy(catalog, &whole, &[], &[], context);
             WhyState::Shown(Box::new(whole))
@@ -93,9 +95,6 @@ fn step_of(read: &ChainRead, name: &str) -> String {
     }
 }
 
-/// A sentence and its values.
-type Sentence = (&'static str, u32, Vec<(&'static str, String)>);
-
 /// The deletion being drawn.
 struct Drawn<'a> {
     catalog: &'a Catalog,
@@ -117,7 +116,7 @@ impl Drawn<'_> {
             WhyLine::Node(node) if node.place == Place::Cause => Some(node.as_ref().clone()),
             _ => None,
         });
-        let mut whole = empty_chain(&deletion.object, self.headline(cause));
+        let mut whole = empty_chain(&deletion.object, self.headline(cause).segments(catalog));
         whole.header.gravity = deletion
             .stuck
             .then(|| match cause.map(|found| found.gravity) {
@@ -161,58 +160,44 @@ impl Drawn<'_> {
 
     // ---------------------------------------------------------------- the words
 
-    fn headline(&self, cause: Option<&Kept>) -> Vec<TextSegment> {
-        let name = safe(&self.deletion.object.name);
-        let Some(found) = cause else {
-            let key = if self.deletion.stuck {
-                words::TITLE_NOTHING
-            } else {
-                words::TITLE_RECENT
-            };
-            return segments(self.catalog, key, &[("name", &name)], &["name"]);
-        };
-        let (text, names) = self.sentence(found);
-        mono_segments(&text, &names)
+    fn headline(&self, cause: Option<&Kept>) -> Words {
+        match cause {
+            Some(found) => self.title(found),
+            None if self.deletion.stuck => self.about(words_of(words::TITLE_NOTHING)),
+            None => self.about(words_of(words::TITLE_RECENT)),
+        }
     }
 
-    /// The sentence of what keeps the object, and the names in it.
-    fn sentence(&self, found: &Kept) -> (String, Vec<String>) {
-        let (key, count, values) = self.words_of(found);
-        let pairs: Vec<(&str, &str)> = values
-            .iter()
-            .map(|(name, value)| (*name, value.as_str()))
-            .collect();
-        let text = match count {
-            0 => self.catalog.text_with(key, &pairs),
-            count => self.catalog.text_count(key, u64::from(count), &pairs),
-        };
-        (text, values.into_iter().map(|(_, value)| value).collect())
+    /// `words` about the object that is being deleted.
+    fn about(&self, words: Words) -> Words {
+        words.code("name", &self.deletion.object.name)
     }
 
-    /// The key of the sentence, its count (0: it has none) and its values.
-    fn words_of(&self, found: &Kept) -> Sentence {
-        let name = ("name", safe(&self.deletion.object.name));
+    /// The sentence of what keeps the object.
+    fn title(&self, found: &Kept) -> Words {
         match &found.what {
             Keeps::PodsUseClaim { pods, more } => {
-                let pod = pods.first().map(|pod| safe(&pod.key.name));
-                let values = vec![("pod", pod.unwrap_or_default()), name];
-                (words::TITLE_PODS, total(pods.len(), *more), values)
+                let pod = pods.first().map_or("", |pod| pod.key.name.as_str());
+                self.about(counted(words::TITLE_PODS, total(pods.len(), *more)))
+                    .code("pod", pod)
             }
             Keeps::ClaimBound { claim } => {
-                let claim = claim.as_ref().map(|claim| safe(&qualified_key(claim)));
-                let claim = ("claim", claim.unwrap_or_else(|| "—".to_string()));
-                (words::TITLE_BOUND, 0, vec![claim, name])
+                let title = self.about(words_of(words::TITLE_BOUND));
+                match claim {
+                    Some(claim) => title.code("claim", &qualified_key(claim)),
+                    None => title.with("claim", "—"),
+                }
             }
             Keeps::ObjectsLeft { left } => {
                 let Some(count) = left.total.filter(|count| *count > 0) else {
-                    return (words::TITLE_LEFT_SOME, 0, vec![name]);
+                    return self.about(words_of(words::TITLE_LEFT_SOME));
                 };
                 let key = match left.inside {
                     LeftIn::Namespace => words::TITLE_LEFT_NAMESPACE,
                     LeftIn::Definition => words::TITLE_LEFT_DEFINITION,
                     LeftIn::Owner => words::TITLE_LEFT_OWNER,
                 };
-                (key, count, vec![name])
+                self.about(counted(key, count))
             }
             Keeps::ApiServiceDown { service } => {
                 let key = if found.certain {
@@ -220,7 +205,8 @@ impl Drawn<'_> {
                 } else {
                     words::TITLE_API_LEAD
                 };
-                (key, 0, vec![("api", safe(&service.group_version)), name])
+                self.about(words_of(key))
+                    .code("api", &service.group_version)
             }
             Keeps::DeletionFailed { said } => {
                 let reason = if said.reason.is_empty() {
@@ -228,7 +214,8 @@ impl Drawn<'_> {
                 } else {
                     &said.reason
                 };
-                (words::TITLE_FAILED, 0, vec![name, ("reason", safe(reason))])
+                self.about(words_of(words::TITLE_FAILED))
+                    .code("reason", reason)
             }
             Keeps::NodeDown { node } => {
                 let key = if node.exists {
@@ -236,28 +223,26 @@ impl Drawn<'_> {
                 } else {
                     words::TITLE_NODE_GONE
                 };
-                (key, 0, vec![("node", safe(&node.key.name)), name])
+                self.about(words_of(key)).code("node", &node.key.name)
             }
-            Keeps::StillRunning { node, .. } => {
-                let node = ("node", safe(&node.name));
-                (words::TITLE_RUNNING, 0, vec![node, name])
-            }
+            Keeps::StillRunning { node, .. } => self
+                .about(words_of(words::TITLE_RUNNING))
+                .code("node", &node.name),
             Keeps::ControllerDown { controller } => {
                 let key = match controller.seen {
                     ControllerSeen::NotFound { .. } => words::TITLE_CONTROLLER_MISSING,
                     _ => words::TITLE_CONTROLLER,
                 };
-                let controller = ("controller", safe(&controller.name));
-                (key, 0, vec![controller, name])
+                self.about(words_of(key))
+                    .code("controller", &controller.name)
             }
             Keeps::Finalizer => {
                 let one = self.finalizers_of(found).next();
-                let finalizer = one.map(|hop| safe(&hop.name)).unwrap_or_default();
                 let silent = (self.deletion.blocks.iter())
                     .filter(|block| block.what == Keeps::Finalizer)
                     .count();
-                let values = vec![("finalizer", finalizer), name];
-                (words::TITLE_FINALIZER, total(silent, 0), values)
+                self.about(counted(words::TITLE_FINALIZER, total(silent, 0)))
+                    .code("finalizer", one.map_or("", |hop| hop.name.as_str()))
             }
         }
     }
@@ -300,7 +285,7 @@ impl Drawn<'_> {
                     BlockGravity::Broken if found.certain => "crit",
                     _ => "warn",
                 },
-                sentence: self.sentence(found).0,
+                sentence: self.title(found).text(self.catalog),
                 who: (self.nodes_of(found).0.first())
                     .map(|node| (node.kind.clone(), node.name.clone())),
                 probable: (!found.certain).then(|| self.catalog.text(keys::CHAIN_PROBABLE_LEAD)),
@@ -339,9 +324,11 @@ impl Drawn<'_> {
                 .collect();
             WhyNote::from(say(self.catalog, words::SAID, &values))
         });
-        let namespace = match deletion.kind_name.as_str() {
-            "Namespace" => Some(deletion.object.name.as_str()),
-            _ => deletion.object.namespace.as_deref(),
+        let place = match deletion.kind_name.as_str() {
+            "Namespace" => Where::Namespace(&deletion.object.name),
+            // The objects of the kind it defines.
+            "CustomResourceDefinition" => Where::Every,
+            _ => Where::of(deletion.object.namespace.as_deref()),
         };
         let unread = deletion.unread.iter().filter_map(|read| {
             let of_cluster = matches!(read, ChainRead::Forbidden { resource, .. }
@@ -350,7 +337,7 @@ impl Drawn<'_> {
                 self.catalog,
                 &step_of(read, &safe(&deletion.object.name)),
                 read,
-                namespace.filter(|_| !of_cluster),
+                if of_cluster { Where::Cluster } else { place },
             )
         });
         said.into_iter().chain(unread).collect()
@@ -762,34 +749,6 @@ pub(super) fn total(count: usize, more: u32) -> u32 {
     u32::try_from(count)
         .unwrap_or(u32::MAX)
         .saturating_add(more)
-}
-
-/// `text`, its `names` in mono.
-fn mono_segments(text: &str, names: &[String]) -> Vec<TextSegment> {
-    let mut segments = Vec::new();
-    let mut rest = text;
-    let next = |rest: &str| {
-        (names.iter())
-            .filter(|name| !name.is_empty())
-            .filter_map(|name| rest.find(name.as_str()).map(|at| (at, name.len())))
-            // The longest of two names that start at the same place.
-            .min_by_key(|(at, length)| (*at, std::cmp::Reverse(*length)))
-    };
-    while let Some((at, length)) = next(rest) {
-        let mut push = |text: &str, mono: bool| {
-            if !text.is_empty() {
-                let text = text.to_string();
-                segments.push(TextSegment { text, mono });
-            }
-        };
-        push(&rest[..at], false);
-        push(&rest[at..at + length], true);
-        rest = &rest[at + length..];
-    }
-    if !rest.is_empty() {
-        segments.extend(plain(rest.to_string()));
-    }
-    segments
 }
 
 #[cfg(test)]

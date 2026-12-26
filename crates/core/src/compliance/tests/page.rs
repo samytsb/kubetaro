@@ -473,6 +473,48 @@ async fn each_rule_of_kyverno_has_who_breaks_it_or_why_nobody_knows() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_report_can_name_a_rule_without_its_namespace() {
+    let own = |name: &str| {
+        let mut rule = cluster_policy(name, "Audit");
+        rule["kind"] = json!("Policy");
+        rule["metadata"]["namespace"] = json!("shop");
+        rule
+    };
+    let kinds = served(true, false);
+    let server = server(vec![
+        (
+            format!("{OLD}/v1/policies"),
+            list_of(&[own("labels"), own("requests")]),
+        ),
+        (
+            format!("{REPORTS}/policyreports"),
+            heads(&[("a", ("Deployment", "api"), 1)]),
+        ),
+        (format!("{REPORTS}/clusterpolicyreports"), heads(&[])),
+        (
+            format!("{REPORTS}/namespaces/shop/policyreports/a"),
+            report(
+                ("Deployment", "api"),
+                &[
+                    ("kyverno", "labels", "fail", "the label team is missing"),
+                    ("kyverno", "requests", "pass", ""),
+                ],
+            ),
+        ),
+    ]);
+    let found = read_definitions(&server, &PolicyKinds::of(&kinds), &[]).await;
+    let read = reports(&server, &kinds, 100).await;
+    let report = page(&found, &read, &kinds);
+    let broken = PolicyFinding::Objects {
+        total: 1,
+        whole: true,
+    };
+    assert_eq!(finding(&report, "labels"), broken);
+    let respected = PolicyFinding::Respected { at: None };
+    assert_eq!(finding(&report, "requests"), respected);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_rule_is_not_called_respected_before_every_report_is_read() {
     let kinds = served(true, false);
     let server = server(kyverno());

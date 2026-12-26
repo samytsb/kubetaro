@@ -49,4 +49,5 @@ pub use self::versions::GatewayVersions;
 
 // What the reading of a deletion ([`crate::deletion`]) and the one of who can talk to whom
 // share with this one.
+pub(crate) use self::explain::pods_read;
 pub(crate) use self::read::{Reader, Step, count, forbidden, resource_name, spec, text};

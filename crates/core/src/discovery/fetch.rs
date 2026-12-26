@@ -22,43 +22,21 @@ const MAX_DISCOVERY_BYTES: usize = 32 * 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Discovers every resource the cluster serves: aggregated discovery when served, else
-/// the legacy documents. A legacy group that fails is skipped; only a failure of `/api`
-/// itself fails the whole discovery (with its code: `rbac.forbidden`, `watch.error`,
-/// a transport code).
+/// the legacy documents. A legacy group that fails is skipped; a failure of `/api` or of
+/// `/apis` fails the whole discovery (with its code: `rbac.forbidden`, `watch.error`, a
+/// transport code), as half an answer would read as kinds the cluster does not serve.
 pub async fn discover(transport: &dyn ApiTransport) -> Result<Vec<DiscoveredResource>, Code> {
-    let core = get(transport, "/api", DISCOVERY_ACCEPT).await?;
-    let groups = get(transport, "/apis", DISCOVERY_ACCEPT).await;
-    let core_aggregated = parse_aggregated(&core).map_err(|_| Code::WatchError)?;
-    let groups_aggregated = match &groups {
-        Ok(body) => parse_aggregated(body).ok().flatten(),
-        Err(_) => None,
-    };
-    if let (Some(mut resources), Some(group_resources)) =
-        (core_aggregated.clone(), groups_aggregated)
-    {
-        resources.extend(group_resources);
-        return Ok(resources);
-    }
-    // Legacy discovery: the core group, then each group in its preferred version.
     let mut resources = Vec::new();
-    let core_versions = match core_aggregated {
-        Some(aggregated) => {
-            resources.extend(aggregated);
-            Vec::new()
+    // Legacy discovery: the core group, then each group in its preferred version.
+    let mut versions = Vec::new();
+    for root in ["/api", "/apis"] {
+        let body = get(transport, root, DISCOVERY_ACCEPT).await?;
+        match parse_aggregated(&body).map_err(|_| Code::WatchError)? {
+            Some(aggregated) => resources.extend(aggregated),
+            None => versions.extend(parse_group_list(&body).map_err(|_| Code::WatchError)?),
         }
-        None => parse_group_list(&core).map_err(|_| Code::WatchError)?,
-    };
-    let group_versions = match groups {
-        Ok(body) => match parse_aggregated(&body) {
-            Ok(Some(aggregated)) => {
-                resources.extend(aggregated);
-                Vec::new()
-            }
-            _ => parse_group_list(&body).unwrap_or_default(),
-        },
-        Err(_) => Vec::new(),
-    };
-    for (group, version) in core_versions.into_iter().chain(group_versions) {
+    }
+    for (group, version) in versions {
         let path = if group.is_empty() {
             format!("/api/{version}")
         } else {

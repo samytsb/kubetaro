@@ -101,10 +101,10 @@ pub fn overview_screen(view: &View) -> Element {
 /// The cabinets, the namespaces and the free room, each on its column.
 fn second_row(page: &Page<'_>, notes: &[Note]) -> Element {
     // Nothing of the cluster is known yet.
-    let Some(fleet) = page.fleet else {
+    if page.fleet.is_none() {
         return rsx! {};
-    };
-    let named = !page.unread && !fleet.namespaces.is_empty();
+    }
+    let named = page.has_namespaces();
     let cabinets = page.has_cabinets();
     rsx! {
         if cabinets {
@@ -191,15 +191,16 @@ fn noted(page: &Page<'_>, notes: &[Note], place: Place) -> Element {
 /// `kubectl auth can-i …` and "Copier la commande".
 fn check(page: &Page<'_>, id: &str, command: &str) -> Element {
     let view = page.view.clone();
-    let label =
-        copied_text(&view, id).unwrap_or_else(|| page.catalog().text(ui_keys::ACTION_COPY_COMMAND));
+    let label = copied_text(&view, id, command)
+        .unwrap_or_else(|| page.catalog().text(ui_keys::ACTION_COPY_COMMAND));
     let copied = id.to_string();
+    let text = command.to_string();
     rsx! {
         div { class: "deck-check",
             code { class: "f-mono-inline", id: "{id}", title: "{command}", "{command}" }
             button {
                 r#type: "button",
-                onclick: move |_| copy_command(&view, &copied),
+                onclick: move |_| copy_command(&view, &copied, &text),
                 "{label}"
             }
         }
@@ -379,7 +380,7 @@ pub(super) fn board(view: &View) -> Board {
         let (entries, start) = cabinets::entries(&page);
         stops.push(from(Stop::Cabinets, entries, start));
     }
-    if !page.unread && page.fleet.is_some_and(|fleet| !fleet.namespaces.is_empty()) {
+    if page.has_namespaces() {
         stops.push(from(Stop::Namespaces, namespaces::entries(&page), 0));
     }
     if let Some(free) = page.free() {
@@ -390,7 +391,7 @@ pub(super) fn board(view: &View) -> Board {
     }
     Board {
         stops,
-        issue: page.issues.first().map(|issue| issue.id.clone()),
+        issue: page.issues.first().map(Target::issue),
     }
 }
 

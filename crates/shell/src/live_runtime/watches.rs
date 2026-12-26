@@ -265,13 +265,26 @@ pub(crate) struct WatchSet {
 }
 
 /// The sort of a limit: a kind has at most one rights limit (read in fewer
-/// namespaces, or not at all) and one namespace cap limit at a time.
+/// namespaces, or not at all) and one namespace cap limit at a time. The newer one of a
+/// sort replaces the older.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum LimitSort {
+pub(crate) enum LimitSort {
     /// `Rights` or `Unreadable`.
     Rights,
     /// `NamespaceCap`.
     Cap,
+}
+
+impl LimitSort {
+    /// The sort of `reason`.
+    pub(crate) fn of(reason: &AccessLimitReason) -> LimitSort {
+        match reason {
+            AccessLimitReason::Rights { .. } | AccessLimitReason::Unreadable { .. } => {
+                LimitSort::Rights
+            }
+            AccessLimitReason::NamespaceCap { .. } => LimitSort::Cap,
+        }
+    }
 }
 
 impl WatchSet {
@@ -499,13 +512,14 @@ impl WatchSet {
     /// Withdraws the limits sent for `kind` (rights, unreadable, namespace cap of its
     /// fallback): it is read cluster-wide again.
     fn withdraw_limits(&mut self, kind: Kind) {
-        let rights = self
-            .limits_sent
-            .remove(&(kind, LimitSort::Rights))
-            .is_some();
-        let cap = self.limits_sent.remove(&(kind, LimitSort::Cap)).is_some();
-        if rights || cap {
-            let update = EngineInput::Connection(ConnectionUpdate::Unlimited(kind));
+        self.withdraw(kind, LimitSort::Rights);
+        self.withdraw(kind, LimitSort::Cap);
+    }
+
+    /// Withdraws the limit of one sort, if it was sent for `kind`.
+    fn withdraw(&mut self, kind: Kind, sort: LimitSort) {
+        if self.limits_sent.remove(&(kind, sort)).is_some() {
+            let update = EngineInput::Connection(ConnectionUpdate::Unlimited(kind, sort));
             let _ = self.inputs.send(update);
         }
     }
@@ -647,6 +661,9 @@ impl WatchSet {
         );
         let tracked = plan.tracked().to_vec();
         for kind in kinds {
+            if plan.cap_notice().is_none() {
+                self.withdraw(kind, LimitSort::Cap);
+            }
             let every_namespace_refused = self.forbidden_in.get(&kind).is_some_and(|forbidden| {
                 !tracked.is_empty()
                     && tracked
@@ -687,6 +704,8 @@ impl WatchSet {
             let untracked = namespaces.split_off(self.namespace_cap);
             let total = namespaces.len() + untracked.len();
             self.send_cap(Kind::Secret, namespaces.len(), total, untracked);
+        } else {
+            self.withdraw(Kind::Secret, LimitSort::Cap);
         }
         namespaces
     }
@@ -710,14 +729,8 @@ impl WatchSet {
 
     /// Sends `limit` unless it is the last one sent for its kind and sort.
     fn send_limit(&mut self, limit: AccessLimit) {
-        let sort = match limit.reason {
-            AccessLimitReason::Rights { .. } | AccessLimitReason::Unreadable { .. } => {
-                LimitSort::Rights
-            }
-            AccessLimitReason::NamespaceCap { .. } => LimitSort::Cap,
-        };
         let fingerprint = format!("{limit:?}");
-        let slot = (limit.kind, sort);
+        let slot = (limit.kind, LimitSort::of(&limit.reason));
         if self.limits_sent.get(&slot) != Some(&fingerprint) {
             self.limits_sent.insert(slot, fingerprint);
             let update = EngineInput::Connection(ConnectionUpdate::Limit(limit));

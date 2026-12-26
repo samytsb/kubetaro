@@ -12,11 +12,14 @@
 //! - the answer is worked out when something is asked or read, and when the Pods come, not at
 //!   every change of a Pod: it is the one of the time it shows.
 
+use std::collections::BTreeMap;
+
+use kd_api::resources::cert_manager::ChainRead;
 use kd_api::talk::{TalkEnd, TalkQuery, TalkReport};
 use kd_api::time::DurationMillis;
 use kd_api::{Command, Event, EventMessage, Generation, ObjectKey, UnixMillis};
 use kd_core::model::State;
-use kd_core::talk::{OtherKinds, TalkFacts, Wanted, answer, choices};
+use kd_core::talk::{OtherKinds, TalkFacts, Wanted, answer, choices, pods_lists};
 
 use crate::detail::EventSink;
 use crate::kinds::KindHost;
@@ -73,8 +76,6 @@ pub(crate) fn is_talk_command(command: &Command) -> bool {
 pub(crate) struct Sees<'a> {
     /// The Pods the app follows.
     pub(crate) state: &'a State,
-    /// Whether they were listed.
-    pub(crate) holds_pods: bool,
     /// What the cluster serves.
     pub(crate) kinds: &'a KindHost,
 }
@@ -102,8 +103,8 @@ pub(crate) struct TalkHost {
     readings: u8,
     /// The number of the reading in flight.
     reading: Option<u64>,
-    /// Whether the Pods were held at the last tick.
-    held_pods: bool,
+    /// How the Pods were read at the last tick.
+    pods: BTreeMap<Option<String>, ChainRead>,
     /// The page must be told again.
     changed: bool,
     outbox: Option<Box<TalkReport>>,
@@ -179,8 +180,9 @@ impl TalkHost {
         now: UnixMillis,
     ) -> Option<TalkTask> {
         let query = self.query.clone()?;
-        if sees.holds_pods != self.held_pods {
-            self.held_pods = sees.holds_pods;
+        let pods = pods_lists(sees.state);
+        if pods != self.pods {
+            self.pods = pods;
             self.go_on();
         }
         let task = if self.due && connected && self.reading.is_none() {
@@ -261,7 +263,6 @@ impl TalkHost {
             reading: self.due,
             read_at: None,
             choices: choices(sees.state),
-            holds_pods: sees.holds_pods,
             answer: None,
             gaps: Vec::new(),
             kinds_unknown: false,

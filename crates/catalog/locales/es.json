@@ -1252,7 +1252,7 @@
     "El YAML de este objeto no está cargado: no se envió nada"
   ],
   "code.exec.invalid_argument.message": [
-    "Argumento rechazado: contiene un salto de línea o un carácter nulo"
+    "Argumento rechazado: contiene un salto de línea o un carácter nulo, o la ruta de un archivo kubeconfig contiene «:»"
   ],
   "code.exec.kubectl_not_found.action": [
     "Copia el comando y ejecútalo en una terminal donde esté instalado kubectl"
@@ -2456,6 +2456,7 @@
   "compliance.exception.no_reason": "Nadie escribió por qué.",
   "compliance.exception.none": "Ninguna.",
   "compliance.exception.off": "No actúa: Kyverno no acepta excepciones en este clúster.",
+  "compliance.exception.reason": "«{reason}»",
   "compliance.exception.remove": "Quitar…",
   "compliance.exception.unknown": "No se sabe si actúa: no se leyeron los ajustes de Kyverno.",
   "compliance.exception.written": "Lo que dice una condición de su YAML",
@@ -4666,9 +4667,11 @@
   "room.fold": "Plegar la barra lateral",
   "room.free": "Espacio libre",
   "room.free_closed": "{value} en Nodes no disponibles",
-  "room.free_cpu": "{value} núcleos libres",
+  "room.free_cpu.one": "{value} núcleo libre",
+  "room.free_cpu.other": "{value} núcleos libres",
   "room.free_memory": "{value} de memoria libre",
-  "room.free_pods": "{value} plazas de Pod libres",
+  "room.free_pods.one": "{value} plaza de Pod libre",
+  "room.free_pods.other": "{value} plazas de Pod libres",
   "room.free_word.one": "libre",
   "room.free_word.other": "libres",
   "room.keys_fold": "Plegar o desplegar la barra lateral",

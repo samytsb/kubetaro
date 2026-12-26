@@ -26,6 +26,7 @@ use kd_api::helm_change::{
     UpgradeBase,
 };
 use kd_api::text::log_safe;
+use kd_core::exec_script::ExecScriptError;
 use kd_core::helm::{Helm, HelmVersion, PrivateFolder, Stop, Upgradable, second_document};
 use secrecy::SecretString;
 use tokio::sync::mpsc;
@@ -202,15 +203,16 @@ impl Changes {
         }
     }
 
-    /// `helm` is the program found on this computer, if any.
-    pub(crate) fn found(&self, helm: Option<Helm>) {
+    /// `helm` is the program found on this computer, if any. One that cannot be given the
+    /// kubeconfig files is there all the same: the next change looks again, and says why.
+    pub(crate) fn found(&self, helm: Result<Option<Helm>, ExecScriptError>) {
         {
             let mut state = self.lock();
             state.program = match helm {
-                Some(_) => HelmProgram::Found,
-                None => HelmProgram::Missing,
+                Ok(Some(_)) | Err(_) => HelmProgram::Found,
+                Ok(None) => HelmProgram::Missing,
             };
-            state.helm = helm;
+            state.helm = helm.ok().flatten();
             state.version = None;
         }
         self.wake();

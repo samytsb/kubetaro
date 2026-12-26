@@ -7,7 +7,7 @@
 //!   healthy, in transition, to watch or failing, and the ones to look at first;
 //! - Namespace: the count of the loaded objects of each kind in the namespace;
 //! - Event: its type, and a button that opens the involved object;
-//! - CustomResourceDefinition: a button that opens the generic table of its kind.
+//! - CustomResourceDefinition: a button that opens the list of its kind.
 //!
 //! Every text comes from the catalog (`kd_catalog`, file `kinds/cluster.rs`).
 
@@ -15,7 +15,8 @@ use dioxus::prelude::*;
 use kd_api::ObjectKey;
 use kd_api::resources::{RelatedObject, ResourceKind, ResourceSummary};
 
-use crate::state::Screen;
+use crate::keys::Effect;
+use crate::state::UiState;
 use crate::table::StatusTone;
 use crate::text::display_safe;
 use crate::ui::View;
@@ -324,35 +325,32 @@ fn crd_part(view: &View, summary: &ResourceSummary) -> Element {
             }
         };
     };
-    // The External Secrets kinds keep their own page.
-    let screen = if served.dedicated_page {
-        Screen::ExternalSecrets
-    } else {
-        Screen::Kind(served.id)
-    };
     let label = catalog.text_with(
         CRD_OPEN_TABLE,
         &[("kind", display_safe(kind_name).as_ref())],
     );
     let click_view = view.clone();
+    let served = served.clone();
     rsx! {
         section { class: "dsec crd-table",
             p {
                 button {
                     class: "btn",
                     r#type: "button",
-                    onclick: move |_| {
-                        click_view
-                            .update(move |ui| {
-                                let mut effects = crate::keys::close_detail(ui);
-                                effects.extend(crate::keys::show_screen(ui, screen));
-                                ui.sidebar_cursor = screen.into();
-                                effects
-                            })
-                    },
+                    onclick: move |_| click_view.update(|ui| open_table(ui, &served)),
                     "{label}"
                 }
             }
         }
     }
+}
+
+/// Goes from a CustomResourceDefinition to the list of the kind it defines: the one its entry
+/// of the sidebar opens.
+pub(super) fn open_table(ui: &mut UiState, served: &ResourceKind) -> Vec<Effect> {
+    let screen = super::entry_screen(served);
+    let mut effects = crate::keys::close_detail(ui);
+    effects.extend(crate::keys::show_screen(ui, screen));
+    ui.sidebar_cursor = screen.into();
+    effects
 }

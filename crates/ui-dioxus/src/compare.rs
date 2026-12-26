@@ -467,6 +467,8 @@ pub fn pick(ui: &mut UiState, pick: Pick, open: Option<&ContextEntry>) -> Vec<Ef
     compare.typed = None;
     compare.selected = None;
     compare.unfolded.clear();
+    // "Copied" was about the other two sides.
+    ui.live.copied = None;
     close_menu(ui)
 }
 
@@ -505,6 +507,7 @@ pub fn cancel(ui: &mut UiState) -> Vec<Effect> {
     let before = compare.before.take();
     compare.right = before.filter(|own| Some(own.namespace.as_str()) != left);
     compare.typed = None;
+    ui.live.copied = None;
     vec![Effect::Focus(FocusTarget::of_region(Region::Table))]
 }
 
@@ -1576,6 +1579,7 @@ fn image_parts(own: &str, other: &str, whole: bool) -> Vec<Part> {
     let (place, version) = image(own);
     let (other_place, other_version) = image(other);
     let moved = place != other_place && !other.is_empty();
+    let differs = version != other_version || !moved;
     let tone = |differs: bool| if differs { Tone::Strong } else { Tone::Plain };
     let mut shown = safe(place);
     if !whole && !moved {
@@ -1592,7 +1596,6 @@ fn image_parts(own: &str, other: &str, whole: bool) -> Vec<Part> {
         let short: String = digest.chars().take(DIGEST).collect();
         version = format!("@sha256:{short}…");
     }
-    let differs = version != safe(other_version) || !moved;
     let mut parts = vec![part(shown, tone(moved))];
     // The colon stays with the place: only the version stands out.
     if let Some(tag) = version.strip_prefix(':') {
@@ -1813,6 +1816,8 @@ pub fn toggle_group(ui: &mut UiState, group: CompareGroup) -> Vec<Effect> {
     if !hidden.remove(&group) {
         hidden.insert(group);
     }
+    // "Copied" was about the page with the other groups.
+    ui.live.copied = None;
     vec![Effect::SaveCompareHidden(hidden.clone())]
 }
 

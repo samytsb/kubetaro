@@ -274,6 +274,12 @@ pub fn valid_remote(port: u16) -> bool {
     port >= 1
 }
 
+/// Whether `text` is a port and nothing else: digits only (`parse` takes a `+` too), 1 to
+/// 65535.
+pub(crate) fn is_port_number(text: &str) -> bool {
+    text.bytes().all(|byte| byte.is_ascii_digit()) && text.parse().is_ok_and(valid_remote)
+}
+
 /// Whether `port` can be a local port (1024 to 65535).
 pub fn valid_local(port: u16) -> bool {
     port >= MIN_LOCAL_PORT

@@ -1,0 +1,38 @@
+# The same with a ConfigMap: one absent key read by an env variable and by a volume, and a
+# message that names the volume only.
+now: 1763107200000
+pods:
+  - meta: {name: api-0, namespace: payments, created_at: 1763100000000}
+    phase: Pending
+    containers:
+      - name: api
+        env_key_refs:
+          - {kind: config_map, name: app-config, key: FEATURE_FLAGS}
+    volumes:
+      - {volume: settings, kind: config_map, name: app-config, items: [FEATURE_FLAGS]}
+    container_statuses:
+      - name: api
+        state:
+          waiting: {reason: ContainerCreating}
+    conditions:
+      - {condition_type: Ready, status: "False", reason: ContainersNotReady}
+events:
+  - meta: {name: api-0.17f3b, namespace: payments, created_at: 1763107000000}
+    involved: {kind: Pod, namespace: payments, name: api-0}
+    event_type: Warning
+    reason: FailedMount
+    message: 'MountVolume.SetUp failed for volume "settings" : configmap references non-existent config key: FEATURE_FLAGS'
+    count: 2
+    first_at: 1763107000000
+    last_at: 1763107100000
+config_maps:
+  - meta: {name: app-config, namespace: payments}
+    keys: {known: [LOG_LEVEL]}
+freshness:
+  - {kind: Pod, freshness: {state: live}}
+  - {kind: Event, freshness: {state: live}}
+  - {kind: Secret, namespace: payments, freshness: {state: live}}
+  - {kind: ConfigMap, namespace: payments, freshness: {state: live}}
+  - {kind: ExternalSecret, namespace: payments, freshness: {state: live}}
+  - {kind: SecretStore, namespace: payments, freshness: {state: live}}
+  - {kind: ClusterSecretStore, freshness: {state: live}}

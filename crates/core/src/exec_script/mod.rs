@@ -95,8 +95,9 @@ pub const NOT_FOUND_MESSAGE: &str = "executable file not found";
 /// Why a script cannot be built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum ExecScriptError {
-    /// A value holds NUL or a newline (`exec.invalid_argument`).
-    #[error("a value of the exec command holds NUL or a newline")]
+    /// A value holds NUL or a newline, or the path of a kubeconfig file holds the separator of
+    /// the lists of paths (`exec.invalid_argument`).
+    #[error("a value of the exec command holds NUL, a newline or the separator of a list")]
     InvalidArgument,
     /// The `kubectl debug` template of the settings does not start with `kubectl`
     /// (`exec.invalid_argument`).
@@ -356,7 +357,7 @@ fn copied_line(
     args: &[String],
     powershell: bool,
 ) -> Result<String, ExecScriptError> {
-    let list = kubeconfig_value(kubeconfig)
+    let list = kubeconfig_value(kubeconfig)?
         .map(|list| String::from_utf8_lossy(&os_bytes(&list)).into_owned());
     if !powershell {
         let files = match list {
@@ -405,12 +406,16 @@ fn powershell_quote(value: &str) -> Result<String, ExecScriptError> {
     Ok(quoted)
 }
 
-/// The `KUBECONFIG` value of a file list (joined like `PATH`); `None` for an empty list.
-pub fn kubeconfig_value(files: &[PathBuf]) -> Option<OsString> {
+/// The `KUBECONFIG` value of a file list (joined like `PATH`); `None` for an empty list. A
+/// path that holds a `:` is refused (Windows has a quote for its `;`): without the variable,
+/// kubectl and helm would read `~/.kube/config`, which may lead to another cluster.
+pub fn kubeconfig_value(files: &[PathBuf]) -> Result<Option<OsString>, ExecScriptError> {
     if files.is_empty() {
-        return None;
+        return Ok(None);
     }
-    std::env::join_paths(files).ok()
+    std::env::join_paths(files)
+        .map(Some)
+        .map_err(|_| ExecScriptError::InvalidArgument)
 }
 
 /// The identity variables of `env` that are set ([`EXEC_IDENTITY_ENV_VARS`]).
@@ -612,7 +617,7 @@ impl Script {
         if let Some(path) = path {
             self.export("PATH", &os_bytes(path))?;
         }
-        match kubeconfig_value(kubeconfig) {
+        match kubeconfig_value(kubeconfig)? {
             Some(list) => self.export("KUBECONFIG", &os_bytes(&list))?,
             None => self.line(b"unset KUBECONFIG"),
         }

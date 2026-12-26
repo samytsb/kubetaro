@@ -857,7 +857,8 @@ pub enum Event {
         code: Code,
     },
     /// The exec cannot be built: `exec.kubectl_not_found` (with `command`),
-    /// `exec.invalid_argument` (a NUL or a newline in a value).
+    /// `exec.invalid_argument` (a NUL or a newline in a value, a kubeconfig file whose path no
+    /// `KUBECONFIG` can hold).
     ExecUnavailable {
         /// The Pod (a drain: the Node).
         pod: ObjectKey,

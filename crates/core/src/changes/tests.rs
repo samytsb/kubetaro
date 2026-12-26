@@ -834,6 +834,35 @@ fn an_application_that_cannot_be_read_is_left_alone() {
     assert!(cluster.recorder.wanted_applications().is_empty());
 }
 
+/// The sync of the first ones never ends: the last one has its turn at the next reading.
+#[test]
+fn applications_that_sync_without_end_do_not_hide_the_others() {
+    let mut cluster = running();
+    let names: Vec<String> = (0..11).map(|index| format!("shop-{index:02}")).collect();
+    for revision in ["aaa", "bbb"] {
+        let rows: Vec<(&str, &str, &str)> = names
+            .iter()
+            .map(|name| (name.as_str(), "Synced", revision))
+            .collect();
+        cluster.read_applications(&rows);
+    }
+    let syncing = ApplicationHistory {
+        destination: None,
+        syncs: Vec::new(),
+        operation: ApplicationOperation::Running,
+    };
+    let mut read = std::collections::BTreeSet::new();
+    for _ in 0..2 {
+        let asked = cluster.recorder.wanted_applications();
+        assert_eq!(asked.len(), 10);
+        for key in asked {
+            cluster.recorder.note_application(&key, Some(&syncing));
+            read.insert(key.name);
+        }
+    }
+    assert_eq!(read.len(), names.len(), "{read:?}");
+}
+
 // ---------------------------------------------------------------- the page
 
 #[test]
@@ -892,4 +921,29 @@ fn what_is_older_than_a_week_goes_and_a_failure_that_lasts_stays() {
     assert_eq!(writes.removed.len(), 1);
     assert_eq!(writes.spans_before, Some(cluster.now - 7 * DAY));
     assert_eq!(cluster.recorder.records().count(), 1);
+}
+
+#[test]
+fn what_the_store_refused_is_written_again() {
+    let mut cluster = running();
+    let deleted = |cluster: &mut Cluster, name: &str| {
+        let key = ObjectKey::namespaced(Kind::ConfigMap, "checkout", name);
+        cluster.recorder.note_deleted(&key, Seen::Live, cluster.now);
+    };
+    deleted(&mut cluster, "old");
+    cluster.recorder.take_writes(true);
+    // Eight days later: a record goes, another comes, and a Deployment is new.
+    cluster.now += 8 * DAY;
+    cluster
+        .recorder
+        .tick(&cluster.state, true, true, cluster.now);
+    deleted(&mut cluster, "new");
+    cluster.read_deployments(&[("api", 1), ("web", 1)]);
+    let writes = cluster.recorder.take_writes(true);
+    assert!(!writes.records.is_empty() && !writes.removed.is_empty());
+    assert!(!writes.spans.is_empty() && writes.spans_before.is_some());
+    assert!(writes.baselines.is_some());
+    cluster.recorder.put_back(&writes);
+    assert_eq!(cluster.recorder.take_writes(true), writes);
+    assert!(cluster.recorder.take_writes(true).is_empty());
 }

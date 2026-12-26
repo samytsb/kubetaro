@@ -1252,7 +1252,7 @@
     "Das YAML dieses Objekts ist nicht geladen: nichts wurde gesendet"
   ],
   "code.exec.invalid_argument.message": [
-    "Argument abgelehnt: Es enthält einen Zeilenumbruch oder ein Nullzeichen"
+    "Argument abgelehnt: Es enthält einen Zeilenumbruch oder ein Nullzeichen, oder der Pfad einer kubeconfig-Datei enthält „:“"
   ],
   "code.exec.kubectl_not_found.action": [
     "Befehl kopieren und in einem Terminal ausführen, in dem kubectl installiert ist"
@@ -2456,6 +2456,7 @@
   "compliance.exception.no_reason": "Niemand hat den Grund notiert.",
   "compliance.exception.none": "Keine.",
   "compliance.exception.off": "Ohne Wirkung: Kyverno nimmt auf diesem Cluster keine Ausnahmen an.",
+  "compliance.exception.reason": "„{reason}“",
   "compliance.exception.remove": "Entfernen…",
   "compliance.exception.unknown": "Nicht bekannt, ob sie wirkt: Die Einstellungen von Kyverno wurden nicht gelesen.",
   "compliance.exception.written": "Was eine Bedingung in ihrem YAML sagt",
@@ -4666,9 +4667,11 @@
   "room.fold": "Seitenleiste einklappen",
   "room.free": "Freier Platz",
   "room.free_closed": "{value} auf nicht verfügbaren Nodes",
-  "room.free_cpu": "{value} Kerne frei",
+  "room.free_cpu.one": "{value} Kern frei",
+  "room.free_cpu.other": "{value} Kerne frei",
   "room.free_memory": "{value} Arbeitsspeicher frei",
-  "room.free_pods": "{value} Pod-Plätze frei",
+  "room.free_pods.one": "{value} Pod-Platz frei",
+  "room.free_pods.other": "{value} Pod-Plätze frei",
   "room.free_word.one": "frei",
   "room.free_word.other": "frei",
   "room.keys_fold": "Seitenleiste ein- oder ausklappen",

@@ -217,6 +217,33 @@ fn a_folder_read_again_keeps_its_row() {
     assert_eq!(files.cursor, 1);
 }
 
+/// Another folder has its own first row, also when it holds the name one was on.
+#[test]
+fn another_folder_starts_at_its_first_row() {
+    let mut more = folder();
+    more.entries.insert(0, entry("aaa", FileKind::File, 1));
+    let lands = |ui: &mut UiState, view: FolderView| {
+        let files = &mut ui.detail.as_mut().expect("a detail").files;
+        let reading = FolderView {
+            state: FolderState::Reading,
+            ..view.clone()
+        };
+        files.take(Some(reading));
+        files.take(Some(view));
+        files.cursor
+    };
+    let mut ui = reading("/");
+    show_container(&mut ui, String::from("envoy"));
+    let view = FolderView {
+        container: String::from("envoy"),
+        ..read("/", more.clone())
+    };
+    assert_eq!(lands(&mut ui, view), 0);
+    let mut ui = reading("/srv");
+    press(&mut ui, &named(KeyName::Enter));
+    assert_eq!(lands(&mut ui, read("/srv/conf", more)), 0);
+}
+
 #[test]
 fn a_copy_is_asked_for_by_name_and_only_when_it_can_be() {
     let full = folder();

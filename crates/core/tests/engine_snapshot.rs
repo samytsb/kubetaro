@@ -278,6 +278,60 @@ fn a_cluster_wide_list_replaces_narrower_cached_scopes() {
 }
 
 #[test]
+fn a_store_a_save_finds_damaged_is_rebuilt_and_the_saves_go_on() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let path = directory.path().join("partition.sqlite");
+    let (mut engine, handles) = disk_engine(&path, session_start());
+    engine.replay(&recorded_s1());
+    handles.events.try_iter().for_each(drop);
+    let pods = engine.state().pods.len();
+
+    // Every page but the first one is damaged while the file is open.
+    let connection = engine.store().expect("a store").connection();
+    connection
+        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+        .expect("checkpoint");
+    connection
+        .execute_batch("PRAGMA shrink_memory")
+        .expect("no page in memory");
+    let mut bytes = std::fs::read(&path).expect("the file");
+    bytes[4_096..].fill(0xff);
+    std::fs::write(&path, bytes).expect("write");
+
+    let now = session_end() + 1_000;
+    let mut deltas = pod_relist("nothing is left out", now).into_iter();
+    let mut changed = deltas.nth(1).expect("a Pod");
+    changed.op = DeltaOp::Applied;
+    engine.apply_delta(&changed, now);
+    engine.tick(now);
+    let notices: Vec<(kd_api::Code, bool)> = handles
+        .events
+        .try_iter()
+        .filter_map(|message| match message.body {
+            Event::Notice { code, params } => {
+                let copy = params.get(kd_api::codes::param::PATH);
+                Some((code, copy.is_some_and(|copy| Path::new(copy).exists())))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(notices, [(kd_api::Code::StoreCorruptRebuilt, true)]);
+    assert!(engine.store().is_some_and(|store| !store.is_in_memory()));
+
+    // The new file holds the state, and what changes after.
+    let removed = Delta {
+        op: DeltaOp::Deleted,
+        ..changed
+    };
+    engine.apply_delta(&removed, now + 1_000);
+    engine.publish(now + 1_000);
+    drop(engine);
+    let store = SnapshotStore::open(&path).expect("store file");
+    let saved = store.load_state().expect("snapshot").state;
+    assert_eq!(saved.pods.len(), pods - 1);
+}
+
+#[test]
 fn a_corrupt_store_is_rebuilt_with_a_notice() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let path = directory.path().join("partition.sqlite");

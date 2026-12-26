@@ -139,9 +139,15 @@ fn without_a_prometheus_the_list_has_one_quiet_word_and_no_column() {
         };
         render("volumes-word", (fixture, ui))
     };
+    // Nothing in the namespaces picked: a dash each, and no word on the Prometheus.
     let html = said(VolumesState::Read {
         at: fixture::NOW,
-        measured: 0,
+        none_measured: false,
+    });
+    assert!(html.contains("vol-cell") && !html.contains("vol-word"));
+    let html = said(VolumesState::Read {
+        at: fixture::NOW,
+        none_measured: true,
     });
     assert!(!html.contains("vol-cell"), "no empty column");
     assert!(html.contains("non mesurée par ce Prometheus"));

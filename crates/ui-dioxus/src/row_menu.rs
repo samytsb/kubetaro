@@ -12,7 +12,7 @@
 //! - It lists the actions of the action bar of the object ([`crate::actions`]: the
 //!   same order, the same gates, the same disabled reasons), then the copies ("Copier
 //!   le nom", and "Copier la chaîne" where the list shows a chain), then "Supprimer…"
-//!   last, after a separator ([`items`]).
+//!   last, after a separator ([`items_in`]).
 //! - An item runs what the button of the bar runs ([`run`], through
 //!   [`crate::actions::click`] on [`Surface::Row`]): "Logs" opens the detail on its
 //!   Logs tab, "Shell" starts the exec flow, "Éditer" opens the detail on its YAML tab
@@ -98,11 +98,6 @@ pub fn close_stale_group(ui: &mut UiState, list: &dyn NavTable) {
     }
 }
 
-/// The items of the menu of `key` in its default state ([`items_in`]).
-pub fn items(key: &ObjectKey, chain: bool) -> Vec<ObjectAction> {
-    items_in(key, chain, ObjectState::default())
-}
-
 /// The items of the menu of `key` in `state`, in order: the actions of the action bar
 /// of its kind but "Supprimer…" ("Logs", "Shell", "Redirection de port…", "Mettre à
 /// l'échelle…", "Redémarrer…", "Cordonner…" or "Décordonner…", "Drainer…",
@@ -125,6 +120,9 @@ pub fn items_in(key: &ObjectKey, chain: bool, state: ObjectState) -> Vec<ObjectA
     items
 }
 
+/// An item of the menu, and why it is disabled; `None`: enabled.
+pub type GatedItem = (ObjectAction, Option<(Code, Params)>);
+
 /// The items of `menu` in the state of its row ([`crate::actions::state_of`]) and why
 /// each is disabled ([`crate::actions::block`], the gate of the button of the bar);
 /// `None`: enabled. The menu of a group has the ones of the `checked` rows.
@@ -133,7 +131,7 @@ pub fn gated(
     data: &ProtectedData,
     menu: &RowMenu,
     checked: usize,
-) -> Vec<(ObjectAction, Option<(Code, Params)>)> {
+) -> Vec<GatedItem> {
     if menu.group {
         return crate::group::actions(menu.key.kind)
             .into_iter()
@@ -332,6 +330,11 @@ mod tests {
             shift,
             ..KeyInput::plain(key)
         }
+    }
+
+    /// The items of the menu of `key` when its row says nothing of its state.
+    fn items(key: &ObjectKey, chain: bool) -> Vec<ObjectAction> {
+        items_in(key, chain, ObjectState::default())
     }
 
     /// The reducer of the window over `list` (and the issues of the Issues screen).

@@ -295,8 +295,13 @@ pub(crate) const STREAM_NEWS_IN_FLIGHT: usize = 8;
 /// One change of the connection status.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ConnectionUpdate {
-    /// The context in use.
-    Context(String),
+    /// The context in use: what is confirmed runs in it.
+    Context {
+        /// Its full name.
+        name: String,
+        /// The kubeconfig files it was read from.
+        kubeconfig_files: Vec<PathBuf>,
+    },
     /// The namespace the context names: where an object that names none is created.
     Namespace(Option<String>),
     /// The state (also sent to the UI as an event).
@@ -308,9 +313,10 @@ pub(crate) enum ConnectionUpdate {
     /// A limit of one kind (also sent as an event); it replaces an earlier limit of
     /// the same kind and reason.
     Limit(AccessLimit),
-    /// The limits of one kind are withdrawn: it is read cluster-wide again (status
-    /// only; the UI reads the limits from the status).
-    Unlimited(kd_api::Kind),
+    /// The limit of this sort of one kind is withdrawn: the kind is read cluster-wide
+    /// again, or its namespaces fit under the cap (status only; the UI reads the limits
+    /// from the status).
+    Unlimited(kd_api::Kind, watches::LimitSort),
     /// The server version.
     ServerVersion(String),
     /// The External Secrets API found by discovery.

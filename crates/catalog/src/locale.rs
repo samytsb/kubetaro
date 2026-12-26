@@ -110,6 +110,21 @@ impl Locale {
         }
     }
 
+    /// [`Locale::plural_form`] of `shown`, a number as it is written, often with a decimal
+    /// ("1.5"): `One` for 1 alone in English, German and Spanish, under 2 in French and
+    /// Brazilian Portuguese.
+    pub fn plural_form_of(self, shown: f64) -> PluralForm {
+        let one = match self {
+            Locale::En | Locale::De | Locale::Es => shown == 1.0,
+            Locale::Fr | Locale::Pt => shown < 2.0,
+        };
+        if one {
+            PluralForm::One
+        } else {
+            PluralForm::Other
+        }
+    }
+
     /// The thousands separator: `,` in English, a no-break space in French (U+00A0, so
     /// that "50 000" never wraps; U+202F is not in every UI font), `.` in German,
     /// Spanish and Portuguese.
@@ -163,6 +178,11 @@ impl Locale {
     /// ([`crate::template::french_spacing`]).
     pub fn uses_french_spacing(self) -> bool {
         self == Locale::Fr
+    }
+
+    /// Whether a noun keeps its capital inside a sentence.
+    pub fn keeps_noun_capitals(self) -> bool {
+        self == Locale::De
     }
 
     /// Whether "Ouvrir le {kind}" elides its article before a vowel ("Ouvrir

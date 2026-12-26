@@ -25,10 +25,12 @@ use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 use serde_json::{Value, json};
 
 use super::protected_tests::{
-    CAPTURING, CONTEXT, base64, capture_turn, captured_logs, is_protected_answer, next_matching,
-    send,
+    CAPTURING, CONTEXT, base64, capture_turn, captured_logs, is_protected_answer,
+    kubeconfig_with_a_colon, next_matching, send,
 };
-use super::tests::{Fixture, STEP, dataset_pods, pods_cluster, start_live, wait_live};
+use super::tests::{
+    Fixture, STEP, approve_plugin, dataset_pods, pods_cluster, start_live, wait_live,
+};
 use crate::live::LiveHost;
 use crate::release_changes::ReleaseChanges;
 
@@ -141,6 +143,16 @@ impl Cluster {
     /// A cluster with the release `web` at revision 2, made with `chart`; `latest`: what its
     /// history says at the last check. `change`: what `helm` does, a script.
     fn new(chart: Value, latest: &[(u32, &str)], change: &str) -> Cluster {
+        Cluster::reading(chart, latest, change, |_| None)
+    }
+
+    /// [`Cluster::new`], whose host reads the kubeconfig `file` gives instead of its own.
+    fn reading(
+        chart: Value,
+        latest: &[(u32, &str)],
+        change: &str,
+        file: impl FnOnce(&Fixture) -> Option<PathBuf>,
+    ) -> Cluster {
         let fixture = Fixture::new();
         let room = fixture.root().join("helm");
         std::fs::create_dir_all(&room).expect("a folder");
@@ -162,7 +174,11 @@ impl Cluster {
                 secret(&release(number, replicas, chart.clone())),
             );
         }
-        let host = start_live(fixture.config(Some(CONTEXT)), &server);
+        let mut config = fixture.config(Some(CONTEXT));
+        if let Some(file) = file(&fixture) {
+            config.kubeconfig_flags = vec![file];
+        }
+        let host = start_live(config, &server);
         wait_live(&host, |status| {
             status.object_count(Kind::Pod) == pods.len()
                 && status.connection.identity.is_confirmed()
@@ -416,6 +432,26 @@ fn an_upgrade_is_simulated_confirmed_then_run_with_the_same_values_and_chart() {
     );
 }
 
+/// The page of a release asks for `helm` once, when it opens: opened from the rows that stay
+/// on screen while no session runs, it gets its answer with the next session.
+#[test]
+fn helm_is_looked_for_once_a_session_runs() {
+    let fixture = Fixture::new();
+    install(&fixture);
+    let server = pods_cluster("jane", &[]);
+    let host = start_live(fixture.config(None), &server);
+    assert!(
+        host.wait_for(STEP, |status| status.connection.approval.is_some()),
+        "{:?}",
+        host.connection()
+    );
+    let releases = host.releases();
+    releases.look();
+    approve_plugin(&host);
+    until("helm", || releases.program() == HelmProgram::Found);
+    host.shutdown().expect("host stops");
+}
+
 #[test]
 fn a_roll_back_compares_two_revisions_then_runs() {
     let mut cluster = Cluster::deployed("echo 'Error: kd rollback refused' >&2; exit 1");
@@ -613,6 +649,29 @@ fn what_helm_cannot_do_is_said() {
     check(ChartSource::Kept);
     assert_eq!(cluster.problem(), ChangeProblem::NoHelm);
     assert_eq!(cluster.file("real"), "");
+}
+
+/// No `KUBECONFIG` can hold a path with a `:`: `helm` would read the default file, and could
+/// change another cluster. It is there all the same, so it is not said to be missing.
+#[test]
+fn a_kubeconfig_path_that_no_list_can_hold_starts_no_helm() {
+    let latest = [(1, "superseded"), (2, "deployed")];
+    let cluster = Cluster::reading(chart(), &latest, "", |fixture| {
+        Some(kubeconfig_with_a_colon(fixture))
+    });
+    let releases = cluster.releases();
+    releases.look();
+    until("helm", || releases.program() == HelmProgram::Found);
+    cluster.edit();
+    releases.check(values(), ChartSource::Kept);
+    assert_eq!(
+        cluster.problem(),
+        ChangeProblem::Unread {
+            code: Code::ExecInvalidArgument,
+            params: kd_api::Params::new(),
+        }
+    );
+    assert_eq!(cluster.file("asked"), "", "helm never ran");
 }
 
 #[test]

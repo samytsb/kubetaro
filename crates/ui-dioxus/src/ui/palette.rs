@@ -423,12 +423,13 @@ fn light_action(view: &View, choice: Option<Light>) -> ActionView {
     }
 }
 
-/// Whether the screen shown has the namespace token (the namespaced lists and Issues):
-/// not the dashboard, the page of the port-forwards, nor a kind without namespaces.
+/// Whether the screen shown has the namespace token (the namespaced lists and Issues), under
+/// a detail too: not the dashboard, the page of the port-forwards, a kind without
+/// namespaces, nor a page that has it in another state ([`crate::lists::token_of_page`]).
 fn has_namespace_token(view: &View) -> bool {
     let namespaced = match view.ui.screen {
         Screen::Kind(id) => view.frame.kinds.get(id).map(|kind| kind.namespaced),
-        _ => None,
+        _ => crate::lists::token_of_page(&view.ui),
     };
     crate::lists::shows_namespace_token(view.ui.screen, false, namespaced)
 }
@@ -616,6 +617,7 @@ pub fn render(view: &View) -> Element {
                     r#type: "text",
                     value: "{query}",
                     placeholder: "{placeholder}",
+                    "aria-label": "{placeholder}",
                     spellcheck: "false",
                     autocomplete: "off",
                     role: "combobox",

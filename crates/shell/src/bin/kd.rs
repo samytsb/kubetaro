@@ -11,9 +11,10 @@
 //!
 //! `kd probe` only reads: it never runs exec into a container and never reveals a
 //! Secret value; it refuses to start without an explicit `--context` (every context is
-//! production). Its store is a temporary folder deleted at the end, so
-//! no partition is added to the app cache. An exec plugin that was never approved is
-//! asked for on the terminal; without a terminal it is not run.
+//! production). Its store is a temporary folder deleted at the end, so no partition is
+//! added to the app cache, and the app does not count it as an opening of the context. An
+//! exec plugin that was never approved is asked for on the terminal; without a terminal it
+//! is not run.
 //!
 //! `main` is the only place that reads the process environment (`HOME`, `KUBECONFIG`,
 //! `SHELL`): everything else receives it as parameters.
@@ -242,9 +243,11 @@ fn probe(parsed: &CliArgs, rest: &[String]) -> ExitCode {
         return ExitCode::FAILURE;
     };
     panic::install_panic_hook(config.dirs.logs.clone());
-    // A throwaway store: the probe adds no partition to the app cache.
+    // A throwaway store: the probe adds no partition to the app cache. Nor is it an opening
+    // of the context in the app.
     let cache = std::env::temp_dir().join(format!("kd-probe-{}", std::process::id()));
     config.dirs.cache = cache.clone();
+    config.keep_last_opened = false;
     let host = match LiveHost::start(config) {
         Ok(host) => host,
         Err(error) => {

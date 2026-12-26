@@ -283,16 +283,18 @@ pub(super) fn entries(page: &Page<'_>) -> Vec<Entry> {
 
 /// Every namespace that has a bar, without a cut.
 pub(super) fn table(page: &Page<'_>) -> Option<Table> {
-    let fleet = page.fleet?;
+    page.fleet?;
     let catalog = page.catalog();
     let calm = calm(page);
+    let bars = bars(page);
+    let namespaces = bars.len() as u64;
     let mut head = vec![catalog.column(SortColumn::Namespace)];
     if !calm {
         head.extend(BANDS.map(|trouble| trouble_name(catalog, trouble)));
     }
     head.push(catalog.text(keys::COL_TOTAL));
     let count = |value: u32| catalog.count(u64::from(value));
-    let rows = bars(page)
+    let rows = bars
         .into_iter()
         .map(|bar| {
             let mut row = vec![display_safe(bar.name).into_owned()];
@@ -304,7 +306,7 @@ pub(super) fn table(page: &Page<'_>) -> Option<Table> {
         })
         .collect();
     let title = if calm {
-        catalog.text_count(keys::NAMESPACES, fleet.namespaces.len() as u64, &[])
+        catalog.text_count(keys::NAMESPACES, namespaces, &[])
     } else {
         catalog.text(keys::BY_NAMESPACE)
     };

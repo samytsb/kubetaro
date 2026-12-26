@@ -82,7 +82,7 @@ pub async fn read(transport: &dyn ApiTransport) -> Reading {
         webhooks(transport),
         releases(transport),
     );
-    let mut note = |read: UpgradeRead, why: GapWhy| missing.push(Missing { read, why });
+    let mut note = |read: UpgradeRead, why: GapWhy| missing.push(Missing::of(read, why));
     if version.is_none() {
         note(UpgradeRead::Version, GapWhy::Failed);
     }
@@ -118,7 +118,10 @@ pub async fn read(transport: &dyn ApiTransport) -> Reading {
         .ok();
     missing.extend(not_drained);
     missing.extend(not_answered);
-    missing.sort_by(|a, b| a.read.cmp(&b.read));
+    // One line for a check: several versions of a kind can leave, and a check can have two lists.
+    // A refusal is the reason the user can do something about.
+    missing.sort_by_cached_key(|own| (own.read.clone(), own.why != GapWhy::Forbidden));
+    missing.dedup_by(|a, b| a.read == b.read);
     Reading {
         version,
         nodes,
@@ -507,25 +510,27 @@ async fn drain(transport: &dyn ApiTransport) -> (kd_api::upgrade::DrainCheck, Ve
         ),
     );
     let mut missing = Vec::new();
-    let mut note = |read: UpgradeRead, why: GapWhy| missing.push(Missing { read, why });
+    let mut note = |read: UpgradeRead, why: GapWhy| missing.push(Missing::of(read, why));
     let mut facts = DrainFacts {
         pods: pods.map_err(|why| note(UpgradeRead::Pods, why)).ok(),
         budgets: budgets.map_err(|why| note(UpgradeRead::Budgets, why)).ok(),
         ..DrainFacts::default()
     };
-    let mut refused = None;
-    for workloads in [deployments, stateful_sets] {
-        match workloads {
-            Ok(own) => facts.single.extend(own),
-            Err(why) => refused = Some(why),
-        }
-    }
-    if let Some(why) = refused {
-        note(UpgradeRead::Workloads, why);
-    }
     match volumes {
         Ok(claims) => facts.claims_on_a_node = claims.into_iter().collect(),
         Err(why) => note(UpgradeRead::Volumes, why),
+    }
+    for (plural, workloads) in [
+        ("deployments", deployments),
+        ("statefulsets", stateful_sets),
+    ] {
+        match workloads {
+            Ok(own) => facts.single.extend(own),
+            Err(why) => missing.push(Missing {
+                plural: Some(plural),
+                ..Missing::of(UpgradeRead::Workloads, why)
+            }),
+        }
     }
     (check(facts), missing)
 }
@@ -548,14 +553,16 @@ async fn webhooks(transport: &dyn ApiTransport) -> (WebhooksCheck, Vec<Missing>)
     .await;
     let mut missing = Vec::new();
     let mut facts: Vec<WebhookFact> = Vec::new();
-    for found in [mutating, validating] {
+    for (plural, found) in [
+        ("mutatingwebhookconfigurations", mutating),
+        ("validatingwebhookconfigurations", validating),
+    ] {
         match found {
             Ok(own) => facts.extend(own.into_iter().flatten()),
-            Err(why) if missing.is_empty() => missing.push(Missing {
-                read: UpgradeRead::Webhooks,
-                why,
+            Err(why) => missing.push(Missing {
+                plural: Some(plural),
+                ..Missing::of(UpgradeRead::Webhooks, why)
             }),
-            Err(_) => {}
         }
     }
     let services: BTreeSet<&(String, String)> = facts
@@ -579,10 +586,7 @@ async fn webhooks(transport: &dyn ApiTransport) -> (WebhooksCheck, Vec<Missing>)
         }
     }
     if let Some(why) = unread {
-        missing.push(Missing {
-            read: UpgradeRead::WebhookServices,
-            why,
-        });
+        missing.push(Missing::of(UpgradeRead::WebhookServices, why));
     }
     let mut check = WebhooksCheck::default();
     let mut up = 0;

@@ -44,6 +44,7 @@
 
 use std::collections::BTreeSet;
 
+use kd_api::application::ApplicationDepth;
 use kd_api::chain::{Certainty, ChainDocument, ChainNode, ChainOutcome, NodeRole, TrackSeverity};
 use kd_api::resources::SummaryField;
 use kd_api::resources::argo::fields as argo_fields;
@@ -1785,6 +1786,8 @@ pub struct ArgoInput<'a> {
     pub key: &'a ObjectKey,
     /// The summary lines of its detail.
     pub fields: Option<&'a [SummaryField]>,
+    /// What it deploys: only the host knows which of these resources are in this cluster.
+    pub depth: Option<&'a ApplicationDepth>,
     /// `Sync Status` of its row.
     pub row_sync: Option<&'a str>,
     /// `Health Status` of its row.
@@ -1817,13 +1820,11 @@ struct LastSync<'a> {
 }
 
 /// The "Why?" of an Application. `expanded` says whether the folded resources are
-/// unfolded; `kind_of` names the kind of a resource the app knows (so that "Open" can
-/// open it).
+/// unfolded.
 pub fn argo_chain(
     catalog: &Catalog,
     input: ArgoInput<'_>,
     expanded: bool,
-    kind_of: &dyn Fn(&str) -> Option<Kind>,
     context: Option<&str>,
     now: UnixMillis,
 ) -> WhyState {
@@ -1942,7 +1943,7 @@ pub fn argo_chain(
     // The nodes: the resources, the last sync, the other conditions, the Application.
     let mut resource_nodes: Vec<WhyNode> = resources
         .iter()
-        .map(|resource| argo_resource_node(catalog, resource, kind_of))
+        .map(|resource| argo_resource_node(catalog, resource, deployed_key(input.depth, resource)))
         .collect();
     unique_ids(&mut resource_nodes, &[APP_ID, SYNC_ID]);
     let mut condition_nodes: Vec<WhyNode> = conditions
@@ -2273,11 +2274,26 @@ fn needs_attention(node: &mut WhyNode) {
     }
 }
 
-/// One resource of an Application.
+/// The key of `resource` among what the Application deploys: none on another cluster (rule
+/// G4), nor when two groups have an object of this kind and name, since its line does not
+/// say the group.
+fn deployed_key(depth: Option<&ApplicationDepth>, resource: &ArgoResource) -> Option<ObjectKey> {
+    let mut keys = (depth?.resources.iter())
+        .filter(|deployed| {
+            deployed.kind == resource.kind
+                && deployed.namespace == resource.namespace
+                && deployed.name == resource.name
+        })
+        .map(|deployed| deployed.key.as_ref());
+    let key = keys.next()??;
+    keys.all(|other| other == Some(key)).then(|| key.clone())
+}
+
+/// One resource of an Application; `object` is what opens.
 fn argo_resource_node(
     catalog: &Catalog,
     resource: &ArgoResource,
-    kind_of: &dyn Fn(&str) -> Option<Kind>,
+    object: Option<ObjectKey>,
 ) -> WhyNode {
     let statuses: Vec<&str> = resource.statuses.iter().map(String::as_str).collect();
     let (state, state_parts) = argo_state(&statuses);
@@ -2292,11 +2308,6 @@ fn argo_resource_node(
         Some(namespace) => format!("{namespace}/{}", resource.name),
         None => resource.name.clone(),
     };
-    let object = kind_of(&resource.kind).map(|kind| ObjectKey {
-        kind,
-        namespace: resource.namespace.clone(),
-        name: resource.name.clone(),
-    });
     let mut cluster = vec![safe(&resource.kind)];
     cluster.extend(statuses.iter().map(|status| safe(status)));
     cluster.extend(excerpt);
@@ -3514,6 +3525,8 @@ mod tests {
     use std::collections::BTreeSet;
 
     use kd_api::Kind;
+    use kd_api::application::DeployedResource;
+    use kd_api::resources::ResourceId;
     use kd_catalog::{Catalog, Locale};
 
     use super::*;
@@ -3545,22 +3558,45 @@ mod tests {
         }
     }
 
+    /// What the host says of the resources of `fields`: a Deployment opens.
+    fn deployed(fields: &[SummaryField]) -> ApplicationDepth {
+        let resources = (fields.iter())
+            .filter(|line| line.label == argo_fields::RESOURCE)
+            .filter_map(|line| parse_resource(&line.value))
+            .map(|found| DeployedResource {
+                key: (found.kind == "Deployment").then(|| ObjectKey {
+                    kind: Kind::Resource(ResourceId::of("apps", "deployments")),
+                    namespace: found.namespace.clone(),
+                    name: found.name.clone(),
+                }),
+                kind: found.kind,
+                namespace: found.namespace,
+                name: found.name,
+                ..DeployedResource::default()
+            })
+            .collect();
+        ApplicationDepth {
+            resources,
+            ..ApplicationDepth::default()
+        }
+    }
+
     fn argo(fields: &[SummaryField], expanded: bool) -> WhyChain {
+        argo_with(fields, &deployed(fields), expanded)
+    }
+
+    fn argo_with(fields: &[SummaryField], depth: &ApplicationDepth, expanded: bool) -> WhyChain {
         let key = fixture::argo_app("payments-api");
-        let kind_of = |word: &str| {
-            (word == "Deployment")
-                .then(|| Kind::Resource(kd_api::resources::ResourceId::of("apps", "deployments")))
-        };
         shown(argo_chain(
             &catalog(),
             ArgoInput {
                 key: &key,
                 fields: Some(fields),
+                depth: Some(depth),
                 row_sync: None,
                 row_health: None,
             },
             expanded,
-            &kind_of,
             None,
             fixture::NOW,
         ))
@@ -3887,6 +3923,42 @@ mod tests {
         assert!(focus_order(&why).contains(&ChainFocus::Group(SIBLINGS_GROUP)));
     }
 
+    /// Rule G4: an object of the same name here is another one.
+    #[test]
+    fn a_resource_opens_only_by_the_key_the_host_gave() {
+        let fields = fixture::argo_degraded_fields();
+        let here = deployed(&fields);
+        let key = here.resources[0].key.clone();
+        assert!(key.is_some());
+        let why = argo_with(&fields, &here, false);
+        assert_eq!(why.cause().expect("the Deployment").object, key);
+        assert_eq!(why.open.map(|open| open.target), key);
+
+        // On another cluster, no resource has a key: "Open" is the Application.
+        let mut elsewhere = here.clone();
+        elsewhere.other_cluster = Some("prod-eu-west".to_string());
+        elsewhere.resources[0].key = None;
+        // Two groups serve a Deployment of this name: the line does not say which it is.
+        let mut twice = here.clone();
+        twice.resources.push(DeployedResource {
+            group: "example.com".to_string(),
+            key: key.map(|key| ObjectKey {
+                kind: Kind::Resource(ResourceId::of("example.com", "deployments")),
+                ..key
+            }),
+            ..here.resources[0].clone()
+        });
+        for depth in [elsewhere, twice] {
+            let why = argo_with(&fields, &depth, false);
+            let cause = why.cause().expect("the Deployment");
+            assert_eq!(cause.name, "payments/payments-api");
+            assert_eq!(cause.object, None);
+            let open = why.open.as_ref().expect("it opens");
+            assert_eq!(open.target, fixture::argo_app("payments-api"));
+            assert_eq!(open.label, "Ouvrir l'Application");
+        }
+    }
+
     #[test]
     fn the_sync_is_the_cause_when_no_resource_says_why() {
         let fields: Vec<SummaryField> = fixture::argo_degraded_fields()
@@ -3949,11 +4021,11 @@ mod tests {
             ArgoInput {
                 key: &key,
                 fields: None,
+                depth: None,
                 row_sync: None,
                 row_health: None,
             },
             false,
-            &|_| None,
             None,
             fixture::NOW,
         );

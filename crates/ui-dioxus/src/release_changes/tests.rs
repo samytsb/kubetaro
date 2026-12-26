@@ -367,6 +367,34 @@ fn an_end_is_told_once_and_a_failure_stays_on_its_page() {
     assert_eq!(host.operations().len(), 1);
 }
 
+/// One toast shows at a time: of the changes that end together, the failure is the one told.
+#[test]
+fn a_success_never_hides_a_failure() {
+    let ended = |id: ChangeId, name: &str, state: OperationState| ReleaseOperation {
+        id,
+        release: kd_api::helm::release_key("data", name),
+        ..operation(ChangeGoal::Upgrade, state)
+    };
+    // The host lists them by the name of the release.
+    for (worked, failed) in [("a", "b"), ("b", "a")] {
+        let host = ReleaseChanges::default();
+        let mut ui = opened();
+        host.draw_operation(ended(1, worked, OperationState::Done));
+        let problem = ChangeProblem::Said(None);
+        let state = OperationState::Failed {
+            problem,
+            reverted: false,
+        };
+        host.draw_operation(ended(2, failed, state));
+        let Some(Toast::Release { text, name, .. }) = tell(&host, &mut ui) else {
+            panic!("a toast");
+        };
+        assert_eq!((text, name.as_str()), (keys::TOAST_FAILED, failed));
+        assert_eq!(tell(&host, &mut ui), None, "each is told once");
+        assert_eq!(host.operations().len(), 1, "the failure stays on its page");
+    }
+}
+
 #[test]
 fn another_page_drops_the_change() {
     let (host, mut ui) = editing(KeptChart::Whole);

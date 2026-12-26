@@ -475,12 +475,16 @@ const SECRET_PREFIXES: [&str; 18] = [
     "xoxs-",
 ];
 
-/// Whether a word looks like a secret by itself.
-fn is_secret_like(word: &str, rule: OpaqueRule) -> bool {
-    if SECRET_PREFIXES
+/// Whether a word starts as a vendor token does ([`SECRET_PREFIXES`]).
+pub(crate) fn has_secret_prefix(word: &str) -> bool {
+    SECRET_PREFIXES
         .iter()
         .any(|prefix| word.len() > prefix.len() && word.starts_with(prefix))
-    {
+}
+
+/// Whether a word looks like a secret by itself.
+fn is_secret_like(word: &str, rule: OpaqueRule) -> bool {
+    if has_secret_prefix(word) {
         return true;
     }
     if word.starts_with("eyJ") && word.contains('.') && word.len() >= 20 {
@@ -545,7 +549,7 @@ fn is_key_value(key: &str, value: &str, rule: OpaqueRule) -> bool {
 }
 
 /// `AKIA…`, `ASIA…` and the other AWS key id prefixes, followed by 16 characters.
-fn is_aws_key_id(word: &str) -> bool {
+pub(crate) fn is_aws_key_id(word: &str) -> bool {
     let prefixes = ["AKIA", "ASIA", "AGPA", "AIDA", "AROA", "ANPA", "AIPA"];
     word.len() >= 20
         && prefixes.iter().any(|prefix| word.starts_with(prefix))
@@ -568,34 +572,43 @@ fn is_opaque(word: &str) -> bool {
     allowed && has_digit && has_letter
 }
 
-/// Keeps a URL, but redacts its userinfo (`user:password@`) and the values of its
-/// secret-looking query parameters (and the `code` of an OAuth redirect; the device
-/// `user_code` stays).
+/// Keeps a URL, but redacts its userinfo (`user:password@`) and the values of its secret
+/// parameters, after a `?` or a `#` (the redirect of an implicit login).
 fn redact_url(url: &str, rule: OpaqueRule) -> String {
     let url = redact_userinfo(url);
-    let Some((base, query)) = url.split_once('?') else {
-        return url;
-    };
-    let pairs: Vec<String> = query
-        .split('&')
-        .map(|pair| match pair.split_once('=') {
-            Some((key, value)) => {
-                let lower = key.to_ascii_lowercase();
-                let secret = lower == "code"
-                    || lower == "sig"
-                    || lower.starts_with("x-amz-")
-                    || is_secret_key(&lower)
-                    || is_secret_like(value, rule);
-                if secret && !value.is_empty() {
-                    format!("{key}={REDACTED}")
-                } else {
-                    pair.to_string()
-                }
-            }
-            None => pair.to_string(),
-        })
-        .collect();
-    format!("{base}?{}", pairs.join("&"))
+    let (base, mut rest) = url.split_at(url.find(['?', '#']).unwrap_or(url.len()));
+    let mut out = base.to_string();
+    while !rest.is_empty() {
+        // `?`, `#` or `&`: one byte.
+        let (mark, after) = rest.split_at(1);
+        out.push_str(mark);
+        let whole = &after[..after.find('&').unwrap_or(after.len())];
+        let pair = &whole[..whole.find(['?', '#']).unwrap_or(whole.len())];
+        let secret = pair.split_once('=').filter(|(key, value)| {
+            whole.len() > key.len() + 1 && is_secret_parameter(key, value, rule)
+        });
+        let read = if let Some((key, _)) = secret {
+            out.push_str(&format!("{key}={REDACTED}"));
+            // A `?` or a `#` that was not escaped may be a part of the secret.
+            whole
+        } else {
+            out.push_str(pair);
+            pair
+        };
+        rest = &after[read.len()..];
+    }
+    out
+}
+
+/// Whether the parameter `key` of a URL holds a secret, or the `code` of an OAuth redirect
+/// (the device `user_code` stays).
+fn is_secret_parameter(key: &str, value: &str, rule: OpaqueRule) -> bool {
+    let lower = key.to_ascii_lowercase();
+    lower == "code"
+        || lower == "sig"
+        || lower.starts_with("x-amz-")
+        || is_secret_key(&lower)
+        || is_secret_like(value, rule)
 }
 
 /// Replaces the userinfo of a URL (`https://alice:hunter2@proxy.test` becomes
@@ -799,6 +812,36 @@ mod tests {
             out,
             "http://localhost:8000/callback?code=[REDACTED]&state=abc&access_token=[REDACTED]"
         );
+    }
+
+    /// The redirect of an implicit or a hybrid login has its token after a `#`.
+    #[test]
+    fn secret_fragment_values_are_redacted() {
+        for (line, expected) in [
+            (
+                "http://localhost:8000/callback#access_token=witness&expires_in=3600",
+                "http://localhost:8000/callback#access_token=[REDACTED]&expires_in=3600",
+            ),
+            (
+                "http://localhost:8000/callback?state=x#id_token=eyJwitness",
+                "http://localhost:8000/callback?state=x#id_token=[REDACTED]",
+            ),
+            (
+                "https://login.test/?next=https://x.test/cb?token=witness",
+                "https://login.test/?next=https://x.test/cb?token=[REDACTED]",
+            ),
+            // A value that was not escaped goes whole.
+            (
+                "https://x.test/login?password=one#witness?two&user=alice",
+                "https://x.test/login?password=[REDACTED]&user=alice",
+            ),
+            (
+                "see https://docs.test/guide?lang=en#step-2",
+                "see https://docs.test/guide?lang=en#step-2",
+            ),
+        ] {
+            assert_eq!(sanitize_stderr_line(line), expected);
+        }
     }
 
     #[test]

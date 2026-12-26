@@ -221,6 +221,17 @@ async fn a_container_that_never_answers_does_not_keep_the_folder_waiting() {
     assert_eq!(started.elapsed(), LIST_DEADLINE);
 }
 
+/// A folder of links with long targets, or a program that writes without end.
+#[tokio::test(start_paused = true)]
+async fn a_list_too_long_is_left_at_once() {
+    let piece = vec![b'x'; 32 * 1024];
+    let pieces = vec![piece.as_slice(); 2 * MAX_LIST_BYTES / piece.len()];
+    let started = tokio::time::Instant::now();
+    let read = list(&writing(&pieces, 0), &place(), "/srv").await;
+    assert!(read == Err(FilesEnd::Unreadable), "{read:?}");
+    assert!(started.elapsed() < LIST_DEADLINE);
+}
+
 // ------------------------------------------------------------------ to this computer
 
 #[tokio::test]

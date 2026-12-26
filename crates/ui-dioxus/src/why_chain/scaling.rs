@@ -21,7 +21,7 @@ use kd_catalog::scaling::keys as words;
 use kd_catalog::{CopyList, CopyText};
 
 use super::deletion::total;
-use super::reach::{Said, empty_chain, link, say, say_count, unread_note};
+use super::reach::{Said, Where, Words, counted, empty_chain, link, unread_note, words_of};
 use super::*;
 
 mod road;
@@ -44,6 +44,9 @@ const CLUSTER_RESOURCES: [&str; 4] = [
     "nodepools.karpenter.sh",
     "nodeclaims.karpenter.sh",
 ];
+
+/// Where the cluster autoscaler writes its state, in a ConfigMap: the only one of the road.
+const AUTOSCALER_NAMESPACE: &str = "kube-system";
 
 /// What the adapter reads.
 #[derive(Debug, Clone, Copy)]
@@ -76,10 +79,10 @@ pub fn scaling_chain(
         ScalingState::Nothing => WhyState::Empty(catalog.text_with(words::NOTHING, &named)),
         ScalingState::Unread { read } => {
             let mut whole = empty_chain(input.key, heading);
-            let namespace = input.key.namespace.as_deref();
+            let place = Where::of(input.key.namespace.as_deref());
             whole
                 .notes
-                .extend(unread_note(catalog, &step_of(read, &name), read, namespace));
+                .extend(unread_note(catalog, &step_of(read, &name), read, place));
             whole.reveal_key = reveal_key_of(&[&input.key.name, "unread"]);
             whole.copy = summary_copy(catalog, &whole, &[], &[], context);
             WhyState::Shown(Box::new(whole))
@@ -105,88 +108,9 @@ fn step_of(read: &ChainRead, name: &str) -> String {
     }
 }
 
-/// A text of the catalog and its values, before it is written: as one string (a note, the
-/// copy) or as segments, its machine words in mono.
-#[derive(Debug, Clone)]
-struct Words {
-    key: &'static str,
-    count: Option<u32>,
-    values: Vec<(&'static str, String)>,
-    mono: Vec<&'static str>,
-}
-
-fn words_of(key: &'static str) -> Words {
-    Words {
-        key,
-        count: None,
-        values: Vec::new(),
-        mono: Vec::new(),
-    }
-}
-
 /// How many rules refuse.
 fn length(rules: &[NamedRule]) -> u32 {
     u32::try_from(rules.len()).unwrap_or(u32::MAX)
-}
-
-fn counted(key: &'static str, count: u32) -> Words {
-    Words {
-        count: Some(count),
-        ..words_of(key)
-    }
-}
-
-impl Words {
-    fn with(mut self, name: &'static str, value: impl Into<String>) -> Words {
-        self.values.push((name, value.into()));
-        self
-    }
-
-    /// A value in mono: a name, a machine word.
-    fn code(mut self, name: &'static str, value: &str) -> Words {
-        self.mono.push(name);
-        self.with(name, safe(value))
-    }
-
-    fn pairs(&self) -> Vec<(&str, &str)> {
-        self.values
-            .iter()
-            .map(|(name, value)| (*name, value.as_str()))
-            .collect()
-    }
-
-    fn text(&self, catalog: &Catalog) -> String {
-        match self.count {
-            Some(count) => catalog.text_count(self.key, u64::from(count), &self.pairs()),
-            None => catalog.text_with(self.key, &self.pairs()),
-        }
-    }
-
-    fn segments(&self, catalog: &Catalog) -> Vec<TextSegment> {
-        let pairs = self.pairs();
-        let Some(count) = self.count else {
-            return segments(catalog, self.key, &pairs, &self.mono);
-        };
-        let mono: Vec<&str> = (pairs.iter())
-            .filter(|(name, _)| self.mono.contains(name))
-            .map(|(_, value)| *value)
-            .collect();
-        catalog
-            .text_count_segments(self.key, u64::from(count), &pairs)
-            .into_iter()
-            .map(|segment| TextSegment {
-                mono: segment.mono && mono.contains(&segment.text.as_str()),
-                text: segment.text,
-            })
-            .collect()
-    }
-
-    fn said(&self, catalog: &Catalog) -> Said {
-        match self.count {
-            Some(count) => say_count(catalog, self.key, count, &self.pairs()),
-            None => say(catalog, self.key, &self.pairs()),
-        }
-    }
 }
 
 /// What adds Nodes, in a sentence.
@@ -564,16 +488,20 @@ impl Drawn<'_> {
             let line = words_of(words::PAUSED_ROLLOUT).code("target", &hop.name);
             WhyNote::from(line.said(self.catalog))
         });
-        let namespace = self.scaling.start.namespace.as_deref();
         let unread = self.scaling.unread.iter().filter_map(|read| {
-            let of_cluster = matches!(read, ChainRead::Forbidden { resource, .. }
-                if CLUSTER_RESOURCES.contains(&resource.as_str()));
-            unread_note(
-                self.catalog,
-                &step_of(read, &safe(self.name())),
-                read,
-                namespace.filter(|_| !of_cluster),
-            )
+            let place = match read {
+                ChainRead::Forbidden { resource, .. } if resource == "configmaps" => {
+                    Where::Namespace(AUTOSCALER_NAMESPACE)
+                }
+                ChainRead::Forbidden { resource, .. }
+                    if CLUSTER_RESOURCES.contains(&resource.as_str()) =>
+                {
+                    Where::Cluster
+                }
+                _ => Where::of(self.scaling.start.namespace.as_deref()),
+            };
+            let step = step_of(read, &safe(self.name()));
+            unread_note(self.catalog, &step, read, place)
         });
         paused.into_iter().chain(unread).collect()
     }

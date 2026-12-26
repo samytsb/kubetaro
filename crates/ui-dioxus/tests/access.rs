@@ -13,7 +13,7 @@ use kd_api::resources::ResourceId;
 use kd_api::{Kind, ObjectKey};
 use kd_catalog::{Catalog, Locale};
 use kd_tokens::room::Light;
-use kd_ui_dioxus::access::{AccessMenu, AccessTab, AccessUi, Asked, Field};
+use kd_ui_dioxus::access::{self, AccessMenu, AccessTab, AccessUi, Asked, Field, Line};
 use kd_ui_dioxus::fixture::access::{
     access_fixture, access_ui, account_answer, account_query, account_report, account_ui, held,
     holder, incomplete_report, kinds, refused, report, source, who_answer, who_query, who_report,
@@ -217,14 +217,17 @@ fn the_rights_of_an_account_start_with_the_sensitive_ones() {
 #[test]
 fn an_unfolded_right_says_all_its_resources_and_all_its_bindings() {
     let mut ui = account_ui();
-    ui.access.unfolded = [
-        "rgt-right-6".to_string(),
-        "rgt-right-7".to_string(),
-        "rgt-fold-everybody".to_string(),
-        "rgt-fold-without-role".to_string(),
-    ]
-    .into();
-    let html = page("access-account-unfolded", &account_report(), &ui);
+    let report = account_report();
+    let folded = access::page(&Catalog::french_utc(), &kinds(), &report, &ui.access);
+    let lines = folded.expect("the rights").lines.into_iter();
+    ui.access.unfolded = lines
+        .filter_map(|line| match line {
+            Line::Row(row) if row.open == Some(false) => Some(row.id),
+            _ => None,
+        })
+        .chain(["rgt-fold-everybody", "rgt-fold-without-role"].map(str::to_string))
+        .collect();
+    let html = page("access-account-unfolded", &report, &ui);
     in_order(
         &text(center(&html)),
         &[

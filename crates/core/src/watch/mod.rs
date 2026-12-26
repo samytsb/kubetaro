@@ -62,7 +62,8 @@
 //!   again with half the `limit` (the `continue` token does not encode it), down to
 //!   [`MIN_PAGE_SIZE`]; the smaller limit is kept until the list ends. A 400 or 422 answer to the streaming list, or a streaming
 //!   list that ends before its `k8s.io/initial-events-end` bookmark, makes every
-//!   watch of the [`ListScheduler`] paginate from then on. Emits `InitStarted` (once
+//!   watch of the [`ListScheduler`] paginate from then on. A 403 refuses the watch, not
+//!   the list: this watch alone asks for its pages. Emits `InitStarted` (once
 //!   the first page or the streaming response arrived), one `InitApplied` per item,
 //!   `InitDone`. Each LIST page, and the initial phase of a streaming list, holds a
 //!   [`ListScheduler`] permit (at most [`MAX_CONCURRENT_LISTS`], visible view first);
@@ -130,6 +131,7 @@ use crate::live::{
 
 pub use self::object::WatchedObject;
 pub use self::scheduler::{ListPermit, ListPriority, ListScheduler};
+pub(crate) use self::watcher::MIN_HEALTHY_WATCH;
 
 /// `timeoutSeconds` of each watch request.
 pub const WATCH_TIMEOUT_SECONDS: u32 = 120;
@@ -315,7 +317,7 @@ async fn get_metadata_unbounded(
     name: &str,
 ) -> GetOutcome {
     let built = resource
-        .object_path(namespace, name)
+        .read_path(namespace, name)
         .ok()
         .and(resource.collection_path(namespace).ok())
         .and_then(|collection| request::get_metadata(&collection, name).ok());
@@ -401,7 +403,7 @@ async fn get_object_unbounded(
     max_bytes: usize,
 ) -> GetOutcome {
     let built = resource
-        .object_path(namespace, name)
+        .read_path(namespace, name)
         .ok()
         .and(resource.collection_path(namespace).ok())
         .and_then(|collection| request::get_object(&collection, name).ok());

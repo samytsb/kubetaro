@@ -558,7 +558,7 @@ fn answer(view: &View, page: &Page, about: &str) -> Element {
     };
     rsx! {
         {top}
-        {super::access::gaps(view, &page.gaps)}
+        {super::access::gaps(view, &page.gaps, "tlk-command")}
         {notices}
         if let Some(way) = way {
             {way}

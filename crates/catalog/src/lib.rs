@@ -609,6 +609,7 @@ impl Catalog {
         let column = match sort.column {
             // An acronym keeps its capitals.
             SortColumn::Cpu => column,
+            _ if self.locale().keeps_noun_capitals() => column,
             _ => column.to_lowercase(),
         };
         self.text_with(
@@ -1015,6 +1016,13 @@ impl Catalog {
         let mut all: Vec<(&str, &str)> = vec![("count", formatted.as_str())];
         all.extend_from_slice(values);
         self.text_with(&format!("{key}.{form}"), &all)
+    }
+
+    /// The text of a counted key whose number is one of `values`, already written: the form
+    /// follows `shown`, that number after it was rounded ([`Locale::plural_form_of`]).
+    pub fn text_amount(&self, key: &str, shown: f64, values: &[(&str, &str)]) -> String {
+        let form = self.locale.plural_form_of(shown).suffix();
+        self.text_with(&format!("{key}.{form}"), values)
     }
 
     /// The text of a UI key cut at each placeholder: the template text in plain
@@ -1696,6 +1704,21 @@ mod tests {
             "Tri\u{a0}: gravité"
         );
         assert_eq!(catalog.sort_label_short(by_name), "Tri\u{a0}: nom ↑");
+    }
+
+    #[test]
+    fn the_german_sort_chip_keeps_the_capitals_of_nouns() {
+        let catalog = Catalog::french_utc().with_locale(Locale::De);
+        for (column, label) in [
+            (SortColumn::Name, "Sortiert nach Name ↑"),
+            (SortColumn::Memory, "Sortiert nach Speicher ↑"),
+        ] {
+            let sort = SortSpec {
+                column,
+                direction: SortDirection::Ascending,
+            };
+            assert_eq!(catalog.sort_label(sort), label);
+        }
     }
 
     #[test]

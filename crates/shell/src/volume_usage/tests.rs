@@ -145,7 +145,10 @@ fn failed(code: Code) -> VolumesState {
 }
 
 fn read_state(at: UnixMillis) -> VolumesState {
-    VolumesState::Read { at, measured: 1 }
+    VolumesState::Read {
+        at,
+        none_measured: false,
+    }
 }
 
 #[test]
@@ -206,6 +209,34 @@ fn a_claim_opened_from_the_list_sends_nothing() {
     bench.send(&show(&[], None), later);
     assert_eq!(bench.told(), Some((VolumesState::Reading, None)));
     assert!(bench.read_at(later + SETTLE_MS).is_some());
+}
+
+#[test]
+fn only_an_answer_for_every_namespace_says_that_nothing_is_measured() {
+    let empty = |at: UnixMillis, namespaces: &[&str]| Volumes {
+        at,
+        namespaces: namespaces.iter().map(ToString::to_string).collect(),
+        measured: HashMap::new(),
+    };
+    let at = NOW + SETTLE_MS;
+    let data = Some(claim("shop", "data"));
+    let mut bench = Bench::new();
+    bench.send(&show(&["shop"], data.clone()), NOW);
+    bench.read(Ok(empty(at, &["shop"])), at);
+    let why = Unmeasured::Unknown;
+    assert_eq!(
+        bench.told(),
+        Some((read_state(at), Some(VolumeUse::Unmeasured { why })))
+    );
+
+    let mut bench = Bench::new();
+    bench.send(&show(&[], data), NOW);
+    bench.read(Ok(empty(at, &[])), at);
+    let nothing = VolumesState::Read {
+        at,
+        none_measured: true,
+    };
+    assert_eq!(bench.told(), Some((nothing, None)));
 }
 
 #[test]

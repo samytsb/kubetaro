@@ -188,7 +188,9 @@ fn by_hand_row(view: &View, hand: Hand) -> Element {
         command,
         action,
     } = hand;
-    let copied = banner::copied_text(view, &id);
+    let copied = command
+        .as_deref()
+        .and_then(|command| banner::copied_text(view, &id, command));
     let command = command.map(|command| copy_link(view, id, command));
     let action = action.map(|(text, action, kind)| action_link(view, text, action, kind));
     rsx! {
@@ -230,13 +232,9 @@ fn copy_link(view: &View, id: String, command: String) -> Element {
 /// Copies a command as the app copies plain text, then says so.
 fn copy(view: &View, id: &str, text: &str) {
     if clipboard::COPIES_IN_WEBVIEW {
-        banner::copy_command(view, id);
+        banner::copy_command(view, id, text);
     } else if clipboard::copy_text(text) {
-        let id = id.to_string();
-        view.update(move |ui| {
-            ui.live.copied = Some(id);
-            Vec::new()
-        });
+        banner::note_copied(view, id, text);
     }
 }
 

@@ -394,6 +394,17 @@ fn config_map_key_missing() {
 }
 
 #[test]
+fn a_key_read_twice_is_found_by_the_reference_the_message_names() {
+    run_case("key-read-twice");
+    run_case("config-map-key-read-twice");
+}
+
+#[test]
+fn a_mount_that_failed_before_the_pod_started_is_not_its_state() {
+    run_case("failed-mount-over");
+}
+
+#[test]
 fn creation_policy_none_is_not_managed_by_eso() {
     run_case("creation-policy-none");
 }
@@ -517,6 +528,9 @@ fn every_fixture_pair_has_a_test() {
         "negative-config-map",
         "negative-run-as-non-root",
         "config-map-key-missing",
+        "key-read-twice",
+        "config-map-key-read-twice",
+        "failed-mount-over",
         "creation-policy-none",
         "creation-policy-none-healthy",
         "key-absent-without-evidence",

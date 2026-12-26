@@ -12,8 +12,9 @@ use std::rc::Rc;
 use dioxus::core::{ElementId, Event, Template, WriteMutations};
 use dioxus::html::geometry::euclid::Size2D;
 use dioxus::html::{
-    Code as KeyCode, Location, PlatformEventData, SerializedFormData, SerializedHtmlEventConverter,
-    SerializedKeyboardData, SerializedResizeData, set_event_converter,
+    Code as KeyCode, Location, PlatformEventData, SerializedClipboardData, SerializedFormData,
+    SerializedHtmlEventConverter, SerializedKeyboardData, SerializedResizeData,
+    set_event_converter,
 };
 use dioxus::prelude::*;
 
@@ -433,13 +434,20 @@ impl Page {
     }
 }
 
+/// `html` without the number of changes that the fields had, the terminal included: nobody sees it.
+fn seen(html: &str) -> String {
+    let (before, count) = html.split_once("data-count=\"").expect("the count");
+    let (_, after) = count.split_once('"').expect("its end");
+    format!("{before}{after}")
+}
+
 /// The letters that are shortcuts of the app, Escape, Tab, Enter: the program has them all,
 /// and the page above does not move.
 #[test]
 fn a_key_typed_in_the_terminal_never_reaches_the_app() {
     let mut stage = stage();
     let mut page = Page::new(stage.fixture, stage.ui);
-    let before = page.html();
+    let before = seen(&page.html());
     for text in ["s", "x", "g", "p", "/", "?", "b", "D"] {
         page.char(text);
     }
@@ -460,7 +468,18 @@ fn a_key_typed_in_the_terminal_never_reaches_the_app() {
         stage.first.typed().is_empty(),
         "the other shell hears nothing"
     );
-    assert_eq!(page.html(), before, "nothing else moved");
+    assert_eq!(seen(&page.html()), before, "nothing else moved");
+}
+
+/// A picture in the clipboard: the paste writes nothing, and the key after it is a key.
+#[test]
+fn a_paste_of_nothing_leaves_the_next_key_alone() {
+    let mut stage = stage();
+    stage.shown.write("\x1b[?2004h");
+    let mut page = Page::new(stage.fixture, stage.ui);
+    page.event("paste", SerializedClipboardData {});
+    page.char("d");
+    assert_eq!(stage.shown.typed(), b"d");
 }
 
 /// ⇧Esc leaves, and it is the panel that says so.

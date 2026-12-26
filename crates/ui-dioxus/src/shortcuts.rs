@@ -1296,7 +1296,10 @@ mod tests {
                 entries: vec![entry("checkout"), entry("batch")],
                 start: 0,
             }],
-            issue: Some(kd_api::issues::IssueId("main".to_string())),
+            issue: Some(crate::overview::Target::Issue(
+                kd_api::issues::IssueId("main".to_string()),
+                None,
+            )),
         };
         ui
     }

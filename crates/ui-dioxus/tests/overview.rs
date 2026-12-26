@@ -817,6 +817,81 @@ fn every_chart_has_its_table() {
     }
 }
 
+/// Empties the namespaces of `fleet` from `kept` on, as the core does when their last Pod goes:
+/// the slot stays, without a name.
+fn emptied(mut fleet: FleetSnapshot, kept: usize) -> FleetSnapshot {
+    for namespace in fleet.namespaces.iter_mut().skip(kept) {
+        namespace.name = "".into();
+        namespace.total = 0;
+    }
+    fleet
+}
+
+#[test]
+fn a_namespace_without_a_pod_is_not_counted() {
+    let page = |kept| {
+        let fleet = emptied(fleet::calm(40), kept);
+        page_of(fleet, Vec::new(), OverviewRange::Day)
+    };
+    let mut ui = overview_ui();
+    ui.marks.table = Some(Stop::Namespaces);
+    let html = render("table-names-emptied", page(4), ui);
+    let table = between(&html, "class=\"deck-table", "</table>");
+    assert_eq!(count(table, "<tr"), 5, "the head and four rows: {table}");
+    assert!(text_of(table).contains("4 namespaces"), "{table}");
+    // Without one Pod there is no chart, as before the first one.
+    let html = render("no-namespace", page(0), overview_ui());
+    assert!(!html.contains(Stop::Namespaces.id()));
+}
+
+/// The free room of `catalog`'s page with `milli` thousandths of a core and `places` for Pods
+/// left: the first meter as it is written, then what a screen reader says of the meter `mark`.
+fn free_room(milli: u32, places: u16, mark: usize, catalog: &Catalog) -> [String; 2] {
+    let mut fleet = fleet::calm(3);
+    let mut left = Some((milli, places));
+    for node in fleet.seats.iter_mut().flatten() {
+        let node = Arc::make_mut(node);
+        let (cores, places) = left.take().unwrap_or_default();
+        let offered = node.allocatable.cpu_milli.expect("what it offers");
+        let asked = node.requested.as_mut().expect("what its Pods ask for");
+        asked.cpu_milli = offered - cores;
+        node.allocatable.pods = Some(node.pods + places);
+    }
+    let mut ui = overview_ui();
+    ui.focus = Region::Table;
+    ui.overview.cursor = Some(Stop::FreeRoom);
+    ui.overview.mark = Some(mark);
+    let page = page_of(fleet, Vec::new(), OverviewRange::Day);
+    let html = render_in("free-cores", page, ui, catalog.clone());
+    let meters = between(&html, "id=\"stop-free\"", "</section>");
+    let written = between(meters, "class=\"value\"", "class=\"track\"");
+    let said = between(&html, "class=\"said\"", "</p>");
+    let said = said.split_once('>').expect("its text").1;
+    let said = said.split(". ").next().unwrap_or(said);
+    [text_of(written), said.to_string()].map(|text| text.replace(NBSP, " "))
+}
+
+/// "1 core", "1.5 cores", "2 cores" for 1 960 thousandths: the word agrees with the number
+/// that is written, in the language of the page, for the eyes and for a screen reader.
+#[test]
+fn the_word_after_the_free_cores_agrees_with_the_number() {
+    let french = Catalog::french_utc();
+    let english = french.clone().with_locale(kd_catalog::Locale::En);
+    let words = |catalog| [1_000, 1_500, 1_960].map(|milli| free_room(milli, 5, 0, catalog));
+    assert_eq!(
+        words(&french),
+        ["1 cœur libre", "1,5 cœur libre", "2 cœurs libres"].map(|text| [text; 2])
+    );
+    assert_eq!(
+        words(&english),
+        ["1 core free", "1.5 cores free", "2 cores free"].map(|text| [text; 2])
+    );
+    let places = |places, catalog| free_room(1_000, places, 2, catalog)[1].clone();
+    assert_eq!(places(1, &french), "1 place de Pod libre");
+    assert_eq!(places(5, &french), "5 places de Pod libres");
+    assert_eq!(places(1, &english), "1 Pod place free");
+}
+
 #[test]
 fn the_page_says_when_the_history_fills() {
     let mut fixture = broken(40);

@@ -886,8 +886,16 @@ fn copy_permission(view: &View, command: &str) {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+    use std::pin::Pin;
+    use std::rc::Rc;
+
     use dioxus::dioxus_core::ScopeId;
+    use dioxus::html::geometry::euclid::{Point2D, Size2D};
+    use dioxus::html::geometry::{PixelsRect, PixelsVector2D};
+    use dioxus::html::{MountedResult, RenderedElementBacking};
     use kd_api::issues::{IssueArea, IssueId, IssueReason, IssueSeverity, ResolvedIssue};
+    use kd_api::view::NamespaceFilter;
     use kd_api::{Kind, ObjectKey};
     use kd_catalog::Catalog;
 
@@ -1515,5 +1523,134 @@ system:serviceaccount:checkout:eso-reader --context";
         );
         assert!(html.contains("aria-busy=\"true\""));
         assert_eq!(html.matches("class=\"irow wait\"").count(), SKELETON_ROWS);
+    }
+
+    /// An element of the page, `top` pixels down, which notes where it is scrolled to.
+    struct Placed {
+        top: f64,
+        height: f64,
+        scrolled: Rc<Cell<Option<f64>>>,
+    }
+
+    type Answer<T> = Pin<Box<dyn Future<Output = MountedResult<T>>>>;
+
+    impl RenderedElementBacking for Placed {
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+
+        fn get_client_rect(&self) -> Answer<PixelsRect> {
+            let origin = Point2D::new(0.0, self.top);
+            let rect = PixelsRect::new(origin, Size2D::new(600.0, self.height));
+            Box::pin(async move { Ok(rect) })
+        }
+
+        fn get_scroll_offset(&self) -> Answer<PixelsVector2D> {
+            Box::pin(async { Ok(PixelsVector2D::new(0.0, 900.0)) })
+        }
+
+        fn scroll(&self, to: PixelsVector2D, _behavior: ScrollBehavior) -> Answer<()> {
+            self.scrolled.set(Some(to.y));
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    /// The namespaces changed and no row of the list stays: the first issue takes the
+    /// highlight, and the list, scrolled down, comes back to it. Its row is only mounted
+    /// once it is drawn.
+    #[test]
+    fn the_issue_the_highlight_goes_to_is_scrolled_into_view() {
+        let own = |issue: &Issue, namespace: &str| {
+            issue.cause.key.namespace.as_deref() == Some(namespace)
+        };
+        // The namespaces picked by hand, then the one picked that left the cluster.
+        for vanished in [false, true] {
+            let mut fixture = fixture::issues_view();
+            fixture.kinds = std::sync::Arc::new(kd_api::resources::KindList {
+                namespaces: Some(vec!["payments".to_string()]),
+                ..Default::default()
+            });
+            let source = Source::fixture(fixture);
+            let context = AppContext {
+                source: source.clone(),
+                catalog: Catalog::french_utc(),
+                preferences: None,
+                initial: fixture::issues_ui(),
+                downloads: None,
+            };
+            let mut dom = VirtualDom::new(App).with_root_context(context.clone());
+            let _ = dom.rebuild_to_vec();
+            let html = change(
+                &mut dom,
+                |_| {},
+                |ui| ui.namespace = NamespaceFilter::one("analytics"),
+            );
+            assert!(highlighted(&html).0.contains("analytics/spark-worker"));
+
+            let mut host: Signal<HostData> = dom.in_scope(ScopeId::APP, consume_context);
+            let state: Signal<UiState> = dom.in_scope(ScopeId::APP, consume_context);
+            let handles = dom.in_scope(ScopeId::APP, crate::ui::Handles::new);
+            let scrolled = Rc::new(Cell::new(None));
+            let placed = |top: f64, height: f64| {
+                Rc::new(MountedData::new(Placed {
+                    top,
+                    height,
+                    scrolled: Rc::clone(&scrolled),
+                }))
+            };
+            let notify = std::sync::Arc::new(tokio::sync::Notify::new());
+            dom.in_scope(ScopeId::APP, || {
+                let mut table = handles.table;
+                table.set(Some(placed(100.0, 400.0)));
+                if vanished {
+                    host.with_mut(|data| {
+                        if let Some(list) = data.issues.as_mut() {
+                            list.open.retain(|issue| !own(issue, "analytics"));
+                        }
+                        data.narrow_issues_again();
+                    });
+                    let mut pump = crate::ui::Pump {
+                        state,
+                        data: host,
+                        revision: Signal::new(0),
+                        handles,
+                        preferences: None,
+                        catalog: Catalog::french_utc(),
+                    };
+                    let (source, notify) = (source.clone(), notify.clone());
+                    notify.notify_one();
+                    spawn(async move {
+                        let _ = pump.step(&source, &notify).await;
+                    });
+                } else {
+                    let view = View {
+                        frame: source.frame(),
+                        ui: state.peek().clone(),
+                        data: host.peek().clone(),
+                        host_data: host,
+                        app: context.clone(),
+                        state,
+                        handles,
+                        wash: Default::default(),
+                    };
+                    view.update(|ui| {
+                        crate::lists::set_namespace(ui, NamespaceFilter::one("payments"))
+                    });
+                }
+            });
+            // The page draws the rows after the change, over what they show.
+            dom.in_scope(ScopeId::APP, || {
+                let mut rows = handles.issue_rows;
+                for issue in fixture::issue_list().open {
+                    let key = issue.id.as_str().to_string();
+                    rows.write().insert(key, placed(-760.0, 60.0));
+                }
+            });
+            dom.mark_dirty(ScopeId::APP);
+            let _ = dom.render_immediate_to_vec();
+            let html = dioxus_ssr::render(&dom);
+            assert!(!highlighted(&html).0.contains("spark-worker"));
+            assert_eq!(scrolled.get(), Some(40.0), "vanished: {vanished}");
+        }
     }
 }

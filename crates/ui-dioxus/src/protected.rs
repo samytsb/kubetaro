@@ -1089,11 +1089,23 @@ pub fn pending_request(data: &ProtectedData) -> Option<u64> {
     })
 }
 
+/// Whether a dialog of a protected action is open, be it under the context picker: its popup,
+/// its form or the chooser. The editor of "Créer depuis un YAML…" counts by what it holds
+/// ([`crate::create::holds`]).
+pub fn dialog_waits(ui: &ProtectedUi, data: &ProtectedData) -> bool {
+    pending_request(data).is_some()
+        || ui.policy.is_some()
+        || ui.scale.is_some()
+        || ui.group.scale.is_some()
+        || ui.chooser.is_some()
+}
+
 /// Keeps the popup state with the request of the host: a new request opens a new
 /// popup at `now`, "Annuler" focused, nothing sent; no request closes it. A new request
 /// about the same thing (its box was ticked, what it reads came) is the same popup: the
 /// focus stays, the guard of the action starts again. In the popup of a group, "Arrêter"
-/// then "Fermer" take the focus as they come.
+/// then "Fermer" take the focus as they come. A popup that was hidden ([`hide_popup`]) is
+/// stamped again at `now`.
 pub fn reconcile_popup(ui: &mut ProtectedUi, data: &ProtectedData, now: Instant) {
     let request = pending_request(data);
     if ui.popup.request != request {
@@ -1117,14 +1129,26 @@ pub fn reconcile_popup(ui: &mut ProtectedUi, data: &ProtectedData, now: Instant)
             None => ConfirmPopup::default(),
         };
     }
+    if request.is_some() {
+        ui.popup.opened_at.get_or_insert(now);
+    }
     let step = crate::group::step(ui, data);
-    if ui.popup.step != step {
+    if ui.popup.step != step || (step.is_some() && ui.popup.step_at.is_none()) {
         ui.popup.step = step;
         ui.popup.step_at = Some(now);
         if step.is_some_and(|step| step != GroupStep::Asking) {
             ui.popup.focus = Some(ConfirmButton::Cancel);
         }
     }
+}
+
+/// The context picker or a dialog of live mode covers the popup, which comes back as it
+/// opened: "Annuler" takes the focus, and the guard of its buttons starts again
+/// ([`reconcile_popup`]). The second click on what covered it would fall on them.
+pub fn hide_popup(ui: &mut ProtectedUi) {
+    ui.popup.opened_at = None;
+    ui.popup.step_at = None;
+    ui.popup.focus = ui.popup.request.map(|_| ConfirmButton::Cancel);
 }
 
 /// When the guard of the popup ends, while one runs: of its action button after it
@@ -1552,8 +1576,11 @@ pub enum ProtectedModal {
 }
 
 /// The protected dialog to show: the confirmation popup comes over the scale dialog
-/// and the chooser.
+/// and the chooser, and the open context picker over all of them.
 pub fn modal(ui: &UiState, data: &ProtectedData) -> Option<ProtectedModal> {
+    if ui.picker.open {
+        return None;
+    }
     if let Some(step) = crate::create::step(&ui.protected, data) {
         return Some(ProtectedModal::Create(CreateStage::Popup(step)));
     }

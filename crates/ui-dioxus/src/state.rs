@@ -771,9 +771,20 @@ pub struct LiveUi {
     /// The context the user picked while a dialog or a chain was open: the
     /// confirmation dialog asks before switching.
     pub confirm_switch: Option<String>,
-    /// A command was copied from the banner or the access line ("Copié dans le
-    /// presse-papiers" next to its button), by the id of its element.
-    pub copied: Option<String>,
+    /// The last text copied from the page, for "Copié dans le presse-papiers" next to its
+    /// button.
+    pub copied: Option<CopiedText>,
+}
+
+/// A text copied from the page. The note next to its button is about this text: another one
+/// that takes its place is not in the clipboard.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CopiedText {
+    /// The id of the element that showed it.
+    pub id: String,
+    /// The text. For a page copied in Markdown, too long to write again at each render, the
+    /// reading it shows; what changes the page itself clears the note.
+    pub text: String,
 }
 
 /// The whole UI state.
@@ -1176,6 +1187,20 @@ impl UiState {
         }
     }
 
+    /// Takes from `current` what comes from the host, the system or a watch, whatever the user
+    /// does: a state kept aside would bring back what it was. A new field they write goes here.
+    pub fn keep_host_facts(&mut self, current: &UiState) {
+        self.changes_told.clone_from(&current.changes_told);
+        self.new_version = current.new_version;
+        self.window = current.window;
+        self.light.system = current.light.system;
+        self.debug_image.clone_from(&current.debug_image);
+        // A panel folded to show another screen stays folded.
+        let tall = self.shells.tall;
+        self.shells.clone_from(&current.shells);
+        self.shells.tall &= tall;
+    }
+
     /// Shows `screen` with its own chain, and the issue pane closed.
     ///
     /// The host keeps one chain at a time (the last one asked for), so a chain that comes
@@ -1203,6 +1228,8 @@ impl UiState {
         self.chain_owner = owner;
         // An enlarged panel of shells would hide it.
         self.shells.tall = false;
+        // "Copied" was about the page that is left.
+        self.live.copied = None;
         // The popovers of the namespace token and of the columns, and the menu of a row,
         // belong to the screen they opened on.
         self.namespace_menu = None;

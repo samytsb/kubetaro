@@ -41,7 +41,7 @@ use std::sync::Arc;
 
 use kd_api::detail::DetailTab;
 use kd_api::fleet::{FleetSnapshot, PodTrouble, Seat};
-use kd_api::issues::IssueId;
+use kd_api::issues::{Issue, IssueId};
 use kd_api::overview::{OverviewBucket, OverviewRange, OverviewSeries, Reading};
 use kd_api::resources::ResourceId;
 use kd_api::time::DurationMillis;
@@ -151,13 +151,20 @@ pub struct Shelf {
     pub start: usize,
 }
 
+impl Target {
+    /// The Issues screen on `issue`.
+    pub fn issue(issue: &Issue) -> Target {
+        Target::Issue(issue.id.clone(), issue.cause.key.namespace.clone())
+    }
+}
+
 /// What the page holds now: its stops, in order, and what each one has.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Board {
     /// The stops that are drawn; none: not told, all of them count.
     pub stops: Vec<Shelf>,
-    /// The main issue, when one is open.
-    pub issue: Option<IssueId>,
+    /// The main issue, when one is open: what `w` opens.
+    pub issue: Option<Target>,
 }
 
 impl Board {
@@ -231,8 +238,8 @@ pub enum Target {
     },
     /// The Pods of one namespace, picked for every list as its token does.
     PodsIn(String),
-    /// The Issues screen on this issue.
-    Issue(IssueId),
+    /// The Issues screen on this issue, whose cause is in this namespace ([`Target::issue`]).
+    Issue(IssueId, Option<String>),
     /// The ESO view with the drawer of this ExternalSecret on its Why tab ("Pourquoi ?").
     Chain(ObjectKey),
     /// The drawer of an object on a tab, over its list (`None`: a kind without a list,
@@ -297,8 +304,9 @@ pub fn open(ui: &mut UiState, target: Target) -> Vec<Effect> {
             ));
             effects
         }
-        Target::Issue(id) => {
-            let effects = show(ui, Screen::Issues);
+        Target::Issue(id, namespace) => {
+            let mut effects = show(ui, Screen::Issues);
+            effects.extend(crate::issues::uncover(ui, namespace.as_deref()));
             crate::issues::select(ui, id);
             effects
         }
@@ -406,7 +414,7 @@ pub fn overview_key(ui: &mut UiState, input: &KeyInput) -> KeyOutcome {
     if input.is_char("w") {
         // Nothing when all is well: the key stays free.
         return match ui.overview.board.issue.clone() {
-            Some(issue) => KeyOutcome::handled(open(ui, Target::Issue(issue))),
+            Some(issue) => KeyOutcome::handled(open(ui, issue)),
             None => KeyOutcome::ignored(),
         };
     }
@@ -814,7 +822,7 @@ mod tests {
                     Stop::Headline,
                     0,
                     vec![
-                        button(Target::Issue(IssueId("main".to_string()))),
+                        button(Target::Issue(IssueId("main".to_string()), None)),
                         button(Target::Screen(Screen::Issues)),
                     ],
                 ),
@@ -829,7 +837,7 @@ mod tests {
                     vec![of_namespace("api"), of_namespace("cron")],
                 ),
             ],
-            issue: Some(IssueId("main".to_string())),
+            issue: Some(Target::Issue(IssueId("main".to_string()), None)),
         }
     }
 
@@ -921,7 +929,7 @@ mod tests {
     fn enter_opens_an_open_issue_and_keeps_the_moment_of_what_ended() {
         let mut ui = page();
         let issue = Entry {
-            target: Some(Target::Issue(IssueId("second".to_string()))),
+            target: Some(Target::Issue(IssueId("second".to_string()), None)),
             ..Entry::default()
         };
         ui.overview.board.stops.push(Shelf {
@@ -1126,9 +1134,33 @@ mod tests {
         // The headline opens the Issues screen on its issue.
         let mut ui = overview_ui();
         let issue = IssueId("Pod:checkout/api#crash_loop_back_off".to_string());
-        open(&mut ui, Target::Issue(issue.clone()));
+        open(&mut ui, Target::Issue(issue.clone(), None));
         assert_eq!(ui.screen, Screen::Issues);
         assert_eq!(ui.issues.selected, Some(issue));
+
+        // Whatever the screen was left on: its tab, its search and the namespaces would hide it.
+        let mut ui = overview_ui();
+        ui.issues.tab = crate::issues::IssueTab::Resolved;
+        ui.issues.search = "spark".to_string();
+        ui.namespace = NamespaceFilter::one("payments");
+        let issue = IssueId("Pod:checkout/api#crash_loop_back_off".to_string());
+        let target = Target::Issue(issue.clone(), Some("checkout".to_string()));
+        let effects = open(&mut ui, target.clone());
+        assert_eq!(ui.issues.tab, crate::issues::IssueTab::Open);
+        assert_eq!(ui.issues.search, "");
+        assert!(ui.namespace.is_all(), "{:?}", ui.namespace);
+        assert_eq!(ui.issues.selected, Some(issue));
+        // The choice saved for the context stays.
+        assert!(
+            !effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::SaveNamespaces(_)))
+        );
+        // Namespaces that show it stay picked.
+        let mut ui = overview_ui();
+        ui.namespace = NamespaceFilter::one("checkout");
+        open(&mut ui, target);
+        assert_eq!(ui.namespace.single(), Some("checkout"));
 
         // The chain of an ExternalSecret opens the ESO view with the drawer of the failing ExternalSecret
         // on its Why tab, which asks for its chain.

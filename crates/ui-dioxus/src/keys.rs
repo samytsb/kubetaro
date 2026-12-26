@@ -1265,9 +1265,7 @@ fn sidebar_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOu
     }
     match ui.sidebar_cursor.clone() {
         SidebarStop::Screen(screen) if input.is(&KeyName::Enter) => {
-            let mut effects = show_screen(ui, screen);
-            effects.extend(focus_region(ui, Region::Table));
-            KeyOutcome::handled(effects)
+            KeyOutcome::handled(go_to(ui, screen))
         }
         // In the rail a section is one icon: Enter unfolds the sidebar on it, as a click
         // does (O9).

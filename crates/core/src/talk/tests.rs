@@ -140,6 +140,8 @@ struct Cluster {
     objects: Vec<(String, Value)>,
     /// Paths that answer 403.
     refused: Vec<String>,
+    /// The namespaces whose Pods are not read as those of the others are.
+    pods_read: Vec<(&'static str, Freshness)>,
     kinds: KindList,
 }
 
@@ -184,6 +186,13 @@ impl Cluster {
             namespace: None,
         };
         state.set_freshness(everywhere, Freshness::Live);
+        for (namespace, freshness) in &self.pods_read {
+            let scope = Scope {
+                kind: Kind::Pod,
+                namespace: Some(namespace.to_string()),
+            };
+            state.set_freshness(scope, freshness.clone());
+        }
         state
     }
 
@@ -985,6 +994,54 @@ async fn an_end_without_a_running_pod() {
     );
 }
 
+/// The end of a namespace whose Pods the app was refused, or does not follow.
+#[tokio::test(start_paused = true)]
+async fn pods_that_were_not_read_are_not_absent() {
+    let object = |path: &str, spec: Value| {
+        let path = format!("/{path}");
+        (path, json!({"spec": spec}))
+    };
+    let template = json!({"metadata": {"labels": {"app": "api"}}, "spec": {"containers": []}});
+    let mut cluster = Cluster::new(vec![storefront()], Vec::new());
+    cluster.objects = vec![
+        object(
+            "api/v1/namespaces/payments/services/api",
+            json!({"selector": {"app": "api"}, "ports": [{"port": 80}]}),
+        ),
+        object(
+            "api/v1/namespaces/payments/services/outside",
+            json!({"ports": [{"port": 80}]}),
+        ),
+        object(
+            "apis/apps/v1/namespaces/payments/deployments/api",
+            json!({"template": template}),
+        ),
+    ];
+    let refused = ChainRead::Forbidden {
+        verb: "list".to_string(),
+        resource: "pods".to_string(),
+    };
+    for (freshness, read) in [
+        (Freshness::Forbidden { at: 1 }, refused),
+        (Freshness::Untracked, ChainRead::Loading),
+    ] {
+        cluster.pods_read = vec![("payments", freshness)];
+        let unread = SideState::Unread { read };
+        for (end, expected) in [
+            (service("payments", "api"), &unread),
+            (workload("payments", "api"), &unread),
+            (pod("payments", "api-0"), &unread),
+            // Without a selector, no list of Pods would tell more.
+            (service("payments", "outside"), &SideState::NoPods),
+        ] {
+            let from = workload("shop", "storefront");
+            let answer = cluster.between(from, end.clone(), None).await;
+            assert_eq!((answer.passes, &answer.to.state), (Unknown, expected));
+            assert_eq!(cluster.around(end).await.who.state, *expected);
+        }
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_pods_behind_a_service() {
     let path = "/api/v1/namespaces/payments/services/api".to_string();
@@ -1063,6 +1120,23 @@ async fn pods_of_one_workload_with_other_labels() {
         .usual(None)
         .await;
     assert_eq!((answer.passes, answer.to.pods), (All, 2));
+    assert_eq!(answer.to.judged, Some(format!("api-{HASH}-aaaaa")));
+    assert_eq!(answer.to.differ, [format!("api-{HASH}-bbbbb")]);
+}
+
+/// The Node of the Pod shown always reaches it, and not the Pods of the other Nodes.
+#[tokio::test(start_paused = true)]
+async fn pods_of_one_workload_on_two_nodes() {
+    let elsewhere = api()
+        .named("bbbbb")
+        .set("/spec/nodeName", json!("node-b"))
+        .set("/status/hostIP", json!("192.168.0.2"));
+    let beside = api().named("ccccc");
+    let cluster = Cluster::new(vec![api(), elsewhere, beside], vec![lets_in(json!([]))]);
+    let answer = cluster
+        .between(address("192.168.0.1"), workload("payments", "api"), None)
+        .await;
+    assert_eq!((answer.passes, answer.into.why), (All, HalfWhy::ItsNode));
     assert_eq!(answer.to.judged, Some(format!("api-{HASH}-aaaaa")));
     assert_eq!(answer.to.differ, [format!("api-{HASH}-bbbbb")]);
 }

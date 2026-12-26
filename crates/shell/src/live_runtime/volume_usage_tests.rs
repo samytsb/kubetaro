@@ -163,7 +163,13 @@ fn the_list_of_the_claims_asks_the_prometheus_once_and_fills_its_rows() {
     send(&host, show(None));
     let (state, _) = settled(&host);
     assert!(
-        matches!(state, VolumesState::Read { measured: 1, .. }),
+        matches!(
+            state,
+            VolumesState::Read {
+                none_measured: false,
+                ..
+            }
+        ),
         "{state:?}"
     );
     let volumes = || -> Vec<(String, Option<VolumeUse>)> {

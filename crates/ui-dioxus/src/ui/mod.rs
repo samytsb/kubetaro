@@ -104,6 +104,7 @@ pub mod sidebar;
 pub mod sizing;
 pub mod tables;
 pub mod talk;
+pub mod typed;
 pub mod upgrade;
 pub mod usage;
 pub mod usage_history;
@@ -119,8 +120,8 @@ use std::time::Instant;
 
 use dioxus::html::geometry::PixelsVector2D;
 use dioxus::prelude::*;
-use kd_api::Params;
 use kd_api::view::TableId;
+use kd_api::{Event, Params};
 use kd_catalog::Catalog;
 
 use crate::chain::{ChainFocus, below_filter_row, nearest_scroll_top, why_clear_area};
@@ -128,6 +129,7 @@ use crate::keys::{Effect, FocusTarget, KeyContext, KeyInput, close_picker, handl
 use crate::live::{
     ContextChoice, ModalKey, approval_to_show, choose_context, context_named, modal, modal_key,
 };
+use crate::logs::Reading;
 use crate::source::{Frame, HostData, IssueNarrowing, Source};
 use crate::state::{Region, Screen, UiState, WindowSize};
 use crate::table::{free_height, reveal_scroll_top};
@@ -190,6 +192,8 @@ pub struct Handles {
     pub detail: Signal<Option<Rc<MountedData>>>,
     /// The scrolled area of the log lines.
     pub log_scroll: Signal<Option<Rc<MountedData>>>,
+    /// How far they are scrolled sideways ("Wrap" off).
+    pub log_left: CopyValue<f64>,
     /// The search field of the logs.
     pub log_search: Signal<Option<Rc<MountedData>>>,
     /// The scrolled rows of the Files tab.
@@ -312,6 +316,7 @@ impl Handles {
             chain_items: CopyValue::new(HashMap::new()),
             detail: Signal::new(None),
             log_scroll: Signal::new(None),
+            log_left: CopyValue::new(0.0),
             log_search: Signal::new(None),
             files_scroll: Signal::new(None),
             files_path: Signal::new(None),
@@ -522,13 +527,14 @@ impl View {
             &self.frame,
         );
         clusters::after_change(self.state);
-        narrow_issues(
+        let moved = narrow_issues(
             &mut self.state.clone(),
             &mut self.host_data.clone(),
             self.catalog(),
         );
         let mut shown = resolve_show_pending(&mut self.state.clone(), &self.frame);
         shown.extend(settle_rule(&mut self.state.clone(), self.host_data));
+        shown.extend(moved.map(Effect::RevealIssue));
         run_effects(shown, self);
     }
 }
@@ -691,11 +697,7 @@ pub fn current_context_name(view: &View) -> Option<String> {
 pub fn shows_namespace_token(ui: &UiState, frame: &Frame) -> bool {
     let namespaced = match ui.screen {
         Screen::Kind(id) => frame.kinds.get(id).map(|kind| kind.namespaced),
-        // Around a failure, the page of what changed has its token instead.
-        Screen::Changes => Some(ui.changes.focus.is_none()),
-        // The rights of an account are shown wherever they hold.
-        Screen::Access => Some(ui.access.tab == crate::access::AccessTab::Who),
-        _ => None,
+        _ => crate::lists::token_of_page(ui),
     };
     crate::lists::shows_namespace_token(ui.screen, ui.list_covered(), namespaced)
 }
@@ -1117,7 +1119,8 @@ pub(crate) fn narrow_issues(
 }
 
 /// Keeps the highlight of the Issues screen on an issue of its tab when a new list
-/// arrives ([`crate::issues::reconcile`]); returns the DOM key of the row it moved to.
+/// arrives ([`crate::issues::reconcile`]); returns the DOM key of the row it moved to, while
+/// the list is on screen: elsewhere the rows are not in the page.
 pub(crate) fn reconcile_issues(
     state: &mut Signal<UiState>,
     data: &Signal<HostData>,
@@ -1126,10 +1129,11 @@ pub(crate) fn reconcile_issues(
     let mut next = state.peek().clone();
     let moved = crate::issues::reconcile(&mut next, data.shown_issues());
     let moved = crate::clusters::show_awaited(&mut next, data.shown_issues()).or(moved);
+    let listed = next.screen == Screen::Issues && next.detail.is_none();
     if next != *state.peek() {
         state.set(next);
     }
-    moved
+    moved.filter(|_| listed)
 }
 
 /// Sends the `StartLogs` the UI waits to send, once the detail of its Pod is there
@@ -1469,15 +1473,21 @@ fn reveal_issue(handles: Handles, key: &str) {
 
 /// [`reveal_issue`], with the row `second` that stays under the filter row.
 fn reveal_under(handles: Handles, key: &str, second: Option<Rc<MountedData>>) {
-    let item = handles.issue_rows.read().get(key).cloned();
-    let scroller = handles.table.peek().clone();
-    let bar = handles.filter_row.peek().clone();
-    let bars: Vec<Rc<MountedData>> = bar.into_iter().chain(second).collect();
-    let (Some(item), Some(scroller)) = (item, scroller) else {
+    let Some(scroller) = handles.table.peek().clone() else {
         return;
     };
+    let bar = handles.filter_row.peek().clone();
+    let bars: Vec<Rc<MountedData>> = bar.into_iter().chain(second).collect();
+    let key = key.to_string();
     spawn(async move {
-        let _ = scroll_below(&item, &scroller, &bars).await;
+        // A row the same change adds is mounted once it is drawn: before the page answers.
+        if scroller.get_scroll_offset().await.is_err() {
+            return;
+        }
+        let item = handles.issue_rows.read().get(&key).cloned();
+        if let Some(item) = item {
+            let _ = scroll_below(&item, &scroller, &bars).await;
+        }
     });
 }
 
@@ -1673,13 +1683,25 @@ pub fn scroll_logs_to(handles: Handles, top: f64) {
     scroll_to(handles.log_scroll, top);
 }
 
+/// Scrolls the log lines to `top` for lines that came in: they stay where the user scrolled
+/// them sideways.
+fn scroll_logs_down_to(handles: Handles, top: f64) {
+    let left = *handles.log_left.peek();
+    scroll_at(handles.log_scroll, left, top);
+}
+
 /// Scrolls an area to `top`, at once.
 fn scroll_to(area: Signal<Option<Rc<MountedData>>>, top: f64) {
+    scroll_at(area, 0.0, top);
+}
+
+/// Scrolls an area to `left` and `top`, at once.
+fn scroll_at(area: Signal<Option<Rc<MountedData>>>, left: f64, top: f64) {
     if let Some(scroller) = area.peek().clone() {
         spawn(async move {
             // The element may be gone by now; the scroll is best effort.
             let _ = scroller
-                .scroll(PixelsVector2D::new(0.0, top), ScrollBehavior::Instant)
+                .scroll(PixelsVector2D::new(left, top), ScrollBehavior::Instant)
                 .await;
         });
     }
@@ -1758,6 +1780,7 @@ pub fn App() -> Element {
     use_hook(|| new_version::follow(state));
     use_hook(|| clusters::follow(state));
     use_hook(|| light::follow_system(state));
+    let (typed, mut on_typed) = typed::count();
     // The tests reach the UI state through this context, to change it between two
     // renders (`ui::foot::tests`). No release build has it.
     #[cfg(any(test, feature = "fixtures"))]
@@ -1838,6 +1861,7 @@ pub fn App() -> Element {
             // The focus falls back here when its element is gone ([`focus`]).
             onmounted: move |event| app_handle.set(Some(event.data())),
             onkeydown: move |event: KeyboardEvent| on_key(&key_view, &event),
+            oninput: move |_| on_typed(),
             onresize: move |event| {
                 if let Ok(size) = event.get_content_box_size() {
                     on_window_resize(&resize_view, size.width, size.height);
@@ -1848,7 +1872,11 @@ pub fn App() -> Element {
             {sidebar::render(&view)}
             // The context picker fills the main panel (frame A7): no main bar.
             if view.ui.picker.open {
-                div { class: "main triage on-slab", "inert": inert, {picker::render(&view)} }
+                div {
+                    class: "main triage on-slab",
+                    "inert": dialog_shown(&view).then_some("true"),
+                    {picker::render(&view)}
+                }
             } else {
                 div { class: main_class, "inert": inert,
                     {mainbar::render(&view)}
@@ -1893,6 +1921,7 @@ pub fn App() -> Element {
             {protected::toast(&view)}
             {logs_tab::download_toast(&view)}
             {files_tab::copy_toast(&view)}
+            {typed}
         }
     }
 }
@@ -1976,16 +2005,28 @@ fn copy_chain_when_shown(view: &View, mut scheduled: CopyValue<Option<kd_api::Ob
 /// assistant, the command
 /// palette or the shortcuts sheet): the main panel, the entries of the sidebar and the
 /// parts of its foot but the language button (rule L4). The focus stays in the dialog.
+///
+/// The open context picker takes the place of the dialog, and nothing else can be used: the
+/// palette would close it, and the dialog come back over the palette.
 pub fn behind_inert(view: &View) -> Option<&'static str> {
-    (modal(&view.ui, &view.frame).is_some()
+    let waits = || {
+        let mut under = view.clone();
+        under.ui.picker.open = false;
+        dialog_shown(&under)
+    };
+    (dialog_shown(view) || (view.ui.picker.open && waits())).then_some("true")
+}
+
+/// Whether a dialog is on screen, with its scrim.
+fn dialog_shown(view: &View) -> bool {
+    modal(&view.ui, &view.frame).is_some()
         || protected::dialog_open(view)
         || diagnostic_shown(view)
         || incident_shown(view)
         || assistant_settings::shown(view)
         || prometheus_setting::shown(view)
         || view.ui.palette.open
-        || view.ui.shortcuts_open)
-        .then_some("true")
+        || view.ui.shortcuts_open
 }
 
 /// Whether the preview of the diagnostic report shows: it is open, and neither the
@@ -2007,9 +2048,10 @@ fn nothing_comes_first(view: &View) -> bool {
 
 /// Picks the context `name` (Enter or a click in the picker, a context of the palette):
 /// it opens that context ([`open_context`]: the host of a launch with `--context`; on
-/// fixed data the switch is only recorded), or asks first when a dialog or a chain is
-/// open or a group action runs (rule L2); the picker closes, or stays while a pick that cannot start leaves no
-/// context open. The open context, or one whose auth is not supported, only closes the
+/// fixed data the switch is only recorded), or asks first when a dialog (the picker may
+/// cover it) or a chain is open or a group action runs (rule L2); the picker closes, or
+/// stays while a pick that cannot start leaves no context open. The open context, or one
+/// whose auth is not supported, only closes the
 /// picker; a host that never read its kubeconfig has no open context
 /// ([`Frame::kubeconfig_unread`]): a pick of its context starts a new host.
 pub fn pick_context(view: &View, name: &str) {
@@ -2022,6 +2064,11 @@ pub fn pick_context(view: &View, name: &str) {
         });
     // What a running group did not send yet would never be sent.
     let dialog_open = approval_to_show(&view.state.peek(), &view.frame).is_some()
+        || crate::protected::dialog_waits(
+            &view.state.peek().protected,
+            &view.host_data.peek().protected,
+        )
+        || view.host_data.peek().port_forward.dialog.is_some()
         || view.host_data.peek().protected.group.runs()
         || !view.frame.changing.is_empty()
         || crate::create::holds(
@@ -2611,9 +2658,10 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
         &view.frame,
     );
     clusters::after_change(state);
-    narrow_issues(&mut state, &mut view.host_data.clone(), view.catalog());
+    let moved = narrow_issues(&mut state, &mut view.host_data.clone(), view.catalog());
     let mut shown = resolve_show_pending(&mut state, &view.frame);
     shown.extend(settle_rule(&mut state, view.host_data));
+    shown.extend(moved.map(Effect::RevealIssue));
     run_effects(shown, view);
     handled
 }
@@ -2636,7 +2684,32 @@ impl Pump {
         let ui = self.state.peek();
         let data = self.data.peek();
         crate::protected::modal(&ui, &data.protected).is_some()
-            || data.port_forward.dialog.is_some()
+            || (data.port_forward.dialog.is_some() && !ui.picker.open)
+    }
+
+    /// What the user looks at in the logs of the drawer.
+    fn reading(&self) -> Option<Reading> {
+        let ui = self.state.peek();
+        let logs = &ui.detail.as_ref()?.logs;
+        Some(Reading::of(logs, &self.data.peek().logs.read()))
+    }
+
+    /// New lines came: a view that does not follow the end stays on the line read. Under
+    /// another tab of the drawer too: the session goes on, and the Logs tab shows again
+    /// where it was.
+    fn keep_reading(&mut self, reading: &Reading) {
+        let mut next = self.state.peek().clone();
+        let Some(detail) = next.detail.as_mut() else {
+            return;
+        };
+        let top = reading.keep(&mut detail.logs, &self.data.peek().logs.read());
+        let shown = detail.tab == kd_api::detail::DetailTab::Logs;
+        if next != *self.state.peek() {
+            self.state.set(next);
+        }
+        if let Some(top) = top.filter(|_| shown) {
+            scroll_logs_down_to(self.handles, top);
+        }
     }
 
     /// Waits for news from the engine, folds the events into the host data, forgets
@@ -2653,12 +2726,19 @@ impl Pump {
         let assistant_news = events
             .iter()
             .any(|event| assistant::is_conversation_event(&event.body));
+        let new_lines = events
+            .iter()
+            .any(|event| matches!(event.body, Event::LogLines { .. }));
+        let reading = new_lines.then(|| self.reading()).flatten();
         if !events.is_empty() {
             self.data.with_mut(|data| {
                 for event in events {
                     data.apply(event, frame.context_gen());
                 }
             });
+        }
+        if let Some(reading) = reading {
+            self.keep_reading(&reading);
         }
         let ui = self.state.peek().clone();
         self.data.with_mut(|data| {
@@ -2671,8 +2751,8 @@ impl Pump {
         let asked = reconcile(&mut self.state, &frame);
         // A namespace picked that the cluster no longer lists leaves the choice.
         let dropped = drop_vanished_namespaces(&mut self.state, &frame);
-        narrow_issues(&mut self.state, &mut self.data, &self.catalog);
-        if let Some(key) = reconcile_issues(&mut self.state, &self.data) {
+        let moved = narrow_issues(&mut self.state, &mut self.data, &self.catalog);
+        if let Some(key) = reconcile_issues(&mut self.state, &self.data).or(moved) {
             reveal_issue(self.handles, &key);
         }
         // The host accepted a delete: its detail, if open, goes back to its list. And
@@ -2871,7 +2951,7 @@ fn follow_new_lines(ui: &UiState, data: &HostData, handles: Handles) {
         let count = data.logs.read().shown_count();
         crate::logs::bottom_scroll_top(count, detail.logs.viewport_height, crate::logs::LINE_HEIGHT)
     };
-    scroll_logs_to(handles, bottom);
+    scroll_logs_down_to(handles, bottom);
 }
 
 /// Starts the task that wakes the UI when the engine has news.
@@ -3020,4 +3100,58 @@ pub fn focus_table(ui: &mut UiState) -> Vec<Effect> {
         return Vec::new();
     }
     crate::keys::focus_region(ui, Region::Table)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::future::Future;
+    use std::pin::{Pin, pin};
+    use std::task::{Context, Waker};
+
+    use dioxus::html::{MountedResult, RenderedElementBacking};
+
+    use super::*;
+
+    /// Where an area was scrolled to.
+    type Scrolls = Rc<RefCell<Vec<(f64, f64)>>>;
+
+    struct Area(Scrolls);
+
+    impl RenderedElementBacking for Area {
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+
+        fn scroll(
+            &self,
+            to: PixelsVector2D,
+            _behavior: ScrollBehavior,
+        ) -> Pin<Box<dyn Future<Output = MountedResult<()>>>> {
+            self.0.borrow_mut().push((to.x, to.y));
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    /// The pane of the logs, scrolled sideways: a line comes in, then a key moves it.
+    fn moves() -> Element {
+        let scrolls = use_context::<Scrolls>();
+        use_hook(|| {
+            let mut handles = Handles::new();
+            let area = MountedData::new(Area(scrolls));
+            handles.log_scroll.set(Some(Rc::new(area)));
+            handles.log_left.set(120.0);
+            scroll_logs_down_to(handles, 44.0);
+            scroll_logs_to(handles, 66.0);
+        });
+        rsx! {}
+    }
+
+    #[test]
+    fn a_new_log_line_leaves_the_pane_where_it_is_sideways() {
+        let scrolls = Scrolls::default();
+        let mut dom = VirtualDom::new(moves).with_root_context(scrolls.clone());
+        dom.rebuild_in_place();
+        let _ = pin!(dom.wait_for_work()).poll(&mut Context::from_waker(Waker::noop()));
+        assert_eq!(*scrolls.borrow(), [(120.0, 44.0), (0.0, 66.0)]);
+    }
 }

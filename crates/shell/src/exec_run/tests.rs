@@ -88,6 +88,18 @@ impl Folders {
         Folders { dir }
     }
 
+    /// `bin/kubectl.exe`: only found on the PATH, never run.
+    #[cfg(unix)]
+    fn with_windows_kubectl() -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        let folders = Folders::new(false);
+        let kubectl = folders.bin().join("kubectl.exe");
+        std::fs::write(&kubectl, "").expect("kubectl.exe written");
+        std::fs::set_permissions(&kubectl, std::fs::Permissions::from_mode(0o700))
+            .expect("kubectl.exe executable");
+        folders
+    }
+
     fn bin(&self) -> PathBuf {
         self.dir.path().join("bin")
     }
@@ -421,6 +433,32 @@ fn a_missing_kubectl_and_bad_values_are_refused_before_any_file() {
     assert!(folders.scripts_left().is_empty());
 }
 
+/// No `KUBECONFIG` can hold a path with a `:`: without it kubectl would read the default
+/// file, so nothing starts and no script is written.
+#[cfg(unix)]
+#[test]
+fn a_kubeconfig_path_that_no_list_can_hold_starts_nothing() {
+    let folders = Folders::new(true);
+    let mut environment = folders.environment(Platform::MacOs, &[]);
+    environment.script_dir = Some(folders.scripts());
+    environment.kubeconfig = vec![PathBuf::from("/home/me/24:12/prod.yaml")];
+    let launcher = Recorder::new(&[("Terminal", LaunchResult::Started)], true);
+    let refused = ExecOutcome::Unavailable {
+        code: Code::ExecInvalidArgument,
+        params: Params::new(),
+    };
+    let shell = ExecShellChoice::Sh;
+    let exec = run_exec(&environment, &pod(), "app", shell, Locale::En, &launcher);
+    assert_eq!(exec, refused);
+    let node = ObjectKey::cluster(Kind::Resource(kd_api::ResourceId::of("", "nodes")), "n1");
+    assert_eq!(
+        run_drain(&environment, &node, Locale::En, &launcher),
+        refused
+    );
+    assert!(launcher.launched().is_empty() && launcher.copied().is_empty());
+    assert!(folders.scripts_left().is_empty());
+}
+
 #[test]
 fn script_files_are_created_exclusively() {
     let folders = Folders::new(false);
@@ -527,15 +565,7 @@ fn shells_follow_the_choice_and_the_settings() {
 #[cfg(unix)]
 #[test]
 fn windows_refuses_values_its_terminals_could_read_as_syntax() {
-    let folders = Folders::new(false);
-    // `kubectl.exe`: only found on the PATH, never run.
-    let kubectl = folders.bin().join("kubectl.exe");
-    std::fs::write(&kubectl, "").unwrap_or_else(|error| panic!("{error}"));
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&kubectl, std::fs::Permissions::from_mode(0o700))
-            .unwrap_or_else(|error| panic!("{error}"));
-    }
+    let folders = Folders::with_windows_kubectl();
     let mut environment = folders.environment(Platform::Windows, &[]);
     let launcher = Recorder::new(&[("wt.exe", LaunchResult::Started)], false);
     // An EKS ARN is fine.
@@ -588,6 +618,64 @@ fn windows_refuses_values_its_terminals_could_read_as_syntax() {
     assert!(windows_safe("gke_my-project_europe-west1-b_payments"));
     assert!(windows_safe("admin@payments.eu-west-1.eksctl.io"));
     assert!(!windows_safe(""));
+}
+
+/// No script on Windows: each terminal gets what the script exports elsewhere, or kubectl
+/// would read its default file, where the same context name may be another cluster.
+#[cfg(unix)]
+#[test]
+fn windows_terminals_get_the_kubeconfig_files_and_the_path() {
+    let folders = Folders::with_windows_kubectl();
+    let mut environment = folders.environment(Platform::Windows, &[]);
+    environment.settings.extra_path = vec![PathBuf::from("/opt/extra/bin")];
+    let node = ObjectKey::cluster(
+        Kind::Resource(kd_api::ResourceId::of("", "nodes")),
+        "worker-1",
+    );
+    // No terminal starts, so each one is tried.
+    let tried = |environment: &ExecEnvironment| {
+        let exec = Recorder::new(&[], true);
+        run_exec(
+            environment,
+            &pod(),
+            "app",
+            ExecShellChoice::Sh,
+            Locale::En,
+            &exec,
+        );
+        let drain = Recorder::new(&[], true);
+        run_drain(environment, &node, Locale::En, &drain);
+        [("exec", exec.launched()), ("drain", drain.launched())]
+    };
+    let kubeconfig = (
+        "KUBECONFIG".to_string(),
+        "/home/me/.kube/config:/home/me/kube configs/prod.yaml".to_string(),
+    );
+    let path = (
+        "PATH".to_string(),
+        format!("{}:/opt/extra/bin", folders.bin().display()),
+    );
+    for (action, terminals) in tried(&environment) {
+        let labels: Vec<&str> = terminals.iter().map(|c| c.label.as_str()).collect();
+        assert_eq!(labels, ["wt.exe", "PowerShell"], "{action}");
+        for terminal in &terminals {
+            assert_eq!(
+                terminal.env_set,
+                [kubeconfig.clone(), path.clone()],
+                "{action} in {}",
+                terminal.label
+            );
+        }
+    }
+    // Without a file, the variable is left alone.
+    environment.kubeconfig.clear();
+    for (action, terminals) in tried(&environment) {
+        assert_eq!(
+            terminals[0].env_set,
+            std::slice::from_ref(&path),
+            "{action}"
+        );
+    }
 }
 
 fn aws_login() -> LoginCommand {
@@ -726,4 +814,56 @@ fn a_login_script_that_cannot_be_written_launches_nothing() {
     assert!(params.contains_key(param::PATH));
     assert!(launcher.launched().is_empty());
     assert!(launcher.copied().is_empty());
+}
+
+/// On Windows the terminal of a login gets the `PATH` of plugins, never the kubeconfig
+/// files: a login reads none. A template waits for a script, so it is not used.
+#[cfg(unix)]
+#[test]
+fn a_windows_login_gets_the_path_only() {
+    let folders = Folders::new(false);
+    let mut environment = folders.environment(Platform::Windows, &[]);
+    environment.settings.terminal_command = Some("open -a iTerm {script}".to_string());
+    let launcher = Recorder::new(&[("wt.exe", LaunchResult::Started)], true);
+    let outcome = run_login(&environment, &aws_login(), Locale::En, &launcher);
+    assert_eq!(
+        outcome,
+        LoginTerminalOutcome::Launched {
+            terminal: "wt.exe".to_string()
+        }
+    );
+    assert_eq!(
+        launcher.launched()[0].env_set,
+        [("PATH".to_string(), folders.bin().display().to_string())]
+    );
+}
+
+/// A word that cannot go on a command line of Windows or into a script: nothing launched,
+/// copied or left on the disk.
+#[test]
+fn a_login_word_that_cannot_be_written_is_refused() {
+    let folders = Folders::new(false);
+    for (platform, profile) in [
+        (Platform::Windows, "a;calc.exe"),
+        (Platform::MacOs, "prod\nrm"),
+    ] {
+        let mut environment = folders.environment(platform, &[]);
+        environment.script_dir = Some(folders.scripts());
+        let command = LoginCommand::AwsSso {
+            profile: Some(profile.to_string()),
+        };
+        let launcher = Recorder::new(&[("wt.exe", LaunchResult::Started)], true);
+        let outcome = run_login(&environment, &command, Locale::En, &launcher);
+        assert_eq!(
+            outcome,
+            LoginTerminalOutcome::Failed {
+                code: Code::ExecInvalidArgument,
+                params: Params::new()
+            },
+            "{platform:?}"
+        );
+        assert!(launcher.launched().is_empty());
+        assert!(launcher.copied().is_empty());
+        assert!(folders.scripts_left().is_empty());
+    }
 }

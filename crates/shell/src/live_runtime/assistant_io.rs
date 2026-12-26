@@ -261,12 +261,20 @@ async fn run_question(
 ) {
     let started = tokio::time::Instant::now();
     let mut figures = TurnFigures::default();
-    let end = match shared.client(settings).await {
-        Err(failure) => TurnEnd::Failed {
+    // The key store may wait for the user (a Keychain prompt). A stop does not: the read goes
+    // on in its thread, and its answer is dropped.
+    let client = tokio::select! {
+        biased;
+        () = stop.cancelled() => None,
+        client = shared.client(settings) => Some(client),
+    };
+    let end = match client {
+        None => TurnEnd::Stopped,
+        Some(Err(failure)) => TurnEnd::Failed {
             code: failure.code,
             params: failure.params,
         },
-        Ok(client) => {
+        Some(Ok(client)) => {
             let (mut history, epoch) = shared.snapshot();
             let sealed = seal_question(text);
             shared.send(AssistantInput::Started {
@@ -321,7 +329,8 @@ async fn run_question(
     shared.send(AssistantInput::Ended { turn, end });
 }
 
-/// Runs the test request, then sends its result and writes its log line.
+/// Runs the test request, then sends its result and writes its log line. [`Caps::IDLE`] is the
+/// limit of the request, not of the read of the key: the key store may wait for the user.
 async fn run_test(shared: &Shared, settings: &CheckedSettings) {
     let started = tokio::time::Instant::now();
     let (result, status) = match shared.client(settings).await {

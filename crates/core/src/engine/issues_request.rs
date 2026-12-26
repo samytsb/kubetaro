@@ -14,6 +14,7 @@
 use kd_api::UnixMillis;
 use kd_api::issues::{ISSUES_INTERVAL_MS, Issue, IssueList};
 use kd_api::overview::DeletingObject;
+use kd_api::time::is_due;
 
 use super::Engine;
 use crate::issues::{FullVolume, IssueMemory, IssueTracker};
@@ -77,10 +78,7 @@ impl Engine {
         let Some(subscription) = self.issues.subscription.as_mut() else {
             return;
         };
-        let due = subscription
-            .sent_at
-            .is_none_or(|sent| now - sent >= ISSUES_INTERVAL_MS);
-        if !due {
+        if !is_due(subscription.sent_at, now, ISSUES_INTERVAL_MS) {
             return;
         }
         let list = self.issues.tracker.list().clone();

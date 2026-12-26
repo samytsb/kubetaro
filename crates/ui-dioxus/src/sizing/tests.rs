@@ -253,6 +253,13 @@ fn an_amount_is_written_as_people_write_it() {
         spaces(&amount(&english, Resource::Memory, 1_280)),
         "1.25 Gi"
     );
+    // The word agrees with the number that is written.
+    assert_eq!(cpu(1_960), "2 cœurs");
+    let cpu = |value| amount(&english, Resource::Cpu, value);
+    assert_eq!(
+        [1_000, 1_250, 1_500, 1_960].map(cpu),
+        ["1 core", "1.25 cores", "1.5 cores", "2 cores"]
+    );
 }
 
 // ---------------------------------------------------------------- the rows
