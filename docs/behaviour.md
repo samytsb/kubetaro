@@ -3400,12 +3400,12 @@ rollouts` sends. The orders are those of where the Rollout stands; Edit and Dele
   goes to the end by itself, which checks are skipped, that the manifest still asks for the new
   version after an abort. Its rows are there while it reads, so that nothing moves.
 - *The button* reads the Rollout again. A promotion leaves only if it still does what the popup
-  said, and carries the `resourceVersion` read. An abort, a retry and a restart ask only for the same
-  Rollout and the same version, because the controller writes in between: an abort is not refused
-  because a step ended.
+  said, and carries the `resourceVersion` read. An abort and a retry ask only for the same version,
+  because the controller writes in between: an abort is not refused because a step ended. A restart
+  asks only for the same Rollout.
 - *Nothing is sent, and the popup says why*: the Rollout is being deleted, no version comes, the
-  version was aborted (promote), was not aborted (retry), its manifest holds it (promote to the
-  end), it asks for no Pod (restart).
+  version was aborted (promote, abort), was not aborted (retry), `spec.paused` holds it (promote to
+  the end), there is no step to go to (promote), it asks for no Pod (restart).
 - *Argo CD.* When the manifest holds `paused: true` and the Application puts back what changes
   (`selfHeal`), a promotion would be undone at once: it is refused, and the Application is named.
   When the Applications may not be read, the promotion is sent.
