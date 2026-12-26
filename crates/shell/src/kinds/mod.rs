@@ -578,7 +578,6 @@ impl KindHost {
             NamespaceFilter::from_names(tables.iter().filter_map(|table| table.namespace.clone()));
         self.browser.open(resource.clone(), scope);
         let mut running = false;
-        let mut started = false;
         for table in &tables {
             match self.caches.get_mut(table) {
                 Some(cache) => {
@@ -588,7 +587,6 @@ impl KindHost {
                 }
                 None => {
                     self.caches.insert(table.clone(), TableCache::default());
-                    started = true;
                     if self.connected {
                         self.pending.push(KindAction::Start {
                             table: table.clone(),
@@ -602,7 +600,8 @@ impl KindHost {
         if running {
             self.show_open();
         }
-        if started && !self.connected {
+        // After what the tables hold: their status is the one of before the cut.
+        if !self.connected {
             self.browser.apply(KindFeed::Status(KindStatus::Offline));
         }
     }
@@ -1998,6 +1997,53 @@ mod tests {
             started(&kinds.take_actions()),
             [only(deployments, "payments")]
         );
+    }
+
+    /// A table left while the cluster could be read still runs: opened again offline, it
+    /// shows its rows and says that it is offline, until it is listed again.
+    #[test]
+    fn a_table_opened_again_offline_says_so() {
+        let (mut kinds, engine, channels) = host();
+        let view = channels.kind_view();
+        let deployments = ResourceId::of("apps", "deployments");
+        let table = TableRef {
+            kind: deployments,
+            namespace: None,
+        };
+        let body = server_table(
+            &[("Name", "string", 0)],
+            vec![(
+                json!(["api"]),
+                metadata("api", "payments", "uid-api", None, NOW),
+            )],
+        );
+        let open = |kinds: &mut KindHost, kind| {
+            let message = CommandMessage {
+                generation: Generation::default(),
+                body: Command::OpenKind { kind },
+            };
+            assert!(kinds.intercept(&message, NOW));
+        };
+        let mut now = NOW;
+        let mut shown = |kinds: &mut KindHost| {
+            kinds.tick(now, &engine, &channels);
+            now += kd_core::table::PUBLISH_INTERVAL_MS;
+            let loaded = view.load();
+            (loaded.status.clone(), loaded.table.row_count())
+        };
+        open(&mut kinds, deployments);
+        listed(&mut kinds, &table, &body);
+        assert_eq!(shown(&mut kinds), (KindStatus::Ok, 1));
+
+        kinds.set_connected(false);
+        open(&mut kinds, ResourceId::of("", "services"));
+        assert_eq!(shown(&mut kinds), (KindStatus::Offline, 0));
+        open(&mut kinds, deployments);
+        assert_eq!(shown(&mut kinds), (KindStatus::Offline, 1));
+
+        kinds.set_connected(true);
+        listed(&mut kinds, &table, &body);
+        assert_eq!(shown(&mut kinds), (KindStatus::Ok, 1));
     }
 
     /// Two namespaces picked on a kind whose list of every namespace is refused: one
