@@ -105,7 +105,7 @@ pub(super) fn name_cell(
     let short = middle_fit(name, name_room(width), CELL_FONT_SIZE, Face::Strong);
     let tone = tone.map(StatusTone::code);
     rsx! {
-        div { class: "cell id", title: "{name}",
+        div { class: "cell id", role: "gridcell", title: "{name}",
             if let Some(tone) = tone {
                 i { class: "d0 {tone}", "aria-hidden": "true" }
             }
@@ -131,7 +131,7 @@ pub(super) fn status_cell(text: &str, tone: StatusTone) -> Element {
         class.push_str(" lg");
     }
     rsx! {
-        div { class: "cell", title: "{text}",
+        div { class: "cell", role: "gridcell", title: "{text}",
             span { class: "{class}", span { "{text}" } }
         }
     }
@@ -224,16 +224,16 @@ impl TableKind for PodsTable {
         rsx! {
             {name_cell(&name, Some(tone), fit.first_width, open)}
             if shown(1) {
-                div { class: "cell", span { "{namespace}" } }
+                div { class: "cell", role: "gridcell", span { "{namespace}" } }
             }
             if shown(2) {
-                div { class: ready_class, "{ready}" }
+                div { class: ready_class, role: "gridcell", "{ready}" }
             }
             if shown(3) {
                 {status_cell(&status, tone)}
             }
             if shown(4) {
-                div { class: restarts_class, "{restarts}" }
+                div { class: restarts_class, role: "gridcell", "{restarts}" }
             }
             if shown(5) {
                 {usage::cell(catalog, Resource::Cpu, &row.meters.cpu, Top::Limit)}
@@ -242,10 +242,10 @@ impl TableKind for PodsTable {
                 {usage::cell(catalog, Resource::Memory, &row.meters.memory, Top::Limit)}
             }
             if shown(7) {
-                div { class: "cell", title: "{node}", span { "{node}" } }
+                div { class: "cell", role: "gridcell", title: "{node}", span { "{node}" } }
             }
             if shown(8) {
-                div { class: "cell num z", "{age}" }
+                div { class: "cell num z", role: "gridcell", "{age}" }
             }
         }
     }
@@ -310,16 +310,16 @@ impl TableKind for ExternalSecretsTable {
         rsx! {
             {name_cell(&name, Some(tone), fit.first_width, open)}
             if shown(1) {
-                div { class: "cell", span { "{namespace}" } }
+                div { class: "cell", role: "gridcell", span { "{namespace}" } }
             }
             if shown(2) {
-                div { class: "cell", span { "{store}" } }
+                div { class: "cell", role: "gridcell", span { "{store}" } }
             }
             if shown(3) {
                 {status_cell(&state, tone)}
             }
             if shown(4) {
-                div { class: "cell num z", "{last_success}" }
+                div { class: "cell num z", role: "gridcell", "{last_success}" }
             }
             if shown(5) {
                 {super::eso_history::history_cell(view, &row.key)}

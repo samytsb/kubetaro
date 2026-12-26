@@ -224,7 +224,7 @@ pub fn cell(catalog: &Catalog, resource: Resource, meter: &Meter, top: Top) -> E
     };
     let value = value(catalog, resource, meter);
     rsx! {
-        div { key: "{resource:?}", class: class, title: "{say}",
+        div { key: "{resource:?}", class: class, role: "gridcell", title: "{say}",
             span { "{value}" }
             {bar(meter, top)}
         }

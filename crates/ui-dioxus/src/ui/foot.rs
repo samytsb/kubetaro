@@ -99,6 +99,8 @@ fn assistant_entry(view: &View, inert: Option<&'static str>) -> Element {
     rsx! {
         div {
             class: class,
+            role: "button",
+            "aria-expanded": if view.ui.assistant.open { "true" } else { "false" },
             "inert": inert,
             onclick: move |_| click_view.update(crate::assistant::toggle),
             {FrameIcon::Assistant.draw(15)}

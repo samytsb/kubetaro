@@ -952,7 +952,7 @@ fn part(title: String, count: Option<String>, body: Element) -> Element {
     rsx! {
         div { class: "osec",
             div { class: "sec",
-                span { "{title}" }
+                span { role: "heading", "aria-level": "3", "{title}" }
                 if let Some(count) = count {
                     span { class: "rul-c", "{count}" }
                 }

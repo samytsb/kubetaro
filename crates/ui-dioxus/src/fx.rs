@@ -46,6 +46,24 @@ pub fn answer(path: &str, query: &str) -> Answer {
     }
 }
 
+/// What a script of the page never says: no code made from a text, no markup, nobody to talk to.
+#[cfg(test)]
+pub(crate) const BANNED: [&str; 13] = [
+    "eval(",
+    "new Function",
+    "innerHTML",
+    "outerHTML",
+    "insertAdjacentHTML",
+    "document.write",
+    "http:",
+    "https:",
+    "localStorage",
+    "fetch(",
+    "postMessage",
+    "WebSocket",
+    "XMLHttpRequest",
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -54,21 +72,7 @@ mod tests {
     #[test]
     fn the_script_makes_no_code_or_markup_and_talks_to_nobody() {
         let (name, text) = SCRIPT;
-        for banned in [
-            "eval(",
-            "new Function",
-            "innerHTML",
-            "outerHTML",
-            "insertAdjacentHTML",
-            "document.write",
-            "http:",
-            "https:",
-            "localStorage",
-            "fetch(",
-            "postMessage",
-            "WebSocket",
-            "XMLHttpRequest",
-        ] {
+        for banned in BANNED {
             assert!(!text.contains(banned), "{banned} in {name}");
             assert!(!LOADER.contains(banned), "{banned} in the loader");
         }

@@ -104,6 +104,7 @@ pub mod sidebar;
 pub mod sizing;
 pub mod tables;
 pub mod talk;
+pub mod typed;
 pub mod upgrade;
 pub mod usage;
 pub mod usage_history;
@@ -1779,6 +1780,7 @@ pub fn App() -> Element {
     use_hook(|| new_version::follow(state));
     use_hook(|| clusters::follow(state));
     use_hook(|| light::follow_system(state));
+    let (typed, mut on_typed) = typed::count();
     // The tests reach the UI state through this context, to change it between two
     // renders (`ui::foot::tests`). No release build has it.
     #[cfg(any(test, feature = "fixtures"))]
@@ -1859,6 +1861,7 @@ pub fn App() -> Element {
             // The focus falls back here when its element is gone ([`focus`]).
             onmounted: move |event| app_handle.set(Some(event.data())),
             onkeydown: move |event: KeyboardEvent| on_key(&key_view, &event),
+            oninput: move |_| on_typed(),
             onresize: move |event| {
                 if let Ok(size) = event.get_content_box_size() {
                     on_window_resize(&resize_view, size.width, size.height);
@@ -1918,6 +1921,7 @@ pub fn App() -> Element {
             {protected::toast(&view)}
             {logs_tab::download_toast(&view)}
             {files_tab::copy_toast(&view)}
+            {typed}
         }
     }
 }

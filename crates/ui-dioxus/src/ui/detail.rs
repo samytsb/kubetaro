@@ -1021,7 +1021,7 @@ pub(super) fn section(title: String, link: Option<Element>, body: Element) -> El
     rsx! {
         div { class: "osec",
             div { class: "sec",
-                span { "{title}" }
+                span { role: "heading", "aria-level": "3", "{title}" }
                 i { class: "ln" }
                 if let Some(link) = link {
                     {link}

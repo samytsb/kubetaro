@@ -67,7 +67,7 @@ pub fn cell(catalog: &Catalog, volume: Option<&VolumeUse>) -> Element {
     };
     let bar = if near { "use-bar vol-near" } else { "use-bar" };
     rsx! {
-        div { class: class, title: title,
+        div { class: class, role: "gridcell", title: title,
             span { class: "of", "{amounts}" }
             if let Some((share, filled)) = share {
                 b { "{share}" }
@@ -108,7 +108,7 @@ pub fn soon_cell(catalog: &Catalog, volume: Option<&VolumeUse>) -> Element {
         )
     });
     rsx! {
-        div { class: "cell num vol-soon", title: title,
+        div { class: "cell num vol-soon", role: "gridcell", title: title,
             span { "{text}" }
         }
     }

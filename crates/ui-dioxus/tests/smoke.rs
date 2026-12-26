@@ -56,6 +56,14 @@ fn render_with(
     let mut dom = VirtualDom::new(App).with_root_context(context);
     dom.rebuild_in_place();
     let html = dioxus_ssr::render(&dom);
+    // A field is named by what it asks for, whatever it holds.
+    for field in html.split("<input ").skip(1) {
+        let field = field.split('>').next().unwrap_or_default();
+        assert!(
+            !field.contains("placeholder=") || field.contains("aria-label="),
+            "{field}"
+        );
+    }
     // The window draws every page again, at least with the clock: a list where some elements
     // have a key and others none stops there, not here.
     dom.mark_all_dirty();
@@ -183,6 +191,13 @@ fn screen_two_shows_the_pods_table_like_the_reference() {
         count(&html, "role=\"row\" ") + count(&html, "role=\"row\">"),
         22
     );
+    // A screen reader reaches each cell of the rows, and knows which entry is the page.
+    assert!(count(&html, "role=\"gridcell\"") > 100);
+    assert_eq!(
+        count(&html, "role=\"gridcell\""),
+        count(&html, "class=\"cell")
+    );
+    assert_eq!(count(&html, "aria-current=\"page\""), 1);
 
     // Selected row with its wash and accent bar class.
     let rows = html.find("class=\"table\"").expect("the table");

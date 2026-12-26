@@ -413,6 +413,7 @@ fn search_field(
                     r#type: "text",
                     value: "{draft}",
                     placeholder: "{placeholder}",
+                    "aria-label": "{placeholder}",
                     spellcheck: "false",
                     autocomplete: "off",
                     onmounted: move |event| filter_handle.set(Some(event.data())),

@@ -617,6 +617,7 @@ pub fn render(view: &View) -> Element {
                     r#type: "text",
                     value: "{query}",
                     placeholder: "{placeholder}",
+                    "aria-label": "{placeholder}",
                     spellcheck: "false",
                     autocomplete: "off",
                     role: "combobox",
