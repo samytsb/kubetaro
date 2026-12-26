@@ -2755,6 +2755,7 @@ impl Pump {
         // Read before the events: the answer of the host closes the dialog as it is
         // folded.
         let dialog_before = self.protected_dialog_open();
+        let refused_before = self.data.peek().protected.unavailable.clone();
         let assistant_news = events
             .iter()
             .any(|event| assistant::is_conversation_event(&event.body));
@@ -2843,8 +2844,16 @@ impl Pump {
         subscribe_upgrade(source, &self.state, &mut self.data, &frame);
         subscribe_compare(source, &mut self.state, &mut self.data, &frame);
         // (A shell that just opened has it already.)
-        if dialog_before && !self.protected_dialog_open() && !self.state.peek().shells.focused {
-            // The host answered the confirmation: the focus goes back to its region.
+        // An action refused before its popup: its button, which was pressed, is disabled with the
+        // reason.
+        let refused = {
+            let data = self.data.peek();
+            let unavailable = &data.protected.unavailable;
+            unavailable.is_some() && *unavailable != refused_before
+        };
+        let answered = dialog_before || (refused && !self.state.peek().palette.open);
+        if answered && !self.protected_dialog_open() && !self.state.peek().shells.focused {
+            // The host answered: the focus goes back to its region.
             let region = self.state.peek().focus;
             focus(self.handles, FocusTarget::of_region(region));
         }
