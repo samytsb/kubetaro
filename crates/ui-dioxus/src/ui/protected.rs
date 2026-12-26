@@ -96,7 +96,7 @@ pub fn after_change(
     let forget_create = crate::create::reconcile(&mut next.protected, &mut protected);
     let now = next.clock.now();
     reconcile_popup(&mut next.protected, &protected, now);
-    if next.picker.open {
+    if next.picker.open || crate::live::modal(&next, frame).is_some() {
         hide_popup(&mut next.protected);
     }
     let other_dialog =

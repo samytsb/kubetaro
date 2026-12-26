@@ -1131,9 +1131,9 @@ pub fn reconcile_popup(ui: &mut ProtectedUi, data: &ProtectedData, now: Instant)
     }
 }
 
-/// The context picker covers the popup, which comes back as it opened: "Annuler" takes the
-/// focus, and the guard of its buttons starts again ([`reconcile_popup`]). The second click
-/// on a row of the picker would fall on them.
+/// The context picker or a dialog of live mode covers the popup, which comes back as it
+/// opened: "Annuler" takes the focus, and the guard of its buttons starts again
+/// ([`reconcile_popup`]). The second click on what covered it would fall on them.
 pub fn hide_popup(ui: &mut ProtectedUi) {
     ui.popup.opened_at = None;
     ui.popup.step_at = None;

@@ -2078,4 +2078,44 @@ mod tests {
         assert_eq!(popup.focus, Some(ConfirmButton::Cancel));
         assert!(popup.opened_at.is_some(), "its guard ends");
     }
+
+    /// Fixed data with the popup of an exec, and the window on it once its guard is over.
+    fn over_a_popup() -> (Arc<Fixture>, AppContext, VirtualDom) {
+        let mut fixture = crate::fixture::screen_two();
+        fixture.data.protected.confirmation = Some(Box::new(exec_confirmation(6)));
+        let source = Source::fixture(fixture);
+        let Source::Fixture(held) = &source else {
+            unreachable!("a fixture source");
+        };
+        let held = Arc::clone(held);
+        let app = app(source, popup_open(UiState::default(), 6));
+        let mut dom = window(&app);
+        let _ = act(&mut dom, &app, |view| view.update(|_| Vec::new()));
+        assert!(!guarded(&dom), "it has been open for long enough");
+        (held, app, dom)
+    }
+
+    /// Whether the action button of the popup waits.
+    fn guarded(dom: &VirtualDom) -> bool {
+        let data: Signal<HostData> = dom.in_scope(ScopeId::APP, consume_context);
+        crate::protected::action_guarded(&ui_of(dom), &data.peek().protected)
+    }
+
+    /// A popup that comes back from under another dialog waits again too.
+    #[test]
+    fn the_popup_that_comes_back_from_under_another_dialog_waits_again() {
+        let (_, app, mut dom) = over_a_popup();
+        let mut ask = |name: Option<&str>| {
+            let name = name.map(ToString::to_string);
+            act(&mut dom, &app, |view| {
+                view.update(|ui| {
+                    ui.live.confirm_switch = name;
+                    Vec::new()
+                });
+            })
+        };
+        assert!(!ask(Some("prod-eu-west")).contains(">Ouvrir le shell<"));
+        assert!(ask(None).contains(">Ouvrir le shell<"));
+        assert!(guarded(&dom));
+    }
 }

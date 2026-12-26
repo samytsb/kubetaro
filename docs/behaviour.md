@@ -461,8 +461,8 @@ typed in the popup.
 has the focus: Enter right after ⌘⌫ cancels. Escape cancels; Tab and Shift+Tab move
 between the two buttons (three for a shell, T1; and the box to tick, when there is one) and stay in the popup. A button that cannot act (the request is
 on its way) is dimmed, the red one too. The action button ignores every click
-and key for 500 ms after the popup opened, or came back from under the context picker, and it
-sends once: a second press does nothing.
+and key for 500 ms after the popup opened, or came back from under the context picker or
+another dialog, and it sends once: a second press does nothing.
 The host still checks the confirmation: it must answer the request it has
 pending (else "protected.request_stale"), the context and the identity must be the ones
 the popup showed (for a delete, the same object and uid too; for an edit, the same
