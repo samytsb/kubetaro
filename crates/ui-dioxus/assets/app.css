@@ -1208,6 +1208,7 @@ p.warns { color: var(--warning-text); }
 }
 .relation.link { cursor: pointer; }
 .relation.link:hover { background: var(--hover-wash); color: var(--text); }
+.node-pod-counts { display: flex; flex-wrap: wrap; gap: 4px var(--space-4); margin: 0; }
 .relation .rel-kind { flex: none; width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--text-3); }
 
 /* The page of the port-forwards ("Network" → "Redirections de port"): one row per
