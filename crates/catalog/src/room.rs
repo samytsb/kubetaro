@@ -97,11 +97,11 @@ pub mod keys {
     pub const FAILED_SYNCS: &str = "room.failed_syncs";
     /// "Free room": the title of a chart: what no Pod has asked for.
     pub const FREE: &str = "room.free";
-    /// "{value} cores free": a figure of the free room.
+    /// "{value} cores free" (counted): a figure of the free room.
     pub const FREE_CPU: &str = "room.free_cpu";
     /// "{value} of memory free": a figure of the free room.
     pub const FREE_MEMORY: &str = "room.free_memory";
-    /// "{value} Pod places free": a figure of the free room.
+    /// "{value} Pod places free" (counted): a figure of the free room.
     pub const FREE_PODS: &str = "room.free_pods";
     /// "Nodes not ready or cordoned": a lane of the lead chart.
     pub const LANE_NODES: &str = "room.lane_nodes";

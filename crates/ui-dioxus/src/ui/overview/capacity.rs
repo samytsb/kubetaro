@@ -135,7 +135,7 @@ fn meters(page: &Page<'_>, free: &Free) -> Vec<Meter> {
     let memory = |mib: u64| usage::memory(catalog, mib);
     let places = |count: u64| catalog.count(count);
     let left = cores(free.cpu.left());
-    let say_cpu = catalog.text_with(keys::FREE_CPU, &[("value", &left.0)]);
+    let say_cpu = catalog.text_amount(keys::FREE_CPU, left.1, &[("value", &left.0)]);
     vec![
         meter(
             page,
@@ -156,9 +156,10 @@ fn meters(page: &Page<'_>, free: &Free) -> Vec<Meter> {
         },
         {
             let count = free.pods.left();
-            let say = catalog.text_with(keys::FREE_PODS, &[("value", &places(count))]);
+            let shown = count as f64;
+            let say = catalog.text_amount(keys::FREE_PODS, shown, &[("value", &places(count))]);
             let name = pods_word(catalog);
-            meter(page, name, &free.pods, &places, count as f64, say)
+            meter(page, name, &free.pods, &places, shown, say)
         },
     ]
 }
