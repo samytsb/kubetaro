@@ -772,6 +772,9 @@ fn road(
         .filter(|block| stops_controller(block))
         .map(|block| block.step)
         .min();
+    let is_refused = blocks
+        .iter()
+        .any(|block| matches!(block.what, BlockKind::CreationRefused { .. }));
     steps
         .into_iter()
         .map(|step| {
@@ -784,6 +787,8 @@ fn road(
                 None if step < Step::Create && stops_at.is_some_and(|at| at < step) => {
                     StepState::NotReached
                 }
+                // Nobody looks for a Node for a Pod that is refused before it exists.
+                None if step == Step::Room && is_refused => StepState::NotReached,
                 None => quiet(step, facts, verdict, pods_are_live),
             };
             RoadStep { step, state }

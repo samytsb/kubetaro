@@ -743,6 +743,17 @@ async fn a_quota_refuses_the_pods_of_a_workload_nothing_drives() {
 #[tokio::test]
 async fn a_paused_deployment_leaves_it_to_its_replica_set_to_say() {
     let web = short(&json!({"/spec/paused": true}));
+    // No Node was looked for: the Pod that is missing does not exist.
+    assert_eq!(scaling.step(Step::Room), Some(StepState::NotReached));
+
+    let none = over(
+        web,
+        &json!({"/status/replicas": 0, "/status/readyReplicas": 0}),
+    );
+    let routes = vec![(WEB, ok(&none)), (HPAS, list(&[]))];
+    let scaling = road_of(routes, &web_key(), &plain(), &state(&[])).await;
+    assert_eq!(scaling.step(Step::Create), Some(StepState::Blocks));
+    assert_eq!(scaling.step(Step::Room), Some(StepState::NotReached));
     let set = json!({
         "metadata": {"name": "web-7d9f", "ownerReferences": [{"uid": "web-1"}]},
         "status": {"conditions": [condition("ReplicaFailure", "True", "FailedCreate", QUOTA)]},
