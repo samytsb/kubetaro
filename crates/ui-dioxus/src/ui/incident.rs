@@ -40,6 +40,11 @@ fn pieces(text: &str) -> impl Iterator<Item = (usize, &str)> {
 
 // ---------------------------------------------------------------- opening
 
+/// Whether the object of `detail` fails.
+fn fails(view: &View, detail: &DetailView) -> bool {
+    super::detail::why_failing(view, Some(detail)) && !super::detail::leaving(view)
+}
+
 /// Whether something records since when the object of `detail` fails: nothing does for a
 /// request (rule W3) nor for a scale-up that stops there.
 fn recorded(view: &View, detail: &DetailView) -> bool {
@@ -49,19 +54,23 @@ fn recorded(view: &View, detail: &DetailView) -> bool {
         && !kd_api::scaling::has_scaling(kind)
 }
 
-/// The failure of the object of `detail`, `None` when it does not fail: the one of "What
-/// changed just before", else the object itself from now back ([`recorded`]).
+/// The failure of the object of `detail` that something recorded: the one "What changed just
+/// before" opens on. An open problem the object is the cause of has its start, whatever its
+/// "Why?" says.
+fn recorded_failure(view: &View, detail: &DetailView) -> Option<ChangeFocus> {
+    let recorded = fails(view, detail) && recorded(view, detail);
+    crate::changes::failure_of_detail(detail, recorded, view.data.issues.as_deref())
+}
+
+/// The failure of the object of `detail`, `None` when it does not fail: the
+/// [`recorded_failure`], else the object itself from now back.
 fn failure_of(view: &View, detail: &DetailView) -> Option<ChangeFocus> {
-    let fails = super::detail::why_failing(view, Some(detail)) && !super::detail::leaving(view);
-    let issues = view.data.issues.as_deref();
-    crate::changes::failure_of_detail(detail, fails && recorded(view, detail), issues).or_else(
-        || {
-            fails.then(|| ChangeFocus {
-                object: detail.key.clone(),
-                at: detail.computed_at,
-            })
-        },
-    )
+    recorded_failure(view, detail).or_else(|| {
+        fails(view, detail).then(|| ChangeFocus {
+            object: detail.key.clone(),
+            at: detail.computed_at,
+        })
+    })
 }
 
 /// What the report is about: the problem highlighted on the page of the problems (`None`), or
@@ -155,11 +164,10 @@ pub fn links(view: &View, before: Element, object: Option<ObjectKey>) -> Element
 
 /// [`links`] on the Overview of the object of `detail`, when it fails.
 pub fn detail_links(view: &View, detail: &DetailView) -> Option<Element> {
-    let failure = failure_of(view, detail)?;
-    let before = if failure.object != detail.key || recorded(view, detail) {
-        super::changes::before_link(view, failure)
-    } else {
-        rsx! {}
+    failure_of(view, detail)?;
+    let before = match recorded_failure(view, detail) {
+        Some(failure) => super::changes::before_link(view, failure),
+        None => rsx! {},
     };
     Some(links(view, before, Some(detail.key.clone())))
 }
