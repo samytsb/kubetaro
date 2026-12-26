@@ -443,6 +443,35 @@ fn enter_opens_the_cluster_on_its_problem() {
     assert!(show_awaited(&mut ui, Some(&list(vec![other, node]))).is_none());
 }
 
+/// The page as `host` has it, in French, with plain spaces.
+fn hosted(name: &str, host: Fixture, ui: &UiState) -> String {
+    render_in(name, host, ui.clone(), Locale::Fr, WINDOW).replace(['\u{a0}', '\u{202f}'], " ")
+}
+
+/// The problems of the open cluster come again only when they change: an hour without a change
+/// is no old reading.
+#[test]
+fn the_open_cluster_is_never_an_old_reading() {
+    let mut ui = ui_of(&["eks-irlande", OPEN], Default::default());
+    with(&mut ui, "eks-irlande", of(irlande()));
+    let mut host = fixture(true);
+    let issues = host.data.issues.as_mut().expect("its problems");
+    issues.at = NOW - 60 * 60_000;
+    let html = hosted("clusters-open-quiet", host, &ui);
+    let own = text(center(&html));
+    in_order(
+        &own,
+        &[
+            "2 problèmes critiques sur 1 cluster.",
+            "1 cluster n'a rien à signaler.",
+            OPEN,
+            "En direct Ouvrir",
+            "eks-irlande",
+        ],
+    );
+    assert!(!html.contains(" old\""), "no row is dimmed");
+}
+
 /// The page came from another context: only the one it asked for lands on its problems.
 #[test]
 fn another_context_opens_as_it_always_did() {

@@ -541,7 +541,17 @@ fn row(catalog: &Catalog, world: &World<'_>, ui: &ClustersUi, name: &str) -> Row
     let state = ui.states.get(name).unwrap_or(&none);
     match &state.step {
         ClusterStep::Rest => match &state.reading {
-            Some(reading) => tell(catalog, world, state.user.as_deref(), reading, &mut row),
+            Some(reading) => {
+                let old = world.now - reading.at > OLD_AFTER;
+                tell(
+                    catalog,
+                    world,
+                    state.user.as_deref(),
+                    reading,
+                    old,
+                    &mut row,
+                );
+            }
             None => {
                 row.said.push(Said::Quiet(catalog.text(keys::NEVER)));
                 row.act = Some(Act::Read);
@@ -574,13 +584,13 @@ fn live_row(catalog: &Catalog, world: &World<'_>, open: &Open<'_>, row: &mut Row
         row.said.push(Said::Busy(catalog.text(keys::READING)));
         return;
     };
-    tell(catalog, world, open.user, reading, row);
+    // Its problems come again only when they change: their time is not the one of a reading.
+    tell(catalog, world, open.user, reading, false, row);
     // Its Nodes come a moment after its problems: nothing is said of them before.
     let refused = |gap: &kd_api::clusters::ClusterGap| gap.part == ClusterPart::Nodes;
     if reading.nodes.is_none() && !reading.gaps.iter().any(refused) {
         row.nodes = None;
     }
-    row.act = Some(Act::Open);
     row.when = Some((catalog.text(keys::LIVE), false));
     row.again = false;
 }
@@ -629,16 +639,16 @@ fn step_row(catalog: &Catalog, world: &World<'_>, name: &str, step: &ClusterStep
     }
 }
 
-/// What a reading that came to its end says.
+/// What a reading that came to its end says; `old`: it is one of too long ago.
 fn tell(
     catalog: &Catalog,
     world: &World<'_>,
     user: Option<&str>,
     reading: &ClusterReading,
+    old: bool,
     row: &mut Row,
 ) {
     let (critical, attention) = (reading.critical, reading.attention);
-    let old = world.now - reading.at > OLD_AFTER;
     row.old = old;
     row.about = reading.version.clone();
     row.nodes = Some(nodes(catalog, reading));
