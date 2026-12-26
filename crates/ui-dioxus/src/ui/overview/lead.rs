@@ -203,7 +203,7 @@ fn chart(page: &Page<'_>) -> Element {
                     }
                 }
             }
-            {holes(page, plot, series, &curves)}
+            {holes(page, plot, series, &curves, words)}
             {grid(page, plot, &curves, words)}
             g { mask,
                 {lanes(page, plot, series)}
@@ -260,14 +260,34 @@ fn legend_whole(page: &Page<'_>) -> f64 {
 }
 
 /// The times when the app was closed, hatched over every row, with the Pods that must have
-/// been failing already.
-fn holes(page: &Page<'_>, plot: &Plot, series: &OverviewSeries, curves: &Curves) -> Element {
-    // Over what runs, no curve has its peak there: the hatching has the whole height.
-    let top = match curves {
-        Curves::Threads(_) => plot.lead.y0,
-        Curves::Flow(_) => 8.0,
+/// been failing already. One that starts under the words of the chart is hatched from their
+/// foot: they stay on a clean ground.
+fn holes(
+    page: &Page<'_>,
+    plot: &Plot,
+    series: &OverviewSeries,
+    curves: &Curves,
+    words: Words,
+) -> Element {
+    let head = head_right(page, plot);
+    // Over what runs, no curve has its peak there: the hatching has the whole height, and there
+    // is no legend under the number and its sentence.
+    let (top, covered) = match curves {
+        Curves::Threads(_) => (
+            plot.lead.y0,
+            Words {
+                right: words.right.max(head),
+                ..words
+            },
+        ),
+        Curves::Flow(_) => (
+            8.0,
+            Words {
+                right: head,
+                foot: plot.legend,
+            },
+        ),
     };
-    let height = plot.base() - top;
     let starts: Vec<UnixMillis> = match (page.fleet, curves) {
         (Some(fleet), Curves::Threads(_)) => fleet
             .unwell
@@ -278,6 +298,12 @@ fn holes(page: &Page<'_>, plot: &Plot, series: &OverviewSeries, curves: &Curves)
     };
     let holes = page.gaps.iter().enumerate().map(|(index, gap)| {
         let (left, right) = (plot.x(gap.from), plot.x(gap.to));
+        let top = if left < covered.right {
+            covered.foot
+        } else {
+            top
+        };
+        let height = plot.base() - top;
         let floor = match curves {
             Curves::Threads(threads) if !starts.is_empty() => {
                 Some(threads.at_least(plot, *gap, &starts))
@@ -708,6 +734,11 @@ fn head_room(page: &Page<'_>, plot: &Plot) -> f64 {
     legend_width(plot, &page.gaps).min(plot.x1 - plot.x0 - 4.0)
 }
 
+/// Where the number and its sentence end.
+fn head_right(page: &Page<'_>, plot: &Plot) -> f64 {
+    plot.x0 + 2.0 + head_width(page).min(head_room(page, plot))
+}
+
 /// The number, and its sentence.
 fn head(page: &Page<'_>, plot: &Plot, curves: Option<&Curves>) -> Element {
     let catalog = page.catalog();
@@ -851,8 +882,9 @@ fn hole_words(page: &Page<'_>, plot: &Plot, flows: bool) -> Element {
     let catalog = page.catalog();
     let closed = catalog.text(keys::APP_CLOSED);
     // In the middle of the free height; over what runs, where its line would go on.
+    let covered = words(page, plot, flows);
     let top = if flows {
-        words(page, plot, flows).foot - page.deck.size.pick(10.0, 14.0)
+        covered.foot - page.deck.size.pick(10.0, 14.0)
     } else {
         plot.lead.y0 + plot.lead.height() * 0.394
     };
@@ -869,6 +901,12 @@ fn hole_words(page: &Page<'_>, plot: &Plot, flows: bool) -> Element {
                 ("end", &clock(page, gap.to)),
             ],
         );
+        // Never on the legend, which a small window has at that height.
+        let top = if !flows && left < covered.right {
+            top.max(covered.foot)
+        } else {
+            top
+        };
         let font = page.deck.size.pick(11.0, 12.0);
         let fits = ui_text_width(&hours, font, Weight::Regular) * 0.95 < width + 8.0;
         Some(rsx! {
@@ -1035,7 +1073,7 @@ impl Main {
         let x = causes.iter().find(|cause| cause.index == 0)?.x;
         let since = page.issues.first()?.since?;
         // The number, its sentence and the legend are never crossed.
-        let head = plot.x0 + 2.0 + head_width(page).min(head_room(page, plot));
+        let head = head_right(page, plot);
         if x < head.max(words.right) + 6.0 {
             return Some(Main {
                 x,

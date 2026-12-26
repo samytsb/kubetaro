@@ -251,7 +251,7 @@ The only halo is the one of an ember: 0 0 7px 1px `row-ember-halo` on the dot of
 
 ## Components
 
-**States, for all.** Hover and selection are immediate, without a fade. Focus is a 2 px outline at 1 px, 6 around a chart and 2 around the cabinets (`ink` on air, `focus` on slab); a field takes a 2 px ring in place of the outline; the current row
+**States, for all.** Hover and selection are immediate, without a fade. Focus is a 2 px outline at 1 px, 5 around a chart, 9 around the lead chart, whose periods stand 8 px out of it, and 2 around the cabinets (`ink` on air, `focus` on slab); a field takes a 2 px ring in place of the outline; the current row
 an inset 1.5 px ring. Pressed is the next wash up, or the hover ground of a filled button **(new)**. Disabled is opacity 0.45 with its reason in a tooltip: the prototype answers with a toast, the app keeps
 its rule. Busy keeps the width and changes the word ("Checking…"); no spinner **(new)**. Buttons keep the arrow pointer; `pointer` is for the objects of charts, `crosshair` for time charts.
 
@@ -333,7 +333,7 @@ One function gives the ordered cabinets with their Nodes: the drawing, the keybo
 6. Every chart takes the keyboard: arrows move, Space pins, Enter opens, `T` shows the same numbers as a table, Escape releases. It speaks the sentence of the current mark.
 
 **The lead chart of the Overview** stacks, on one time axis: the numeral and its sentence; the legend with values; the *threads*, one line for 1, 2, 5, 10 Pods and so on, the smallest step that leaves 5 px between lines; the numbered causes;
-the lanes for restarts, Warning Events, syncs (refused ones point down) and unavailable Nodes. A `chart-fibre` line crosses everything at the time of the main cause. It starts in the chart, has no glow, and its time stands beside it at the top; there is no line when the cause is outside the range. When all is well, the total of Pods leads. A number of the scale never stands beside the legend, where it would read as one of its values. The numbers of the causes stay in the width of the chart, since the list at its right has the same ones.
+the lanes for restarts, Warning Events, syncs (refused ones point down) and unavailable Nodes. A `chart-fibre` line crosses everything at the time of the main cause. It starts in the chart, has no glow, and its time stands beside it at the top; there is no line when the cause is outside the range. When all is well, the total of Pods leads. A number of the scale never stands beside the legend, where it would read as one of its values. The numbers of the causes stay in the width of the chart, since the list at its right has the same ones. A closed period that starts under the numeral or the legend is hatched from their foot.
 
 **One shared state.** The charts share what is pointed at or pinned: a moment, a status, a namespace, a Node, an issue. Hover points and Escape releases. A click pins a moment, a status or a namespace; a second click on a pinned namespace opens it. A click on a Node cell or on a problem opens it.
 
