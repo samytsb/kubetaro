@@ -1,0 +1,26 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-requests
+  annotations:
+    policies.kyverno.io/title: Require CPU and memory requests
+    policies.kyverno.io/description: Each container says how much CPU and memory it asks for.
+spec:
+  background: true
+  # Audit observes. Enforce refuses the object.
+  validationFailureAction: Audit
+  rules:
+    - name: requests
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      validate:
+        message: A container has no CPU request or no memory request.
+        pattern:
+          spec:
+            containers:
+              - resources:
+                  requests:
+                    cpu: "?*"
+                    memory: "?*"

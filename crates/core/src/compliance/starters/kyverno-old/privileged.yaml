@@ -1,0 +1,27 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: disallow-privileged
+  annotations:
+    policies.kyverno.io/title: Disallow privileged containers
+    policies.kyverno.io/description: A privileged container has nearly every right of its Node.
+spec:
+  background: true
+  # Audit observes. Enforce refuses the object.
+  validationFailureAction: Audit
+  rules:
+    - name: not-privileged
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      validate:
+        message: A container is privileged.
+        pattern:
+          spec:
+            =(initContainers):
+              - =(securityContext):
+                  =(privileged): "false"
+            containers:
+              - =(securityContext):
+                  =(privileged): "false"

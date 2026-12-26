@@ -1,0 +1,24 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: require-image-tag
+  annotations:
+    policies.kyverno.io/title: Require a fixed image tag
+    policies.kyverno.io/description: An image has a tag of its own or a digest, never latest.
+spec:
+  # Audit observes. Warn warns whoever sends the object. Deny refuses it.
+  validationActions: [Audit]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  validations:
+    - message: An image has no tag, or the tag latest.
+      expression: >-
+        (object.spec.containers +
+        (has(object.spec.initContainers) ? object.spec.initContainers : []))
+        .all(container,
+          container.image.contains('@') ||
+          (container.image.matches(':[^/:]+$') && !container.image.endsWith(':latest')))

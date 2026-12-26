@@ -866,6 +866,28 @@ pub enum Code {
     /// back: nothing was sent.
     #[serde(rename = "write.rollout_undone")]
     WriteRolloutUndone,
+    /// Kyverno does not apply this rule any more, and refuses every change of it.
+    #[serde(rename = "write.policy_not_applied")]
+    WritePolicyNotApplied,
+    /// The rule has this mode already.
+    #[serde(rename = "write.policy_mode_same")]
+    WritePolicyModeSame,
+    /// The mode of the rule is changed in its YAML only.
+    #[serde(rename = "write.policy_mode_fixed")]
+    WritePolicyModeFixed,
+    /// Kyverno takes no exception (`--enablePolicyException`).
+    #[serde(rename = "write.exceptions_off")]
+    WriteExceptionsOff,
+    /// Kyverno names no namespace for the exceptions of its first family
+    /// (`--exceptionNamespace`).
+    #[serde(rename = "write.exceptions_no_namespace")]
+    WriteExceptionsNoNamespace,
+    /// The exception exists already.
+    #[serde(rename = "write.exception_exists")]
+    WriteExceptionExists,
+    /// The exception is not there any more.
+    #[serde(rename = "write.exception_gone")]
+    WriteExceptionGone,
 
     // ---- create.* ----
     /// The cluster serves no such kind (`kind`, `version` is the `apiVersion` written), or
@@ -1151,7 +1173,7 @@ pub const RULE_PRIORITY: [Code; 15] = [
 
 impl Code {
     /// Every code, in declaration order.
-    pub const ALL: [Code; 266] = [
+    pub const ALL: [Code; 273] = [
         Code::AuthPluginTimeout,
         Code::AuthPluginNotFound,
         Code::AuthPluginFailed,
@@ -1340,6 +1362,13 @@ impl Code {
         Code::WriteRolloutHeld,
         Code::WriteRolloutNoPods,
         Code::WriteRolloutUndone,
+        Code::WritePolicyNotApplied,
+        Code::WritePolicyModeSame,
+        Code::WritePolicyModeFixed,
+        Code::WriteExceptionsOff,
+        Code::WriteExceptionsNoNamespace,
+        Code::WriteExceptionExists,
+        Code::WriteExceptionGone,
         Code::CreateUnknownKind,
         Code::CreateDefinitionFirst,
         Code::CreateDuplicate,
@@ -1611,6 +1640,13 @@ impl Code {
             Code::WriteRolloutHeld => "write.rollout_held",
             Code::WriteRolloutNoPods => "write.rollout_no_pods",
             Code::WriteRolloutUndone => "write.rollout_undone",
+            Code::WritePolicyNotApplied => "write.policy_not_applied",
+            Code::WritePolicyModeSame => "write.policy_mode_same",
+            Code::WritePolicyModeFixed => "write.policy_mode_fixed",
+            Code::WriteExceptionsOff => "write.exceptions_off",
+            Code::WriteExceptionsNoNamespace => "write.exceptions_no_namespace",
+            Code::WriteExceptionExists => "write.exception_exists",
+            Code::WriteExceptionGone => "write.exception_gone",
             Code::CreateUnknownKind => "create.unknown_kind",
             Code::CreateDefinitionFirst => "create.definition_first",
             Code::CreateDuplicate => "create.duplicate",

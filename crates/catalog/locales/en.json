@@ -2107,6 +2107,24 @@
     "{kind} {name} changed since it was shown: nothing was changed",
     "The object changed since it was shown: nothing was changed"
   ],
+  "code.write.exception_exists.message": [
+    "This exception already exists: nothing was changed"
+  ],
+  "code.write.exception_gone.message": [
+    "This exception is no longer there: nothing was sent"
+  ],
+  "code.write.exceptions_no_namespace.action": [
+    "Name one with --exceptionNamespace"
+  ],
+  "code.write.exceptions_no_namespace.message": [
+    "Kyverno has no namespace for the exceptions of ClusterPolicy and Policy: nothing was sent"
+  ],
+  "code.write.exceptions_off.action": [
+    "Turn them on with --enablePolicyException=true"
+  ],
+  "code.write.exceptions_off.message": [
+    "Kyverno takes no exception on this cluster: nothing was sent"
+  ],
   "code.write.failed.message": [
     "The change of {kind} {namespace}/{name} failed (HTTP {status})",
     "The change of {kind} {name} failed (HTTP {status})",
@@ -2156,6 +2174,24 @@
     "{kind} {namespace}/{name} is gone (404): nothing was changed",
     "{kind} {name} is gone (404): nothing was changed",
     "The object is gone (404): nothing was changed"
+  ],
+  "code.write.policy_mode_fixed.action": [
+    "Change it in its YAML"
+  ],
+  "code.write.policy_mode_fixed.message": [
+    "The mode of {kind} {name} cannot be changed from here: nothing was sent",
+    "The mode of this rule cannot be changed from here: nothing was sent"
+  ],
+  "code.write.policy_mode_same.message": [
+    "{kind} {name} already has this mode: nothing was sent",
+    "The rule already has this mode: nothing was sent"
+  ],
+  "code.write.policy_not_applied.action": [
+    "Write it again as a policies.kyverno.io rule"
+  ],
+  "code.write.policy_not_applied.message": [
+    "Kyverno no longer applies {kind} {name} and refuses every change of it: nothing was sent",
+    "Kyverno no longer applies this rule: nothing was sent"
   ],
   "code.write.renew_running.action": [
     "Open its Why tab to follow the issuance"

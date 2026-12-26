@@ -1,0 +1,14 @@
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: RequiredLabels
+metadata:
+  name: require-app-label
+spec:
+  # dryrun observes. warn warns whoever sends the object. deny refuses it.
+  enforcementAction: dryrun
+  match:
+    excludedNamespaces: [kube-system, gatekeeper-system]
+    kinds:
+      - apiGroups: ["apps"]
+        kinds: [Deployment, StatefulSet, DaemonSet]
+  parameters:
+    labels: [app.kubernetes.io/name]

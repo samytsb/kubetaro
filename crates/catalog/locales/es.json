@@ -2107,6 +2107,24 @@
     "{kind} {name} cambió desde que se mostró: no se cambió nada",
     "El objeto cambió desde que se mostró: no se cambió nada"
   ],
+  "code.write.exception_exists.message": [
+    "Esta excepción ya existe: no se cambió nada"
+  ],
+  "code.write.exception_gone.message": [
+    "Esta excepción ya no existe: no se envió nada"
+  ],
+  "code.write.exceptions_no_namespace.action": [
+    "Indica uno con --exceptionNamespace"
+  ],
+  "code.write.exceptions_no_namespace.message": [
+    "Kyverno no tiene namespace para las excepciones de ClusterPolicy y Policy: no se envió nada"
+  ],
+  "code.write.exceptions_off.action": [
+    "Actívalas con --enablePolicyException=true"
+  ],
+  "code.write.exceptions_off.message": [
+    "Kyverno no acepta excepciones en este clúster: no se envió nada"
+  ],
   "code.write.failed.message": [
     "Falló el cambio de {kind} {namespace}/{name} (HTTP {status})",
     "Falló el cambio de {kind} {name} (HTTP {status})",
@@ -2156,6 +2174,24 @@
     "{kind} {namespace}/{name} ya no existe (404): no se cambió nada",
     "{kind} {name} ya no existe (404): no se cambió nada",
     "El objeto ya no existe (404): no se cambió nada"
+  ],
+  "code.write.policy_mode_fixed.action": [
+    "Cámbialo en su YAML"
+  ],
+  "code.write.policy_mode_fixed.message": [
+    "El modo de {kind} {name} no se cambia desde aquí: no se envió nada",
+    "El modo de esta regla no se cambia desde aquí: no se envió nada"
+  ],
+  "code.write.policy_mode_same.message": [
+    "{kind} {name} ya tiene este modo: no se envió nada",
+    "La regla ya tiene este modo: no se envió nada"
+  ],
+  "code.write.policy_not_applied.action": [
+    "Vuelve a escribirla en policies.kyverno.io"
+  ],
+  "code.write.policy_not_applied.message": [
+    "Kyverno ya no aplica {kind} {name} y rechaza cualquier cambio: no se envió nada",
+    "Kyverno ya no aplica esta regla: no se envió nada"
   ],
   "code.write.renew_running.action": [
     "Abre su pestaña Por qué para seguir la emisión"

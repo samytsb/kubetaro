@@ -2107,6 +2107,24 @@
     "{kind} {name} hat sich seit der Anzeige geändert: nichts wurde geändert",
     "Das Objekt hat sich seit der Anzeige geändert: nichts wurde geändert"
   ],
+  "code.write.exception_exists.message": [
+    "Diese Ausnahme gibt es bereits: nichts wurde geändert"
+  ],
+  "code.write.exception_gone.message": [
+    "Diese Ausnahme gibt es nicht mehr: Es wurde nichts gesendet"
+  ],
+  "code.write.exceptions_no_namespace.action": [
+    "Geben Sie einen mit --exceptionNamespace an"
+  ],
+  "code.write.exceptions_no_namespace.message": [
+    "Kyverno hat keinen Namespace für die Ausnahmen von ClusterPolicy und Policy: Es wurde nichts gesendet"
+  ],
+  "code.write.exceptions_off.action": [
+    "Schalten Sie sie mit --enablePolicyException=true ein"
+  ],
+  "code.write.exceptions_off.message": [
+    "Kyverno nimmt auf diesem Cluster keine Ausnahmen an: Es wurde nichts gesendet"
+  ],
   "code.write.failed.message": [
     "Änderung von {kind} {namespace}/{name} fehlgeschlagen (HTTP {status})",
     "Änderung von {kind} {name} fehlgeschlagen (HTTP {status})",
@@ -2156,6 +2174,24 @@
     "{kind} {namespace}/{name} existiert nicht mehr (404): nichts wurde geändert",
     "{kind} {name} existiert nicht mehr (404): nichts wurde geändert",
     "Das Objekt existiert nicht mehr (404): nichts wurde geändert"
+  ],
+  "code.write.policy_mode_fixed.action": [
+    "Ändern Sie ihn in ihrem YAML"
+  ],
+  "code.write.policy_mode_fixed.message": [
+    "Der Modus von {kind} {name} lässt sich hier nicht ändern: Es wurde nichts gesendet",
+    "Der Modus dieser Regel lässt sich hier nicht ändern: Es wurde nichts gesendet"
+  ],
+  "code.write.policy_mode_same.message": [
+    "{kind} {name} hat diesen Modus bereits: Es wurde nichts gesendet",
+    "Die Regel hat diesen Modus bereits: Es wurde nichts gesendet"
+  ],
+  "code.write.policy_not_applied.action": [
+    "Schreiben Sie sie als Regel von policies.kyverno.io neu"
+  ],
+  "code.write.policy_not_applied.message": [
+    "Kyverno wendet {kind} {name} nicht mehr an und lehnt jede Änderung ab: Es wurde nichts gesendet",
+    "Kyverno wendet diese Regel nicht mehr an: Es wurde nichts gesendet"
   ],
   "code.write.renew_running.action": [
     "Öffnen Sie den Reiter Warum, um die Ausstellung zu verfolgen"

@@ -12,7 +12,7 @@ use crate::model::{Pod, State};
 use crate::usage::workloads_of;
 
 /// A kind and a name, in a namespace known from elsewhere.
-pub(super) type Named = (String, String);
+pub(crate) type Named = (String, String);
 
 /// A container that runs, by what makes its Pods: a ReplicaSet and not its Deployment, as the
 /// reports of Trivy.
@@ -30,7 +30,7 @@ pub(super) struct Place {
 
 /// What runs.
 #[derive(Debug, Clone, Default)]
-pub(super) struct Runs {
+pub(crate) struct Runs {
     /// Each container once, by namespace, owner, container and image.
     pub(super) places: Vec<Place>,
     /// The workload of each Pod, and of what makes them: namespace, kind and name.
@@ -97,7 +97,7 @@ pub(super) fn places_of(pod: &Pod) -> Vec<Place> {
 
 impl Runs {
     /// What runs in `namespaces`, or in all of them when none is given.
-    pub(super) fn of(state: &State, namespaces: &[String]) -> Runs {
+    pub(crate) fn of(state: &State, namespaces: &[String]) -> Runs {
         let mut found: BTreeMap<(String, Named, bool, String, String), Place> = BTreeMap::new();
         let mut runs = Runs::default();
         for pod in state.pods.values() {
@@ -140,6 +140,14 @@ impl Runs {
         runs
     }
 
+    /// The Pods of `namespace`, each with its workload.
+    pub(crate) fn pods(&self, namespace: &str) -> impl Iterator<Item = (&str, &Named)> {
+        self.tops
+            .iter()
+            .filter(move |((own, kind, _), _)| own == namespace && kind == "Pod")
+            .map(|((_, _, name), top)| (name.as_str(), top))
+    }
+
     /// Whether the Pods of `namespace` are known: otherwise what a report is about may run.
     pub(super) fn knows(&self, namespace: &str) -> bool {
         self.followed
@@ -155,7 +163,7 @@ impl Runs {
 
     /// The workload behind an object a report is about. `None`: it has no Pod any more, and the
     /// report speaks of nothing that runs. What makes no Pod is itself.
-    pub(super) fn top(&self, namespace: Option<&str>, kind: &str, name: &str) -> Option<Named> {
+    pub(crate) fn top(&self, namespace: Option<&str>, kind: &str, name: &str) -> Option<Named> {
         let itself = || Some((kind.to_string(), name.to_string()));
         let Some(namespace) = namespace else {
             return itself();
@@ -174,7 +182,7 @@ impl Runs {
 }
 
 /// The key of an object the app can open: `group` when the report says it.
-pub(super) fn key_of(
+pub(crate) fn key_of(
     kinds: &KindList,
     group: Option<&str>,
     kind: &str,

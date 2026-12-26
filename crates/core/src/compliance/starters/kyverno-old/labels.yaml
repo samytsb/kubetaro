@@ -1,0 +1,23 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-app-label
+  annotations:
+    policies.kyverno.io/title: Require the app name label
+    policies.kyverno.io/description: A workload says which application it belongs to.
+spec:
+  background: true
+  # Audit observes. Enforce refuses the object.
+  validationFailureAction: Audit
+  rules:
+    - name: app-label
+      match:
+        any:
+          - resources:
+              kinds: [Deployment, StatefulSet, DaemonSet]
+      validate:
+        message: The label app.kubernetes.io/name is missing.
+        pattern:
+          metadata:
+            labels:
+              app.kubernetes.io/name: "?*"

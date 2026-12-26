@@ -2107,6 +2107,24 @@
     "{kind} {name} mudou desde a exibição: nada foi alterado",
     "O objeto mudou desde a exibição: nada foi alterado"
   ],
+  "code.write.exception_exists.message": [
+    "Esta exceção já existe: nada foi alterado"
+  ],
+  "code.write.exception_gone.message": [
+    "Esta exceção já não existe: nada foi enviado"
+  ],
+  "code.write.exceptions_no_namespace.action": [
+    "Indique um com --exceptionNamespace"
+  ],
+  "code.write.exceptions_no_namespace.message": [
+    "O Kyverno não tem namespace para as exceções de ClusterPolicy e Policy: nada foi enviado"
+  ],
+  "code.write.exceptions_off.action": [
+    "Ative-as com --enablePolicyException=true"
+  ],
+  "code.write.exceptions_off.message": [
+    "O Kyverno não aceita exceções neste cluster: nada foi enviado"
+  ],
   "code.write.failed.message": [
     "Falha ao alterar {kind} {namespace}/{name} (HTTP {status})",
     "Falha ao alterar {kind} {name} (HTTP {status})",
@@ -2156,6 +2174,24 @@
     "{kind} {namespace}/{name} já não existe (404): nada foi alterado",
     "{kind} {name} já não existe (404): nada foi alterado",
     "O objeto já não existe (404): nada foi alterado"
+  ],
+  "code.write.policy_mode_fixed.action": [
+    "Altere-o no seu YAML"
+  ],
+  "code.write.policy_mode_fixed.message": [
+    "O modo de {kind} {name} não se altera aqui: nada foi enviado",
+    "O modo desta regra não se altera aqui: nada foi enviado"
+  ],
+  "code.write.policy_mode_same.message": [
+    "{kind} {name} já tem este modo: nada foi enviado",
+    "A regra já tem este modo: nada foi enviado"
+  ],
+  "code.write.policy_not_applied.action": [
+    "Escreva-a de novo em policies.kyverno.io"
+  ],
+  "code.write.policy_not_applied.message": [
+    "O Kyverno já não aplica {kind} {name} e recusa qualquer alteração: nada foi enviado",
+    "O Kyverno já não aplica esta regra: nada foi enviado"
   ],
   "code.write.renew_running.action": [
     "Abra a aba Por quê para acompanhar a emissão"

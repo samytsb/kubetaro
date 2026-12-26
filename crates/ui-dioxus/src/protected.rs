@@ -646,6 +646,13 @@ impl ProtectedData {
                 | Code::WriteRolloutHeld
                 | Code::WriteRolloutNoPods
                 | Code::WriteRolloutUndone
+                | Code::WritePolicyNotApplied
+                | Code::WritePolicyModeSame
+                | Code::WritePolicyModeFixed
+                | Code::WriteExceptionsOff
+                | Code::WriteExceptionsNoNamespace
+                | Code::WriteExceptionExists
+                | Code::WriteExceptionGone
         ) {
             self.toast(Toast::Reason { code, params });
         } else {

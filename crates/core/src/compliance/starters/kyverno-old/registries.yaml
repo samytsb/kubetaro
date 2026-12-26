@@ -1,0 +1,26 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: allowed-registries
+  annotations:
+    policies.kyverno.io/title: Allow known registries only
+    policies.kyverno.io/description: The images come from the registries of the list.
+spec:
+  background: true
+  # Audit observes. Enforce refuses the object.
+  validationFailureAction: Audit
+  rules:
+    - name: known-registry
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      validate:
+        message: An image comes from another registry.
+        # Your registries, with " | " between two of them.
+        pattern:
+          spec:
+            =(initContainers):
+              - image: "registry.example.com/*"
+            containers:
+              - image: "registry.example.com/*"

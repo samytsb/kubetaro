@@ -1,0 +1,23 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: require-requests
+  annotations:
+    policies.kyverno.io/title: Require CPU and memory requests
+    policies.kyverno.io/description: Each container says how much CPU and memory it asks for.
+spec:
+  # Audit observes. Warn warns whoever sends the object. Deny refuses it.
+  validationActions: [Audit]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  validations:
+    - message: A container has no CPU request or no memory request.
+      expression: >-
+        object.spec.containers.all(container,
+          has(container.resources) && has(container.resources.requests) &&
+          'cpu' in container.resources.requests &&
+          'memory' in container.resources.requests)

@@ -1,0 +1,42 @@
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: allowedregistries
+  annotations:
+    metadata.gatekeeper.sh/title: Allow known registries only
+    description: The images come from the registries of the list.
+spec:
+  crd:
+    spec:
+      names:
+        kind: AllowedRegistries
+      validation:
+        openAPIV3Schema:
+          type: object
+          properties:
+            registries:
+              type: array
+              items:
+                type: string
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package allowedregistries
+
+        violation[{"msg": msg}] {
+          container := containers[_]
+          not is_known(container.image)
+          msg := sprintf("the image of %v comes from another registry: %v", [container.name, container.image])
+        }
+
+        is_known(image) {
+          startswith(image, input.parameters.registries[_])
+        }
+
+        containers[container] {
+          container := input.review.object.spec.containers[_]
+        }
+
+        containers[container] {
+          container := input.review.object.spec.initContainers[_]
+        }

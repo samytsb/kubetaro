@@ -4,7 +4,7 @@
 //! none of it is kept. Every text goes through [`clean`], and what an engine says of an object
 //! through [`RawMessage`], as the other messages of the cluster: it can quote a value.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use kd_api::UnixMillis;
 use kd_api::scans::{
@@ -28,7 +28,7 @@ const MAX_MESSAGE: usize = 600;
 const MAX_VERSIONS: usize = 4;
 
 /// A text of a report on one line, safe to show, cut.
-fn clean(text: &str) -> String {
+pub(crate) fn clean(text: &str) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     cut(&display_safe(&line), MAX_TEXT)
 }
@@ -41,7 +41,7 @@ fn cut(text: &str, most: usize) -> String {
 }
 
 /// What an engine says: it can quote a value of the object.
-fn message(text: &str) -> String {
+pub(crate) fn message(text: &str) -> String {
     cut(RawMessage::sanitized(text).as_str().trim(), MAX_MESSAGE)
 }
 
@@ -510,6 +510,9 @@ pub struct RuleReport {
     pub written_at: Option<UnixMillis>,
     /// The rules that are broken. Those that are respected or skipped are not kept.
     pub results: Vec<RuleResult>,
+    /// The policies something was checked against, broken or not, with their engine. The checks
+    /// of Trivy are not here: they are not the rules of anybody.
+    pub checked: BTreeSet<(String, String)>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -601,11 +604,13 @@ impl RuleReport {
         });
         let whole = whole.or(owner);
         let mut results = Vec::new();
+        let mut checked = BTreeSet::new();
         for result in wire.results {
             let outcome = match result.result.as_deref() {
-                Some("fail") => RuleOutcome::Fail,
-                Some("warn") => RuleOutcome::Warn,
-                Some("error") => RuleOutcome::Error,
+                Some("fail") => Some(RuleOutcome::Fail),
+                Some("warn") => Some(RuleOutcome::Warn),
+                Some("error") => Some(RuleOutcome::Error),
+                Some("pass") => None,
                 _ => continue,
             };
             let engine = result
@@ -616,6 +621,12 @@ impl RuleReport {
             if engine.to_ascii_lowercase().starts_with("trivy") {
                 continue;
             }
+            // What could not be checked was not.
+            if outcome != Some(RuleOutcome::Error) {
+                let policy = clean(result.policy.as_deref().unwrap_or_default());
+                checked.insert((clean(&engine), policy));
+            }
+            let Some(outcome) = outcome else { continue };
             let mut objects: Vec<About> = result
                 .resources
                 .into_iter()
@@ -643,6 +654,7 @@ impl RuleReport {
         Some(RuleReport {
             written_at: wire.metadata.written_at(),
             results,
+            checked,
         })
     }
 
@@ -680,6 +692,7 @@ impl RuleReport {
             written_at: time(wire.report.update_timestamp.as_deref())
                 .or_else(|| wire.metadata.written_at()),
             results,
+            checked: BTreeSet::new(),
         })
     }
 }

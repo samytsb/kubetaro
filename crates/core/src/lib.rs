@@ -170,5 +170,7 @@ pub mod upgrade;
 // Two namespaces side by side, of one cluster or of two: what is on one side only, and what
 // differs.
 pub mod compare;
+// The rules of Kyverno and of Gatekeeper: who breaks them, and what the app changes in them.
+pub mod compliance;
 // A cluster that is not open, read once: its version, its Nodes and its problems.
 pub mod clusters;

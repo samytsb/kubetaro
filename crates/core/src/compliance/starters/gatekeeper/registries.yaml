@@ -1,0 +1,15 @@
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: AllowedRegistries
+metadata:
+  name: allowed-registries
+spec:
+  # dryrun observes. warn warns whoever sends the object. deny refuses it.
+  enforcementAction: dryrun
+  match:
+    excludedNamespaces: [kube-system, gatekeeper-system]
+    kinds:
+      - apiGroups: [""]
+        kinds: [Pod]
+  parameters:
+    # Your registries, each with the slash after it.
+    registries: [registry.example.com/]

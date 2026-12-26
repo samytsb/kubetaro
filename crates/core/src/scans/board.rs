@@ -64,8 +64,22 @@ pub struct Board {
     images: Vec<ImageRow>,
     /// The reports where a rule is broken, the worst first.
     rules: Vec<RuleHead>,
+    /// Some of those where all are respected, the kinds and the namespaces in turn.
+    clean: Vec<ReportRef>,
     runs: Runs,
     idle: u32,
+}
+
+/// The most reports without a broken rule kept: a few say which rules were checked.
+const MAX_CLEAN: usize = 200;
+
+/// A broken rule of a whole report, brought to what runs.
+pub(crate) struct Found<'a> {
+    pub(crate) result: &'a RuleResult,
+    /// The workload of its object, or the object.
+    pub(crate) top: Named,
+    /// The group of the object, when it is what the report is about.
+    pub(crate) group: Option<&'a str>,
 }
 
 /// The whole reports `failed` for these reasons. `None`: none did.
@@ -233,7 +247,79 @@ impl Board {
         let images: Vec<&ImageHead> = lists.images.iter().filter(|head| here(&head.at)).collect();
         board.place_images(&images, kinds);
         board.place_rules(lists.rules.iter().filter(|head| here(&head.at)));
+        board.place_clean(lists.rules.iter().filter(|head| here(&head.at)));
         board
+    }
+
+    /// The reports of the policies where nothing is broken: one of each kind first, then of
+    /// other namespaces, since a rule is about some kinds or some namespaces.
+    fn place_clean<'a>(&mut self, heads: impl Iterator<Item = &'a RuleHead>) {
+        let mut turns: HashMap<(&str, Option<&str>), usize> = HashMap::new();
+        let mut namespaces: HashMap<&str, usize> = HashMap::new();
+        let mut found: Vec<(usize, &ReportRef)> = Vec::new();
+        for head in
+            heads.filter(|head| head.weight.total() == 0 && head.at.kind.read == ScanRead::Policies)
+        {
+            let kind = head.about.as_ref().map_or("", |about| about.kind.as_str());
+            let turn = turns
+                .entry((kind, head.at.namespace.as_deref()))
+                .or_insert_with(|| {
+                    let seen = namespaces.entry(kind).or_default();
+                    *seen += 1;
+                    // The next ones of this namespace wait for those of the others.
+                    *seen
+                });
+            found.push((*turn, &head.at));
+            *turn = turn.saturating_add(1_000);
+        }
+        found.sort();
+        found.truncate(MAX_CLEAN);
+        self.clean = found.into_iter().map(|(_, at)| at.clone()).collect();
+    }
+
+    /// The next whole reports without a broken rule to read, `most` of them: they say which
+    /// rules were checked.
+    pub fn clean_to_read(&self, wholes: &Wholes, most: usize) -> Vec<ReportRef> {
+        self.clean
+            .iter()
+            .filter(|at| !wholes.rules.contains_key(at))
+            .take(most)
+            .cloned()
+            .collect()
+    }
+
+    /// The policies the whole reports of the page speak of, broken or not, with their engine.
+    pub(crate) fn checked<'a>(
+        &'a self,
+        wholes: &'a Wholes,
+    ) -> impl Iterator<Item = &'a (String, String)> {
+        let broken = self.rules.iter().map(|head| &head.at);
+        broken
+            .chain(&self.clean)
+            .filter_map(|at| wholes.rules.get(at)?.as_ref().ok())
+            .flat_map(|report| &report.checked)
+    }
+
+    /// The workload of an object, or itself. `None`: it does not run any more.
+    pub(crate) fn top(&self, namespace: Option<&str>, kind: &str, name: &str) -> Option<Named> {
+        self.runs.top(namespace, kind, name)
+    }
+
+    /// What the whole reports say of what runs.
+    pub(crate) fn found<'a>(&'a self, wholes: &'a Wholes) -> impl Iterator<Item = Found<'a>> + 'a {
+        self.rules
+            .iter()
+            .filter_map(|head| wholes.rules.get(&head.at)?.as_ref().ok())
+            .flat_map(|report| &report.results)
+            .filter_map(|result| {
+                let about = &result.about;
+                let top = self
+                    .runs
+                    .top(about.namespace.as_deref(), &about.kind, &about.name)?;
+                // The group is the one of the object of the report, not of its workload.
+                let group = about.group.as_deref().filter(|_| top.0 == about.kind);
+                Some(Found { result, top, group })
+            })
     }
 
     fn place_images(&mut self, heads: &[&ImageHead], kinds: &KindList) {
@@ -394,19 +480,8 @@ impl Board {
     fn rules_of(&self, wholes: &Wholes, kinds: &KindList) -> Vec<RuleScan> {
         type Objects<'a> = BTreeMap<(Option<&'a str>, Named), (&'a RuleResult, Option<&'a str>)>;
         let mut found: BTreeMap<(&RuleSource, &str), Objects<'_>> = BTreeMap::new();
-        let results = self
-            .rules
-            .iter()
-            .filter_map(|head| wholes.rules.get(&head.at)?.as_ref().ok())
-            .flat_map(|report| &report.results);
-        for result in results {
-            let about = &result.about;
-            let namespace = about.namespace.as_deref();
-            let Some(top) = self.runs.top(namespace, &about.kind, &about.name) else {
-                continue;
-            };
-            // The group is the one of the object of the report, not of its workload.
-            let group = about.group.as_deref().filter(|_| top.0 == about.kind);
+        for Found { result, top, group } in self.found(wholes) {
+            let namespace = result.about.namespace.as_deref();
             let objects = found.entry((&result.source, &result.policy)).or_default();
             let known = objects.entry((namespace, top)).or_insert((result, group));
             if (result.outcome, result.severity) < (known.0.outcome, known.0.severity) {
