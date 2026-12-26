@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# tests/kind/tools.sh: one operator in the kd-it cluster, for the tests that need it.
+#
+# Usage: KD_IT_PULL=1 tests/kind/tools.sh <argo-cd|external-secrets-2|external-secrets-3|
+#                                          cert-manager|metrics>
+#
+# Run it after `it.sh up`, in a cluster without the fixtures of `it.sh load` (their CRDs of
+# External Secrets have no operator). Then:
+#   KD_IT_KIND=1 KD_IT_TOOLS=<tool> cargo test -p kd-shell --test 'kind_*'
+#
+# It uses the guards of it.sh: only the context kind-kd-it on https://127.0.0.1:<port>,
+# always with an explicit --kubeconfig and --context. Unlike it.sh it makes the cluster pull
+# images, so it asks for KD_IT_PULL=1. The manifests are the ones the releases publish, at
+# the versions of tools.env, checked against their SHA-256 before anything is applied.
+#
+# Exit codes: 0 success, 1 failure, 2 missing prerequisite or usage error.
+set -euo pipefail
+
+TOOLS_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+# shellcheck source=it.sh
+. "$TOOLS_DIR/it.sh"
+# shellcheck source=tools.env
+. "$TOOLS_DIR/tools.env"
+
+GITHUB=https://github.com
+
+tools_usage() {
+  sed -n '2,6p' "$TOOLS_DIR/tools.sh" | sed 's/^# \{0,1\}//' >&2
+  exit "$EXIT_PREREQ"
+}
+
+# manifest <url> <sha256>: downloads a published manifest into $WORK/manifest.yaml.
+manifest() {
+  curl --fail --silent --show-error --location --proto '=https' --retry 3 --max-time 300 \
+    --output "$WORK/manifest.yaml" "$1"
+  local found
+  if command -v sha256sum >/dev/null 2>&1; then
+    found=$(sha256sum "$WORK/manifest.yaml" | cut -d ' ' -f 1)
+  else
+    found=$(shasum -a 256 "$WORK/manifest.yaml" | cut -d ' ' -f 1)
+  fi
+  [ "$found" = "$2" ] || die "$EXIT_FAIL" "wrong checksum of $1: $found"
+}
+
+# ready <namespace> <kind/name>...: waits for the rollouts.
+ready() {
+  local namespace=$1
+  shift
+  local workload
+  for workload in "$@"; do
+    kc -n "$namespace" rollout status "$workload" --timeout=300s
+  done
+}
+
+# try <what> <command>...: again for 2 minutes, for a webhook that does not answer yet.
+try() {
+  local what=$1 waited=0
+  shift
+  until "$@" >/dev/null 2>"$WORK/said"; do
+    waited=$((waited + 5))
+    [ "$waited" -lt 120 ] || die "$EXIT_FAIL" "$what: $(tail -n 3 "$WORK/said")"
+    sleep 5
+  done
+}
+
+install_argo_cd() {
+  # The core install: the controller, the server of the repositories and its cache. No API
+  # server, so no account and no password.
+  manifest "https://raw.githubusercontent.com/argoproj/argo-cd/$ARGO_CD_COMMIT/manifests/core-install.yaml" \
+    "$ARGO_CD_SHA256"
+  kc create namespace argocd
+  # Server-side: the CRD of the ApplicationSets is too big for the annotation of an apply.
+  kc -n argocd apply --server-side --force-conflicts -f "$WORK/manifest.yaml" >/dev/null
+  ready argocd deployment/argocd-redis deployment/argocd-repo-server \
+    statefulset/argocd-application-controller
+  kc apply -f "$TOOLS_DIR/tools/argo-project.yaml"
+}
+
+# install_external_secrets <version> <sha256>
+install_external_secrets() {
+  manifest "$GITHUB/external-secrets/external-secrets/releases/download/$1/external-secrets.yaml" "$2"
+  kc apply --server-side -f "$WORK/manifest.yaml" >/dev/null
+  wait_crd externalsecrets.external-secrets.io
+  ready default deployment/external-secrets-cert-controller \
+    deployment/external-secrets-webhook deployment/external-secrets
+  try "the webhook of External Secrets" kc apply --dry-run=server -f "$TOOLS_DIR/tools/eso-probe.yaml"
+}
+
+install_cert_manager() {
+  manifest "$GITHUB/cert-manager/cert-manager/releases/download/$CERT_MANAGER_VERSION/cert-manager.yaml" \
+    "$CERT_MANAGER_SHA256"
+  kc apply --server-side -f "$WORK/manifest.yaml" >/dev/null
+  wait_crd certificates.cert-manager.io
+  ready cert-manager deployment/cert-manager-cainjector deployment/cert-manager-webhook \
+    deployment/cert-manager
+  try "the webhook of cert-manager" kc apply -f "$TOOLS_DIR/tools/self-signed-issuer.yaml"
+}
+
+install_metrics() {
+  manifest "$GITHUB/kubernetes-sigs/metrics-server/releases/download/$METRICS_SERVER_VERSION/components.yaml" \
+    "$METRICS_SERVER_SHA256"
+  kc apply -f "$WORK/manifest.yaml" >/dev/null
+  # The kubelet of kind has a certificate that no authority of the cluster signed.
+  kc -n kube-system patch deployment metrics-server --type=json \
+    -p '[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'
+  sed -e "s|__KD_IT_BUSYBOX_IMAGE__|$BUSYBOX_IMAGE|g" \
+    -e "s|__KD_IT_PROMETHEUS_IMAGE__|$PROMETHEUS_IMAGE|g" \
+    "$TOOLS_DIR/tools/prometheus.yaml" | kc apply -f -
+  ready kube-system deployment/metrics-server
+  ready kd-it-monitoring deployment/prometheus
+}
+
+[ $# -eq 1 ] || tools_usage
+[ "${KD_IT_PULL:-}" = "1" ] ||
+  die "$EXIT_PREREQ" "the cluster pulls the images of $1: set KD_IT_PULL=1 to allow it"
+need kubectl
+need curl
+guard
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+case "$1" in
+  argo-cd) install_argo_cd ;;
+  external-secrets-2)
+    install_external_secrets "$EXTERNAL_SECRETS_2_VERSION" "$EXTERNAL_SECRETS_2_SHA256"
+    ;;
+  external-secrets-3)
+    install_external_secrets "$EXTERNAL_SECRETS_3_VERSION" "$EXTERNAL_SECRETS_3_SHA256"
+    ;;
+  cert-manager) install_cert_manager ;;
+  metrics) install_metrics ;;
+  *) tools_usage ;;
+esac
+info "installed: $1"

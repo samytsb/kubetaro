@@ -412,4 +412,7 @@ main() {
   esac
 }
 
-main "$@"
+# Sourced (tests/kind/tools.sh), it only gives its functions.
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  main "$@"
+fi
