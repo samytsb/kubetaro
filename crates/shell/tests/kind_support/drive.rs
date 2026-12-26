@@ -15,7 +15,7 @@ use std::process::Stdio;
 
 use kd_api::detail::{DetailSummary, DetailView};
 use kd_api::resources::{GenericRow, KindStatus, ResourceSummary};
-use kd_api::{ConfirmationRequest, EventMessage, ProtectedAction, ResourceId};
+use kd_api::{Code, ConfirmationRequest, EventMessage, ProtectedAction, ResourceId};
 
 use super::*;
 
@@ -78,6 +78,21 @@ pub fn kubectl_with(args: &[&str], text: &str) {
 pub fn apply(manifest: &str) {
     let manifest = manifest.replace("__IMAGE__", &image());
     kubectl_with(&["apply", "-f", "-"], &manifest);
+}
+
+/// Whether the cluster takes what `kubectl` sends; `args` are those of a `--dry-run=server`.
+pub fn accepts(args: &[&str]) -> bool {
+    Command::new("kubectl")
+        .arg("--kubeconfig")
+        .arg(admin_kubeconfig())
+        .arg("--context")
+        .arg(CONTEXT)
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .expect("kubectl starts")
+        .status
+        .success()
 }
 
 /// Creates the namespace of a test.
@@ -155,6 +170,14 @@ fn is_answer(event: &Event) -> bool {
             | Event::ExecUnavailable { .. }
             | Event::ExecFailed { .. }
     )
+}
+
+/// The code of an action that did not go through.
+pub fn code_of(answer: &Event) -> Code {
+    match answer {
+        Event::ActionUnavailable { code, .. } | Event::WriteFailed { code, .. } => *code,
+        other => panic!("not refused: {other:?}"),
+    }
 }
 
 /// Fails unless the API server accepted the write.
@@ -388,6 +411,15 @@ impl Session {
     pub fn act(&mut self, action: ProtectedAction) {
         let request = self.popup(action, |_| true);
         assert_applied(&self.press(request.request));
+    }
+
+    /// Why `action` cannot be: at once, or after its popup read the object.
+    pub fn refused(&mut self, action: ProtectedAction) -> Code {
+        let mut answer = self.ask(action);
+        if matches!(answer, Event::ConfirmationRequired { .. }) {
+            answer = self.next("the refusal", LONG, is_answer);
+        }
+        code_of(&answer)
     }
 
     // ------------------------------------------------------------ the end

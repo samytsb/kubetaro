@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # tests/kind/tools.sh: one operator in the kd-it cluster, for the tests that need it.
 #
-# Usage: KD_IT_PULL=1 tests/kind/tools.sh <image|argo-cd|external-secrets-2|external-secrets-3|
-#                                          cert-manager|metrics>
+# Usage: KD_IT_PULL=1 tests/kind/tools.sh <image|argo-cd|argo-rollouts|external-secrets-2|
+#                                          external-secrets-3|cert-manager|metrics|
+#                                          kyverno-1.19|kyverno-1.20|gatekeeper>
 # `image` pulls the image of the test Pods into the node, and nothing else.
 #
 # Run it after `it.sh up`, in a cluster without the fixtures of `it.sh load` (their CRDs of
@@ -26,7 +27,7 @@ TOOLS_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 GITHUB=https://github.com
 
 tools_usage() {
-  sed -n '2,7p' "$TOOLS_DIR/tools.sh" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,8p' "$TOOLS_DIR/tools.sh" | sed 's/^# \{0,1\}//' >&2
   exit "$EXIT_PREREQ"
 }
 
@@ -126,6 +127,48 @@ install_metrics() {
   ready kd-it-monitoring deployment/prometheus
 }
 
+install_argo_rollouts() {
+  manifest "$GITHUB/argoproj/argo-rollouts/releases/download/$ARGO_ROLLOUTS_VERSION/install.yaml" \
+    "$ARGO_ROLLOUTS_SHA256"
+  kc create namespace argo-rollouts
+  # Server-side: its CRDs are too big for the annotation of an apply.
+  kc -n argo-rollouts apply --server-side -f "$WORK/manifest.yaml" >/dev/null
+  wait_crd rollouts.argoproj.io
+  ready argo-rollouts deployment/argo-rollouts
+}
+
+# install_kyverno <version> <sha256>: as its release, with the exceptions on. They are off in
+# the published manifest, and an exception would do nothing.
+install_kyverno() {
+  manifest "$GITHUB/kyverno/kyverno/releases/download/$1/install.yaml" "$2"
+  awk '/- --enablePolicyException=false$/ {
+      sub(/false$/, "true"); print
+      sub(/--enablePolicyException=true$/, "--exceptionNamespace=*")
+    } { print }' "$WORK/manifest.yaml" >"$WORK/kyverno.yaml"
+  [ "$(grep -c -- '--exceptionNamespace=' "$WORK/kyverno.yaml")" = 3 ] ||
+    die "$EXIT_FAIL" "the manifest of Kyverno $1 has other arguments than expected"
+  kc apply --server-side --force-conflicts -f "$WORK/kyverno.yaml" >/dev/null
+  wait_crd validatingpolicies.policies.kyverno.io
+  ready kyverno deployment/kyverno-admission-controller \
+    deployment/kyverno-background-controller deployment/kyverno-cleanup-controller \
+    deployment/kyverno-reports-controller
+}
+
+# As a cluster that is upgraded: the policies of the old family are written under 1.19.
+install_kyverno_1_20() {
+  install_kyverno "$KYVERNO_1_19_VERSION" "$KYVERNO_1_19_SHA256"
+  "$TOOLS_DIR/objects.sh" kyverno-old
+  install_kyverno "$KYVERNO_1_20_VERSION" "$KYVERNO_1_20_SHA256"
+}
+
+install_gatekeeper() {
+  manifest "https://raw.githubusercontent.com/open-policy-agent/gatekeeper/$GATEKEEPER_COMMIT/deploy/gatekeeper.yaml" \
+    "$GATEKEEPER_SHA256"
+  kc apply --server-side -f "$WORK/manifest.yaml" >/dev/null
+  wait_crd constrainttemplates.templates.gatekeeper.sh
+  ready gatekeeper-system deployment/gatekeeper-controller-manager deployment/gatekeeper-audit
+}
+
 [ $# -eq 1 ] || tools_usage
 [ "${KD_IT_PULL:-}" = "1" ] ||
   die "$EXIT_PREREQ" "the cluster pulls the images of $1: set KD_IT_PULL=1 to allow it"
@@ -145,6 +188,10 @@ case "$1" in
     ;;
   cert-manager) install_cert_manager ;;
   metrics) install_metrics ;;
+  argo-rollouts) install_argo_rollouts ;;
+  kyverno-1.19) install_kyverno "$KYVERNO_1_19_VERSION" "$KYVERNO_1_19_SHA256" ;;
+  kyverno-1.20) install_kyverno_1_20 ;;
+  gatekeeper) install_gatekeeper ;;
   *) tools_usage ;;
 esac
 info "installed: $1"

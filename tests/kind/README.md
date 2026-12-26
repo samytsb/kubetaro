@@ -36,6 +36,16 @@ of External Secrets that have no operator, on purpose. The tests of Argo CD also
 repository and the commit to deploy from (`KD_IT_ARGO_REPO`, `KD_IT_ARGO_REVISION`): Argo CD
 fetches them from GitHub.
 
+## The objects of the policy engines
+
+The app reads what Kyverno and Gatekeeper write. [objects.sh](objects.sh) gives them a few
+policies of each kind and each mode ([tools/samples-kyverno-old.yaml](tools/samples-kyverno-old.yaml),
+[tools/samples-kyverno-new.yaml](tools/samples-kyverno-new.yaml),
+[tools/samples-gatekeeper.yaml](tools/samples-gatekeeper.yaml)) and keeps what the cluster answers:
+the versions it serves, each object with its status, the arguments of the engine, the message of a
+refusal. The workflow keeps these files seven days, as the artifacts `objects-…` of its run: they are
+the models of the fixtures of the tests that need no cluster.
+
 ## What is covered
 
 | Test | With | What it does |
@@ -44,13 +54,16 @@ fetches them from GitHub.
 | `kind_live`, `kind_pause`, `kind_probe`, `kind_rbac`, `kind_restart` | the fixtures | the live host, a cluster that stops answering or restarts, a restricted account, an exec plugin |
 | `kind_helm` | Helm 3, Helm 4 | the list, the history and the content of a release; an upgrade simulated, then run; one that fails, and comes back; a roll back; a chart from a folder, a repository or an address; the values by the standard input only |
 | `kind_argo` | Argo CD 3 | the comparison, a refresh, a sync, what is deployed and was deployed, the way back with and without its prune, its refusal while Argo CD syncs by itself, several sources |
+| `kind_rollouts` | Argo Rollouts 1 | a canary by weights without a router: each order (go on, to the end, pause, abort, retry, restart), those that are refused, a version that changes while the popup is open; analyses that fail, pass and do not decide; a blue-green; Pods that come from a Deployment |
+| `kind_kyverno` | Kyverno 1.19 and 1.20 | the policies of both families on the page of the scans and in the tab of a Deployment and of its Pod; a rule that cannot be computed; a change that a policy refuses |
+| `kind_gatekeeper` | Gatekeeper 3 | templates and constraints in the browser, with the numbers of the audit; a change that a constraint refuses |
 | `kind_external_secrets` | External Secrets 2 and 3 | a resync that brings a new value; a store that fails, its "Why?" chain, its repair |
 | `kind_cert_manager` | cert-manager, an issuer that signs itself | a Certificate, its issuance, its renewal |
 | `kind_metrics` | metrics-server, Prometheus | the usage now; the curve of a week; what the workloads ask for beside what they used, from an invented week |
 | `kind_pods` | nothing more | a shell and its size, a debug container (added, entered, restricted), the files of a Pod both ways, the logs of a workload whose Pods change, a port-forward whose Pod is replaced |
 | `kind_workloads` | the fixtures | scale, restart and roll back a Deployment; create from a text; who has which right; a restricted account; the page before an upgrade; why a Service or an Ingress does not answer |
 
-At the end of each test of the last seven lines, the values of the Secrets, the text typed in a
+At the end of each test of the last ten lines, the values of the Secrets, the text typed in a
 shell and the content of the files are looked for, plain and in base64, in the events, the state,
 the files of the app and its logs: none may be there.
 
@@ -71,6 +84,10 @@ the files of the app and its logs: none may be there.
   an upgrade that runs.
 - **Argo CD**: a private repository, Helm or Kustomize sources, another cluster, projects that
   refuse, sync waves and hooks, the ApplicationSets.
+- **Argo Rollouts**: a traffic router (Istio, an ingress controller, the Gateway API), so what a
+  canary does to the requests; experiments, and the providers of metrics other than a web address
+  and a Job.
+- **Kyverno**: the reports of `openreports.io`, which its release keeps off.
 - **External Secrets**: a real provider (Vault, AWS, GCP, Azure), a ClusterSecretStore, a
   PushSecret.
 - **cert-manager**: ACME, so the Orders and the Challenges, and an issuer that refuses.
