@@ -181,6 +181,8 @@ mod protected;
 mod reach;
 // The versions of the Deployment open in the detail (uses kd-core `rollout`).
 mod rollout;
+// The road of a scale-up from the object open in the detail (uses kd-core `scaling`).
+mod scaling;
 // The CPU and memory of the past, read from the Prometheus of the cluster (uses kd-core
 // `usage_history`).
 mod usage_history;

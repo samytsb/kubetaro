@@ -118,6 +118,9 @@ pub mod reach;
 // Why an object that is being deleted is still there, and one finalizer taken away.
 pub mod deletion;
 
+// Why a workload does not get the Pods it should: the road of a scale-up.
+pub mod scaling;
+
 pub mod create;
 
 pub mod exec_script;

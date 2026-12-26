@@ -30,6 +30,7 @@ use crate::protected::{ConfirmationRequest, ProtectedAction};
 use crate::reach::ReachState;
 use crate::resources::ResourceId;
 use crate::rollout::RolloutState;
+use crate::scaling::ScalingState;
 use crate::search::ShownWords;
 use crate::secret_values::{HideReason, SecretValue};
 use crate::sizing::SizingReport;
@@ -670,6 +671,15 @@ pub enum Event {
         object: ObjectKey,
         /// Where the reading stands.
         state: DeletionState,
+    },
+    /// The road of a scale-up from the object open in the detail ([`crate::scaling`]), or the
+    /// room for a Pod that waits for some: sent when it opens, once it is read, then each time
+    /// what it says changes.
+    ScalingUpdated {
+        /// The autoscaler, the object of KEDA, the workload or the Pod.
+        object: ObjectKey,
+        /// Where the reading stands.
+        state: ScalingState,
     },
     /// The values of the Secret asked for with [`Command::ShowSecretValues`], for the
     /// values view only (never stored, logged or put in a tooltip). Drop them when the

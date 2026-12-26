@@ -1028,6 +1028,8 @@ pub struct HostData {
     /// What keeps the object open in the detail, when it is being deleted (see
     /// [`crate::deletion`]).
     pub deletion: Option<crate::deletion::DeletionData>,
+    /// The road of a scale-up of the object open in the detail (see [`crate::scaling`]).
+    pub scaling: Option<crate::scaling::ScalingData>,
     /// The past of the CPU and memory of the object open in the detail (see
     /// [`crate::usage_history`]).
     pub usage_history: Option<crate::usage_history::HistoryData>,
@@ -1203,6 +1205,9 @@ impl HostData {
             event @ Event::ReachUpdated { .. } => crate::reach::apply(&mut self.reach, event),
             event @ Event::DeletionUpdated { .. } => {
                 crate::deletion::apply(&mut self.deletion, event);
+            }
+            event @ Event::ScalingUpdated { .. } => {
+                crate::scaling::apply(&mut self.scaling, event);
             }
             event @ Event::UsageHistoryUpdated { .. } => {
                 crate::usage_history::apply(&mut self.usage_history, event);

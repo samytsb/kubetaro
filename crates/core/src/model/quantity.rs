@@ -1,8 +1,9 @@
 //! Kubernetes quantities: `250m`, `1.5`, `16Gi`, `1e3`.
 //!
 //! Only what the free room adds up is read: thousandths of a core and MiB of memory,
-//! rounded up as Kubernetes rounds them. Anything that is not a quantity, a negative one
-//! or one that does not fit gives `None`, never a guess.
+//! rounded up as Kubernetes rounds them; and one quantity over another ([`Share`]). Anything
+//! that is not a quantity, a negative one or one that does not fit gives `None`, never a
+//! guess.
 
 /// Bytes of one MiB.
 const MIB: u128 = 1 << 20;
@@ -18,6 +19,52 @@ pub fn cpu_milli(text: &str) -> Option<u32> {
 /// A memory quantity in MiB (`16Gi` is 16384, `1G` is 954).
 pub fn memory_mib(text: &str) -> Option<u32> {
     Quantity::parse(text)?.rounded_up(1, MIB)
+}
+
+/// One number over another one, exactly: how far a metric is from its target, or what is used
+/// of a limit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Share {
+    above: u128,
+    below: u128,
+}
+
+impl Share {
+    /// `part` over `whole`, two quantities; `None` when one of them does not read, or when
+    /// `whole` is 0.
+    pub fn of(part: &str, whole: &str) -> Option<Share> {
+        let part = Quantity::parse(part)?;
+        let whole = Quantity::parse(whole)?;
+        Share::new(
+            part.digits
+                .checked_mul(part.scale)?
+                .checked_mul(whole.divisor)?,
+            whole
+                .digits
+                .checked_mul(whole.scale)?
+                .checked_mul(part.divisor)?,
+        )
+    }
+
+    /// `part` over `whole`, two numbers.
+    pub fn of_numbers(part: u32, whole: u32) -> Option<Share> {
+        Share::new(u128::from(part), u128::from(whole))
+    }
+
+    fn new(above: u128, below: u128) -> Option<Share> {
+        (below > 0).then_some(Share { above, below })
+    }
+
+    /// In thousandths, rounded up.
+    pub fn permille(self) -> Option<u32> {
+        self.times(1_000)
+    }
+
+    /// This share of `count`, rounded up.
+    pub fn times(self, count: u32) -> Option<u32> {
+        let above = self.above.checked_mul(u128::from(count))?;
+        u32::try_from(above.div_ceil(self.below)).ok()
+    }
 }
 
 /// `digits * scale / divisor`.
@@ -96,6 +143,18 @@ fn ten_to(power: usize) -> Option<u128> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_share_is_exact_whatever_the_units() {
+        let share = Share::of("350m", "0.5").expect("two quantities");
+        assert_eq!((share.permille(), share.times(3)), (Some(700), Some(3)));
+        let share = Share::of("1Gi", "512Mi").expect("two quantities");
+        assert_eq!((share.permille(), share.times(3)), (Some(2_000), Some(6)));
+        let share = Share::of_numbers(77, 70).expect("two numbers");
+        assert_eq!((share.permille(), share.times(10)), (Some(1_100), Some(11)));
+        assert_eq!(Share::of("1", "0"), None);
+        assert_eq!(Share::of("-1", "2"), None);
+    }
 
     #[test]
     fn a_cpu_is_read_in_thousandths_of_a_core() {

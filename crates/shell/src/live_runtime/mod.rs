@@ -69,6 +69,7 @@ pub(crate) mod operator_target;
 mod protected_io;
 mod reach_io;
 mod rollout_io;
+mod scaling_io;
 mod second_cluster;
 mod secret_values_io;
 mod setup;
@@ -120,6 +121,8 @@ mod protected_tests;
 mod reach_tests;
 #[cfg(all(test, unix))]
 mod rollout_tests;
+#[cfg(all(test, unix))]
+mod scaling_tests;
 #[cfg(all(test, unix))]
 mod secret_values_tests;
 #[cfg(all(test, unix))]
@@ -217,6 +220,8 @@ pub(crate) enum EngineInput {
     Reach(crate::reach::ReachInput),
     /// What the read of what keeps an object being deleted gave.
     Deletion(crate::deletion::DeletionInput),
+    /// What the reads of the road of a scale-up gave.
+    Scaling(crate::scaling::ScalingInput),
     /// What the Prometheus of the cluster gave, or the Services that look like one.
     UsageHistory(crate::usage_history::UsageHistoryInput),
     /// The roles and the bindings of the cluster, as far as they could be read.
@@ -326,6 +331,9 @@ pub(crate) enum IoCommand {
     /// What keeps an object being deleted to read, or the read in flight to forget (dropped
     /// outside a session too).
     Deletion(crate::deletion::DeletionTask),
+    /// The road of a scale-up to read, the room for a Pod, or the read in flight to forget
+    /// (dropped outside a session too).
+    Scaling(crate::scaling::ScalingTask),
     /// The past of an object to read from the Prometheus of the cluster, the read in flight to
     /// forget, or the Services to search (dropped outside a session too).
     UsageHistory(crate::usage_history::UsageHistoryTask),
