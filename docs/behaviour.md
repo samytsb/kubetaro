@@ -3387,9 +3387,10 @@ nothing to fill the column.
 
 **G4. Another cluster.** When the destination is not the cluster the Application is read from,
 one line names it, and no resource opens: an object of the same name here would be another
-one. That cluster is the one named `in-cluster` or whose address is
-`kubernetes.default.svc`. The same cluster under another name, or by its public address, counts
-as another one: only a Secret of Argo CD says they are the same, and the app does not read it.
+one. In "Pourquoi ?" (R9) the button then opens the Application. That cluster is the one named
+`in-cluster` or whose address is `kubernetes.default.svc`. The same cluster under another name,
+or by its public address, counts as another one: only a Secret of Argo CD says they are the
+same, and the app does not read it.
 
 **G5. "Historique".** One row per entry of `status.history`, the newest first: number, revision
 (a commit is cut to 12 characters; "et 1 de plus" for several sources), when, who started it
