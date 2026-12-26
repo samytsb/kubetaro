@@ -299,13 +299,36 @@ fn the_rights_are_those_kubectl_says() {
         sources.all(|source| source.group.is_some())
     });
     // Kubernetes lets every account ask about itself, and says by which group.
+    let by_group: Vec<(&str, &str)> = every
+        .iter()
+        .flat_map(|row| &row.sources)
+        .filter_map(|source| Some((&*source.binding.name, source.group.as_deref()?)))
+        .collect();
+    // TEMPORARY: the same question asked with `any` was answered no on the runner.
     let mut sources = every.iter().flat_map(|row| &row.sources);
+    let any = sources.any(|source| {
+        source.binding.name == "system:basic-user"
+            && source.group.as_deref() == Some("system:authenticated")
+    });
+    eprintln!(
+        "diagnostic: any={any} every={} own={} by_group={by_group:?}",
+        every.len(),
+        own.len()
+    );
+    for row in &answer.rows {
+        for source in &row.sources {
+            eprintln!(
+                "diagnostic: {:?} some={} name={} group={}",
+                source.binding.name,
+                source.group.is_some(),
+                source.binding.name == "system:basic-user",
+                source.group.as_deref() == Some("system:authenticated")
+            );
+        }
+    }
     assert!(
-        sources.any(|source| {
-            source.binding.name == "system:basic-user"
-                && source.group.as_deref() == Some("system:authenticated")
-        }),
-        "{answer:#?}"
+        by_group.contains(&("system:basic-user", "system:authenticated")),
+        "{by_group:?}"
     );
     let [row] = own.as_slice() else {
         panic!("one row of its own: {answer:#?}");
