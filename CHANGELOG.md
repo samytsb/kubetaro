@@ -4,6 +4,38 @@ Every release of Kubetaro, newest first. Versions follow
 [Semantic Versioning](https://semver.org/), and commits follow
 [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## 0.8.0 - 2026-12-26
+
+### Features
+
+- **core:** Read the problems of a cluster that is not open, once ([5fcb5f7](https://github.com/samytsb/kubetaro/commit/5fcb5f78f51d17a6b2071b1bf354e4103d5b1cc5))
+- Read what an incident report is written with ([444525a](https://github.com/samytsb/kubetaro/commit/444525adecec2df11d30daef088499209293659a))
+- Read Argo Rollouts and ApplicationSets in the core ([5a70f89](https://github.com/samytsb/kubetaro/commit/5a70f8979d68c3b0b0bc0bde6f17336c5cd635cf))
+- Follow the road of a scale-up and find the step that blocks ([376f5ee](https://github.com/samytsb/kubetaro/commit/376f5ee7449b73753971e2ac92d2cd8bd46701a5))
+- Read how full the volumes of the claims are ([f86cbd6](https://github.com/samytsb/kubetaro/commit/f86cbd63a9a866cc2635893f5aae2d69006f1856))
+- Write an incident report as Markdown ([469ea9d](https://github.com/samytsb/kubetaro/commit/469ea9d3696709ab1ab8b1f08e6e2039f2934913))
+- **shell:** Read the clusters of a list one after the other, beside the open one ([db99bdf](https://github.com/samytsb/kubetaro/commit/db99bdf1f72de4e736fc6f84c1c489a408db7bf5))
+- Show how full the volumes are and warn before one is full ([6341f97](https://github.com/samytsb/kubetaro/commit/6341f9735a84dcc4551a880e228190bb4332d087))
+- **core:** Read what Trivy Operator and the policy engines wrote ([61ffc1a](https://github.com/samytsb/kubetaro/commit/61ffc1af9fbd6902ceda6c9c5203fcb7d0f56748))
+- **shell:** Read the reports of the scanners when their page or their tab opens ([c110f52](https://github.com/samytsb/kubetaro/commit/c110f5204fbe60630bee81e9598ec55cfe8caa01))
+- **core:** Say how many reports about the rules could not be read ([743765c](https://github.com/samytsb/kubetaro/commit/743765c408ceda17368447696a005bedf015cbc9))
+- Add the page "Scan results" and the tab "Scans" of a workload ([0c90997](https://github.com/samytsb/kubetaro/commit/0c90997b22d8440a66332a389ad9fd278db0152a))
+- **app:** All my clusters on one page ([290e70d](https://github.com/samytsb/kubetaro/commit/290e70de47be6110b50e4e869353f9c745a3a658))
+- **catalog:** Name what the summary of an incident report holds ([7780a3a](https://github.com/samytsb/kubetaro/commit/7780a3aed39d7d71ef89a9709f80b607e04ff497))
+- **ui:** Write an incident report to paste or to save ([914f9e8](https://github.com/samytsb/kubetaro/commit/914f9e8740622b1e59b94bb65e76a3db77647afe))
+- Show why a workload does not scale, step by step ([b53b1d9](https://github.com/samytsb/kubetaro/commit/b53b1d9ffa0830a3b2a1661b7dcf6b8ba3a97f08))
+- Show and drive Argo Rollouts, and say why an ApplicationSet makes nothing ([009f20d](https://github.com/samytsb/kubetaro/commit/009f20d7d06327e0e2c2dd343864e532692128f1))
+
+### Bug fixes
+
+- Find a metrics-server that comes after the connection ([8fee5ce](https://github.com/samytsb/kubetaro/commit/8fee5ce684ecd6feb7e4c38bf8045a4c627f7f85))
+- **ui:** Keep the sentence of the cluster list on one line ([24c342f](https://github.com/samytsb/kubetaro/commit/24c342f1ae39b14f52f8b2e53e4d00996f3ad1c5))
+- **assistant:** Hide the settings of the KEDA triggers from the model ([8e5102c](https://github.com/samytsb/kubetaro/commit/8e5102c0f6d2f977b3deb024ec304308c76ebbac))
+- **core:** Find what a Rollout runs for its scan results ([c07face](https://github.com/samytsb/kubetaro/commit/c07face00029eae7929ca42df12f4a53e2e133e0))
+- **ui:** Keep what changed before a problem on the object that causes it ([84edc11](https://github.com/samytsb/kubetaro/commit/84edc11109287c46cc87bca1a4dfc6f5bc93b146))
+
+[Full diff](https://github.com/samytsb/kubetaro/compare/v0.7.0...v0.8.0)
+
 ## 0.7.0 - 2026-12-26
 
 ### Features
