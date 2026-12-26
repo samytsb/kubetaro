@@ -8,6 +8,7 @@ A scenario is a list of steps (`with window.step("...")`). A step that fails is 
 picture and what the page said, and the next one starts. See tests/window/README.md.
 """
 
+import ast
 import contextlib
 import os
 import pathlib
@@ -25,6 +26,10 @@ TITLE = "Kubetaro"
 WAIT = 20.0
 # What the page draws after a key: two frames, and the time the tree takes to follow.
 SETTLE = 0.6
+# The roles of what comes by itself and may leave again: a toast, a banner, "Lu à 21:50".
+TOASTS = ("status bar", "notification")
+# The roles that hold the lines of a page. The others are its controls.
+LINES = ("heading", "paragraph", "section", "table cell", "list item", "description value", *TOASTS)
 # The roles whose text is what somebody typed, beside their name.
 FIELDS = ("entry", "text", "password text", "terminal")
 # What goes over the page and takes its keys.
@@ -38,7 +43,9 @@ WAYS_OUT = (
 
 
 class Failed(Exception):
-    """What the page should say and does not."""
+    """What the page should say and does not. A wait that ends for nothing adds what was there instead."""
+
+    instead = ""
 
 
 class Node:
@@ -107,6 +114,9 @@ class Node:
             parts.append(f"#{self.id}")
         return " ".join([*parts, str(self.box), *sorted(self.states)])
 
+    def __repr__(self):
+        return str(self).strip()
+
 
 def run(*command, **options):
     return subprocess.run(command, check=True, capture_output=True, text=True, **options).stdout
@@ -139,6 +149,55 @@ def clipboard():
     return held.stdout if held.returncode == 0 else ""
 
 
+def pictured(error):
+    """The error whose picture was taken when it came, among `error` and those it comes from, or None."""
+    while error is not None and not hasattr(error, "picture"):
+        error = error.__cause__ or error.__context__
+    return error
+
+
+def told(error):
+    """What the report says of a step that failed: the reason, then what was on the page instead."""
+    if isinstance(error, AssertionError):
+        reason = checked(error)
+    elif isinstance(error, Failed):
+        reason = str(error)
+    else:
+        # The last lines are where it broke; the first ones are this file.
+        reason = "".join(traceback.format_exception(error, limit=-3)).rstrip()
+    return "\n".join(filter(None, [reason, getattr(pictured(error), "instead", "")]))
+
+
+def checked(error):
+    """An `assert` that does not hold: where, the line, and its message or else the values in it."""
+    calls = [(frame, line) for frame, line in traceback.walk_tb(error.__traceback__)
+             if frame.f_code.co_filename != __file__]
+    frame, line = calls[-1]
+    places = [f"{pathlib.Path(frame.f_code.co_filename).name}:{line}" for frame, line in reversed(calls)]
+    source = pathlib.Path(frame.f_code.co_filename)
+    tests = [node.test for node in ast.walk(ast.parse(source.read_text() if source.exists() else ""))
+             if isinstance(node, ast.Assert) and node.lineno <= line <= node.end_lineno]
+    said = [f"{', from '.join(places)}: assert {ast.unparse(test)}" for test in tests] or [", from ".join(places)]
+    return "\n".join([*said, *([str(error)] if str(error) else [
+        f"{name} = {value}" for test in tests for name, value in values(frame, test)])])
+
+
+def values(frame, test):
+    """The names, the attributes and the items of a check, with their values. Nothing is called again."""
+    parts = [test]
+    while parts:
+        part = parts.pop(0)
+        plain = isinstance(part, (ast.Name, ast.Attribute, ast.Subscript))
+        if plain and not any(isinstance(inner, ast.Call) for inner in ast.walk(part)):
+            with contextlib.suppress(Exception):
+                value = repr(eval(ast.unparse(part), frame.f_globals, frame.f_locals))  # noqa: S307
+                # A function, a module or a window says nothing here.
+                if not value.startswith("<"):
+                    yield ast.unparse(part), value if len(value) < 500 else f"{value[:500]}…"
+        else:
+            parts += ast.iter_child_nodes(part)
+
+
 STATES = {
     Atspi.StateType.SELECTED: "selected",
     Atspi.StateType.CHECKED: "checked",
@@ -149,12 +208,33 @@ STATES = {
 
 
 class Window:
+    # Every window of the scenario, and the step under way: a second window tells them too.
+    opened, doing = [], ""
+
     def __init__(self, app, out):
         self.app, self.out = app, pathlib.Path(out)
-        self.steps, self.pictures = [], 0
+        self.steps, self.pictures, self.began = [], 0, time.time()
         self.id = None
         # The last answer of the bus that was an error, for a page that cannot be read.
         self.trouble = "no error on the bus"
+        # The page as it was read last, and when each toast was there.
+        self.last, self.toasts = [], {}
+        self.opened.append(self)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, _kind, error, _trace):
+        """A second window closes with its block (`with open_app(...) as other:`), after its picture if
+        the block failed, and the window before it gets the keys."""
+        if error is not None and pictured(error) is None:
+            with contextlib.suppress(Exception):
+                error.picture, error.window = self.shot(self.doing or "second window"), self
+        self.app.terminate()
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            self.app.wait(10)
+        for other in [other for other in self.opened if other.app.poll() is None][-1:]:
+            other.front()
 
     # --- the start ----------------------------------------------------------------------
 
@@ -180,7 +260,6 @@ class Window:
         try:
             self.wait_for("the page says nothing to the screen readers", lambda: len(self.nodes()) > 20, timeout)
         except Failed as error:
-            self.shot("no page")
             seen = [f"{p.get_process_id()} {p.get_name()!r} {p.get_child_count()}" for p in programs()]
             raise Failed(f"{error}\nthe app is {self.app.pid}, on the bus: {seen}\n{self.trouble}") from error
 
@@ -200,7 +279,19 @@ class Window:
         for program in programs():
             if program.get_process_id() == self.app.pid:
                 self._walk(program, None, found)
+        self._hear(found)
         return found
+
+    def _hear(self, nodes):
+        """Keeps the page, and the time of its toasts: a toast lasts 5 s, and a wait 20 s."""
+        self.last = nodes
+        for text in self._toasts(nodes):
+            self.toasts.pop(text, None)
+            self.toasts[text] = time.time()
+
+    @staticmethod
+    def _toasts(nodes):
+        return [node.words() for node in nodes if node.role in TOASTS and len(node.words()) > 2]
 
     def _walk(self, item, parent, found):
         if item is None or len(found) > 20000:
@@ -279,16 +370,52 @@ class Window:
         return found[0] if found else ""
 
     def wait_for(self, what, look, timeout=WAIT):
-        end = time.time() + timeout
+        """What `look` gives, once it gives something. `what`: the words of the failure, or a function
+        that says them at the end."""
+        began = time.time()
         while True:
             found = look()
             if found:
                 return found
             if self.app.poll() is not None:
                 raise Failed(f"the app stopped by itself: {self.app.returncode}")
-            if time.time() > end:
-                raise Failed(f"after {timeout:.0f} s: {what}")
+            if time.time() > began + timeout:
+                raise self._late(f"after {timeout:.0f} s: {what() if callable(what) else what}", began)
             time.sleep(0.4)
+
+    def _late(self, what, began):
+        """The failure of a wait, with a picture and what the page says instead, before anything changes."""
+        error = Failed(what)
+        with contextlib.suppress(Exception):
+            nodes = self.nodes()
+            error.instead = self._instead(nodes, began)
+            error.picture, error.window = self.shot(self.doing or what, nodes), self
+        return error
+
+    def _instead(self, nodes, began):
+        """The popup in the way, the last toasts that came and went, and the first lines of the page."""
+        over = self._over(nodes)
+        lines = self._lines(nodes, over)[:12]
+        there = self._toasts(nodes)
+        went = [text for text, last in self.toasts.items() if last >= began and text not in there]
+        lines += [text for text in there[-3:] if not any(line in text for line in lines)]
+        return "\n".join([
+            *(f"in the way: {node.role} {node.name!r}" for node in over),
+            *(f"it said for a moment: {text!r}" for text in went[-3:]),
+            "it says: " + " / ".join(line[:100] for line in lines),
+        ])
+
+    def _lines(self, nodes, over):
+        """The lines of the popup on top, or of the page: its title, then the open object or the list."""
+        def line(node):
+            return node.role in LINES and len(node.name) > 2
+        bar, detail = self._sidebar(nodes), self._detail(nodes)
+        page = [node for node in nodes if bar is None or not node.inside(bar)]
+        shown = over[-1].all() if over else [
+            *[node for node in page if node.role == "heading"][:1], *(detail.all() if detail else page)]
+        # An element says again the lines that are in it.
+        return [node.name for node in shown
+                if line(node) and not any(line(part) for part in node.all() if part is not node)]
 
     def said(self, sidebar=False):
         """Everything the page says, on one line, without the sidebar: it names every page.
@@ -333,12 +460,7 @@ class Window:
             left[:] = [text for text in texts if wrong(said, text)]
             return not left
 
-        try:
-            self.wait_for("", look, timeout)
-        except Failed as error:
-            if self.app.poll() is not None:
-                raise
-            raise Failed(f"after {timeout:.0f} s: the page {what} {left}") from error
+        self.wait_for(lambda: f"the page {what} {left}", look, timeout)
 
     # --- the mouse and the keyboard -------------------------------------------------------
 
@@ -493,7 +615,7 @@ class Window:
                 else:
                     escaped = True
                     self.key("Escape")
-        raise Failed(f"still over the page: {', '.join(f'{node.role} {node.name!r}' for node in over) or way}")
+        raise Failed(f"still over the page: {', '.join(f'{node.role} {node.name!r}' for node in over) or repr(way)}")
 
     def _way_out(self, nodes):
         """The button that closes the popup on top, or without a popup the editor of the open object.
@@ -511,39 +633,75 @@ class Window:
 
     # --- what is kept ----------------------------------------------------------------------
 
-    def shot(self, name):
-        """A picture of the window and what its page says, side by side."""
-        self.pictures += 1
-        stem = f"{self.pictures:03d}-{re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')[:80]}"
+    def shot(self, name, nodes=None):
+        """A picture of the window and what its page says (`nodes`, if they were just read), side by side."""
+        stem = self._stem(name)
         run("import", "-window", "root", str(self.out / f"{stem}.png"))
-        (self.out / f"{stem}.txt").write_text("\n".join(map(str, self.nodes())) + "\n")
+        self._keep(stem, self.nodes() if nodes is None else nodes)
+        return stem
+
+    def _stem(self, name):
+        """The next number, then `name`. Two windows may count in one folder: no number comes twice."""
+        self.pictures += 1
+        while any(self.out.glob(f"{self.pictures:03d}-*")):
+            self.pictures += 1
+        return f"{self.pictures:03d}-{re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')[:80]}"
+
+    def _keep(self, stem, nodes):
+        (self.out / f"{stem}.txt").write_text("\n".join(map(str, nodes)) + "\n")
+
+    def _pictures(self, title, error):
+        """The pictures of a step. When it failed: the one of the moment it failed, if there is one, and
+        one of each other window."""
+        kept = pictured(error)
+        stems = [kept.picture] if kept else []
+        for window in [self, *(other for other in self.opened if error and other is not self)]:
+            if not (kept and window is kept.window):
+                with contextlib.suppress(Exception):
+                    stems.append(os.path.relpath(window.out / window._picture(title), self.out))
+        return stems
+
+    def _picture(self, title):
+        """A picture, or the last page that the window said when it is closed by now."""
+        if self.app.poll() is None:
+            return self.shot(title)
+        stem = self._stem(f"closed {title}")
+        self._keep(stem, self.last)
         return stem
 
     @contextlib.contextmanager
     def step(self, title):
         """One thing somebody does. Its failure is kept, and the scenario goes on."""
-        started = time.time()
-        problem = None
+        Window.doing, started, failure = title, time.time(), None
+        self.opened[:] = [window for window in self.opened if window is self or window.app.poll() is None]
         try:
             yield
         except Exception as error:  # noqa: BLE001: a step may fail in any way
-            problem = str(error) if isinstance(error, Failed) else traceback.format_exc(limit=3)
-        stem = None
-        with contextlib.suppress(Exception):
-            stem = self.shot(title)
-        self.steps.append((title, problem, stem))
-        print(f"{'FAILED' if problem else 'ok    '} {time.time() - started:5.1f} s  {title}", flush=True)
+            failure = error
+        seconds = time.time() - started
+        stems = self._pictures(title, failure)
+        problem = self._tidy(told(failure)) if failure else None
+        self.steps.append((title, problem, stems, seconds))
+        print(f"{'FAILED' if problem else 'ok    '} {seconds:5.1f} s  {title}", flush=True)
         if problem:
             print("       " + problem.replace("\n", "\n       "), flush=True)
-            with contextlib.suppress(Exception):
-                self.clear()
+
+    def _tidy(self, problem):
+        """`problem`, and what stays over the page for the next steps when `clear` cannot close it."""
+        try:
+            self.clear()
+        except Exception as error:  # noqa: BLE001: the step has failed already, for its own reason
+            problem += f"\n{error}"
+        return problem
 
     def report(self):
         """Writes `report.md`, and says how many steps failed."""
-        failed = sum(1 for _, problem, _ in self.steps if problem)
-        lines = [f"{len(self.steps) - failed} steps passed, {failed} failed", ""]
-        for title, problem, stem in self.steps:
-            lines.append(f"- {'**FAILED**' if problem else 'ok'} {title} (`{stem}`)")
+        failed = sum(1 for _, problem, _, _ in self.steps if problem)
+        minutes, seconds = divmod(round(time.time() - self.began), 60)
+        lines = [f"{len(self.steps) - failed} steps passed, {failed} failed, in {minutes} min {seconds:02d} s", ""]
+        for title, problem, stems, took in self.steps:
+            kept = ", ".join(f"`{stem}`" for stem in stems)
+            lines.append(f"- {'**FAILED**' if problem else 'ok'} {title} ({took:.1f} s, {kept or 'no picture'})")
             if problem:
                 lines += ["", "  ```", *("  " + line for line in problem.splitlines()), "  ```", ""]
         (self.out / "report.md").write_text("\n".join(lines) + "\n")
