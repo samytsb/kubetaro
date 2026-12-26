@@ -923,3 +923,19 @@ fn the_digits_pick_the_period_of_the_charts_with_a_prometheus() {
     assert!(!press(&mut ui, KeyInput::char("1")).handled);
     assert_eq!(ui.usage_range, OverviewRange::Day);
 }
+
+/// `⇧Y` asks for the incident report of the object, from every tab; while a text is typed, it
+/// is a letter.
+#[test]
+fn shift_y_asks_for_the_incident_report_of_the_object() {
+    for tab in [DetailTab::Overview, DetailTab::Why, DetailTab::Logs] {
+        let mut ui = detail_ui(detail_pod(), tab);
+        let outcome = press(&mut ui, KeyInput::char("Y"));
+        let report = Effect::OpenIncident(Some(detail_pod()));
+        assert_eq!(outcome.effects, [report], "{tab:?}");
+    }
+    let mut ui = detail_ui(detail_pod(), DetailTab::Logs);
+    press(&mut ui, KeyInput::char("/"));
+    let outcome = press(&mut ui, KeyInput::char("Y"));
+    assert!(outcome.effects.is_empty());
+}

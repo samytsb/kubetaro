@@ -439,6 +439,14 @@ has a thread of its own, since it goes on when the host stops. A quit asks
 of the page and `ui/release_changes.rs` its drawing. One log line per start and end: the
 context, the release and the numbers of the revisions.
 
+The incident report: kd-core `incident/` finds the warnings and the container that fails in what
+the engine holds, and reads its last log lines, without what looks like a secret; in kd-shell,
+`incident_host.rs` answers the one dialog and `live_runtime/incident_io.rs` holds the kd-io side.
+`incident.rs` of kd-catalog writes the Markdown: a text of the cluster gets into it through one
+type only, which hides, then escapes. In the app, `incident.rs` is what the dialog holds,
+`incident/parts.rs` the list of its parts, where another one is added, and `ui/incident.rs` its
+drawing.
+
 Assistant: in kd-shell, `assistant.rs` (public, it never names kd-core) holds the
 settings (`AssistantPrefs`, the URL and model checks), the key (`ApiKey`, a
 `SecretString`) and its store (`ApiKeyStore`: the one of the system from `main.rs` only,

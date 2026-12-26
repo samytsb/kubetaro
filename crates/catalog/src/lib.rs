@@ -65,6 +65,7 @@ pub mod deletion;
 pub mod detail;
 pub mod format;
 pub mod group;
+pub mod incident;
 pub mod issues;
 pub mod kinds;
 pub mod lists;

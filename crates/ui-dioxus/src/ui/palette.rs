@@ -136,6 +136,8 @@ pub fn model(view: &View) -> Model {
     let detail = view.data.detail.clone();
     let state =
         move |key: &ObjectKey| crate::actions::state_of(&state_frame, detail.as_deref(), key);
+    let issues = view.data.issues.as_deref();
+    let in_problem = |key: &ObjectKey| crate::incident::issue_about(issues, key).is_some();
     let contexts: Vec<ContextItem> = view
         .frame
         .contexts
@@ -156,6 +158,7 @@ pub fn model(view: &View) -> Model {
             list_of: &list_of,
             block: &block,
             state: &state,
+            in_problem: &in_problem,
             contexts: &contexts,
             all_contexts: view.frame.no_context(),
         },
@@ -518,6 +521,7 @@ pub fn row_key(row: &PaletteRow) -> String {
         (_, RowAction::Shell(key)) => format!("shell-{}", object(key)),
         (_, RowAction::ShowValues(key)) => format!("values-{}", object(key)),
         (_, RowAction::CopyChain(key)) => format!("copy-{}", object(key)),
+        (_, RowAction::Incident(key)) => format!("incident-{}", object(key)),
         (_, RowAction::PortForward(key)) => format!("forward-{}", object(key)),
         (_, RowAction::Scale(key)) => format!("scale-{}", object(key)),
         (_, RowAction::Restart(key)) => format!("restart-{}", object(key)),
@@ -890,6 +894,14 @@ fn row_body(view: &View, model: &Model, row: &PaletteRow, enter: bool, twin: boo
             catalog.text(keys::PALETTE_ACTION_COPY_CHAIN),
             None,
             &["y"],
+            false,
+            enter,
+        ),
+        RowAction::Incident(_) => action_body(
+            icons::file_text,
+            catalog.text(kd_catalog::incident::keys::ACTION),
+            None,
+            &["⇧", "Y"],
             false,
             enter,
         ),

@@ -136,7 +136,8 @@ pub fn command_table(command: &Command) -> Option<TableId> {
         | Command::RefreshUpgrade
         | Command::ReadUpgradeManifests
         | Command::LeaveUpgrade
-        | Command::Compare { .. } => None,
+        | Command::Compare { .. }
+        | Command::Incident { .. } => None,
     }
 }
 
@@ -237,7 +238,8 @@ impl<R: TableRow> Table<R> {
             | Command::RefreshUpgrade
             | Command::ReadUpgradeManifests
             | Command::LeaveUpgrade
-            | Command::Compare { .. } => false,
+            | Command::Compare { .. }
+            | Command::Incident { .. } => false,
         };
         if changed {
             CommandOutcome::Applied

@@ -2119,7 +2119,7 @@ pub fn target(object: &ObjectKey, container: &str, previous: bool) -> LogTarget 
 
 /// A name part of a file: the characters of a Kubernetes name (letters, digits, `.`,
 /// `_`, `-`) stay, any other becomes `_`, so that a name never makes a path.
-fn file_safe(name: &str) -> String {
+pub(crate) fn file_safe(name: &str) -> String {
     let safe: String = name
         .chars()
         .map(|character| {
@@ -2189,11 +2189,21 @@ const MAX_FILE_SUFFIX: u32 = 999;
 /// opened). The file is readable and writable by its owner only (0600). Returns its
 /// path.
 pub fn save_log_file(dir: &Path, base: &str, text: &str) -> std::io::Result<PathBuf> {
+    save_new_file(dir, base, "log", text)
+}
+
+/// As [`save_log_file`], with another extension: an incident report is a `.md`.
+pub fn save_new_file(
+    dir: &Path,
+    base: &str,
+    extension: &str,
+    text: &str,
+) -> std::io::Result<PathBuf> {
     for suffix in 0..=MAX_FILE_SUFFIX {
         let name = if suffix == 0 {
-            format!("{base}.log")
+            format!("{base}.{extension}")
         } else {
-            format!("{base}-{suffix}.log")
+            format!("{base}-{suffix}.{extension}")
         };
         let path = dir.join(name);
         let mut options = std::fs::OpenOptions::new();
@@ -2215,7 +2225,7 @@ pub fn save_log_file(dir: &Path, base: &str, text: &str) -> std::io::Result<Path
     }
     Err(std::io::Error::new(
         std::io::ErrorKind::AlreadyExists,
-        format!("{base}.log and {MAX_FILE_SUFFIX} other names are taken"),
+        format!("{base}.{extension} and {MAX_FILE_SUFFIX} other names are taken"),
     ))
 }
 
@@ -3469,5 +3479,10 @@ mod tests {
         }
         // A folder that does not exist: an error, nothing written elsewhere.
         assert!(save_log_file(&dir.path().join("missing"), base, "x").is_err());
+        // An incident report is saved the same way.
+        let report = save_new_file(dir.path(), base, "md", "## api\n").expect("a report");
+        let again = save_new_file(dir.path(), base, "md", "## api\n").expect("another one");
+        assert_eq!(name(&report), format!("{base}.md"));
+        assert_eq!(name(&again), format!("{base}-1.md"));
     }
 }

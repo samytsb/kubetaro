@@ -766,7 +766,7 @@ pub(super) fn waits(view: &View) -> bool {
 /// Whether the Why tab is there whatever the kind of the object and its state: what keeps an
 /// object that is being deleted, where the scale-up of a workload stops, or why no Node takes a
 /// Pod.
-fn explained(view: &View) -> bool {
+pub(super) fn explained(view: &View) -> bool {
     leaving(view) || scales(view) || waits(view)
 }
 
@@ -1114,16 +1114,7 @@ fn overview_tab(view: &View, detail: &DetailView) -> Element {
     let versions = super::argo_tabs::versions_section(view, detail);
     let events = latest_events(view, detail);
     let one_column = !two_columns(view);
-    let failure = crate::changes::failure_of_detail(
-        detail,
-        // Nobody records since when a request, or a scale-up, stops there (rule W3).
-        why_failing(view, Some(detail))
-            && !explained(view)
-            && !kd_api::reach::has_reach(detail.key.kind)
-            && !kd_api::scaling::has_scaling(detail.key.kind),
-        view.data.issues.as_deref(),
-    );
-    let before = failure.map(|failure| super::changes::before_link(view, failure));
+    let before = super::incident::detail_links(view, detail);
     let rights = super::access::rights_link(view, &detail.key);
     rsx! {
         if let Some(banner) = banner {

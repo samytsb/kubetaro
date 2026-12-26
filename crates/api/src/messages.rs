@@ -22,6 +22,7 @@ use crate::detail::{DetailView, LogLine, LogPods, LogState, LogTarget, YamlText}
 use crate::edit::{EditCause, EditDraft};
 use crate::group::{GroupAction, GroupConfirmation, GroupProgress, GroupReport};
 use crate::helm::ReleaseContent;
+use crate::incident::{IncidentFacts, IncidentRequest};
 use crate::issues::IssueList;
 use crate::key::{Kind, ObjectKey};
 use crate::overview::{OverviewRange, OverviewSeries, OverviewSummary};
@@ -534,6 +535,12 @@ pub enum Command {
     Compare {
         /// What it asks.
         request: CompareRequest,
+    },
+    /// What the dialog of the incident report asks ([`crate::incident`]); answered with
+    /// [`Event::IncidentUpdated`]. [`IncidentRequest::Leave`] is never stale.
+    Incident {
+        /// What it asks.
+        request: IncidentRequest,
     },
 }
 
@@ -1174,6 +1181,12 @@ pub enum Event {
     CompareUpdated {
         /// What the page shows.
         report: Box<CompareReport>,
+    },
+    /// The answer to [`Command::Incident`]: at once with what the app follows, then once more
+    /// with the log lines.
+    IncidentUpdated {
+        /// What the report is written with.
+        facts: Box<IncidentFacts>,
     },
 }
 

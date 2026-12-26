@@ -39,6 +39,7 @@ use crate::helm_content::{ReleaseGate, ReleaseHost, is_release_command};
 use crate::host::{
     HostCommand, HostPhase, HostStatus, ListProgress, MAX_RECENT_ERRORS, RecentError, Waker,
 };
+use crate::incident_host::{IncidentHost, incident_request};
 use crate::port_forward::{
     PortForwardHost, SavedForwards, is_port_forward_command, is_port_forward_stop_command,
 };
@@ -206,6 +207,7 @@ pub(crate) struct EngineLoop {
     upgrade: UpgradeHost,
     /// Two sides, put side by side.
     compare: CompareHost,
+    incident: IncidentHost,
     /// The port-forwards of this host.
     forwards: PortForwardHost,
     /// The cluster assistant of this host.
@@ -297,6 +299,7 @@ impl EngineLoop {
             sizing: SizingHost::new(),
             upgrade: UpgradeHost::new(),
             compare: CompareHost::new(),
+            incident: IncidentHost::new(),
             forwards: PortForwardHost::new(parts.saved_forwards),
             assistant: AssistantHost::new(parts.assistant_jobs, parts.preferences, parts.key_store),
             protected_context: parts.context,
@@ -511,6 +514,9 @@ impl EngineLoop {
             let _ = self.io.send(IoCommand::Compare(task));
         }
         let compare_sent = self.compare.flush(self.engine.generation(), &self.channels);
+        let incident_sent = self
+            .incident
+            .flush(self.engine.generation(), &self.channels);
         let forwards_sent = self
             .forwards
             .flush(self.engine.generation(), &self.channels);
@@ -549,6 +555,7 @@ impl EngineLoop {
             || sizing_sent
             || upgrade_sent
             || compare_sent
+            || incident_sent
             || forwards_sent
             || assistant_sent
             || kinds_sent
@@ -632,6 +639,15 @@ impl EngineLoop {
             let stale = message.generation.context_gen != self.engine.context_gen();
             if let Some(task) = self.upgrade.handle(&message.body, stale, system_now()) {
                 let _ = self.io.send(IoCommand::Upgrade(task));
+            }
+            return;
+        }
+        if let Some(request) = incident_request(&message.body) {
+            let stale = message.generation.context_gen != self.engine.context_gen();
+            let connected = self.connection.state == ConnectionState::Connected;
+            let state = self.engine.state();
+            if let Some(task) = self.incident.handle(request, stale, connected, state) {
+                let _ = self.io.send(IoCommand::Incident(task));
             }
             return;
         }
@@ -1123,6 +1139,7 @@ impl EngineLoop {
                 self.talk.session_ended();
                 self.sizing.session_ended();
                 self.upgrade.session_ended();
+                self.incident.session_ended();
                 self.end_compare();
                 self.rebuild(store, now);
             }
@@ -1220,6 +1237,7 @@ impl EngineLoop {
             EngineInput::Sizing(input) => self.sizing.apply(input, now),
             EngineInput::Upgrade(input) => self.upgrade.apply(input, now),
             EngineInput::Compare(input) => self.compare.apply(input, now),
+            EngineInput::Incident(input) => self.incident.apply(input),
             EngineInput::SecretValues(input) => self.secret_values.apply(input),
             EngineInput::PortForward(input) => self.forwards.apply(input, now),
             EngineInput::ReleaseContent(input) => self.release.apply(input),
@@ -1342,6 +1360,7 @@ impl EngineLoop {
                     self.talk.session_ended();
                     self.sizing.session_ended();
                     self.upgrade.session_ended();
+                    self.incident.session_ended();
                 }
                 if state == ConnectionState::Starting {
                     // Not before: the open cluster can get new credentials while the other one

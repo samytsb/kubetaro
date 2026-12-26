@@ -829,6 +829,8 @@ pub struct UiState {
     pub clock: Clock,
     /// The preview of the diagnostic report, while it is open.
     pub diagnostic: Option<DiagnosticUi>,
+    /// The incident report, while its dialog is open ([`crate::incident`]).
+    pub incident: Option<Box<crate::incident::IncidentUi>>,
     /// The language of the UI: each render builds its catalog in it. [`crate::ui::App`]
     /// starts it from the locale of the catalog it is launched with.
     pub language: Locale,
@@ -1079,6 +1081,7 @@ impl Default for UiState {
             chain_owner: Screen::Pods,
             clock: Clock::default(),
             diagnostic: None,
+            incident: None,
             language: Locale::default(),
             language_menu: crate::language::LanguageMenu::default(),
             more_menu: false,

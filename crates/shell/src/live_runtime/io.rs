@@ -78,6 +78,7 @@ use super::deletion_io::DeletionTasks;
 use super::detail_io::{self, DetailTasks};
 use super::forward_io::ForwardTasks;
 use super::helm_io::{HelmService, HelmSession};
+use super::incident_io::IncidentTasks;
 use super::layout::{StoreLayout, UNCONFIRMED_SUB};
 use super::protected_io::{self, ProtectedTasks};
 use super::reach_io::ReachTasks;
@@ -229,6 +230,8 @@ struct Io {
     upgrade: UpgradeTasks,
     /// The reads of the page that compares two sides.
     compare: CompareTasks,
+    /// The log of the incident report.
+    incident: IncidentTasks,
     /// The Applications that moved, read for what changed.
     applications: ApplicationReads,
     /// The connected session the actions of the user run in, while it runs.
@@ -271,6 +274,7 @@ impl Io {
         let sizing = SizingTasks::new(context.inputs.clone());
         let upgrade = UpgradeTasks::new(context.inputs.clone());
         let compare = CompareTasks::new(context.inputs.clone());
+        let incident = IncidentTasks::new(context.inputs.clone());
         let applications = ApplicationReads::new(context.inputs.clone());
         let forwards = ForwardTasks::new(context.inputs.clone());
         let (assistant_session, session) = watch::channel(AssistantSession::default());
@@ -318,6 +322,7 @@ impl Io {
             sizing,
             upgrade,
             compare,
+            incident,
             applications,
             cluster_session: None,
             forwards,
@@ -751,6 +756,7 @@ impl Io {
         self.sizing.cancel();
         self.upgrade.cancel();
         self.compare.cancel();
+        self.incident.cancel();
         self.applications.cancel();
         detail.end(Code::WatchUnreachable);
         drop(watches);
@@ -815,6 +821,9 @@ impl Io {
                     }
                     Some(IoCommand::Upgrade(task)) => {
                         self.upgrade.execute(task, self.cluster_session.as_ref());
+                    }
+                    Some(IoCommand::Incident(task)) => {
+                        self.incident.execute(task, self.cluster_session.as_ref());
                     }
                     Some(IoCommand::Compare(task)) => {
                         let second = || {

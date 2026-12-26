@@ -418,3 +418,44 @@ fn is_settled(scenario: Scenario, expected_pods: usize, status: &HostStatus) -> 
         }
     }
 }
+
+/// `value` with `text` after every text it holds, for a test that nothing of it can carry: a
+/// field its type gains later is in too. A word of the code (a state, a reason) stays as it
+/// is, or the value could not be read back.
+pub fn with_text_everywhere<T>(value: &T, text: &str) -> T
+where
+    T: serde::Serialize + serde::de::DeserializeOwned,
+{
+    fn places(value: &serde_json::Value, at: &str, found: &mut Vec<String>) {
+        match value {
+            serde_json::Value::String(_) => found.push(at.to_string()),
+            serde_json::Value::Array(items) => {
+                for (index, item) in items.iter().enumerate() {
+                    places(item, &format!("{at}/{index}"), found);
+                }
+            }
+            serde_json::Value::Object(fields) => {
+                for (name, field) in fields {
+                    places(field, &format!("{at}/{name}"), found);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut json = serde_json::to_value(value).expect("the value is written");
+    let mut found = Vec::new();
+    places(&json, "", &mut found);
+    for place in found {
+        let Some(field) = json.pointer_mut(&place) else {
+            continue;
+        };
+        let before = field.clone();
+        *field = format!("{}{text}", before.as_str().unwrap_or_default()).into();
+        if serde_json::from_value::<T>(json.clone()).is_err()
+            && let Some(field) = json.pointer_mut(&place)
+        {
+            *field = before;
+        }
+    }
+    serde_json::from_value(json).expect("the value is read back")
+}

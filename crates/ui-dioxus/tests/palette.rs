@@ -174,6 +174,7 @@ fn palette_rows_blocked(
             list_of: &list_of,
             block: &block,
             state: &|_: &ObjectKey| kd_ui_dioxus::actions::ObjectState::default(),
+            in_problem: &|_: &ObjectKey| false,
             contexts: &[],
             all_contexts: false,
         },

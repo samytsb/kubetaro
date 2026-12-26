@@ -219,6 +219,11 @@ keeps the old ones (`kd_tokens::room`). What the UI adds on top of the tokens:
   closed. Main bar tabs (keys 1 to 5), the namespace token of every list and the period (`p`);
   or, from a problem or an object that fails, the page around that failure. The host is asked
   only while the page shows (`changes::subscription`).
+- **Incident report** (`UiState::incident`, `src/incident.rs` + `src/incident/parts.rs` +
+  `src/ui/incident.rs` + `assets/incident.css`; Y1 to Y9 of `docs/behaviour.md`): a dialog over a
+  problem or an object that fails, with one Markdown text to copy or save. The text comes from
+  `incident::write` alone, for the page as for the two buttons. Its parts are the list `PARTS`: to
+  add one, add a line there, its function and its texts.
 - **Access rights** (`Screen::Access`, `src/access.rs` + `src/ui/access.rs` +
   `assets/access.css`; Q1 to Q8 of `docs/behaviour.md`): two tabs (keys 1 and 2). "Who has
   this right" has the namespace token of every list and the questions (`n`), with a verb and a
@@ -461,6 +466,10 @@ src/
                the failure it is around), its keys, the subscription, the days and the gaps,
                the words of a row, the failure of an issue or of a detail
   changes/tests.rs  its tests
+  incident.rs  the incident report as plain data: IncidentUi (the problem as it was when the
+               dialog opened, the notes, the length, the parts taken out), what it waits for,
+               the text; incident/parts.rs, the list of its parts
+  incident/tests.rs  its tests (the text whole and part by part, what may not get in)
   access.rs    the page of the access rights as plain data: AccessUi (tab, question, account,
                current row, popover), the question sent, the answer in words, the rows of the
                popovers, its keys, the subscription
@@ -612,6 +621,7 @@ src/
                  strip, recent events, the issue pane and "Check the permission"
     changes.rs   the page of what changed: tabs, filter row, rows, gaps, and the link "What
                  changed just before"
+    incident.rs  the dialog "Incident report…", and the buttons that open it
     access.rs    the page of the access rights: tabs, filter row and its popovers, what could
                  not be read, sentence, rows, and the links "Its rights"
     talk.rs      the page of who can talk to whom: tabs, ends and port with their popovers, way,
@@ -706,7 +716,8 @@ assets/compare.css   the page "Compare": groups, sides, rows, unfolded lines; ap
 assets/assistant.css the assistant panel and its settings dialog; appended after it
 assets/frame.css     the window, the sidebar, the rail and the top bar; appended after it
 assets/overlays.css  the palette, the dialogs, the menus, the sheet and the toasts;
-                     appended last
+                     appended after it
+assets/incident.css  the dialog of the incident report and its button; appended last
 ```
 
 Data flow:

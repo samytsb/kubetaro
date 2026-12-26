@@ -70,6 +70,7 @@ pub mod group;
 pub mod header;
 mod helm;
 pub mod icons;
+pub mod incident;
 pub mod issues;
 pub mod kinds;
 pub mod light;
@@ -260,6 +261,8 @@ pub struct Handles {
     /// The composer of the assistant panel ("Configurer…" while the assistant is not
     /// set up: the panel's first control).
     pub composer: Signal<Option<Rc<MountedData>>>,
+    /// The text of the incident report.
+    pub incident_text: Signal<Option<Rc<MountedData>>>,
     /// The scrolled conversation of the assistant panel.
     pub assistant_list: Signal<Option<Rc<MountedData>>>,
     /// The items of the open "⋯" menu of the sidebar foot by position, for the arrows
@@ -329,6 +332,7 @@ impl Handles {
             popup_buttons: CopyValue::new(HashMap::new()),
             columns: CopyValue::new(crate::table::ColumnMemory::default()),
             composer: Signal::new(None),
+            incident_text: Signal::new(None),
             assistant_list: Signal::new(None),
             more_items: CopyValue::new(HashMap::new()),
             more_index: CopyValue::new(0),
@@ -354,6 +358,7 @@ impl Handles {
             FocusTarget::PaletteInput => self.palette_input,
             FocusTarget::Sheet => self.sheet,
             FocusTarget::Composer => self.composer,
+            FocusTarget::IncidentText => self.incident_text,
             FocusTarget::Editor => self.editor,
             FocusTarget::Shell => self.shell,
         };
@@ -442,6 +447,12 @@ impl View {
             &self.frame,
         );
         subscribe_issues(&self.app.source, &mut self.host_data.clone(), &self.frame);
+        incident::follow(
+            &self.app.source,
+            &mut self.state.clone(),
+            &mut self.host_data.clone(),
+            &self.frame,
+        );
         show_usage_history(
             &self.app.source,
             &self.state,
@@ -496,11 +507,12 @@ impl View {
 
 /// The overlays that hold the focus while they are open: the palette, the sheet, the
 /// menus of the sidebar foot, the popovers of the namespace token and of the columns,
-/// the menus of the issue pane, of the drawer and of a row, the diagnostic preview,
+/// the menus of the issue pane, of the drawer and of a row, the diagnostic preview, the
+/// incident report,
 /// the context picker, the dialogs of live mode and of the protected actions (the
 /// container chooser, the scale dialog), the unfolded row of a port-forward, the issue
 /// pane and the drawer themselves, the assistant panel and its settings dialog.
-fn overlays(ui: &UiState) -> [bool; 23] {
+fn overlays(ui: &UiState) -> [bool; 24] {
     [
         ui.palette.open,
         ui.shortcuts_open,
@@ -512,6 +524,7 @@ fn overlays(ui: &UiState) -> [bool; 23] {
         ui.columns.menu.is_some(),
         ui.more_menu,
         ui.diagnostic.is_some(),
+        ui.incident.is_some(),
         ui.picker.open,
         ui.live.confirm_switch.is_some(),
         ui.protected.chooser.is_some(),
@@ -687,7 +700,10 @@ pub fn show_usage_history(
     }
     watch_volumes(source, state, data, frame);
     show_volumes(source, state, data, frame);
-    let wanted = crate::usage_history::shown(&state.peek());
+    let wanted = {
+        let ui = state.peek();
+        crate::incident::usage_wanted(&ui).or_else(|| crate::usage_history::shown(&ui))
+    };
     let context_gen = frame.context_gen();
     let sent = data.peek().usage_history_sent.clone();
     let Some(command) = crate::usage_history::due(sent.as_ref(), context_gen, wanted.as_ref())
@@ -785,7 +801,10 @@ pub fn subscribe_changes(
     if frame.no_context() {
         return;
     }
-    let wanted = crate::changes::query(&state.peek());
+    let wanted = {
+        let ui = state.peek();
+        crate::incident::changes_wanted(&ui).or_else(|| crate::changes::query(&ui))
+    };
     let sent = crate::changes::subscription(
         data.peek().changes_sent.as_ref(),
         frame.context_gen(),
@@ -1188,6 +1207,7 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
                 view.app.source.want_palette(wanted);
             }
             Effect::OpenDiagnostic => diagnostic::open(view),
+            Effect::OpenIncident(object) => incident::open(view, object.as_ref()),
             Effect::RevealPaletteRow(index) => reveal_palette_row(view, index),
             Effect::CopyDetailChain => detail::copy_known_chain(view),
             Effect::ShowLogMatch => logs_tab::show_current_match(view),
@@ -1741,6 +1761,9 @@ pub fn App() -> Element {
             if diagnostic_shown(&view) {
                 {diagnostic::render(&view)}
             }
+            if incident_shown(&view) {
+                {incident::dialog(&view)}
+            }
             {assistant_settings::dialog(&view)}
             {prometheus_setting::dialog(&view)}
             {protected::toast(&view)}
@@ -1825,13 +1848,15 @@ fn copy_chain_when_shown(view: &View, mut scheduled: CopyValue<Option<kd_api::Ob
 }
 
 /// `inert` for what lies under the scrim of an open dialog (a dialog of live mode, of a
-/// protected action, the diagnostic preview, the settings of the assistant, the command
+/// protected action, the diagnostic preview, the incident report, the settings of the
+/// assistant, the command
 /// palette or the shortcuts sheet): the main panel, the entries of the sidebar and the
 /// parts of its foot but the language button (rule L4). The focus stays in the dialog.
 pub fn behind_inert(view: &View) -> Option<&'static str> {
     (modal(&view.ui, &view.frame).is_some()
         || protected::dialog_open(view)
         || diagnostic_shown(view)
+        || incident_shown(view)
         || assistant_settings::shown(view)
         || prometheus_setting::shown(view)
         || view.ui.palette.open
@@ -1843,10 +1868,17 @@ pub fn behind_inert(view: &View) -> Option<&'static str> {
 /// context picker nor a dialog of live mode or of a protected action is (they come
 /// first, and keep the keys).
 fn diagnostic_shown(view: &View) -> bool {
-    view.ui.diagnostic.is_some()
-        && !view.ui.picker.open
-        && modal(&view.ui, &view.frame).is_none()
-        && !protected::dialog_open(view)
+    view.ui.diagnostic.is_some() && nothing_comes_first(view)
+}
+
+/// Whether the incident report shows: it is open, and nothing comes first, as for
+/// [`diagnostic_shown`].
+fn incident_shown(view: &View) -> bool {
+    view.ui.incident.is_some() && nothing_comes_first(view)
+}
+
+fn nothing_comes_first(view: &View) -> bool {
+    !view.ui.picker.open && modal(&view.ui, &view.frame).is_none() && !protected::dialog_open(view)
 }
 
 /// Picks the context `name` (Enter or a click in the picker, a context of the palette):
@@ -2065,6 +2097,9 @@ fn on_key(view: &View, event: &KeyboardEvent) {
     }
     // So does the preview of the diagnostic report, and the settings of the assistant.
     if diagnostic::on_modal_key(view, event, &input) {
+        return;
+    }
+    if incident::on_modal_key(view, event, &input) {
         return;
     }
     if assistant_settings::on_modal_key(view, event, &input) {
@@ -2374,6 +2409,12 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
         &view.frame,
     );
     subscribe_issues(&view.app.source, &mut view.host_data.clone(), &view.frame);
+    incident::follow(
+        &view.app.source,
+        &mut state,
+        &mut view.host_data.clone(),
+        &view.frame,
+    );
     show_usage_history(
         &view.app.source,
         &state,
@@ -2522,6 +2563,7 @@ impl Pump {
         }
         subscribe_overview(source, &self.state, &mut self.data, &frame);
         subscribe_issues(source, &mut self.data, &frame);
+        incident::follow(source, &mut self.state, &mut self.data, &frame);
         show_usage_history(source, &self.state, &mut self.data, &frame);
         subscribe_changes(source, &self.state, &mut self.data, &frame);
         subscribe_access(source, &self.state, &mut self.data, &frame);

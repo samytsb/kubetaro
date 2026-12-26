@@ -296,6 +296,12 @@ The app sends these requests for as long as a context is connected, on any scree
     every 30 s while an autoscaler drives the workload or something blocks. A workload that
     nothing drives and that lacks no Pod is read once. They stop when you leave it, and what was
     refused is not asked again while it stays open. There is no watch.
+- **"Incident report…"** reads the last log lines of the container that fails: one `GET` of
+  `pods/log` (`tailLines=200`, of the run before when the container was started again), and a
+  second one of the current run only when the kubelet no longer has that one. It has 20 s, and
+  stops when you close the dialog. With a Prometheus picked, the two GETs of the charts (below) are
+  sent for that Pod too, once. The rest of the report is what the app holds already. The text
+  leaves the app by your hand only: you copy it, or save it in your downloads folder.
 - **"Prometheus history…", off until you pick a Service.** For each context on its own:
   - Opening the setting LISTs the Services of the cluster once, names and labels with their
     ports, in pages of 500, 10 pages at most, to propose those that look like a Prometheus.

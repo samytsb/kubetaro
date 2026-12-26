@@ -1669,13 +1669,17 @@ fn full_why(view: &View, issue: &kd_api::issues::Issue) -> WhyState {
 /// computed (in the list), the full "Why?" of an Application or a Certificate once its
 /// detail is there (`w`), else one node; its "Open" opens the cause of the issue.
 fn issue_model(view: &View) -> Option<WhyState> {
-    let issue = shown_issue(view)?;
-    let catalog = view.catalog();
-    let now = view.frame.now;
-    let context = view.frame.context_name();
     // A resolved issue is drawn as it was last seen, without its tone: it no longer
     // fails.
     let resolved = view.ui.issues.tab == crate::issues::IssueTab::Resolved;
+    Some(issue_why(view, shown_issue(view)?, resolved))
+}
+
+/// The "Why?" of `issue`, as [`issue_model`] draws it.
+fn issue_why(view: &View, issue: &kd_api::issues::Issue, resolved: bool) -> WhyState {
+    let catalog = view.catalog();
+    let now = view.frame.now;
+    let context = view.frame.context_name();
     let node = || {
         let gravity = match issue.severity {
             _ if resolved => None,
@@ -1734,7 +1738,41 @@ fn issue_model(view: &View) -> Option<WhyState> {
             target: issue.cause.key.clone(),
         });
     }
-    Some(WhyState::Shown(Box::new(chain)))
+    WhyState::Shown(Box::new(chain))
+}
+
+/// The "Why?" of `issue` for the incident report, as "Copy chain" writes it.
+pub(super) fn issue_copy(
+    view: &View,
+    issue: &kd_api::issues::Issue,
+    resolved: bool,
+) -> Option<crate::incident::Chain> {
+    copy_of(issue_why(view, issue, resolved))
+}
+
+/// The "Why?" of the object of the detail for the incident report: the chain the app holds,
+/// nothing is asked for.
+pub(super) fn detail_copy(view: &View) -> Option<crate::incident::Chain> {
+    if let Some(document) = super::detail::known_detail_chain(view) {
+        let catalog = view.catalog();
+        let now = view.frame.now;
+        return Some(crate::incident::Chain {
+            outcome: catalog.outcome_text(document, now),
+            copy: catalog.chain_copy(document, view.frame.context_name(), now),
+        });
+    }
+    copy_of(model(view)?.1)
+}
+
+/// The text of a "Why?" that is shown.
+fn copy_of(why: WhyState) -> Option<crate::incident::Chain> {
+    match why {
+        WhyState::Shown(chain) => Some(crate::incident::Chain {
+            outcome: chain.outcome.or(chain.quiet),
+            copy: chain.copy,
+        }),
+        _ => None,
+    }
 }
 
 /// The "Why?" of the issue pane under the header of the issue (`head`), the "Check the
