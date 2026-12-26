@@ -151,17 +151,14 @@ def read_again(window):
     """What was read answers for 5 minutes (X7): this asks the cluster again, and waits."""
     def ready():
         button = window.find("Relire les rapports", role="push button")
-        return button if button and "disabled" not in button.states else None
-    window.click(window.wait_for("the reports are still being read", ready, 60))
+        return button and "disabled" not in button.states
+    window.press("Relire les rapports", timeout=60)
     window.wait_for("the reports are still being read", ready, 60)
 
 
 def open_scans_tab(window, page, name):
     """The tab "Scans" of an object of the list `page`."""
-    window.go(page)
-    window.click(window.row(name))
-    window.wait_for(f"the detail of {name!r} is not open", lambda: window.find(name, role="heading"))
-    window.click("Scans", role="page tab", whole=False)
+    window.open_object(page, name, "Scans")
     window.see("Lu à", timeout=60)
 
 
@@ -169,7 +166,7 @@ def play(window, cluster):
     with window.step("nothing is scanned yet: the page says that it does not know"):
         # The operator leaves the namespaces of the system out: nothing else runs yet.
         # The app has just opened: it is still asking the cluster what it serves.
-        window.wait_for(f"no {PAGE} in the sidebar", lambda: window.find(PAGE, role="link"), 60)
+        window.entry(PAGE, timeout=60)
         window.go(PAGE)
         window.see("Pas encore de rapport sur les images qui tournent ici", timeout=60)
         window.see("Sans rapport", "pas scannées, ou leur rapport n'est pas encore là",
@@ -256,7 +253,7 @@ def play(window, cluster):
         scans(window)
         window.click(image_row(window, "alpine"))
         window.click("api", role="push button")
-        window.wait_for("the Deployment is not open", lambda: window.find("api", role="heading"))
+        window.wait_for("the Deployment is not open", lambda: window.object() == "api")
         window.see("Deployment dans", SPACE, "Règles non respectées")
         tab = window.find("Scans", role="page tab", whole=False)
         assert tab and "selected" in tab.states, "not on its tab"
@@ -350,10 +347,7 @@ def play(window, cluster):
         window.see("AVD-KSV-")
         assert WITNESS not in window.said(), "in the tab"
         # Their kind is not in the sidebar, where the other reports are.
-        others = re.compile("^VulnerabilityReport", re.I)
-        if window.find(others, role="link") is None:
-            window.click(re.compile(rf"^{re.escape(GROUP)}( [\d\s]+)?$"), role="push button")
-        window.wait_for("the other reports are not in the sidebar", lambda: window.find(others, role="link"))
+        window.entry("VulnerabilityReport")
         assert window.find(re.compile("exposed ?secret", re.I)) is None, "in the sidebar"
         # Nor in the palette, which finds the other reports.
         window.key("ctrl+k")

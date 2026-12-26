@@ -11,12 +11,11 @@ import subprocess
 
 from policies_kyverno import (
     BAD_POD, BREAKS, EDITOR, MODELS, POPUP, REASON, RESPECTS, act, all_say, apply, ask_except, ask_mode, ask_restart,
-    blocks_first, closed, dialog, dimmed_mode, drop_text, escape, field, keep_modes, leave_out, listed, new_rule,
-    open_rule, opened, patch, pod, press, refused_creation, refused_restart, removal, reread, restarted, rule, rules,
-    samples, section, tab_open, think_again, touched, tried, unfolded, write,
+    blocks_first, copied, delete_rule, dimmed_mode, drop_text, escape, keep_modes, leave_namespace_out, listed,
+    new_rule, open_rule, opened, patch, pod, refused_creation, refused_restart, removal, reread, restarted, rule,
+    rules, samples, section, think_again, touched, tried, unfolded, write,
 )
 from policies_kyverno import deployment as workload
-from window import clipboard
 
 NAMESPACE = "kd-win-gatekeeper"
 TEMPLATES = "constrainttemplates.templates.gatekeeper.sh"
@@ -135,7 +134,7 @@ def play(window, cluster):
             if name == LABEL:
                 shown = think_again(window, shown, f"Créer ConstraintTemplate {template}", f"name: {template}")
                 assert cluster.get(TEMPLATES, template) is None, "Annuler creates the template"
-            press(window, shown, "Créer")
+            window.press("Créer", within=shown)
             window.see(f"Créé : ConstraintTemplate {template}")
             served(cluster, kind)
 
@@ -146,7 +145,7 @@ def play(window, cluster):
         window.see("Aucune règle ici pour l'instant")
         form = new_rule(window)
         window.click(MODELS[LABEL], role="radio button", whole=False, within=form)
-        dialog(window, "Nouvelle règle", "Son modèle est déjà dans le cluster : la règle elle-même s'ouvre.")
+        window.popup("Nouvelle règle", "Son modèle est déjà dans le cluster : la règle elle-même s'ouvre.")
         escape(window, "Nouvelle règle")
 
     with window.step("templates, rules and workloads come from elsewhere"):
@@ -168,7 +167,7 @@ def play(window, cluster):
         with window.step(f"make a rule from the model {model!r}, now that its template is there (X18)"):
             shown = write(window, model, kind, name, "Son modèle est déjà dans le cluster")
             assert cluster.get(resource(kind), name) is None, "the rule is there before the button"
-            press(window, shown, "Créer")
+            window.press("Créer", within=shown)
             window.see(f"Créé : {kind} {name}")
             assert mode(cluster, name) == "dryrun", mode(cluster, name)
             window.wait_for("the new rule is not in the list", lambda: rule(window, name, "Observe"), 60)
@@ -198,7 +197,7 @@ def play(window, cluster):
     with window.step("create an object that a rule refuses, then leave with Annuler (L8)"):
         refused_creation(window, cluster, NAMESPACE, "gatekeeper", f"[{DENY}] the object must have the labels")
         window.shot("a creation that a rule refuses")
-        press(window, dialog(window, EDITOR), "Annuler")
+        window.press("Annuler", within=window.popup(EDITOR))
         drop_text(window)
 
     with window.step("read which rules are broken after the audit, in violations (X12)"):
@@ -223,10 +222,7 @@ def play(window, cluster):
     with window.step("copy what the filter keeps (X20)"):
         rules(window)
         window.click("Avertissent", role="toggle button")
-        window.click("Copier en Markdown", role="push button", whole=False)
-        window.see("Copié dans le presse-papiers")
-        text = clipboard()
-        assert text.startswith("# Conformité: Règles"), text[:200]
+        text = copied(window)
         assert f"- [ ] `{WARN}`" in text and f"`{DRYRUN}`" not in text, "the copy forgets the filter"
         assert f"Deployment `{NAMESPACE}/bare`" in text, "the copy does not say who breaks the rule"
 
@@ -237,7 +233,7 @@ def play(window, cluster):
                    # Those of the model have no reason.
                    "Personne n'a écrit pourquoi.")
         window.shot("a rule of Gatekeeper")
-        window.click("YAML", role="page tab")
+        window.tab("YAML")
         window.see("enforcementAction")
 
     with window.step("a workload that breaks a rule twice: the page says both (X13)"):
@@ -268,7 +264,7 @@ def play(window, cluster):
         window.shot("the popup of a rule that will block")
         escape(window)
         assert mode(cluster, LABEL) == "dryrun", "the rule blocks before the button"
-        press(window, ask_mode(window, "Bloquer…", *block), "Bloquer")
+        window.press("Bloquer", within=ask_mode(window, "Bloquer…", *block))
         window.see(f"Elle bloque maintenant : {named}")
         assert mode(cluster, LABEL) == "deny", mode(cluster, LABEL)
         window.see("Elle bloque : ce qui ne la respecte pas est refusé.", timeout=60)
@@ -285,11 +281,11 @@ def play(window, cluster):
         open_rule(window, LABEL)
         shown = ask_mode(window, "Observer…", f"Passer en mode observe : {named}", "Bloque → Observe",
                          "Rien n'est refusé : ce qui ne la respecte pas est seulement noté.")
-        press(window, shown, "Observer")
+        window.press("Observer", within=shown)
         window.see(f"Elle observe maintenant : {named}")
         assert mode(cluster, LABEL) == "dryrun", mode(cluster, LABEL)
         cluster.wait("the rule still refuses", lambda: touched(cluster, NAMESPACE) == "")
-        press(window, ask_restart(window), "Redémarrer")
+        window.press("Redémarrer", within=ask_restart(window))
         window.see("Redémarrage demandé : Deployment bare")
         assert restarted(cluster, NAMESPACE), "nothing restarts"
 
@@ -299,24 +295,18 @@ def play(window, cluster):
     def ask_out():
         """The two steps that leave the namespace out: the form with its reason, then the popup."""
         act(window, "Faire une exception…")
-        dialog(window, title, only)
-        # The field of the namespace has the keys.
-        window.type(NAMESPACE)
-        window.wait_for("the namespace is not in its field",
-                        lambda: field(window, "rul-namespace").value == NAMESPACE)
-        window.click(field(window, "rul-reason"))
-        leave_out(window, REASON)
-        window.key("Return")
-        return dialog(window, POPUP, title, REASON, f"La règle ne s'appliquera plus à rien dans {NAMESPACE}")
+        window.popup(title, only)
+        leave_namespace_out(window, NAMESPACE, REASON)
+        return window.popup(POPUP, title, REASON, f"La règle ne s'appliquera plus à rien dans {NAMESPACE}")
 
     with window.step("leave a namespace out of a rule that blocks: a reason, two steps, Annuler does nothing (X17)"):
         set_mode(cluster, LABEL, "deny")
         cluster.wait("the rule does not refuse", lambda: SAYS[LABEL] in touched(cluster, NAMESPACE))
         open_rule(window, LABEL)
-        press(window, ask_out(), "Annuler")
-        closed(window)
+        window.press("Annuler", within=ask_out())
+        window.closed(POPUP)
         assert left_out(cluster) == (LEFT_OUT, None), left_out(cluster)
-        press(window, ask_out(), "Faire l'exception")
+        window.press("Faire l'exception", within=ask_out())
         window.see(f"Exception faite : {named}")
         assert left_out(cluster) == ([*LEFT_OUT, NAMESPACE], REASON), left_out(cluster)
         window.see(f"« {REASON} »", timeout=60)
@@ -326,9 +316,9 @@ def play(window, cluster):
         try:
             open_rule(window, LABEL)
             window.click(removal(window, REASON))
-            shown = dialog(window, POPUP, f"Retirer une exception : {named}",
-                           f"La règle s'applique de nouveau dans {NAMESPACE}.")
-            press(window, shown, "Retirer")
+            shown = window.popup(POPUP, f"Retirer une exception : {named}",
+                                 f"La règle s'applique de nouveau dans {NAMESPACE}.")
+            window.press("Retirer", within=shown)
             window.see(f"Exception retirée : {named}")
             assert left_out(cluster) == (LEFT_OUT, None), left_out(cluster)
             window.gone(f"« {REASON} »", timeout=60)
@@ -339,7 +329,7 @@ def play(window, cluster):
     whole = f"Faire une exception : KdItReplicas {WARN}"
     with window.step("from a workload and its rules, only its whole namespace can be left out (X17)"):
         ask_except(window, WARN)
-        form = dialog(window, whole, only)
+        form = window.popup(whole, only)
         picked = window.find(f"Tout le namespace {NAMESPACE}", role="radio button", whole=False, within=form)
         assert picked and "checked" in picked.states, "the form is not about the namespace"
         assert window.find("Deployment bare", role="radio button", whole=False, within=form) is None, (
@@ -351,7 +341,7 @@ def play(window, cluster):
     with window.step("the page of a rule has the same button at the end of the row of a workload (X17)"):
         open_rule(window, WARN)
         window.click("Exception…", role="push button")
-        dialog(window, whole, only)
+        window.popup(whole, only)
         escape(window, whole)
 
     with window.step("a rule keeps the Pods of a workload from coming: Pourquoi names it and opens it (A3, X13)"):
@@ -366,11 +356,7 @@ def play(window, cluster):
             cluster.wait("its Pods are not refused", lambda: any(
                 one["type"] == "ReplicaFailure" and SAYS[name] in one["message"]
                 for one in cluster.get("deployment", "hungry", NAMESPACE).get("status", {}).get("conditions", [])))
-            window.go("Deployments")
-            window.click(window.row("hungry"))
-            opened(window, "hungry")
-            window.click("Pourquoi", role="page tab", whole=False, timeout=60)
-            window.wait_for("the tab does not open", lambda: tab_open(window, "Pourquoi"))
+            window.open_object("Deployments", "hungry", "Pourquoi")
             window.see(re.compile(rf"ne peut pas créer ses Pods\s?: la règle\s?{name}\s?les refuse"), timeout=60)
             window.see("Cette règle refuse les Pods avant qu'ils existent")
             window.shot("why the Pods do not come")
@@ -382,17 +368,6 @@ def play(window, cluster):
             set_mode(cluster, name, "dryrun")
 
     with window.step("delete a rule: Escape leaves it, the button takes it away, its template stays (X15, L8)"):
-        name = "allowed-registries"
-        own = resource(KINDS[name])
-        open_rule(window, name)
-        act(window, "Supprimer…")
-        dialog(window, POPUP, f"Supprimer {KINDS[name]} {name}")
-        escape(window)
-        assert cluster.get(own, name), "Escape deletes the rule"
-        act(window, "Supprimer…")
-        press(window, dialog(window, POPUP, f"Supprimer {KINDS[name]} {name}"), "Supprimer")
-        window.see(f"Suppression demandée : {KINDS[name]} {name}")
-        cluster.wait("the rule is still there", lambda: cluster.get(own, name) is None, 30)
-        assert cluster.get(TEMPLATES, KINDS[name].lower()), "the template went with the rule"
-        rules(window)
-        window.wait_for("the list still has the rule", lambda: rule(window, name) is None, 60)
+        kind = KINDS["allowed-registries"]
+        delete_rule(window, cluster, kind, resource(kind), "allowed-registries")
+        assert cluster.get(TEMPLATES, kind.lower()), "the template went with the rule"

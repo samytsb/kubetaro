@@ -3,7 +3,6 @@ talk to whom (E1 to E12). Nothing listens for a long time here: the app only rea
 """
 
 import re
-import subprocess
 
 from cluster import BUSYBOX
 from window import clipboard, flat, says
@@ -117,18 +116,14 @@ def says_not(window, *texts):
     assert not found, f"the page says {found}: {said}"
 
 
-def opened(window, name, timeout=20):
-    """The detail of `name` is open: its name is the second title, under the one of the list."""
-    window.wait_for(f"the detail of {name!r} is not open",
-                    lambda: window.find(name, role="heading"), timeout)
+def opened(window, name):
+    """The detail of `name` is open, by another way than its list."""
+    window.wait_for(f"the detail of {name!r} is not open", lambda: window.object() == name)
 
 
 def why(window, page, name):
     """Opens the tab "Pourquoi" of an object, from its list."""
-    window.go(page)
-    window.click(window.row(name))
-    opened(window, name)
-    window.click(re.compile("^Pourquoi"), role="page tab")
+    window.open_object(page, name, "Pourquoi")
 
 
 def others(window, count):
@@ -170,11 +165,8 @@ def around(window, who):
 
 
 def copied():
-    """What was copied last, on one line and without its Markdown; nothing when nothing was."""
-    try:
-        return flat(clipboard()).replace("`", "")
-    except subprocess.SubprocessError:
-        return ""
+    """What was copied last, on one line and without its Markdown."""
+    return flat(clipboard()).replace("`", "")
 
 
 def back(window):
@@ -396,7 +388,7 @@ def way(window, cluster):
     with window.step("the button of the chain opens the Pod over the list of the Pods (V4, W3)"):
         why(window, "Services", "late")
         window.click("Ouvrir le Pod", role="push button", whole=False)
-        opened(window, re.compile("^late-"))
+        window.wait_for("the detail of the Pod of late is not open", lambda: window.object().startswith("late-"))
         assert window.heading() == "Pods", window.heading()
 
     with window.step("a workload at 0 is a choice, not a failure (W4)"):
@@ -451,13 +443,13 @@ def way(window, cluster):
         window.type("nobody")
         window.key("Return")
         window.wait_for("the filter leaves more than one row",
-                        lambda: [row[0] for row in window.rows() if row] == ["nobody"])
+                        lambda: [row[0] for row in window.rows()] == ["nobody"])
         window.key("j")
         window.key("w")
         window.see("Le sélecteur de nobody ne correspond à aucun Pod")
         window.key("Escape")
         window.wait_for("the list is not back",
-                        lambda: [row[0] for row in window.rows() if row] == ["nobody"])
+                        lambda: [row[0] for row in window.rows()] == ["nobody"])
         window.key("Escape")
         window.row("front")
 
@@ -481,9 +473,7 @@ def links(window):
         window.row("sealed")
 
     with window.step("from the detail of a Deployment (E10)"):
-        window.go("Deployments")
-        window.click(window.row("web"))
-        opened(window, "web")
+        window.open_object("Deployments", "web")
         window.click("Qui peut lui parler", role="push button")
         window.see("1 règle laisse entrer dans web, et il peut aller partout")
 

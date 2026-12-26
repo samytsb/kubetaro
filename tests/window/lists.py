@@ -10,11 +10,10 @@ the sixty Pods of the cluster. The fixtures of tests/kind are only looked at.
 
 import json
 import re
-import subprocess
 import time
 
 from cluster import BUSYBOX
-from window import Failed, clipboard, flat, run
+from window import Failed, clipboard, flat, held, run
 
 NS = "kd-win-lists"
 # The order the app gives by itself (V1): the severity, then the name.
@@ -140,7 +139,7 @@ def closed(window, menu):
 
 
 def names(window):
-    return [cells[0] for cells in window.rows() if cells]
+    return [row[0] for row in window.rows()]
 
 
 def shows(window, expected, timeout=15):
@@ -169,7 +168,7 @@ def columns(window):
 def cells(window):
     """Each row by its name: its cells by the name of their column."""
     titles = columns(window)
-    return {row[0]: dict(zip(titles, row)) for row in window.rows() if row}
+    return {row[0]: dict(zip(titles, row)) for row in window.rows()}
 
 
 def rows_that_are(window, state):
@@ -194,9 +193,8 @@ def checked(window, *expected):
 
 
 def opened(window, name):
-    """The detail of `name` has the place of the list (V4): its name is a title under the one of the page."""
-    window.wait_for(f"the detail of {name!r} is not open", lambda: any(
-        node.role == "heading" and node.name == name for node in window.nodes()))
+    """The detail of `name` has the place of the list (V4)."""
+    window.wait_for(f"the detail of {name!r} is not open", lambda: window.object() == name)
 
 
 def tab_is(window, name):
@@ -217,13 +215,7 @@ def on_page(window, title):
 
 def copied(window, text):
     """The clipboard holds `text`: it comes a moment after the click."""
-    def look():
-        try:
-            return clipboard().strip() == text
-        except subprocess.SubprocessError:
-            # Nothing was ever copied.
-            return False
-    window.wait_for(f"the clipboard does not hold {text!r}", look, 10)
+    window.wait_for(f"the clipboard does not hold {text!r}", lambda: clipboard().strip() == text, 10)
 
 
 def brightness():
@@ -238,15 +230,6 @@ def brightness():
 def rest():
     """The mouse waits on the top bar: a line of a menu that opens under it would take the place of the keyboard."""
     run("xdotool", "mousemove", "--sync", "1000", "24")
-
-
-def held(window, key, node):
-    """A click on `node` with `key` down."""
-    run("xdotool", "keydown", key)
-    try:
-        window.click(node)
-    finally:
-        run("xdotool", "keyup", key)
 
 
 def token_of(namespaces):
@@ -610,9 +593,11 @@ def the_rows(window, cluster):
         pods(window)
         window.click("Sélectionner echo", "check box")
         checked(window, "echo")
-        held(window, "shift", window.row("charlie"))
+        with held("shift"):
+            window.click(window.row("charlie"))
         checked(window, "echo", "alpha", "bravo", "charlie")
-        held(window, "ctrl", window.row("bravo"))
+        with held("ctrl"):
+            window.click(window.row("bravo"))
         checked(window, "echo", "alpha", "charlie")
         window.click(CHECK_ALL, "check box")
         checked(window, *FIRST)
@@ -635,8 +620,8 @@ def the_rows(window, cluster):
         option(window, "row-menu-item", "Logs")
         window.key("Escape")
         closed(window, "row-menu")
-        # Escape closed the menu alone, and the rows have the keys.
-        window.key("shift+F10", "Down", "Return")
+        # Escape closed the menu alone, and the rows have the keys. Opened with them, the menu starts on its first line.
+        window.key("shift+F10", "Down", "Up", "Return")
         opened(window, "alpha")
         tab_is(window, "Logs")
 
@@ -814,9 +799,7 @@ def the_custom_resources(window):
         opened(window, "vault")
 
     with window.step("a kind of the CRDs from its group in the sidebar"):
-        # The group is folded until somebody opens it; the step before may have done it.
-        if entry(window, "ClusterSecretStore") is None:
-            window.click(re.compile(r"^external-secrets\.io"), "push button")
+        # The group is folded until somebody opens it: `go` does.
         window.go("ClusterSecretStore")
         shows(window, ["shared"])
 
@@ -1118,24 +1101,20 @@ def the_sheet(window):
         window.go("Nodes")
         window.key("question")
         window.see("Raccourcis clavier")
-        try:
-            for title, lines in (("Partout", ANYWHERE), ("Listes", LISTS)):
-                said = flat(" ".join(sheet_group(window, title)))
-                missing = [line for line in lines if line not in said]
-                assert not missing, f"{title} does not say {missing}: {said}"
-        finally:
-            window.key("Escape")
+        for title, lines in (("Partout", ANYWHERE), ("Listes", LISTS)):
+            said = flat(" ".join(sheet_group(window, title)))
+            missing = [line for line in lines if line not in said]
+            assert not missing, f"{title} does not say {missing}: {said}"
+        window.key("Escape")
 
     # Alone in its step: today the sheet says "Aller à Pods" twice.
     with window.step("the shortcuts sheet says where G then A goes"):
         window.go("Nodes")
         window.key("question")
         window.see("Raccourcis clavier")
-        try:
-            said = flat(" ".join(sheet_group(window, "Partout")))
-            assert "Aller à Tous mes clusters" in said, said
-        finally:
-            window.key("Escape")
+        said = flat(" ".join(sheet_group(window, "Partout")))
+        assert "Aller à Tous mes clusters" in said, said
+        window.key("Escape")
 
 
 def the_languages(window):

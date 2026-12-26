@@ -21,6 +21,8 @@ CERTS = "kd-win-certs"
 FIRST, SECOND, THIRD = "first-witness", "second-witness", "third-witness"
 REPAIRED = "repaired-witness"
 
+# The title of the popup of any action.
+PROTECTED = "Action protégée sur kind-kd-it"
 RESYNC = "Resynchroniser ExternalSecret"
 RENEW = "Renouveler Certificate web"
 
@@ -131,24 +133,16 @@ def asked_again(cluster, name):
 # --- what somebody does ---------------------------------------------------------------------
 
 
-def open_kind(window, page, group):
-    """The whole list of a custom resource: its API group is folded in the sidebar at first."""
-    if window.find(re.compile(rf"^{re.escape(page)}( [\d\s]+)?$"), role="link") is None:
-        window.click(re.compile(rf"^{re.escape(group)}( [\d\s]+)?$"), role="push button")
+def whole_list(window, page):
+    """The list `page`, all of it: a step that failed may have left another view."""
     window.go(page)
-    # A step that failed may have left another view.
-    every = window.wait_for("the list has no saved views",
-                            lambda: window.find("Tous", role="page tab", whole=False))
-    if "selected" not in every.states:
-        window.click(every)
+    window.tab("Tous")
 
 
-def external_secrets(window):
-    open_kind(window, "External Secrets", "external-secrets.io")
-
-
-def certificates(window):
-    open_kind(window, "Certificates", "cert-manager.io")
+def open_object(window, page, name, tab=None):
+    """An object of a custom resource, from its whole list."""
+    whole_list(window, page)
+    window.open_object(page, name, tab)
 
 
 def says(window, name, text, timeout=60):
@@ -161,7 +155,7 @@ def says(window, name, text, timeout=60):
 
 def view_shows(window, view, there, away):
     """A saved view of the list keeps the row `there` and leaves `away` out."""
-    window.click(view, role="page tab", whole=False)
+    window.tab(view)
 
     def look():
         cells = [cell for row in window.rows() for cell in row]
@@ -169,31 +163,21 @@ def view_shows(window, view, there, away):
     window.wait_for(f"the view {view!r} does not show {there!r} without {away!r}", look)
 
 
-def open_row(window, name):
-    """The detail of an object, in the place of its list."""
-    window.click(window.row(name))
-    window.wait_for(f"the detail of {name!r} is not open", lambda: window.find(name, role="heading"))
+def ask(window, action, *way):
+    """Opens the popup of `action` by the clicks `way`: its button, or the menu of a row then its line."""
+    for name in way:
+        window.click(name, whole=False)
+    window.popup(PROTECTED, action)
 
 
-def open_why(window):
-    window.click("Pourquoi", role="page tab", whole=False)
-
-
-def popup(window, action, title):
-    """Opens the popup of an action. Its button ignores the first 500 ms (L8)."""
-    window.click(action, whole=False)
-    window.see(title)
-    time.sleep(0.7)
-
-
-def cancel_twice(window, action, title):
+def cancel_twice(window, action, *way):
     """Escape, then "Annuler": both close the popup."""
-    popup(window, action, title)
+    ask(window, action, *way)
     window.key("Escape")
-    window.gone(title)
-    popup(window, action, title)
-    window.click("Annuler", role="push button")
-    window.gone(title)
+    window.closed(PROTECTED)
+    ask(window, action, *way)
+    window.press("Annuler")
+    window.closed(PROTECTED)
     # A request that should not have left would be there by now.
     time.sleep(1)
 
@@ -231,7 +215,7 @@ stringData: {{password: {REPAIRED}}}
     # --- External Secrets ---------------------------------------------------------------------
 
     with window.step("read the list of the ExternalSecrets"):
-        external_secrets(window)
+        whole_list(window, "External Secrets")
         says(window, "db", "Synchronisé")
         says(window, "db", SECRETS)
         says(window, "db", "vault")
@@ -239,14 +223,13 @@ stringData: {{password: {REPAIRED}}}
         says(window, "orders", "En échec")
 
     with window.step("keep the ExternalSecrets that fail"):
-        external_secrets(window)
+        whole_list(window, "External Secrets")
         view_shows(window, "En échec", there="orders", away="db")
-        window.click("Tous", role="page tab", whole=False)
+        window.tab("Tous")
         window.row("db")
 
     with window.step("read an ExternalSecret"):
-        external_secrets(window)
-        open_row(window, "db")
+        open_object(window, "External Secrets", "db")
         window.see("Synchronisé", "ExternalSecret dans", SECRETS)
         # Written "1h" in the object. The app writes it as an age of kubectl: no rule says which one.
         window.see("SecretStore vault", "Secret cible db", re.compile(r"toutes les (1h|60m)\b"),
@@ -255,8 +238,7 @@ stringData: {{password: {REPAIRED}}}
         assert FIRST not in window.said(), "the value shows without being asked for"
 
     with window.step("read the value of its Secret, copy it, hide it"):
-        external_secrets(window)
-        open_row(window, "db")
+        open_object(window, "External Secrets", "db")
         window.click("db", role="link")
         window.see("Afficher les valeurs")
         assert FIRST not in window.said(), "the value shows without being asked for"
@@ -271,30 +253,27 @@ stringData: {{password: {REPAIRED}}}
 
     with window.step("ask for a resync, then cancel it"):
         provider_has(cluster, SECOND)
-        external_secrets(window)
-        open_row(window, "db")
-        cancel_twice(window, "Resynchroniser…", f"{RESYNC} db")
+        open_object(window, "External Secrets", "db")
+        cancel_twice(window, f"{RESYNC} db", "Resynchroniser…")
         assert not asked_again(cluster, "db"), "a cancelled resync was sent"
         assert secret_value(cluster, "db", "password", SECRETS) == FIRST
 
     with window.step("resync an ExternalSecret: its Secret gets the new value"):
         provider_has(cluster, SECOND)
-        external_secrets(window)
-        open_row(window, "db")
-        popup(window, "Resynchroniser…", f"{RESYNC} db")
+        open_object(window, "External Secrets", "db")
+        ask(window, f"{RESYNC} db", "Resynchroniser…")
         window.see("Mettre l'annotation force-sync à l'heure actuelle",
                    "External Secrets relit le fournisseur maintenant")
         assert "Il n'a pas de rafraîchissement périodique" not in window.said()
         window.shot("the popup of a resync")
-        window.click("Resynchroniser", role="push button")
+        window.press("Resynchroniser")
         window.see("Resynchronisation demandée : ExternalSecret db")
         cluster.wait("nobody asked for a resync", lambda: asked_again(cluster, "db"))
         written(cluster, SECOND)
         window.see("Synchronisé")
 
     with window.step("the values shown go when the Secret changes"):
-        external_secrets(window)
-        open_row(window, "db")
+        open_object(window, "External Secrets", "db")
         window.click("db", role="link")
         window.click("Afficher les valeurs", role="push button")
         window.see("Masquer")
@@ -308,20 +287,18 @@ stringData: {{password: {REPAIRED}}}
         assert shown not in said and THIRD not in said, "a value is still on the page"
 
     with window.step("a resync of an ExternalSecret without a periodic refresh warns"):
-        external_secrets(window)
-        open_row(window, "once")
+        open_object(window, "External Secrets", "once")
         window.see("pas de synchro périodique")
-        popup(window, "Resynchroniser…", f"{RESYNC} once")
+        ask(window, f"{RESYNC} once", "Resynchroniser…")
         window.see("Il n'a pas de rafraîchissement périodique")
         window.key("Escape")
-        window.gone(f"{RESYNC} once")
+        window.closed(PROTECTED)
         assert not asked_again(cluster, "once"), "a cancelled resync was sent"
 
     with window.step("see why an ExternalSecret fails"):
-        external_secrets(window)
-        open_row(window, "orders")
+        open_object(window, "External Secrets", "orders")
         window.see("En échec")
-        open_why(window)
+        window.tab("Pourquoi")
         # The store is the cause, the ExternalSecret is where the question starts.
         window.see("Critique", "Le store est en erreur", "Cause racine", "SecretStore",
                    f"{FAILS}/source", f"{FAILS}/orders")
@@ -333,20 +310,15 @@ stringData: {{password: {REPAIRED}}}
             assert text in copied, f"{text!r} is not in the copy:\n{copied}"
 
     with window.step("open the store that fails, then come back"):
-        external_secrets(window)
-        open_row(window, "orders")
-        open_why(window)
+        open_object(window, "External Secrets", "orders", "Pourquoi")
         window.click("Ouvrir le SecretStore", role="push button")
-        window.wait_for("the store is not open", lambda: window.find("source", role="heading"))
+        window.wait_for("the store is not open", lambda: window.object() == "source")
         window.see("Ready · non", "Provider")
         window.key("ctrl+bracketleft")
-        window.wait_for("the ExternalSecret did not come back",
-                        lambda: window.find("orders", role="heading"))
+        window.wait_for("the ExternalSecret did not come back", lambda: window.object() == "orders")
 
     with window.step("see why the Pod does not start: from its Secret up to the store"):
-        window.go("Pods")
-        open_row(window, "api")
-        open_why(window)
+        window.open_object("Pods", "api", "Pourquoi")
         window.see("Cause racine", "SecretStore", f"{FAILS}/source", "ExternalSecret",
                    f"{FAILS}/orders", f"{FAILS}/api", "Le Secret est absent")
 
@@ -358,20 +330,18 @@ stringData: {{password: {REPAIRED}}}
         # External Secrets looks at a store again when it changes.
         cluster.kubectl("-n", FAILS, "annotate", "secretstore/source", "looked-at=1")
         is_ready(cluster, "secretstore", "source", FAILS)
-        external_secrets(window)
-        window.click("Actions sur orders")
-        popup(window, "Resynchroniser…", f"{RESYNC} orders")
-        window.click("Resynchroniser", role="push button")
+        whole_list(window, "External Secrets")
+        ask(window, f"{RESYNC} orders", "Actions sur orders", "Resynchroniser…")
+        window.press("Resynchroniser")
         window.see("Resynchronisation demandée : ExternalSecret orders")
         written(cluster, REPAIRED, "orders", FAILS)
         says(window, "orders", "Synchronisé")
 
     with window.step("nothing fails any more"):
-        external_secrets(window)
-        window.click("En échec", role="page tab", whole=False)
+        whole_list(window, "External Secrets")
+        window.tab("En échec")
         window.see("Rien dans « En échec »")
-        window.click("Tous", role="page tab", whole=False)
-        open_row(window, "orders")
+        open_object(window, "External Secrets", "orders")
         window.see("Synchronisé")
         assert window.find("Pourquoi", role="page tab", whole=False) is None, "it still says it fails"
         # The kubelet tries again by itself.
@@ -385,32 +355,23 @@ stringData: {{password: {REPAIRED}}}
     # --- cert-manager ---------------------------------------------------------------------------
 
     with window.step("read the list of the Certificates and its views"):
-        certificates(window)
+        whole_list(window, "Certificates")
         says(window, "web", "True")
         says(window, "later", "False")
         view_shows(window, "Pas prêts", there="later", away="web")
         view_shows(window, "Expirent bientôt", there="short", away="web")
-        window.click("Tous", role="page tab", whole=False)
+        window.tab("Tous")
         window.row("web")
 
     with window.step("read a Certificate"):
-        certificates(window)
-        open_row(window, "web")
+        open_object(window, "Certificates", "web")
         window.see("Certificate dans", CERTS, "Prêt", "Expire dans", "ClusterIssuer kd-it-self-signed",
                    "web-tls", "web.kd-it.test", "Révision 1")
         assert window.find("Pourquoi", role="page tab", whole=False) is None, "nothing fails here"
 
     with window.step("ask for a renewal from the menu of the row, then cancel it"):
-        certificates(window)
-        window.click("Actions sur web")
-        popup(window, "Renouveler…", RENEW)
-        window.key("Escape")
-        window.gone(RENEW)
-        window.click("Actions sur web")
-        popup(window, "Renouveler…", RENEW)
-        window.click("Annuler", role="push button")
-        window.gone(RENEW)
-        time.sleep(1)
+        whole_list(window, "Certificates")
+        cancel_twice(window, RENEW, "Actions sur web", "Renouveler…")
         issuing = condition(cluster, "certificate", "web", CERTS, "Issuing")
         assert issuing.get("status") != "True", "a cancelled renewal was sent"
         assert cluster.get("certificate", "web", CERTS)["status"]["revision"] == 1
@@ -418,14 +379,13 @@ stringData: {{password: {REPAIRED}}}
     with window.step("renew a Certificate"):
         before = secret_value(cluster, "web-tls", "tls.crt", CERTS)
         revision = cluster.get("certificate", "web", CERTS)["status"]["revision"]
-        certificates(window)
-        open_row(window, "web")
+        open_object(window, "Certificates", "web")
         window.see(f"Révision {revision}")
-        popup(window, "Renouveler…", RENEW)
+        ask(window, RENEW, "Renouveler…")
         window.see("Mettre la condition Issuing dans son status (cmctl renew)",
                    "L'actuel reste dans le Secret jusqu'à l'émission du nouveau.")
         window.shot("the popup of a renewal")
-        window.click("Renouveler", role="push button")
+        window.press("Renouveler")
         window.see("Renouvellement demandé : Certificate web")
         cluster.wait(
             "the Certificate has no new revision",
@@ -436,10 +396,9 @@ stringData: {{password: {REPAIRED}}}
         window.see(f"Révision {revision + 1}", "Prêt", timeout=60)
 
     with window.step("see why a Certificate is not issued"):
-        certificates(window)
-        open_row(window, "later")
+        open_object(window, "Certificates", "later")
         window.see("Pas prêt", "Non émis")
-        open_why(window)
+        window.tab("Pourquoi")
         # Its request waits for an Issuer that is not there.
         window.see("n'est pas prête", "CertificateRequest", f"{CERTS}/later-1", "demande",
                    f"{CERTS}/later", "not found")
@@ -450,17 +409,15 @@ stringData: {{password: {REPAIRED}}}
         assert f"{CERTS}/later-1" in copied and "not found" in copied, copied
 
     with window.step("open the request that waits, then come back"):
-        certificates(window)
-        open_row(window, "later")
-        open_why(window)
+        open_object(window, "Certificates", "later", "Pourquoi")
         window.click("Ouvrir le CertificateRequest", role="push button")
-        window.wait_for("the request is not open", lambda: window.find("later-1", role="heading"))
+        window.wait_for("the request is not open", lambda: window.object() == "later-1")
         window.see("CertificateRequest dans")
         window.key("ctrl+bracketleft")
-        window.wait_for("the Certificate did not come back", lambda: window.find("later", role="heading"))
+        window.wait_for("the Certificate did not come back", lambda: window.object() == "later")
 
     with window.step("its Issuer comes: the Certificate is issued"):
-        certificates(window)
+        whole_list(window, "Certificates")
         cluster.apply("""
 apiVersion: cert-manager.io/v1
 kind: Issuer
@@ -469,9 +426,8 @@ spec: {selfSigned: {}}
 """, CERTS)
         is_ready(cluster, "certificate", "later", CERTS)
         says(window, "later", "True")
-        window.click("Pas prêts", role="page tab", whole=False)
+        window.tab("Pas prêts")
         window.see("Rien dans « Pas prêts »")
-        window.click("Tous", role="page tab", whole=False)
-        open_row(window, "later")
+        open_object(window, "Certificates", "later")
         window.see("Prêt", "Révision 1")
         window.gone("Non émis")
