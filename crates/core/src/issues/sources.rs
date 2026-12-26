@@ -27,9 +27,10 @@ const DENIAL_WORDS: &[&str] = &[
 /// Whether a message says the provider denied the access.
 pub(crate) fn says_denied(message: &str) -> bool {
     let lower = message.to_lowercase();
-    // The status, not a part of a request id or of an account number.
-    let mut words = lower.split(|sign: char| !sign.is_alphanumeric() && sign != '-');
-    DENIAL_WORDS.iter().any(|word| lower.contains(word)) || words.any(|word| word == "403")
+    // The status, not a part of a request id, of an account number or of a time.
+    let mut words = lower.split(|sign: char| !sign.is_alphanumeric() && !"-.".contains(sign));
+    DENIAL_WORDS.iter().any(|word| lower.contains(word))
+        || words.any(|word| word.trim_end_matches('.') == "403")
 }
 
 /// The issues of the ExternalSecrets (failing: critical; late: watched) and of the

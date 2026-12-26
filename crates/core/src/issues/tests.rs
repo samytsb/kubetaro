@@ -477,6 +477,7 @@ fn a_403_in_an_id_or_in_a_number_is_no_denial() {
         "timeout, RequestID: 7f403a1c-90de-4c1f",
         "timeout, request id: 5e1d-403-90de",
         "account 403117205591: the region is missing",
+        "timeout at 2026-12-26 12:00:07.403 +0000 UTC",
     ] {
         assert!(!sources::says_denied(other), "{other}");
     }
