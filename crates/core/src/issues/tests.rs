@@ -1059,6 +1059,47 @@ fn a_refused_reading_is_listed_as_unreadable() {
     );
 }
 
+#[test]
+fn a_reading_that_becomes_refused_resolves_none_of_its_issues() {
+    let state = state(PODS);
+    let mut read = readings(NOW);
+    if let Reading::Ready { value, .. } = &mut read.persistent_volume_claims {
+        value.deleting.push(DeletingObject {
+            key: resource_key("", "persistentvolumeclaims", Some("shop"), "data"),
+            at: NOW - HOUR,
+        });
+    }
+    let mut tracker = IssueTracker::with_time_zone(NOW, jiff::tz::TimeZone::UTC);
+    tracker.recompute(&state, &read, NOW);
+    tracker.recompute(&state, &read, NOW + 5_000);
+    assert_eq!(tracker.list().counts.resolved, 0);
+    let at = NOW + 10_000;
+    let refused = KindReadings {
+        deployments: Reading::Forbidden { at },
+        persistent_volume_claims: Reading::Forbidden { at },
+        applications: Reading::Forbidden { at },
+        certificates: Reading::Forbidden { at },
+        // This one is still read, and its Node came back.
+        nodes: ready(NodeCounts {
+            ready: 3,
+            ..NodeCounts::default()
+        }),
+        ..KindReadings::default()
+    };
+    tracker.recompute(&state, &refused, at);
+    tracker.recompute(&state, &refused, at + RESOLVE_AFTER_MS);
+    let list = tracker.list();
+    let resolved: Vec<&str> = list
+        .resolved
+        .iter()
+        .map(|resolved| resolved.issue.id.as_str())
+        .collect();
+    assert_eq!(resolved, ["Node:/node-c#node_not_ready"]);
+    // The Pods of this Deployment are still watched.
+    let web = deployment("shop", "web");
+    find(&list.open, &web, IssueReason::CrashLoopBackOff);
+}
+
 /// A state with one crash-looping Pod `web/<name>` (no owner).
 fn crashing(names: &[&str]) -> State {
     let mut yaml = String::from(if names.is_empty() {
