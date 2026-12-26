@@ -25,6 +25,7 @@ fn counts(view: &View) -> Option<ViewCounts> {
         | Screen::Changes
         | Screen::Access
         | Screen::Sizing
+        | Screen::Scans
         | Screen::Talk
         | Screen::Upgrade
         | Screen::Compare

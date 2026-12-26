@@ -416,8 +416,9 @@ pub enum Effect {
     /// the filter row: on the Issues screen ([`crate::issues::stop_key`]), on the page of what
     /// changed, on the one of the access rights ([`crate::access::stops`]), on the right-sizing
     /// page ([`crate::sizing::stops`]), on the one of who can talk to whom
-    /// ([`crate::talk::stops`]), on the one before an upgrade ([`crate::upgrade::stops`]) and
-    /// on "Compare" ([`crate::compare::stops`]).
+    /// ([`crate::talk::stops`]), on the one before an upgrade ([`crate::upgrade::stops`]), on
+    /// the one of the scans ([`crate::scans::stops`]) and on "Compare"
+    /// ([`crate::compare::stops`]).
     RevealIssue(String),
     /// Copy the YAML of the unfolded row of the page "Right-sizing", once it is there.
     CopySizing,
@@ -425,6 +426,8 @@ pub enum Effect {
     CopyUpgrade,
     /// Copy the page "Compare" in Markdown, then say so next to its button.
     CopyCompare,
+    /// Copy the tab of the page "Scan results" in Markdown, then say so next to its button.
+    CopyScans,
     /// Save the groups of differences the page "Compare" does not show (off the UI thread, in
     /// `preferences.toml` only; a failure is only logged).
     SaveCompareHidden(std::collections::BTreeSet<kd_api::compare::CompareGroup>),
@@ -813,6 +816,7 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
         Region::Table if ui.screen == Screen::Changes => crate::changes::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::Access => crate::access::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::Sizing => crate::sizing::list_key(ui, input),
+        Region::Table if ui.screen == Screen::Scans => crate::scans::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::Talk => crate::talk::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::Upgrade => crate::upgrade::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::Compare => crate::compare::list_key(ui, input, cx),
@@ -1205,6 +1209,13 @@ fn sidebar_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOu
         crate::sizing::set_tab(ui, tab);
         return KeyOutcome::handled(Vec::new());
     }
+    if ui.screen == Screen::Scans
+        && ui.detail.is_none()
+        && let Some(tab) = crate::scans::tab_key(input)
+    {
+        crate::scans::set_tab(ui, tab);
+        return KeyOutcome::handled(Vec::new());
+    }
     if ui.screen == Screen::Upgrade
         && ui.detail.is_none()
         && let Some(tab) = crate::upgrade::tab_key(input)
@@ -1355,6 +1366,7 @@ pub fn object_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<ObjectKey> {
                     | Screen::Changes
                     | Screen::Access
                     | Screen::Sizing
+                    | Screen::Scans
                     | Screen::Talk
                     | Screen::Upgrade
                     | Screen::Compare
@@ -1391,6 +1403,7 @@ fn rows_shown(ui: &UiState) -> bool {
                 | Screen::Changes
                 | Screen::Access
                 | Screen::Sizing
+                | Screen::Scans
                 | Screen::Talk
                 | Screen::Upgrade
                 | Screen::Compare
@@ -1427,6 +1440,7 @@ fn row_menu_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<crate::row_menu:
         | Screen::Changes
         | Screen::Access
         | Screen::Sizing
+        | Screen::Scans
         | Screen::Talk
         | Screen::Upgrade
         | Screen::Compare
@@ -1468,6 +1482,7 @@ fn exec_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<ObjectKey> {
                     | Screen::Changes
                     | Screen::Access
                     | Screen::Sizing
+                    | Screen::Scans
                     | Screen::Talk
                     | Screen::Upgrade
                     | Screen::Compare
@@ -2034,6 +2049,9 @@ pub fn open_drawer(
                 detail.failing = true;
                 detail.leaving |= !DetailTab::has_why(detail.key.kind);
             }
+            if let Some(detail) = ui.detail.as_mut() {
+                detail.scanned |= tab == DetailTab::Scans;
+            }
             effects.extend(select_tab(ui, table, tab));
         }
         return effects;
@@ -2051,7 +2069,9 @@ pub fn open_drawer(
     } else {
         DetailTab::for_kind(key.kind)
     };
-    let tab = if tabs.contains(&tab) {
+    // The page of the scans asks for this tab: there is a scanner.
+    let scanned = tab == DetailTab::Scans && DetailTab::has_scans(key.kind);
+    let tab = if scanned || tabs.contains(&tab) {
         tab
     } else {
         DetailTab::Overview
@@ -2065,6 +2085,7 @@ pub fn open_drawer(
     detail.saved_chain = saved_chain;
     detail.failing = failing;
     detail.leaving = leaving;
+    detail.scanned = scanned;
     // The second click of a double click lands on the drawer: its protected buttons
     // ignore clicks for a moment (`UiState::detail_click_guarded`).
     detail.opened_at = Some(ui.clock.now());
@@ -2354,6 +2375,8 @@ fn detail_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOut
         Some(DetailTab::Resources)
     } else if input.is_char("h") && detail.tabs().contains(&DetailTab::History) {
         Some(DetailTab::History)
+    } else if input.is_char("c") && detail.tabs().contains(&DetailTab::Scans) {
+        Some(DetailTab::Scans)
     } else if input.is_char("e") {
         Some(DetailTab::Events)
     } else if input.is_char("v") {
@@ -2373,6 +2396,7 @@ fn detail_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOut
         return KeyOutcome::handled(copy_detail_chain(ui, cx.known_chain));
     }
     match tab {
+        DetailTab::Scans if input.is_char("r") => KeyOutcome::handled(crate::scans::tab::refresh()),
         DetailTab::Logs => logs_key(ui, input, cx.logs),
         DetailTab::Why => chain_move_key(ui, input, cx),
         // The charts of the CPU and memory as a table, and back.

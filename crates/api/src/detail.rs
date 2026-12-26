@@ -64,7 +64,7 @@ pub const MAX_LOG_LINE_BYTES: usize = 16 * 1024;
 // ------------------------------------------------------------------ detail view
 
 /// The tabs of the detail view (Triage, frame A3), in display order: Overview, Why,
-/// Resources, History, Events, Logs, Files, YAML.
+/// Resources, History, Scans, Events, Logs, Files, YAML.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DetailTab {
@@ -79,6 +79,9 @@ pub enum DetailTab {
     Resources,
     /// "History": what an Argo CD Application deployed ([`crate::application`]).
     History,
+    /// "Scans": what the scanners and the policy engines wrote about a workload
+    /// ([`crate::scans`]). Only in a cluster that has one ([`DetailTab::has_scans`]).
+    Scans,
     /// "Events".
     Events,
     /// "Logs": a Pod, or the Pods of a workload ([`has_logs`]).
@@ -91,11 +94,12 @@ pub enum DetailTab {
 
 impl DetailTab {
     /// Every tab, in display order.
-    pub const ALL: [DetailTab; 8] = [
+    pub const ALL: [DetailTab; 9] = [
         DetailTab::Overview,
         DetailTab::Why,
         DetailTab::Resources,
         DetailTab::History,
+        DetailTab::Scans,
         DetailTab::Events,
         DetailTab::Logs,
         DetailTab::Files,
@@ -105,7 +109,8 @@ impl DetailTab {
     /// Every tab an object of `kind` can show, in display order: Why only for the
     /// kinds with a cause analysis ([`DetailTab::has_why`]), Logs only for a Pod and the
     /// workloads whose Pods are read together ([`has_logs`]), Files only for a Pod,
-    /// Resources and History only for an Argo CD Application.
+    /// Resources and History only for an Argo CD Application. Scans is not one of them: it
+    /// depends on what the cluster has ([`DetailTab::has_scans`]).
     pub fn for_kind(kind: Kind) -> Vec<DetailTab> {
         DetailTab::ALL
             .into_iter()
@@ -116,6 +121,7 @@ impl DetailTab {
                 DetailTab::Resources | DetailTab::History => crate::protected::is_application(kind),
                 // Not an object of the cluster: no Event names it, and it has no YAML.
                 DetailTab::Events | DetailTab::Yaml => !crate::helm::is_release(kind),
+                DetailTab::Scans => false,
                 _ => true,
             })
             .collect()
@@ -141,6 +147,14 @@ impl DetailTab {
             .into_iter()
             .filter(|tab| *tab == DetailTab::Why || own.contains(tab))
             .collect()
+    }
+
+    /// Whether the reports of the scanners can be about an object of `kind`: a Pod, and what
+    /// makes Pods. The tab shows where the cluster has such reports
+    /// ([`crate::scans::ScanTools::any`]).
+    pub fn has_scans(kind: Kind) -> bool {
+        has_logs(kind)
+            || kind == Kind::Resource(crate::resources::ResourceId::of("batch", "cronjobs"))
     }
 
     /// Whether objects of `kind` have a cause analysis, so a Why tab when they fail: a
@@ -1026,6 +1040,20 @@ mod tests {
         for (group, plural) in [("batch", "cronjobs"), ("example.com", "deployments")] {
             assert!(!DetailTab::for_kind(resource(group, plural)).contains(&DetailTab::Logs));
         }
+        // A scanner speaks of what makes Pods; whether there is one is not known here.
+        for kind in [
+            Kind::Pod,
+            resource("apps", "deployments"),
+            resource("batch", "cronjobs"),
+        ] {
+            assert!(DetailTab::has_scans(kind));
+            assert!(!DetailTab::for_kind(kind).contains(&DetailTab::Scans));
+        }
+        assert!(!DetailTab::has_scans(Kind::Secret));
+        assert!(!DetailTab::has_scans(resource(
+            "example.com",
+            "deployments"
+        )));
         // Only while the object fails.
         assert_eq!(
             DetailTab::for_deleted(resource("", "persistentvolumeclaims")),

@@ -56,6 +56,7 @@ and `kd-api`, and `engine` wires them together. The exceptions are `overview` (`
 | `overview/` | the Nodes and Pods of the Overview (`fleet`: the seats of the Nodes and what fails on each, kept Pod by Pod), the summary and series of the Overview, the periodic LISTs of the live host, the 24 h history of each ExternalSecret |
 | `upgrade/` | the page "Before an upgrade": the table of the API versions that go away, the bounded reads (never the `data` of a Secret, never the version that leaves when another one is served), the counter of the deprecated calls read as a stream, the drain and the version skew, the answer for one target (tests in `upgrade/tests.rs`) |
 | `compare/` | the page "Compare": one side read once (its lists, the Secrets as a `Table` without their content), each object reduced to its facts (a value somebody typed is only a keyed mark, good for one comparison), the noise of the server and of the tools left out, the pairing, the differences by group (tests in `compare/tests.rs`) |
+| `scans/` | the page "Scan results" and the tab "Scans" of a workload: the reports of Trivy Operator and of the policy engines as a `Table` first, then a bounded number of whole ones, brought to what runs from the Pods the app holds; never `ExposedSecretReport` (tests in `scans/tests.rs`) |
 | `issues/` | the issue list of the Issues screen: failing objects of the state and of the readings grouped by owner and reason (phase 1), merged on the certain cause of their chains computed from the state only (phase 2), "Resolved today" |
 
 Build and test:

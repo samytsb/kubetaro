@@ -1102,6 +1102,16 @@ pub struct HostData {
     pub compare: Option<Box<kd_api::compare::CompareReport>>,
     /// The two sides that page asked about last ([`crate::compare::subscription`]).
     pub compare_sent: Option<crate::compare::Sent>,
+    /// The last answer of the page "Scan results" (`ScansUpdated`), kept once the page is
+    /// closed: coming back shows it at once.
+    pub scans: Option<Box<kd_api::scans::ScansReport>>,
+    /// What that page asked last, with its context generation
+    /// ([`crate::scans::subscription`]).
+    pub scans_sent: Option<(u64, crate::scans::Asked)>,
+    /// What the scanners say of the object of the tab "Scans" (`WorkloadScansUpdated`).
+    pub workload_scans: Option<Box<kd_api::scans::WorkloadScans>>,
+    /// The object that tab asked about last ([`crate::scans::tab::subscription`]).
+    pub workload_scans_sent: Option<crate::scans::tab::Sent>,
     /// The conversation of the cluster assistant in this context ([`crate::assistant`]):
     /// reset with the rest on a context switch.
     pub assistant: crate::assistant::AssistantView,
@@ -1134,6 +1144,8 @@ impl HostData {
             Event::TalkUpdated { report } => self.talk = Some(report),
             Event::UpgradeUpdated { report } => self.upgrade = Some(report),
             Event::CompareUpdated { report } => self.compare = Some(report),
+            Event::ScansUpdated { report } => self.scans = Some(report),
+            Event::WorkloadScansUpdated { scans } => self.workload_scans = Some(scans),
             Event::Resync { .. } => self.resyncs += 1,
             Event::ChainUpdated { chain } => self.chain = Some(chain),
             Event::EsoSummaryUpdated { kpis, segments } => {

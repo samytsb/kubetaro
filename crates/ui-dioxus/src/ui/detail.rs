@@ -56,6 +56,7 @@ use kd_api::detail::{
 };
 use kd_api::resources::{RelationKind, ResourceSummary};
 use kd_api::rows::Severity;
+use kd_api::scans::ScanTools;
 use kd_api::{Kind, ObjectKey};
 use kd_catalog::detail::keys as dkeys;
 use kd_catalog::kinds::keys as kind_keys;
@@ -393,9 +394,11 @@ pub fn render(view: &View) -> Element {
     };
     let double_view = view.clone();
     let body_class = match state.tab {
-        DetailTab::Logs | DetailTab::Files | DetailTab::Resources | DetailTab::History => {
-            "detail-body logs-body"
-        }
+        DetailTab::Logs
+        | DetailTab::Files
+        | DetailTab::Resources
+        | DetailTab::History
+        | DetailTab::Scans => "detail-body logs-body",
         _ => "detail-body",
     };
     // The change of a release has the place of the tabs.
@@ -771,7 +774,13 @@ pub fn note_failing(view: &View, ui: &mut crate::state::UiState) {
     if let Some(detail) = ui.detail.as_mut().filter(|detail| detail.key == state.key) {
         detail.failing = failing;
         detail.leaving = leaving;
+        detail.scanned = scanned(view);
     }
+}
+
+/// Whether the cluster has the reports of a scanner: a workload has its tab "Scans".
+fn scanned(view: &View) -> bool {
+    ScanTools::of(&view.frame.kinds).any()
 }
 
 /// The tabs of the object: Overview, Why (only while it fails, with its red dot), what an
@@ -783,6 +792,11 @@ fn tab_bar(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Elemen
     let drawn = drawn_tab(state, leaving);
     let dot_label = catalog.text(dkeys::WHY_FAILING);
     let events = detail.map_or(0, |detail| detail.events.len());
+    // As [`note_failing`] notes it.
+    let state = &DetailUi {
+        scanned: scanned(view),
+        ..state.clone()
+    };
     let tabs: Vec<Element> = state
         .tabs_when(dot, leaving)
         .into_iter()
@@ -887,6 +901,7 @@ fn tab_body(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Eleme
         DetailTab::Yaml => yaml_tab(view, state),
         DetailTab::Logs => super::logs_tab::render(view, state, detail),
         DetailTab::Files => super::files_tab::render(view, state, detail),
+        DetailTab::Scans => super::scans_tab::tab(view),
         DetailTab::Resources => match detail {
             Some(detail) => super::argo_tabs::resources(view, state, detail),
             None => rsx! {},

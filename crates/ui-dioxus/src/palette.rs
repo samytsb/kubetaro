@@ -986,6 +986,7 @@ fn set_namespace(ui: &mut UiState, namespace: Option<String>) -> Vec<Effect> {
         | Screen::Changes
         | Screen::Access
         | Screen::Sizing
+        | Screen::Scans
         | Screen::Pods
         | Screen::ExternalSecrets
         | Screen::Kind(_) => {}

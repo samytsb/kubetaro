@@ -89,6 +89,8 @@ pub mod release_changes;
 pub mod rollout;
 pub mod row_menu;
 mod saved_forwards;
+pub mod scans;
+pub mod scans_tab;
 pub mod secret_values;
 pub mod shell_panel;
 pub mod shortcuts;
@@ -209,6 +211,8 @@ pub struct Handles {
     pub sizing_open: CopyValue<Option<String>>,
     /// The tab the page "Before an upgrade" showed last, and its scroll offset then.
     pub upgrade_scroll: CopyValue<(crate::upgrade::UpgradeTab, f64)>,
+    /// The tab the page "Scan results" showed last, and its scroll offset then.
+    pub scans_scroll: CopyValue<(crate::scans::ScansTab, f64)>,
     /// The two sides the page "Compare" showed last, and its scroll offset then.
     pub compare_scroll: CopyValue<(String, f64)>,
     /// The filter row that stays over the rows of the page: the one of the Issues screen, of
@@ -307,6 +311,7 @@ impl Handles {
             sizing_scroll: CopyValue::new(0.0),
             sizing_open: CopyValue::new(None),
             upgrade_scroll: CopyValue::new((crate::upgrade::UpgradeTab::All, 0.0)),
+            scans_scroll: CopyValue::new((crate::scans::ScansTab::Images, 0.0)),
             compare_scroll: CopyValue::new((String::new(), 0.0)),
             filter_row: Signal::new(None),
             compare_sides: Signal::new(None),
@@ -463,6 +468,12 @@ impl View {
             &self.frame,
         );
         subscribe_sizing(
+            &self.app.source,
+            &self.state,
+            &mut self.host_data.clone(),
+            &self.frame,
+        );
+        subscribe_scans(
             &self.app.source,
             &self.state,
             &mut self.host_data.clone(),
@@ -835,6 +846,46 @@ pub fn subscribe_sizing(
     }
 }
 
+/// Asks the host for what the page "Scan results" and the tab "Scans" of a detail show while
+/// they are open, and says when they are left ([`crate::scans::subscription`],
+/// [`crate::scans::tab::subscription`]).
+pub fn subscribe_scans(
+    source: &Source,
+    state: &Signal<UiState>,
+    data: &mut Signal<HostData>,
+    frame: &Frame,
+) {
+    if frame.no_context() {
+        return;
+    }
+    let context_gen = frame.context_gen();
+    // A stopped host shows in the sidebar foot; the next wake tries again.
+    let send = |command| {
+        source
+            .send(frame.generation_for(TableId::Pods), command)
+            .is_ok()
+    };
+    let wanted = crate::scans::wanted(&state.peek());
+    let commands = crate::scans::subscription(
+        data.peek().scans_sent.as_ref(),
+        context_gen,
+        wanted.as_ref(),
+    );
+    if !commands.is_empty() && commands.into_iter().all(send) {
+        data.with_mut(|data| data.scans_sent = wanted.map(|wanted| (context_gen, wanted)));
+    }
+    let next = crate::scans::tab::subscription(
+        data.peek().workload_scans_sent.as_ref(),
+        context_gen,
+        crate::scans::tab::wanted(&state.peek()),
+    );
+    if let Some((command, sent)) = next
+        && send(command)
+    {
+        data.with_mut(|data| data.workload_scans_sent = sent);
+    }
+}
+
 /// Asks the host for the answer of the page "Before an upgrade" while it is open, again when
 /// its target changes, and says when it is left ([`crate::upgrade::subscription`]).
 pub fn subscribe_upgrade(
@@ -1142,6 +1193,7 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
             Effect::CopySizing => sizing::copy(view),
             Effect::CopyUpgrade => upgrade::copy(view),
             Effect::CopyCompare => compare::copy(view),
+            Effect::CopyScans => scans::copy(view),
             Effect::PickContext(name) => pick_context(view, &name),
             Effect::OpenKubeconfigFile => picker::open_file_dialog(view),
             Effect::RevealPickerRow(name) => reveal_picker_row(view.handles, &name),
@@ -1924,6 +1976,7 @@ fn screen(view: &View) -> Element {
         Screen::Changes => changes::screen(view),
         Screen::Access => access::screen(view),
         Screen::Sizing => sizing::screen(view),
+        Screen::Scans => scans::screen(view),
         Screen::Talk => talk::screen(view),
         Screen::Upgrade => upgrade::screen(view),
         Screen::Compare => compare::screen(view),
@@ -2258,6 +2311,9 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
     if next.screen == Screen::Talk && next.focus == Region::Table {
         next.talk.stops = talk::stops(view);
     }
+    if next.screen == Screen::Scans && next.focus == Region::Table {
+        next.scans.stops = scans::stops(view);
+    }
     if next.screen == Screen::Upgrade && next.focus == Region::Table {
         next.upgrade.shown = upgrade::shown(view);
     }
@@ -2271,6 +2327,7 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
     next.changes.stops = Vec::new();
     next.access.stops = Vec::new();
     next.sizing.stops = Vec::new();
+    next.scans.stops = Vec::new();
     next.talk.stops = Vec::new();
     next.upgrade.shown = None;
     next.compare.shown = None;
@@ -2340,6 +2397,12 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
         &view.frame,
     );
     subscribe_sizing(
+        &view.app.source,
+        &state,
+        &mut view.host_data.clone(),
+        &view.frame,
+    );
+    subscribe_scans(
         &view.app.source,
         &state,
         &mut view.host_data.clone(),
@@ -2468,6 +2531,7 @@ impl Pump {
         subscribe_access(source, &self.state, &mut self.data, &frame);
         subscribe_sizing(source, &self.state, &mut self.data, &frame);
         subscribe_talk(source, &self.state, &mut self.data, &frame);
+        subscribe_scans(source, &self.state, &mut self.data, &frame);
         subscribe_upgrade(source, &self.state, &mut self.data, &frame);
         subscribe_compare(source, &mut self.state, &mut self.data, &frame);
         // (A shell that just opened has it already.)

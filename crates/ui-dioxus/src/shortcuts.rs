@@ -224,6 +224,8 @@ pub enum Place {
     Rights,
     /// On the page of what the workloads ask for and use.
     Sizing,
+    /// On the page of what the scanners found.
+    Scans,
     /// On the page of who can talk to whom.
     Talk,
     /// On the page before an upgrade.
@@ -508,6 +510,26 @@ const SIZING: [Shortcut; 3] = [
     ),
 ];
 
+/// "Résultats des scans": what has a fix only, its copy and its refresh (its tabs say their
+/// key; j/k, Enter, ← and → work there as in the lists).
+const SCANS: [Shortcut; 3] = [
+    line(
+        Label::Text(kd_catalog::scans::keys::SHORTCUT_FIX),
+        Keys::One(Stroke::Char("f")),
+        Place::Scans,
+    ),
+    line(
+        Label::Text(kd_catalog::scans::keys::COPY),
+        Keys::One(Stroke::Char("y")),
+        Place::Scans,
+    ),
+    line(
+        Label::Text(kd_catalog::scans::keys::REFRESH),
+        Keys::One(Stroke::Char("r")),
+        Place::Scans,
+    ),
+];
+
 /// "Qui peut parler à qui": its tabs, its ends, its port and its refresh (j/k, Enter, ← and →
 /// work there as in the lists and on Issues).
 const TALK: [Shortcut; 4] = [
@@ -599,7 +621,7 @@ const WHY: [Shortcut; 2] = [
 /// "Objet": one line per tab, each with its own key (Why tagged "quand il échoue": the
 /// tab shows only then); the chain of the object, the way back, the shell, the
 /// port-forward, the edit and the delete.
-const OBJECT: [Shortcut; 14] = [
+const OBJECT: [Shortcut; 15] = [
     line(
         Label::Tab(DetailTab::Overview),
         Keys::One(Stroke::Char("d")),
@@ -610,6 +632,13 @@ const OBJECT: [Shortcut; 14] = [
         keys: Keys::One(Stroke::Char("w")),
         protected: false,
         tag: Some(text::SHORTCUTS_WHEN_FAILING),
+        place: Place::Object,
+    },
+    Shortcut {
+        label: Label::Tab(DetailTab::Scans),
+        keys: Keys::One(Stroke::Char("c")),
+        protected: false,
+        tag: Some(kd_catalog::scans::keys::SHORTCUT_WHERE),
         place: Place::Object,
     },
     line(
@@ -906,6 +935,11 @@ pub const COLUMNS: [&[Group]; 3] = [
             hint: None,
             shortcuts: &APPLICATION,
         },
+        Group {
+            title: Label::Text(kd_catalog::scans::keys::TITLE),
+            hint: None,
+            shortcuts: &SCANS,
+        },
     ],
 ];
 
@@ -1080,7 +1114,11 @@ mod tests {
                 (eso_why, List::ExternalSecrets),
                 (detail(DetailTab::Why), List::Pods),
             ],
-            Place::Object => vec![(detail(DetailTab::Overview), List::Pods)],
+            Place::Object => {
+                let mut ui = detail(DetailTab::Overview);
+                ui.detail.as_mut().expect("a detail").scanned = true;
+                vec![(ui, List::Pods)]
+            }
             Place::Logs => vec![(detail(DetailTab::Logs), List::Pods)],
             Place::Files => vec![(
                 UiState {
@@ -1119,6 +1157,13 @@ mod tests {
                 UiState {
                     clock,
                     ..crate::fixture::sizing::sizing_ui()
+                },
+                List::Pods,
+            )],
+            Place::Scans => vec![(
+                UiState {
+                    clock,
+                    ..crate::fixture::scans::scans_ui()
                 },
                 List::Pods,
             )],
@@ -1389,8 +1434,8 @@ mod tests {
         assert!(ui.detail.is_none(), "{outcome:?}");
     }
 
-    /// `c` (the column chooser) is in the sheet once for the lists, and copies the YAML on the
-    /// right-sizing page; `G` then `I` (the Issues screen) is, in the "Anywhere" group, and ⌘0
+    /// `c` (the column chooser) is in the sheet once for the lists, copies the YAML on the
+    /// right-sizing page and shows the scans of a detail; `G` then `I` (the Issues screen) is, in the "Anywhere" group, and ⌘0
     /// in the Issues group; the
     /// saved views (`1` to `4`) are, on one line, the tabs of Issues (`1` to `3`) on
     /// another; `⇧E` (errors only) is in the Logs group.
@@ -1398,7 +1443,7 @@ mod tests {
     fn the_sheet_lists_the_column_chooser_and_both_keys_of_issues() {
         let columns: Vec<&Shortcut> = all()
             .filter(|shortcut| shortcut.keys == Keys::One(Stroke::Char("c")))
-            .filter(|shortcut| shortcut.place != Place::Sizing)
+            .filter(|shortcut| !matches!(shortcut.place, Place::Sizing | Place::Object))
             .collect();
         assert_eq!(columns.len(), 1);
         assert_eq!(
@@ -1471,6 +1516,7 @@ mod tests {
         for (tab, letter) in [
             (DetailTab::Overview, "d"),
             (DetailTab::Why, "w"),
+            (DetailTab::Scans, "c"),
             (DetailTab::Events, "e"),
             (DetailTab::Logs, "l"),
             (DetailTab::Files, "f"),
