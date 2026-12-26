@@ -41,8 +41,9 @@ use kd_catalog::keys;
 
 use super::{View, icons};
 use crate::keys::{
-    Effect, FocusTarget, follow_logs, go_to_match, log_scrolled, log_text_measured, log_wheel_up,
-    set_log_level, set_previous_run, show_match, toggle_follow, toggle_wrap,
+    Effect, FocusTarget, follow_logs, go_to_match, log_area_resized, log_scrolled,
+    log_text_measured, log_wheel_up, set_log_level, set_previous_run, show_match, toggle_follow,
+    toggle_wrap,
 };
 use crate::logs::{
     BOTTOM_TOLERANCE, Level, LevelCounts, LevelFilter, LogBuffer, NavLines, SharedLogs,
@@ -1333,13 +1334,7 @@ fn lines_area(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
                     if let Ok(size) = event.get_content_box_size()
                         && size.height > 0.0
                     {
-                        resize_view
-                            .update(move |ui| {
-                                if let Some(detail) = ui.detail.as_mut() {
-                                    detail.logs.viewport_height = size.height;
-                                }
-                                Vec::new()
-                            })
+                        resize_view.update(move |ui| log_area_resized(ui, size.height))
                     }
                 },
                 if let Some(empty) = empty {

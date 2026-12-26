@@ -2709,8 +2709,8 @@ pub fn show_match(ui: &mut UiState, nav: LogsNav<'_>) -> Vec<Effect> {
 /// text column, or the advance of a character (mono, CJK, emoji). The lines are laid
 /// out in the geometry measured from now on ([`crate::logs::WrapGeometry`]); a view
 /// that does not follow the end keeps the line a third down the view where it is (a
-/// search match stays where it was shown). Changes under a tenth of a pixel are
-/// ignored.
+/// search match stays where it was shown), one that follows it goes to it. Changes under
+/// a tenth of a pixel are ignored.
 pub fn log_text_measured(
     ui: &mut UiState,
     measure: crate::logs::WrapMeasure,
@@ -2747,15 +2747,27 @@ pub fn log_text_measured(
     keep_the_line_read(logs, &before, buffer)
 }
 
+/// Back to the end of the lines for a view that follows it: the webview keeps its offset when
+/// the lines or the area change, and no new line may come to scroll it. The offset in the state
+/// is the one the webview says next ([`log_scrolled`]).
+fn end_followed(logs: &crate::state::LogsUi) -> Vec<Effect> {
+    if logs.following() {
+        vec![Effect::ScrollLogs(crate::logs::FOLLOW_END_SCROLL)]
+    } else {
+        Vec::new()
+    }
+}
+
 /// After a change of the layout of the lines (from `before`): a view that does not
-/// follow the end keeps the line a third down the view where it is.
+/// follow the end keeps the line a third down the view where it is, one that follows it
+/// goes to it.
 fn keep_the_line_read(
     logs: &mut crate::state::LogsUi,
     before: &crate::logs::RowLayout,
     buffer: &LogBuffer,
 ) -> Vec<Effect> {
     if logs.following() {
-        return Vec::new();
+        return end_followed(logs);
     }
     let after = buffer.row_layout(logs.wrap_geometry());
     let top = after.keeping(before, logs.scroll_top, logs.viewport_height);
@@ -2768,7 +2780,8 @@ fn keep_the_line_read(
 
 /// "Wrap" on or off: the lines are laid out again (in the geometry last measured, then
 /// in the one the webview measures once the rows are drawn). A view that does not
-/// follow the end keeps the line a third down the view where it is.
+/// follow the end keeps the line a third down the view where it is, one that follows it
+/// goes to it.
 pub fn toggle_wrap(ui: &mut UiState, buffer: &LogBuffer) -> Vec<Effect> {
     let Some(logs) = ui.detail.as_mut().map(|detail| &mut detail.logs) else {
         return Vec::new();
@@ -2778,17 +2791,30 @@ pub fn toggle_wrap(ui: &mut UiState, buffer: &LogBuffer) -> Vec<Effect> {
     keep_the_line_read(logs, &before, buffer)
 }
 
+/// The area of the log lines has the height `height`: a view that follows the end goes to it.
+pub fn log_area_resized(ui: &mut UiState, height: f64) -> Vec<Effect> {
+    let Some(logs) = ui.detail.as_mut().map(|detail| &mut detail.logs) else {
+        return Vec::new();
+    };
+    if logs.viewport_height == height {
+        return Vec::new();
+    }
+    logs.viewport_height = height;
+    end_followed(logs)
+}
+
 /// Shows the lines of `level` only (or every line): the search counts and moves among
-/// the lines shown, from its first match.
+/// the lines shown, from its first match. A view that follows the end goes to it.
 pub fn set_log_level(ui: &mut UiState, level: LevelFilter) -> Vec<Effect> {
     let Some(logs) = ui.detail.as_mut().map(|detail| &mut detail.logs) else {
         return Vec::new();
     };
-    if logs.level != level {
-        logs.level = level;
-        logs.search.current = 0;
+    if logs.level == level {
+        return Vec::new();
     }
-    Vec::new()
+    logs.level = level;
+    logs.search.current = 0;
+    end_followed(logs)
 }
 
 /// `⇧E`: the errors only, or every line again.

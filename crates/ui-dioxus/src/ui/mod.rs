@@ -1229,12 +1229,11 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
                     .detail
                     .as_ref()
                     .is_some_and(|detail| detail.logs.wrap && detail.logs.following());
-                let top = if wrapped_end {
-                    crate::logs::FOLLOW_END_SCROLL
+                if wrapped_end || top == crate::logs::FOLLOW_END_SCROLL {
+                    scroll_logs_down_to(view.handles, crate::logs::FOLLOW_END_SCROLL)
                 } else {
-                    top
-                };
-                scroll_logs_to(view.handles, top)
+                    scroll_logs_to(view.handles, top)
+                }
             }
             Effect::ScrollFiles(top) => scroll_to(view.handles.files_scroll, top),
             Effect::ScrollArgo(top) => scroll_to(view.handles.argo_scroll, top),
@@ -1683,8 +1682,8 @@ pub fn scroll_logs_to(handles: Handles, top: f64) {
     scroll_to(handles.log_scroll, top);
 }
 
-/// Scrolls the log lines to `top` for lines that came in: they stay where the user scrolled
-/// them sideways.
+/// Scrolls the log lines to `top` for lines that came in, or that changed: they stay where the
+/// user scrolled them sideways.
 fn scroll_logs_down_to(handles: Handles, top: f64) {
     let left = *handles.log_left.peek();
     scroll_at(handles.log_scroll, left, top);
