@@ -1883,7 +1883,8 @@ fail. The Deployments reading (every 2 minutes) lags the Pods: read before a gro
 failing Pods of a Deployment went, it echoes them and makes no issue (the group
 resolves as itself, with its own length); read since, while the group may come back,
 it keeps the row of the group (its id, its title). A reading that becomes refused (403)
-takes its issues away without "résolu": nobody can tell whether they cleared. Kept by the
+takes its issues away without "résolu": nobody can tell whether they cleared. So do the Pods of a
+namespace that the app stops following. Kept by the
 host since local midnight or the start of the app, whichever is later, never stored. The order:
 severity, most affected, oldest, then id. The list recomputes only when what it reads
 changed (a reading counts when its value or its refusal changed, not its time).

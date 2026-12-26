@@ -12,7 +12,7 @@ use kd_api::issues::{
 };
 use kd_api::overview::{DeletingObject, KindReadings};
 use kd_api::time::is_due;
-use kd_api::{ObjectKey, Scope, UnixMillis};
+use kd_api::{Kind, ObjectKey, Scope, UnixMillis};
 
 use super::deletion::stuck_issues;
 use super::merge::{ChainCache, MergeStats, merge};
@@ -247,6 +247,18 @@ impl IssueTracker {
             self.forget(|issue| issue.reason == IssueReason::VolumeNearlyFull);
         }
         self.volumes = volumes;
+    }
+
+    /// The app stops following the Pods of `namespace`: their issues go without a word.
+    pub fn forget_pods_of(&mut self, namespace: &str) {
+        self.forget(|issue| {
+            let told_by_pods = match issue.reason {
+                IssueReason::ChainCause => true,
+                IssueReason::StuckDeletion => issue.cause.key.kind == Kind::Pod,
+                _ => is_pod_group(issue),
+            };
+            told_by_pods && issue.cause.key.namespace.as_deref() == Some(namespace)
+        });
     }
 
     /// Forgets the issues that `untold` picks, because nobody can tell any more whether they

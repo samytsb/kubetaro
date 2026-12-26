@@ -730,6 +730,50 @@ fn scope(kind: Kind, namespace: &str) -> Scope {
     }
 }
 
+/// What is open in a namespace that the app stops following is not resolved: nobody can tell.
+#[test]
+fn the_problems_of_a_namespace_dropped_from_the_plan_are_not_resolved() {
+    let failing = |namespace: &str, name: &str, number| {
+        let mut pod = pod_in(namespace, name, number, 7);
+        pod["status"]["containerStatuses"][0]["ready"] = json!(false);
+        pod["status"]["containerStatuses"][0]["state"] =
+            json!({"waiting": {"reason": "CrashLoopBackOff", "message": "back-off"}});
+        pod
+    };
+    let start = session_start();
+    let (mut engine, _handles) = memory_engine(1_024);
+    for (namespace, pod) in [
+        ("payments", failing("payments", "api-0", 1)),
+        ("web", failing("web", "front-0", 2)),
+    ] {
+        list_in(&mut engine, Kind::Pod, namespace, start, &[pod]);
+    }
+    let mut now = start;
+    let mut run = |engine: &mut Engine, seconds: i64| {
+        for _ in 0..seconds / 5 {
+            now += 5_000;
+            engine.tick(now);
+        }
+        now
+    };
+    // Long enough for two recomputes: a problem seen once never resolves.
+    let at = run(&mut engine, 180);
+    assert!(engine.issues_revision() >= 2);
+    assert_eq!(engine.issue_list().open.len(), 2);
+    engine.unwatch(&scope(Kind::Pod, "web"), true, at);
+    let at = run(&mut engine, 180);
+    assert_eq!(engine.issue_list().open.len(), 1, "it is not shown either");
+    assert_eq!(engine.issue_list().resolved, []);
+
+    // The Pod of a namespace that is followed really goes: its problem is resolved.
+    list_in(&mut engine, Kind::Pod, "payments", at, &[]);
+    run(&mut engine, 180);
+    let resolved: Vec<&str> = (engine.issue_list().resolved.iter())
+        .map(|resolved| resolved.issue.cause.key.name.as_str())
+        .collect();
+    assert_eq!(resolved, ["api-0"]);
+}
+
 #[test]
 fn a_namespace_dropped_from_the_plan_never_holds_back_the_minutes() {
     // Pods refused cluster-wide: one watch per namespace. `web` leaves the plan (the
