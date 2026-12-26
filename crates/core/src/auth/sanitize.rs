@@ -475,12 +475,16 @@ const SECRET_PREFIXES: [&str; 18] = [
     "xoxs-",
 ];
 
-/// Whether a word looks like a secret by itself.
-fn is_secret_like(word: &str, rule: OpaqueRule) -> bool {
-    if SECRET_PREFIXES
+/// Whether a word starts as a vendor token does ([`SECRET_PREFIXES`]).
+pub(crate) fn has_secret_prefix(word: &str) -> bool {
+    SECRET_PREFIXES
         .iter()
         .any(|prefix| word.len() > prefix.len() && word.starts_with(prefix))
-    {
+}
+
+/// Whether a word looks like a secret by itself.
+fn is_secret_like(word: &str, rule: OpaqueRule) -> bool {
+    if has_secret_prefix(word) {
         return true;
     }
     if word.starts_with("eyJ") && word.contains('.') && word.len() >= 20 {
@@ -545,7 +549,7 @@ fn is_key_value(key: &str, value: &str, rule: OpaqueRule) -> bool {
 }
 
 /// `AKIA…`, `ASIA…` and the other AWS key id prefixes, followed by 16 characters.
-fn is_aws_key_id(word: &str) -> bool {
+pub(crate) fn is_aws_key_id(word: &str) -> bool {
     let prefixes = ["AKIA", "ASIA", "AGPA", "AIDA", "AROA", "ANPA", "AIPA"];
     word.len() >= 20
         && prefixes.iter().any(|prefix| word.starts_with(prefix))
