@@ -447,6 +447,43 @@ fn warning_occurrences_of_a_refusal_are_not_counted_when_the_events_list_again()
 }
 
 #[test]
+fn syncs_of_a_lost_watch_are_not_counted_in_the_minute_it_comes_back() {
+    let start = session_start();
+    let (mut engine, _handles) = memory_engine(64);
+    let listed = |refreshed: i64, at: UnixMillis| {
+        let object = database_secret(refreshed, "True", -7_200);
+        [
+            es_delta(1, at, DeltaOp::InitStarted, None),
+            es_delta(2, at, DeltaOp::InitApplied, Some(object)),
+            es_delta(3, at, DeltaOp::InitDone, None),
+        ]
+    };
+    list_pods(&mut engine, start, 0);
+    for item in listed(-600, start) {
+        engine.apply_delta(&item, start);
+    }
+    // The ExternalSecrets are lost for four minutes, the Pods are not.
+    let lost = es_delta(4, start + 10_000, DeltaOp::WatchError, None);
+    engine.apply_delta(&lost, lost.at_ms);
+    for minute in 1..=4 {
+        tick_live(&mut engine, start + minute * MINUTE + 1_000);
+    }
+    // It synced meanwhile, at 02:30.
+    for item in listed(150, start + 4 * MINUTE + 10_000) {
+        engine.apply_delta(&item, item.at_ms);
+    }
+    tick_live(&mut engine, start + 5 * MINUTE + 1_000);
+    // It syncs again while the watch is there.
+    let synced = database_secret(310, "True", -7_200);
+    let synced = es_delta(5, start + 311_000, DeltaOp::Applied, Some(synced));
+    engine.apply_delta(&synced, synced.at_ms);
+    tick_live(&mut engine, start + 6 * MINUTE + 1_000);
+    let minutes = &engine.overview_sampler().history().minutes;
+    let counted = |minute: i64| minutes[&(start + minute * MINUTE)].syncs_succeeded;
+    assert_eq!((counted(4), counted(5)), (0, 1));
+}
+
+#[test]
 fn restarts_of_a_sleep_never_land_in_the_minute_of_the_wake_up() {
     let start = session_start();
     let (mut engine, _handles) = memory_engine(64);

@@ -4,8 +4,9 @@
 //! - **Restarts**: the increase of the `restartCount` total of each Pod between two
 //!   observations by a watch ([`super::PodTracker::observe`]).
 //! - **Successful syncs**: each new `status.refreshTime` of an ExternalSecret (the
-//!   [`TrackedChange::Refreshed`] of the journal) dated after the engine started: a
-//!   sync first seen after a restart happened while nobody watched, and is not counted.
+//!   [`TrackedChange::Refreshed`] of the journal) dated after the counting reference (the
+//!   engine start, see below): a sync first seen after a restart happened while nobody
+//!   watched, and is not counted.
 //! - **Warnings and failed syncs**: the increase of the `count` of each Warning Event
 //!   between two observations; a Warning Event first seen counts its `count` when it
 //!   was created after the counting reference (the engine start, see below), 1 when
@@ -21,10 +22,10 @@
 //! Baselines live in memory only: after a restart the first observation of each object
 //! sets them, so nothing that happened while the app was closed is counted in the
 //! minute it reopens. The same holds after a gap of the open app ([`Sampler::note_wake`]
-//! for a wake-up or a clock jump, and the engine when a Pod or Event scope comes back
-//! from "possibly stale"): the Pod restart baselines are dropped and the Event
-//! baselines forgotten, with the counting reference moved to now, so the restarts and
-//! Warning Events of the gap never land in the minute the watches come back.
+//! for a wake-up or a clock jump, and the engine when a Pod, Event or ExternalSecret scope
+//! comes back from "possibly stale"): the Pod restart baselines are dropped, the Event
+//! baselines forgotten, and the counting references moved to now, so the restarts, the
+//! Warning Events and the syncs of the gap never land in the minute the watches come back.
 //!
 //! Warning Event baselines are capped ([`MAX_EVENT_BASELINES`]): when the cap is
 //! reached, the baselines not seen for [`EVENT_BASELINE_MAX_AGE_MS`] are dropped, and
@@ -118,7 +119,9 @@ pub struct MinuteClosed {
 /// The counters of the open minute, the baselines, the history and the readings.
 #[derive(Debug, Clone)]
 pub struct Sampler {
-    started_at: UnixMillis,
+    /// A sync counts when it is dated after this: the start, or the end of the last gap of an
+    /// ExternalSecret watch.
+    syncs_from: UnixMillis,
     /// A Warning Event first seen counts its occurrences after this: the start, or the
     /// last time baselines were forgotten (a gap, the cap).
     events_from: UnixMillis,
@@ -147,7 +150,7 @@ impl Sampler {
     /// A sampler started at `now`, with an empty history.
     pub fn new(now: UnixMillis) -> Self {
         Sampler {
-            started_at: now,
+            syncs_from: now,
             events_from: now,
             open_minute: minute_start(now),
             open: Sample::default(),
@@ -192,7 +195,7 @@ impl Sampler {
     pub fn note_external_secret_changes(&mut self, changes: &[TrackedChange]) {
         for change in changes {
             if let TrackedChange::Refreshed { refresh_time } = change
-                && *refresh_time >= self.started_at
+                && *refresh_time >= self.syncs_from
             {
                 self.open.syncs_succeeded = self.open.syncs_succeeded.saturating_add(1);
             }
@@ -283,12 +286,18 @@ impl Sampler {
         self.events_from = now;
     }
 
-    /// The system woke up or the wall clock jumped at `now`: no restart and no Warning
-    /// Event of the gap is counted when the watches come back, the open minute is not
+    /// An ExternalSecret watch comes back after a gap: only the syncs from `now` on count.
+    pub fn restart_sync_counting(&mut self, now: UnixMillis) {
+        self.syncs_from = now;
+    }
+
+    /// The system woke up or the wall clock jumped at `now`: no restart, no Warning Event and
+    /// no sync of the gap is counted when the watches come back, the open minute is not
     /// recorded, and only the caps prune the history for [`GRACE_MS`].
     pub fn note_wake(&mut self, now: UnixMillis) {
         self.pods.drop_baselines();
         self.restart_event_counting(now);
+        self.restart_sync_counting(now);
         self.open_unobserved = true;
         self.grace_until = now + GRACE_MS;
     }
@@ -347,6 +356,11 @@ impl Sampler {
         std::mem::take(&mut self.readings_changed).then(|| self.readings.clone())
     }
 
+    /// The readings taken last could not be written: they are to write again.
+    pub fn note_readings_unwritten(&mut self) {
+        self.readings_changed = true;
+    }
+
     /// The closed minutes and hours.
     pub fn history(&self) -> &OverviewHistory {
         &self.history
@@ -356,11 +370,6 @@ impl Sampler {
     pub fn open_minute(&self) -> UnixMillis {
         self.open_minute
     }
-    /// The readings taken last could not be written: they are to write again.
-    pub fn note_readings_unwritten(&mut self) {
-        self.readings_changed = true;
-    }
-
 
     /// Whether the open minute is observed so far (it will be recorded when it closes).
     pub fn open_minute_observed(&self) -> bool {
@@ -702,13 +711,18 @@ mod tests {
         let mut old = warning("old", "Pod", 35, START - MINUTE);
         old.last_at = Some(wake - MINUTE);
         sampler.note_event(&old, wake);
+        let synced = |refresh_time| [TrackedChange::Refreshed { refresh_time }];
+        sampler.note_external_secret_changes(&synced(wake - MINUTE));
+        assert_eq!(sampler.open.syncs_succeeded, 0);
         assert_eq!(sampler.pods().counts().running, 1, "the counts are kept");
         // The minute of the wake-up is not recorded.
         let closed = sampler.tick(wake + MINUTE, &Gauges::default()).unwrap();
         assert!(closed.change.is_none());
         assert_eq!(sampler.history().minutes.len(), 1);
-        // From then on, restarts count again.
+        // From then on, restarts and syncs count again.
         assert_eq!(sampler.pods_mut().observe(&key, &pod(45), &row), 1);
+        sampler.note_external_secret_changes(&synced(wake + MINUTE));
+        assert_eq!(sampler.open.syncs_succeeded, 1);
     }
 
     #[test]

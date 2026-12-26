@@ -2110,8 +2110,10 @@ one refresh: the number, the last point of its curve, the legend, the namespaces
 cabinets are the same count of the same second; the past of the curves is the
 history the app keeps in whole periods (a minute, an hour or six hours, in UTC), so a
 figure of the period under way names its start ("depuis 08:00") and never says "last
-hour". A period when the app was closed is hatched and named, never a zero. The failing
-count is the one of the sidebar and of the list.
+hour". A period when the app was closed is hatched and named, never a zero. The restarts,
+the Warning Events and the syncs of a time nobody watched (a lost connection, a sleep) are
+not counted: they would all fall in the minute the app is back. The failing count is the
+one of the sidebar and of the list.
 
 What the page says when it has no answer: "Lecture du cluster…" until the first Pods are
 read, and "Lecture en cours…" at a chart whose reading has not answered; "Tout va bien",
