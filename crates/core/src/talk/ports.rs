@@ -97,6 +97,29 @@ impl PortSet {
         both
     }
 
+    /// The ports of this set that are not in `other`.
+    pub fn minus(&self, other: &PortSet) -> PortSet {
+        let mut left = PortSet::none();
+        for ((ranges, own), taken) in left.0.iter_mut().zip(&self.0).zip(&other.0) {
+            for (first, last) in own {
+                let mut from = u32::from(*first);
+                for (start, end) in taken
+                    .iter()
+                    .filter(|(start, end)| start <= last && end >= first)
+                {
+                    if from < u32::from(*start) {
+                        ranges.push((clamp(from), start - 1));
+                    }
+                    from = from.max(u32::from(*end) + 1);
+                }
+                if from <= u32::from(*last) {
+                    ranges.push((clamp(from), *last));
+                }
+            }
+        }
+        left
+    }
+
     /// The set in words: `5432/TCP`, `30000-32767/TCP`, `UDP` for all of a protocol; nothing
     /// for every port.
     pub fn texts(&self) -> Vec<String> {
@@ -113,6 +136,11 @@ impl PortSet {
             })
             .collect()
     }
+}
+
+/// `port` is never past the last one here.
+fn clamp(port: u32) -> u16 {
+    u16::try_from(port).unwrap_or(u16::MAX)
 }
 
 /// A range of ports in words.
@@ -157,6 +185,25 @@ mod tests {
         assert!(left.and(&tcp(&[(8080, 8080)])).is_empty());
         assert!(left.and(&PortSet::all_of(UDP)).is_empty());
         assert_eq!(left.and(&PortSet::all()), left);
+    }
+
+    #[test]
+    fn what_is_taken_out_of_a_set() {
+        let left = tcp(&[(80, 90), (443, 443)]);
+        assert_eq!(
+            left.minus(&tcp(&[(82, 85)])),
+            tcp(&[(80, 81), (86, 90), (443, 443)])
+        );
+        assert_eq!(left.minus(&tcp(&[(1, 80), (90, 500)])), tcp(&[(81, 89)]));
+        assert_eq!(left.minus(&PortSet::all_of(UDP)), left);
+        assert!(left.minus(&PortSet::all()).is_empty());
+        let but_last = PortSet::all_of(TCP).minus(&tcp(&[(65535, 65535)]));
+        assert_eq!(but_last, tcp(&[(1, 65534)]));
+        assert_eq!(but_last.minus(&tcp(&[(1, 1)])), tcp(&[(2, 65534)]));
+        assert_eq!(
+            left.minus(&tcp(&[(81, 81), (83, 83)])),
+            tcp(&[(80, 80), (82, 82), (84, 90), (443, 443)])
+        );
     }
 
     #[test]

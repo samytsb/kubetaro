@@ -1,7 +1,8 @@
 //! A NetworkPolicy as the API server gives it, read with its defaults. Pure.
 //!
 //! What is left out counts: no `podSelector` is every Pod of the namespace, no `from` is
-//! everybody, no `ports` is every port, no rule is nobody.
+//! everybody, no `ports` is every port, no rule is nobody. The policies of Cilium are read
+//! into the same form by [`super::cilium`].
 
 use std::net::IpAddr;
 
@@ -26,22 +27,34 @@ pub(super) fn clean(text: &str) -> String {
 pub struct Policy {
     /// Its key.
     pub(super) key: ObjectKey,
-    /// The Pods of its namespace it selects.
-    pub(super) selects: Selector,
-    /// Its rules for what comes in; `None`: it says nothing of it.
-    ingress: Option<Vec<Rule>>,
-    /// Its rules for what goes out; `None`: it says nothing of it.
-    egress: Option<Vec<Rule>>,
+    /// The Pods it selects, always a [`Peer::Pods`].
+    pub(super) selects: Peer,
+    /// What it says of what comes in.
+    pub(super) ingress: Section,
+    /// What it says of what goes out.
+    pub(super) egress: Section,
+}
+
+/// What a policy says of one direction.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(super) struct Section {
+    /// It closes the direction for the Pods it selects, but for what a rule opens.
+    pub(super) isolates: bool,
+    pub(super) rules: Vec<Rule>,
 }
 
 /// One `ingress` or `egress` entry.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Rule {
-    /// Whom it lets through: one is enough. Never empty: without `from` or `to` it is
+    /// Whom it is about: one is enough. Never empty: without `from` or `to` it is
     /// [`Peer::Everybody`].
     pub(super) peers: Vec<Peer>,
     /// The ports; empty: all of them.
     pub(super) ports: Vec<PortRule>,
+    /// It refuses, whatever another rule opens (Cilium).
+    pub(super) denies: bool,
+    /// It lets some requests through only: it looks into them (Cilium).
+    pub(super) filters: bool,
 }
 
 /// One entry of `from` or `to`.
@@ -55,6 +68,17 @@ pub(super) enum Peer {
         namespaces: Option<Selector>,
     },
     Block(Block),
+    /// Nobody: the rule names no one (Cilium).
+    Nobody,
+    /// Kinds of ends (`world`, `host`), by their name (Cilium).
+    Entities(Vec<String>),
+    /// Names of the DNS (Cilium).
+    Names(Vec<String>),
+    /// Services: their namespace and name; without a name, those some labels pick (Cilium).
+    Services(Vec<(Option<String>, Option<String>)>),
+    /// Something that is never a Pod and that the app does not read: Nodes picked by their
+    /// labels, a list of ranges kept elsewhere (Cilium).
+    Elsewhere(String),
     /// An entry no API server takes, or a field newer than this code.
     Unreadable,
 }
@@ -77,8 +101,8 @@ pub(super) struct Cidr {
 /// One entry of `ports`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct PortRule {
-    /// `None`: one this code does not know.
-    pub(super) protocol: Option<TalkProtocol>,
+    /// Empty: one this code does not know, or one without ports.
+    pub(super) protocols: Vec<TalkProtocol>,
     pub(super) port: PortRef,
     /// As the policy writes it.
     pub(super) text: String,
@@ -117,29 +141,33 @@ impl Policy {
         } else {
             (types.contains(&"Ingress"), types.contains(&"Egress"))
         };
-        let rules = |counts: bool, name: &str, peers: &str| {
-            counts.then(|| {
-                let rules = entries(name).unwrap_or_default();
-                rules.iter().map(|rule| Rule::read(rule, peers)).collect()
-            })
+        let section = |isolates: bool, name: &str, peers: &str| {
+            let rules = entries(name).filter(|_| isolates).unwrap_or_default();
+            Section {
+                isolates,
+                rules: rules.iter().map(|rule| Rule::read(rule, peers)).collect(),
+            }
         };
         Some(Policy {
             key: ObjectKey::namespaced(Kind::Resource(network_policies()), namespace, name),
-            selects: Selector::from_label_selector(field("podSelector")),
-            ingress: rules(ingress, "ingress", "from"),
-            egress: rules(egress, "egress", "to"),
+            selects: Peer::Pods {
+                labels: Some(Selector::from_label_selector(field("podSelector"))),
+                namespaces: None,
+            },
+            ingress: section(ingress, "ingress", "from"),
+            egress: section(egress, "egress", "to"),
         })
     }
 
-    /// Its rules for `way`; `None`: it leaves this direction alone.
-    pub(super) fn rules(&self, way: TalkWay) -> Option<&[Rule]> {
+    /// What it says of `way`.
+    pub(super) fn section(&self, way: TalkWay) -> &Section {
         match way {
-            TalkWay::In => self.ingress.as_deref(),
-            TalkWay::Out => self.egress.as_deref(),
+            TalkWay::In => &self.ingress,
+            TalkWay::Out => &self.egress,
         }
     }
 
-    /// Its namespace.
+    /// Its namespace; empty for a policy of the whole cluster.
     pub(super) fn namespace(&self) -> &str {
         self.key.namespace.as_deref().unwrap_or_default()
     }
@@ -158,6 +186,8 @@ impl Rule {
         Rule {
             peers,
             ports: entries("ports").iter().map(PortRule::read).collect(),
+            denies: false,
+            filters: false,
         }
     }
 }
@@ -182,6 +212,17 @@ impl Peer {
         match self {
             Peer::Everybody => TalkPeer::Everybody,
             Peer::Unreadable => TalkPeer::Unreadable,
+            Peer::Nobody => TalkPeer::Nobody,
+            Peer::Entities(names) => TalkPeer::Entities {
+                names: names.clone(),
+            },
+            Peer::Names(names) => TalkPeer::Names {
+                names: names.clone(),
+            },
+            Peer::Services(services) => TalkPeer::Services {
+                names: services.iter().map(service_text).collect(),
+            },
+            Peer::Elsewhere(text) => TalkPeer::Elsewhere { text: text.clone() },
             Peer::Block(block) => TalkPeer::Block {
                 cidr: block.cidr.text.clone(),
                 except: block.except.iter().map(|cidr| cidr.text.clone()).collect(),
@@ -202,6 +243,15 @@ impl Peer {
                 },
             },
         }
+    }
+}
+
+/// `payments/api`, or `*` for Services picked by their labels.
+pub(super) fn service_text((namespace, name): &(Option<String>, Option<String>)) -> String {
+    let name = name.as_deref().unwrap_or("*");
+    match namespace {
+        Some(namespace) => format!("{namespace}/{name}"),
+        None => name.to_string(),
     }
 }
 
@@ -245,7 +295,7 @@ fn bits_of(address: IpAddr) -> u128 {
 
 impl Cidr {
     /// The range written `10.0.0.0/8` or `2001:db8::/32`.
-    fn parse(text: &str) -> Option<Cidr> {
+    pub(super) fn parse(text: &str) -> Option<Cidr> {
         let (network, bits) = text.split_once('/')?;
         let network: IpAddr = network.parse().ok()?;
         let most = if network.is_ipv4() { 32 } else { 128 };
@@ -303,7 +353,7 @@ impl PortRule {
             (PortRef::Unreadable, _) => format!("?/{name}"),
         };
         PortRule {
-            protocol,
+            protocols: protocol.into_iter().collect(),
             port,
             text,
         }
@@ -379,6 +429,7 @@ mod tests {
         ] {
             assert_eq!(read(entry.clone()), (text.to_string(), port), "{entry}");
         }
-        assert_eq!(PortRule::read(&json!({"protocol": "ICMP"})).protocol, None);
+        let ping = PortRule::read(&json!({"protocol": "ICMP"}));
+        assert!(ping.protocols.is_empty());
     }
 }

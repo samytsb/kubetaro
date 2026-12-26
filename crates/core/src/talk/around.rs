@@ -3,15 +3,16 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use kd_api::resources::cert_manager::ChainRead;
+use kd_api::Kind;
 use kd_api::talk::{
     HalfWhy, Sure, TALK_MAX_NAMES, TALK_MAX_RULES, TalkHalf, TalkNow, TalkPass, TalkPeer, TalkRule,
     TalkWay,
 };
-use kd_api::{Kind, ObjectKey};
 
 use super::ends::{as_party, workload_of};
-use super::evaluate::{Party, PodParty, Policies, check_peer, nobody, row, selecting};
+use super::evaluate::{
+    Party, PodParty, Policies, Selecting, View, check_peer, isolated, keys, nobody, row, selecting,
+};
 use super::policy::{Peer, clean};
 use super::read::TalkFacts;
 use crate::model::State;
@@ -42,7 +43,10 @@ impl Crowd {
                 continue;
             }
             let name = workload_of(pod).map_or_else(|| key.name.clone(), |workload| workload.name);
-            pods.push((Party::Pod(as_party(pod, own.clone())), clean(&name)));
+            pods.push((
+                Party::Pod(Box::new(as_party(pod, own.clone()))),
+                clean(&name),
+            ));
         }
         Crowd {
             pods,
@@ -51,17 +55,17 @@ impl Crowd {
         }
     }
 
-    /// The Pods `peer`, of a policy of `namespace`, lets through.
-    fn behind(&self, peer: &Peer, namespace: &str) -> Option<TalkNow> {
+    /// The Pods `peer`, of a policy of `namespace`, is about.
+    fn behind(&self, peer: &Peer, namespace: &str, view: View<'_>) -> Option<TalkNow> {
         match peer {
-            Peer::Everybody | Peer::Unreadable => return None,
-            Peer::Block(_) => return Some(TalkNow::Outside),
+            Peer::Block(_) | Peer::Names(_) => return Some(TalkNow::Outside),
             Peer::Pods { .. } => {}
+            _ => return None,
         }
         let mut names: BTreeSet<&str> = BTreeSet::new();
         let mut pods = 0_u32;
         for (party, name) in &self.pods {
-            match check_peer(peer, namespace, party).0 {
+            match check_peer(peer, namespace, party, view).0 {
                 Sure::Yes => {
                     names.insert(name);
                     pods = pods.saturating_add(1);
@@ -102,7 +106,7 @@ impl Crowd {
 pub(super) fn half(
     way: TalkWay,
     pod: &PodParty,
-    policies: Result<&Policies, &ChainRead>,
+    policies: &Policies<'_>,
     crowd: &Crowd,
 ) -> TalkHalf {
     let empty = |passes: TalkPass, why: HalfWhy| TalkHalf {
@@ -113,57 +117,82 @@ pub(super) fn half(
         policies: Vec::new(),
         rules: Vec::new(),
         more_rules: 0,
+        filters: false,
+        invalid: policies.invalid.clone(),
         others: Vec::new(),
     };
-    let policies = match policies {
-        Ok(policies) => policies,
-        Err(read) => {
-            let read = read.clone();
-            return empty(TalkPass::Unknown, HalfWhy::Unread { read });
-        }
-    };
-    let mut keys: Vec<ObjectKey> = Vec::new();
-    let mut open: Vec<TalkRule> = Vec::new();
-    let mut closed: Vec<TalkRule> = Vec::new();
-    for (policy, rules) in selecting(policies, way, pod) {
-        keys.push(policy.key.clone());
-        if rules.is_empty() {
-            closed.push(nobody(policy));
-        }
-        for rule in rules {
-            for peer in &rule.peers {
-                let mut row = row(policy, peer, rule, Sure::Yes, Vec::new());
-                row.now = crowd.behind(peer, policy.namespace());
-                open.push(row);
-            }
-        }
-    }
-    if keys.is_empty() {
-        let passes = if policies.cut {
+    if policies.cilium && pod.host_network {
+        let passes = if policies.for_nodes || policies.unread.is_some() {
             TalkPass::Unknown
         } else {
             TalkPass::All
         };
-        return empty(passes, HalfWhy::NoPolicy);
+        return empty(passes, HalfWhy::HostNetwork);
     }
-    let everything = |rule: &TalkRule| rule.peer == TalkPeer::Everybody && rule.ports.is_empty();
-    let (passes, why) = if open.iter().any(everything) {
+    let view = View {
+        cilium: policies.cilium,
+        me: pod,
+        service: None,
+    };
+    let selecting: Vec<Selecting<'_>> = selecting(policies, way, pod).collect();
+    let mut denied: Vec<TalkRule> = Vec::new();
+    let mut open: Vec<TalkRule> = Vec::new();
+    let mut closed: Vec<TalkRule> = Vec::new();
+    for one in &selecting {
+        if one.section.rules.is_empty() {
+            closed.push(nobody(one.policy));
+        }
+        for rule in &one.section.rules {
+            for peer in &rule.peers {
+                let mut row = row(one.policy, peer, rule, Sure::Yes, Vec::new());
+                row.now = crowd.behind(peer, one.policy.namespace(), view);
+                if *peer == Peer::Nobody {
+                    row.passes = Sure::No;
+                    closed.push(row);
+                } else if rule.denies {
+                    denied.push(row);
+                } else {
+                    open.push(row);
+                }
+            }
+        }
+    }
+    let isolated = isolated(&selecting);
+    let everything = |rule: &TalkRule| {
+        let is_everybody = match &rule.peer {
+            TalkPeer::Everybody => true,
+            TalkPeer::Entities { names } => names.iter().any(|name| name == "all"),
+            _ => false,
+        };
+        is_everybody && rule.ports.is_empty() && !rule.filters
+    };
+    let is_open = isolated == Sure::No || open.iter().any(everything);
+    let is_unsure = policies.cut || isolated == Sure::Unknown;
+    let (passes, why) = if let Some(read) = &policies.unread {
+        (TalkPass::Unknown, HalfWhy::Unread { read: read.clone() })
+    } else if selecting.is_empty() && policies.cut {
+        (TalkPass::Unknown, HalfWhy::NoPolicy)
+    } else if selecting.is_empty() {
+        (TalkPass::All, HalfWhy::NoPolicy)
+    } else if is_open && denied.is_empty() {
         (TalkPass::All, HalfWhy::Rules)
     } else if pod.host_network {
         (TalkPass::Unknown, HalfWhy::HostNetwork)
-    } else if !open.is_empty() {
+    } else if is_open || !open.is_empty() {
         (TalkPass::Some, HalfWhy::Rules)
-    } else if policies.cut {
+    } else if is_unsure {
         (TalkPass::Unknown, HalfWhy::Rules)
     } else {
         (TalkPass::Nothing, HalfWhy::Rules)
     };
-    open.extend(closed);
-    let more_rules = open.len().saturating_sub(TALK_MAX_RULES);
-    open.truncate(TALK_MAX_RULES);
+    let mut rules = denied;
+    rules.extend(open);
+    rules.extend(closed);
+    let more_rules = rules.len().saturating_sub(TALK_MAX_RULES);
+    rules.truncate(TALK_MAX_RULES);
     TalkHalf {
-        policies: keys,
-        rules: open,
+        policies: keys(&selecting),
+        rules,
         more_rules: u32::try_from(more_rules).unwrap_or(u32::MAX),
         ..empty(passes, why)
     }

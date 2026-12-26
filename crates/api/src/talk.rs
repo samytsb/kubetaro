@@ -39,6 +39,16 @@ pub fn network_policies() -> ResourceId {
     ResourceId::of("networking.k8s.io", "networkpolicies")
 }
 
+/// The kind CiliumNetworkPolicy.
+pub fn cilium_policies() -> ResourceId {
+    ResourceId::of("cilium.io", "ciliumnetworkpolicies")
+}
+
+/// The kind CiliumClusterwideNetworkPolicy.
+pub fn cilium_cluster_policies() -> ResourceId {
+    ResourceId::of("cilium.io", "ciliumclusterwidenetworkpolicies")
+}
+
 /// The protocols a NetworkPolicy knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "UPPERCASE")]
@@ -243,6 +253,27 @@ pub enum TalkPeer {
         /// What is taken out of it.
         except: Vec<String>,
     },
+    /// Kinds of ends Cilium has a name for.
+    Entities {
+        /// `world`, `cluster`, `host`...
+        names: Vec<String>,
+    },
+    /// Names of the DNS (Cilium).
+    Names {
+        /// `api.example.com`, `*.example.com`.
+        names: Vec<String>,
+    },
+    /// The Pods behind Services (Cilium).
+    Services {
+        /// `payments/api`; `*` for those picked by their labels.
+        names: Vec<String>,
+    },
+    /// Something the app does not read and that is never a Pod: Nodes picked by their labels, a
+    /// list of ranges kept elsewhere (Cilium).
+    Elsewhere {
+        /// As the policy names it.
+        text: String,
+    },
     /// An entry the app cannot read.
     Unreadable,
 }
@@ -286,6 +317,12 @@ pub enum CheckWhat {
     Pods,
     /// The port.
     Port,
+    /// What kind of end it is (`world`, `host`), for Cilium.
+    Entity,
+    /// Its name in the DNS, for Cilium.
+    Name,
+    /// The Service in front of it, for Cilium.
+    Service,
 }
 
 /// What the reader should know of one line.
@@ -307,8 +344,13 @@ pub enum CheckHint {
     NotDeclared,
     /// No port of the Pod has this name.
     NoSuchName,
-    /// The other end is on the network of its Node: it may not count as a Pod.
+    /// The other end is on the network of its Node: it may not count as a Pod, and never does
+    /// with Cilium.
     HostNetwork,
+    /// With Cilium, a range of addresses never means a Pod or a Node.
+    BlockNotPods,
+    /// Cilium does not keep this label of a Pod, unless it is set to.
+    IgnoredLabel,
 }
 
 /// One line of a rule: what it asks for, and what the other end has.
@@ -355,7 +397,12 @@ pub struct TalkRule {
     /// The ports as the policy writes them (`8080/TCP`, `http/TCP`, `UDP` for all of a
     /// protocol); empty: every port.
     pub ports: Vec<String>,
-    /// Whether it lets the other end through, on some port asked for.
+    /// It refuses, whatever another rule opens (Cilium).
+    pub denies: bool,
+    /// It looks into the requests, and lets some of them through only (Cilium).
+    pub filters: bool,
+    /// Whether it is about the other end, on some port asked for: it lets it through, or
+    /// refuses it.
     pub passes: Sure,
     /// Only one line of [`TalkRule::checks`] does not fit.
     pub near: bool,
@@ -368,8 +415,10 @@ pub struct TalkRule {
 /// Policies of another kind: they can change the answer, and the app does not read them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TalkOther {
-    /// Their kind (`CiliumNetworkPolicy`).
+    /// Their kind (`AdminNetworkPolicy`).
     pub kind: String,
+    /// Its API group: more than one kind is called `NetworkPolicy`.
+    pub group: String,
     /// The namespace they are in; `None`: they count for the whole cluster.
     pub namespace: Option<String>,
     /// How many.
@@ -395,6 +444,10 @@ pub struct TalkHalf {
     pub rules: Vec<TalkRule>,
     /// The rules not given.
     pub more_rules: u32,
+    /// All that opens looks into the requests: some of them only pass.
+    pub filters: bool,
+    /// The policies Cilium refused as not valid: they do not count.
+    pub invalid: Vec<ObjectKey>,
     /// The policies of another kind that can change this half.
     pub others: Vec<TalkOther>,
 }
@@ -538,6 +591,8 @@ pub struct TalkReport {
     pub read_at: Option<UnixMillis>,
     /// The workloads and the Pods without one that can be picked, by namespace and name.
     pub choices: Vec<ObjectKey>,
+    /// The app holds the Pods: before, there is nothing to pick from.
+    pub holds_pods: bool,
     /// The answer; `None` while an end is not picked or nothing is read.
     pub answer: Option<TalkAnswer>,
     /// What was not read whole.
@@ -547,6 +602,8 @@ pub struct TalkReport {
     pub kinds_unknown: bool,
     /// What applies the policies; `None`: nothing the app knows was seen.
     pub enforcer: Option<TalkEnforcer>,
+    /// Cilium applies them: its own policies count too, and the rules are read as it does.
+    pub cilium: bool,
 }
 
 #[cfg(test)]

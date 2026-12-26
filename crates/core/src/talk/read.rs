@@ -10,17 +10,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 
-use futures_util::future::{join_all, join4};
+use futures_util::future::{join_all, join5};
 use kd_api::reach::services;
 use kd_api::resources::cert_manager::ChainRead;
-use kd_api::resources::{KindList, ResourceId};
+use kd_api::resources::{KindList, ResourceId, ResourceKind};
 use kd_api::talk::{
-    TalkEnd, TalkGap, TalkPort, TalkProtocol, TalkQuery, TalkWay, network_policies,
+    TalkEnd, TalkGap, TalkPort, TalkProtocol, TalkQuery, TalkWay, cilium_cluster_policies,
+    cilium_policies, network_policies,
 };
 use kd_api::{Kind, ObjectKey};
 use kube_core::params::ListParams;
 use serde_json::Value;
 
+use super::cilium;
 use super::ends::{addresses, is_service, named, representative, workload_spec};
 use super::evaluate::{Declared, PodParty, Policies};
 use super::policy::{Policy, clean};
@@ -62,12 +64,10 @@ const fn other(group: &'static str, plural: &'static str) -> OtherKind {
     }
 }
 
-const OTHER_KINDS: [OtherKind; 14] = [
+const OTHER_KINDS: [OtherKind; 12] = [
     other("policy.networking.k8s.io", "adminnetworkpolicies"),
     other("policy.networking.k8s.io", "baselineadminnetworkpolicies"),
     other("policy.networking.k8s.io", "clusternetworkpolicies"),
-    other("cilium.io", "ciliumnetworkpolicies"),
-    other("cilium.io", "ciliumclusterwidenetworkpolicies"),
     other("projectcalico.org", "networkpolicies"),
     other("projectcalico.org", "globalnetworkpolicies"),
     other("crd.antrea.io", "networkpolicies"),
@@ -100,6 +100,9 @@ const CALICO_COPY: &str = "knp.default.";
 /// The kinds of policy the cluster serves beside the NetworkPolicies.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct OtherKinds {
+    /// Those of Cilium, which are read.
+    cilium: Vec<ResourceSpec>,
+    /// The others, which are only counted.
     served: Vec<(ResourceSpec, String, usize)>,
     /// The app does not know which kinds the cluster serves.
     unknown: bool,
@@ -108,6 +111,11 @@ pub struct OtherKinds {
 impl OtherKinds {
     /// Those `kinds`, what the cluster said it serves, holds.
     pub fn served(kinds: &KindList) -> OtherKinds {
+        let cilium = [cilium_policies(), cilium_cluster_policies()]
+            .into_iter()
+            .filter_map(|id| kinds.get(id).filter(|kind| kind.can_list))
+            .map(resource_spec)
+            .collect();
         let mut served = Vec::new();
         for (at, known) in OTHER_KINDS.iter().enumerate() {
             let get = |group: &str| {
@@ -117,26 +125,35 @@ impl OtherKinds {
             let kind = get(known.group)
                 .or_else(|| (known.group == CALICO.0).then(|| get(CALICO.1)).flatten());
             if let Some(kind) = kind {
-                let spec = ResourceSpec {
-                    kind: kind.kind,
-                    group: kind.group.clone(),
-                    version: kind.version.clone(),
-                    plural: kind.plural.clone(),
-                    namespaced: kind.namespaced,
-                    metadata_only: false,
-                };
-                served.push((spec, clean(&kind.name), at));
+                served.push((resource_spec(kind), clean(&kind.name), at));
             }
         }
         OtherKinds {
+            cilium,
             served,
             unknown: kinds.discovered_at.is_none() || kinds.failure.is_some(),
         }
     }
+
+    /// Whether the app knows which kinds the cluster serves.
+    pub fn known(&self) -> bool {
+        !self.unknown
+    }
+}
+
+fn resource_spec(kind: &ResourceKind) -> ResourceSpec {
+    ResourceSpec {
+        kind: kind.kind,
+        group: kind.group.clone(),
+        version: kind.version.clone(),
+        plural: kind.plural.clone(),
+        namespaced: kind.namespaced,
+        metadata_only: false,
+    }
 }
 
 /// What an answer needs of the cluster.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Wanted {
     /// The namespaces whose policies and labels count.
     namespaces: BTreeSet<String>,
@@ -197,10 +214,17 @@ pub(super) struct PodFacts {
     pub(super) node_addresses: Vec<IpAddr>,
 }
 
+/// Objects as read, and whether there are more of them.
+#[derive(Debug, Clone, PartialEq)]
+struct Listed<T> {
+    list: Vec<T>,
+    cut: bool,
+}
+
 /// What was read in one namespace.
 #[derive(Debug, Clone, PartialEq)]
 struct SpaceFacts {
-    policies: Step<Policies>,
+    policies: Step<Listed<Policy>>,
     /// `None`: the namespace does not exist.
     labels: Step<Option<BTreeMap<String, String>>>,
 }
@@ -211,6 +235,7 @@ pub(super) struct OtherFacts {
     /// Its place in [`OTHER_KINDS`].
     at: usize,
     pub(super) kind: String,
+    pub(super) group: String,
     pub(super) resource: String,
     pub(super) namespace: Option<String>,
     pub(super) found: Step<(u32, bool)>,
@@ -237,6 +262,9 @@ pub struct TalkFacts {
     spaces: BTreeMap<String, SpaceFacts>,
     objects: BTreeMap<ObjectKey, Step<Option<ObjectFacts>>>,
     pods: BTreeMap<ObjectKey, Step<Option<PodFacts>>>,
+    /// The policies of Cilium by namespace; `None`: those of the whole cluster. Empty when
+    /// the cluster does not serve them.
+    cilium: BTreeMap<Option<String>, (String, Step<Listed<cilium::Read>>)>,
     pub(super) others: Vec<OtherFacts>,
     pub(super) kinds_unknown: bool,
 }
@@ -256,11 +284,17 @@ impl TalkFacts {
         }
     }
 
+    /// Whether the app did not know which kinds the cluster serves when this was read.
+    pub fn missed_kinds(&self) -> bool {
+        self.kinds_unknown
+    }
+
     /// Adds what another reading found.
     pub fn absorb(&mut self, more: TalkFacts) {
         self.spaces.extend(more.spaces);
         self.objects.extend(more.objects);
         self.pods.extend(more.pods);
+        self.cilium.extend(more.cilium);
         for other in more.others {
             let is_same = |known: &OtherFacts| {
                 known.resource == other.resource && known.namespace == other.namespace
@@ -269,7 +303,12 @@ impl TalkFacts {
                 self.others.push(other);
             }
         }
-        self.kinds_unknown = more.kinds_unknown;
+        self.kinds_unknown |= more.kinds_unknown;
+    }
+
+    /// Whether the cluster serves the policies of Cilium.
+    pub(super) fn serves_cilium(&self) -> bool {
+        !self.cilium.is_empty()
     }
 
     /// The Pods the ends of `query` are judged by whose network is not read yet.
@@ -292,12 +331,43 @@ impl TalkFacts {
         self.pods.get(key)
     }
 
-    /// The policies of `namespace`.
-    pub(super) fn policies(&self, namespace: &str) -> Result<&Policies, &ChainRead> {
-        match self.spaces.get(namespace) {
-            Some(space) => space.policies.as_ref(),
-            None => Err(&ChainRead::Loading),
+    /// The policies that can select the Pods of `namespace`; `cilium`: it applies them, and
+    /// its own count too.
+    pub(super) fn policies(&self, namespace: &str, cilium: bool) -> Policies<'_> {
+        let mut found = Policies {
+            cilium,
+            ..Policies::default()
+        };
+        match self.spaces.get(namespace).map(|space| &space.policies) {
+            Some(Ok(read)) => {
+                found.list.extend(&read.list);
+                found.cut = read.cut;
+            }
+            Some(Err(read)) => found.unread = Some(read.clone()),
+            None => found.unread = Some(ChainRead::Loading),
         }
+        let own = [Some(namespace.to_string()), None];
+        for (_, step) in own.iter().filter_map(|own| self.cilium.get(own)) {
+            if !cilium {
+                break;
+            }
+            match step {
+                Ok(read) => {
+                    for object in &read.list {
+                        found.list.extend(&object.policies);
+                        found.invalid.extend(object.invalid.clone());
+                        found.for_nodes |= object.for_nodes;
+                    }
+                    // Those that are missing may refuse as well as open.
+                    if read.cut && found.unread.is_none() {
+                        found.unread = Some(ChainRead::Listed);
+                    }
+                }
+                Err(read) if found.unread.is_none() => found.unread = Some(read.clone()),
+                Err(_) => {}
+            }
+        }
+        found
     }
 
     /// The labels of `namespace`; `None`: they could not be read.
@@ -310,7 +380,7 @@ impl TalkFacts {
 
     /// What was not read whole and counts for the namespaces `own`; `labels`: a rule asks for
     /// a label of a namespace.
-    pub(super) fn not_whole(&self, own: &[&str], labels: bool) -> Vec<TalkGap> {
+    pub(super) fn not_whole(&self, own: &[&str], labels: bool, cilium: bool) -> Vec<TalkGap> {
         let mut found = Vec::new();
         let mut note = |resource: &str, namespace: Option<&str>, read: &ChainRead| {
             found.push(TalkGap {
@@ -343,6 +413,17 @@ impl TalkFacts {
                 note("pods", namespace, read);
             }
         }
+        for (namespace, (resource, step)) in &self.cilium {
+            let namespace = namespace.as_deref();
+            if !cilium || namespace.is_some_and(|namespace| !own.contains(&namespace)) {
+                continue;
+            }
+            match step {
+                Ok(read) if !read.cut => {}
+                Ok(_) => note(resource, namespace, &ChainRead::Listed),
+                Err(read) => note(resource, namespace, read),
+            }
+        }
         for other in &self.others {
             let namespace = other.namespace.as_deref();
             let ways = [TalkWay::In, TalkWay::Out];
@@ -367,7 +448,7 @@ pub async fn read(transport: &dyn ApiTransport, wanted: &Wanted, others: &OtherK
         refused: &refused,
     };
     let reader = &reader;
-    let (policies, labels, objects, others_found) = join4(
+    let (policies, labels, objects, others_found, cilium) = join5(
         join_all(
             wanted
                 .namespaces
@@ -382,6 +463,7 @@ pub async fn read(transport: &dyn ApiTransport, wanted: &Wanted, others: &OtherK
         ),
         join_all(wanted.objects.iter().map(|key| object_of(reader, key))),
         others_in(reader, &wanted.namespaces, others),
+        cilium_in(reader, &wanted.namespaces, others),
     )
     .await;
     TalkFacts {
@@ -394,6 +476,7 @@ pub async fn read(transport: &dyn ApiTransport, wanted: &Wanted, others: &OtherK
             .collect(),
         objects: wanted.objects.iter().cloned().zip(objects).collect(),
         pods: BTreeMap::new(),
+        cilium,
         others: others_found,
         kinds_unknown: others.unknown,
     }
@@ -426,15 +509,49 @@ fn policies_spec() -> ResourceSpec {
     spec(kind, "networking.k8s.io", "networkpolicies", true)
 }
 
-async fn policies_of(reader: &Reader<'_>, namespace: &str) -> Step<Policies> {
+async fn policies_of(reader: &Reader<'_>, namespace: &str) -> Step<Listed<Policy>> {
     let params = ListParams::default().limit(POLICIES_LIMIT);
     let (items, cut) = reader
         .list::<Value>(&policies_spec(), Some(namespace), params)
         .await?;
-    Ok(Policies {
+    Ok(Listed {
         list: items.iter().filter_map(Policy::read).collect(),
         cut,
     })
+}
+
+/// The policies of Cilium of `namespaces`, and those of the whole cluster.
+async fn cilium_in(
+    reader: &Reader<'_>,
+    namespaces: &BTreeSet<String>,
+    others: &OtherKinds,
+) -> BTreeMap<Option<String>, (String, Step<Listed<cilium::Read>>)> {
+    let mut asked: Vec<(&ResourceSpec, Option<&str>)> = Vec::new();
+    for spec in &others.cilium {
+        if spec.namespaced {
+            asked.extend(namespaces.iter().map(|own| (spec, Some(own.as_str()))));
+        } else if !namespaces.is_empty() {
+            asked.push((spec, None));
+        }
+    }
+    let found = join_all(asked.into_iter().map(|(spec, namespace)| async move {
+        let params = ListParams::default().limit(POLICIES_LIMIT);
+        let read = match reader.list::<Value>(spec, namespace, params).await {
+            Ok((items, cut)) => Ok(Listed {
+                list: items.iter().map(cilium::read).collect(),
+                cut,
+            }),
+            // Known a moment ago, and not served any more: there is none.
+            Err(ChainRead::Unavailable { .. }) => Ok(Listed {
+                list: Vec::new(),
+                cut: false,
+            }),
+            Err(read) => Err(read),
+        };
+        (namespace.map(str::to_string), (resource_name(spec), read))
+    }))
+    .await;
+    found.into_iter().collect()
 }
 
 async fn labels_of(reader: &Reader<'_>, namespace: &str) -> Step<Option<BTreeMap<String, String>>> {
@@ -506,6 +623,7 @@ async fn others_in(
                 OtherFacts {
                     at,
                     kind: kind.clone(),
+                    group: clean(&spec.group),
                     resource: resource_name(spec),
                     namespace: namespace.map(str::to_string),
                     found: match found {
@@ -603,6 +721,14 @@ fn template_party(object: &Value) -> PodParty {
         labels: pairs(template.pointer("/metadata/labels")),
         ports: ports.collect(),
         host_network: template.pointer("/spec/hostNetwork") == Some(&Value::Bool(true)),
+        service_account: Some(
+            template
+                .pointer("/spec/serviceAccountName")
+                .and_then(Value::as_str)
+                .filter(|name| !name.is_empty())
+                .unwrap_or("default")
+                .to_string(),
+        ),
         ..PodParty::default()
     }
 }

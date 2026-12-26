@@ -53,6 +53,9 @@ const ENFORCERS: [(&str, Sure); 15] = [
     ("kube-flannel-ds", Sure::No),
 ];
 
+/// The DaemonSets of Cilium: its own, and the one of Google Cloud.
+const CILIUM: [&str; 2] = ["cilium", "anetd"];
+
 /// The workloads whose Pods the app finds: their Kubernetes kind, their group and plural.
 const WORKLOADS: [(&str, &str, &str); 5] = [
     ("Deployment", "apps", "deployments"),
@@ -106,6 +109,10 @@ impl End {
             None => Asked::all(),
         };
         asked.forwards.clone_from(&self.forwards);
+        asked.service = match &self.side.end {
+            TalkEnd::Object { key } if is_service => Some(key.clone()),
+            _ => None,
+        };
         asked
     }
 }
@@ -218,7 +225,7 @@ pub(super) fn resolve(
     let namespace_labels = facts.namespace_labels(namespace);
     resolved.parties = pods
         .iter()
-        .map(|pod| Party::Pod(party(pod, network, namespace_labels.clone())))
+        .map(|pod| Party::Pod(Box::new(party(pod, network, namespace_labels.clone()))))
         .collect();
     if let Some(pod) = pods.first() {
         // It has Pods: what could not be read of the object itself does not matter, but for a
@@ -226,11 +233,11 @@ pub(super) fn resolve(
         resolved.side.state = SideState::Known;
         resolved.side.judged = Some(clean(pod.meta.name.as_str()));
     } else if let Some(ObjectFacts::Workload { template }) = object {
-        resolved.parties = vec![Party::Pod(PodParty {
+        resolved.parties = vec![Party::Pod(Box::new(PodParty {
             namespace: namespace.to_string(),
             namespace_labels,
             ..template.clone()
-        })];
+        }))];
     } else if resolved.side.state == SideState::Known {
         resolved.side.state = match (key.kind, state.pods.get(key)) {
             (Kind::Pod, Some(_)) => SideState::Ended,
@@ -338,6 +345,7 @@ fn party(
             .map(|network| network.addresses.clone())
             .unwrap_or_default(),
         node: pod.node_name.as_ref().map(ToString::to_string),
+        service_account: pod.service_account.as_ref().map(ToString::to_string),
         node_addresses: network
             .map(|network| network.node_addresses.clone())
             .unwrap_or_default(),
@@ -424,6 +432,24 @@ pub(super) fn enforcer(state: &State) -> Option<TalkEnforcer> {
         }
     }
     best
+}
+
+/// Whether Cilium runs, from the DaemonSets of the Pods the app holds; `None`: none of them is
+/// seen, and nothing else the app knows applies the policies.
+pub(super) fn runs_cilium(state: &State) -> Option<bool> {
+    let seen = state.pods.values().any(|pod| {
+        pod.meta.direct_owner().is_some_and(|owner| {
+            owner.kind.as_str() == "DaemonSet" && CILIUM.contains(&owner.name.as_str())
+        })
+    });
+    let another = || enforcer(state).is_some_and(|found| found.enforces == Sure::Yes);
+    if seen {
+        Some(true)
+    } else if another() {
+        Some(false)
+    } else {
+        None
+    }
 }
 
 /// The DNS of the cluster, as the Pods the app holds show it.

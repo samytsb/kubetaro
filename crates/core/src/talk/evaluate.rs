@@ -7,13 +7,17 @@
 use std::collections::BTreeMap;
 use std::net::IpAddr;
 
+use kd_api::ObjectKey;
 use kd_api::resources::cert_manager::ChainRead;
 use kd_api::talk::{
     CheckHint, CheckWhat, HalfWhy, Sure, TALK_MAX_RULES, TalkCheck, TalkHalf, TalkPass, TalkPeer,
     TalkPort, TalkProtocol, TalkRule, TalkWay,
 };
 
-use super::policy::{Block, NAMESPACE_NAME, Peer, Policy, PortRef, PortRule, Rule, clean};
+use super::cilium::{CLUSTER, SERVICE_ACCOUNT, is_ignored};
+use super::policy::{
+    Block, NAMESPACE_NAME, Peer, Policy, PortRef, PortRule, Rule, Section, clean, service_text,
+};
 use super::ports::PortSet;
 use crate::kinds::Selector;
 
@@ -21,7 +25,7 @@ use crate::kinds::Selector;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Party {
     /// A Pod.
-    Pod(PodParty),
+    Pod(Box<PodParty>),
     /// An address outside of the cluster.
     Address(IpAddr),
 }
@@ -47,6 +51,8 @@ pub struct PodParty {
     pub node: Option<String>,
     /// The addresses of its Node; empty: not known.
     pub node_addresses: Vec<IpAddr>,
+    /// Its ServiceAccount.
+    pub service_account: Option<String>,
 }
 
 /// A port a container declares.
@@ -84,6 +90,8 @@ pub(super) struct Asked {
     pub(super) one: Option<TalkPort>,
     /// Where the Service between them sends, when there is one.
     pub(super) forwards: Vec<Forward>,
+    /// That Service.
+    pub(super) service: Option<ObjectKey>,
 }
 
 impl Asked {
@@ -93,6 +101,7 @@ impl Asked {
             ports: PortSet::all(),
             one: None,
             forwards: Vec::new(),
+            service: None,
         }
     }
 
@@ -102,17 +111,36 @@ impl Asked {
             ports: PortSet::one(port),
             one: Some(port),
             forwards: Vec::new(),
+            service: None,
         }
     }
 }
 
-/// The policies of a namespace, as read.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Policies {
-    /// The policies.
-    pub list: Vec<Policy>,
-    /// The namespace holds more of them.
-    pub cut: bool,
+/// The policies that can select the Pods of a namespace, and how they are applied.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(super) struct Policies<'a> {
+    pub(super) list: Vec<&'a Policy>,
+    /// The namespace holds more NetworkPolicies.
+    pub(super) cut: bool,
+    /// Some of them could not be read: they may open as well as close.
+    pub(super) unread: Option<ChainRead>,
+    /// Cilium applies them.
+    pub(super) cilium: bool,
+    /// Some are for the Nodes themselves (Cilium).
+    pub(super) for_nodes: bool,
+    /// Those Cilium refused.
+    pub(super) invalid: Vec<ObjectKey>,
+}
+
+/// How the rules of one Pod see the other end.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct View<'a> {
+    /// Cilium applies them.
+    pub(super) cilium: bool,
+    /// The Pod whose rules they are.
+    pub(super) me: &'a PodParty,
+    /// The Service that leads to the other end.
+    pub(super) service: Option<&'a ObjectKey>,
 }
 
 /// One half, with the sets it is held between.
@@ -135,6 +163,16 @@ impl Between {
         Between {
             yes: ports.clone(),
             maybe: ports,
+        }
+    }
+
+    /// Adds the ports of a rule that is about the other end as `sure` says.
+    fn add(&mut self, ports: &Between, sure: Sure) {
+        if sure == Sure::Yes {
+            self.yes = self.yes.or(&ports.yes);
+        }
+        if sure != Sure::No {
+            self.maybe = self.maybe.or(&ports.maybe);
         }
     }
 }
@@ -161,142 +199,215 @@ pub(super) fn open_texts(passes: TalkPass, yes: &PortSet, asked: &PortSet) -> Ve
 }
 
 /// What the policies of `me` say of `other`: what goes out to it, or what comes in from it.
-/// `policies` are those of the namespace of `me`.
+/// `policies` are those that can select `me`.
 pub(super) fn judge(
     way: TalkWay,
     me: &Party,
     other: &Party,
-    policies: Result<&Policies, &ChainRead>,
+    policies: &Policies<'_>,
     asked: &Asked,
 ) -> Judged {
-    let whole = |why: HalfWhy| {
-        close(
-            way,
-            why,
-            Between::sure(PortSet::all()),
-            Vec::new(),
-            &asked.ports,
-        )
-    };
+    let without_rules = |why: HalfWhy, open: Between| close(way, why, open, Vec::new(), asked);
+    let whole = |why: HalfWhy| without_rules(why, Between::sure(PortSet::all()));
     let Party::Pod(pod) = me else {
         return whole(HalfWhy::Address);
     };
     if is_same_pod(pod, other) {
         return whole(HalfWhy::Itself);
     }
-    if let Party::Address(address) = other
-        && pod.node_addresses.contains(address)
-    {
+    let view = View {
+        cilium: policies.cilium,
+        me: pod,
+        service: asked.service.as_ref().filter(|_| way == TalkWay::Out),
+    };
+    if is_always_open(way, view, other) {
         return whole(HalfWhy::ItsNode);
     }
-    let policies = match policies {
-        Ok(policies) => policies,
-        Err(read) => {
-            let read = read.clone();
-            let unknown = Between {
-                yes: PortSet::none(),
-                maybe: PortSet::all(),
-            };
-            return close(
-                way,
-                HalfWhy::Unread { read },
-                unknown,
-                Vec::new(),
-                &asked.ports,
-            );
-        }
-    };
-    let selecting: Vec<(&Policy, &[Rule])> = selecting(policies, way, pod).collect();
-    if selecting.is_empty() {
+    if view.cilium && pod.host_network {
+        // Cilium does not know it as a Pod: only a policy for the Nodes can close it.
         let mut open = Between::sure(PortSet::all());
-        if policies.cut {
+        if policies.for_nodes || policies.unread.is_some() {
             open.yes = PortSet::none();
         }
-        return close(way, HalfWhy::NoPolicy, open, Vec::new(), &asked.ports);
+        return without_rules(HalfWhy::HostNetwork, open);
     }
     // A named port is one of the Pod that is reached.
     let target = match way {
         TalkWay::In => me,
         TalkWay::Out => other,
     };
-    let mut open = Between::sure(PortSet::none());
+    let selecting: Vec<Selecting<'_>> = selecting(policies, way, pod).collect();
+    let mut opened_ports = Between::sure(PortSet::none());
+    let mut denied = Between::sure(PortSet::none());
+    // What is open without a look into the requests.
+    let mut plain = PortSet::none();
     let mut rules = Vec::new();
-    for (policy, entries) in &selecting {
-        if entries.is_empty() {
+    for Selecting {
+        policy,
+        section,
+        sure,
+    } in &selecting
+    {
+        if section.rules.is_empty() {
             rules.push(nobody(policy));
         }
-        for rule in *entries {
+        for rule in &section.rules {
             let ports = opened(rule, target);
             for peer in &rule.peers {
-                let (passes, mut checks) = check_peer(peer, policy.namespace(), other);
-                if passes == Sure::Yes {
-                    open.yes = open.yes.or(&ports.yes);
-                }
-                if passes != Sure::No {
-                    open.maybe = open.maybe.or(&ports.maybe);
+                let (passes, mut checks) = check_peer(peer, policy.namespace(), other, view);
+                let counts = passes.min(*sure);
+                if rule.denies {
+                    denied.add(&ports, counts);
+                } else {
+                    opened_ports.add(&ports, counts);
+                    if counts == Sure::Yes && !rule.filters {
+                        plain = plain.or(&ports.yes);
+                    }
                 }
                 checks.extend(check_ports(rule, &ports, target, asked));
                 rules.push(row(
                     policy,
                     peer,
                     rule,
-                    passes.min(reaches(&ports, asked)),
+                    counts.min(reaches(&ports, asked)),
                     checks,
                 ));
             }
         }
     }
-    let mut why = HalfWhy::Rules;
-    if policies.cut {
-        open.maybe = PortSet::all();
+    let isolated = isolated(&selecting);
+    if isolated == Sure::No {
+        opened_ports = Between::sure(PortSet::all());
+        plain = PortSet::all();
+        if policies.cut {
+            opened_ports.yes = PortSet::none();
+        }
+    } else if isolated == Sure::Unknown || policies.cut {
+        opened_ports.maybe = PortSet::all();
     }
-    if !open.yes.holds(&asked.ports) {
+    let mut open = Between {
+        yes: opened_ports.yes.minus(&denied.maybe),
+        maybe: opened_ports.maybe.minus(&denied.yes),
+    };
+    let mut why = if isolated == Sure::No && rules.is_empty() {
+        HalfWhy::NoPolicy
+    } else {
+        HalfWhy::Rules
+    };
+    if !view.cilium && !open.yes.holds(&asked.ports) {
         if pod.host_network {
             why = HalfWhy::HostNetwork;
             open.maybe = PortSet::all();
-        } else if is_on_node_of(other, pod) {
+        } else if is_on_my_node(view.me, other) == Sure::Yes {
             why = HalfWhy::ItsNode;
             open.maybe = PortSet::all();
         }
     }
-    let mut judged = close(way, why, open, rules, &asked.ports);
-    judged.half.policies = selecting
-        .iter()
-        .map(|(policy, _)| policy.key.clone())
-        .collect();
+    if let Some(read) = &policies.unread {
+        open = Between {
+            yes: PortSet::none(),
+            // Nothing that was not read opens what a rule refuses.
+            maybe: PortSet::all().minus(&denied.yes),
+        };
+        if !open.maybe.and(&asked.ports).is_empty() {
+            why = HalfWhy::Unread { read: read.clone() };
+        }
+    }
+    let passing = open.yes.and(&asked.ports);
+    let filters = !passing.is_empty() && !plain.holds(&passing);
+    let mut judged = close(way, why, open, rules, asked);
+    judged.half.filters = filters;
+    judged.half.policies = keys(&selecting);
+    judged.half.invalid.clone_from(&policies.invalid);
     judged
 }
 
-/// The policies that select `pod` for `way`, with their rules.
+/// A policy that selects a Pod, and what it says of one direction.
+pub(super) struct Selecting<'a> {
+    pub(super) policy: &'a Policy,
+    pub(super) section: &'a Section,
+    /// Whether it selects the Pod.
+    pub(super) sure: Sure,
+}
+
+/// The policies that select `pod`, or may, and say something of `way`.
 pub(super) fn selecting<'p>(
-    policies: &'p Policies,
+    policies: &'p Policies<'_>,
     way: TalkWay,
     pod: &'p PodParty,
-) -> impl Iterator<Item = (&'p Policy, &'p [Rule])> {
+) -> impl Iterator<Item = Selecting<'p>> {
+    let view = View {
+        cilium: policies.cilium,
+        me: pod,
+        service: None,
+    };
     policies.list.iter().filter_map(move |policy| {
-        let rules = policy.rules(way)?;
-        let label = |key: &str| pod.labels.get(key).map(String::as_str);
-        policy.selects.matches(label).then_some((policy, rules))
+        let section = policy.section(way);
+        if !section.isolates && section.rules.is_empty() {
+            return None;
+        }
+        // The Pod is read by its labels, whatever its network is.
+        let own = PodParty {
+            host_network: false,
+            ..pod.clone()
+        };
+        let party = Party::Pod(Box::new(own));
+        let sure = check_peer(&policy.selects, policy.namespace(), &party, view).0;
+        (sure != Sure::No).then_some(Selecting {
+            policy,
+            section,
+            sure,
+        })
     })
 }
 
+/// Whether one of them closes the direction.
+pub(super) fn isolated(selecting: &[Selecting<'_>]) -> Sure {
+    let isolating = selecting.iter().filter(|one| one.section.isolates);
+    isolating.map(|one| one.sure).max().unwrap_or(Sure::No)
+}
+
+/// The keys of the policies, each once: one of Cilium can hold several.
+pub(super) fn keys(selecting: &[Selecting<'_>]) -> Vec<ObjectKey> {
+    let mut keys: Vec<ObjectKey> = Vec::new();
+    for one in selecting {
+        if !keys.contains(&one.policy.key) {
+            keys.push(one.policy.key.clone());
+        }
+    }
+    keys
+}
+
 /// Whether some rule for `way` lets out to anybody on `asked`.
-pub(super) fn opens_to_anybody(policies: &Policies, pod: &PodParty, asked: TalkPort) -> bool {
+pub(super) fn opens_to_anybody(policies: &Policies<'_>, pod: &PodParty, asked: TalkPort) -> bool {
     let asked = PortSet::one(asked);
-    selecting(policies, TalkWay::Out, pod).any(|(_, rules)| {
-        rules.iter().any(|rule| {
-            // A name cannot be told without the Pod that has it.
-            let named = rule
-                .ports
-                .iter()
-                .any(|port| matches!(port.port, PortRef::Named(_)));
-            named
-                || !opened(rule, &Party::Address([0, 0, 0, 0].into()))
-                    .maybe
-                    .and(&asked)
-                    .is_empty()
-        })
+    let nowhere = Party::Address([0, 0, 0, 0].into());
+    selecting(policies, TalkWay::Out, pod).any(|one| {
+        let opening = one.section.rules.iter().filter(|rule| !rule.denies);
+        opening
+            .filter(|rule| rule.peers != [Peer::Nobody])
+            .any(|rule| {
+                // A name cannot be told without the Pod that has it.
+                let named = rule
+                    .ports
+                    .iter()
+                    .any(|port| matches!(port.port, PortRef::Named(_)));
+                named || !opened(rule, &nowhere).maybe.and(&asked).is_empty()
+            })
     })
+}
+
+/// Whether nothing closes what goes between a Pod and its own Node.
+fn is_always_open(way: TalkWay, view: View<'_>, other: &Party) -> bool {
+    match other {
+        // Cilium leaves only what comes from the Node open.
+        Party::Address(address) => {
+            view.me.node_addresses.contains(address) && (!view.cilium || way == TalkWay::In)
+        }
+        Party::Pod(_) => {
+            view.cilium && way == TalkWay::In && is_on_my_node(view.me, other) == Sure::Yes
+        }
+    }
 }
 
 fn is_same_pod(pod: &PodParty, other: &Party) -> bool {
@@ -308,11 +419,15 @@ fn is_same_pod(pod: &PodParty, other: &Party) -> bool {
     }
 }
 
-/// Whether `other` is on the network of the Node of `pod`.
-fn is_on_node_of(other: &Party, pod: &PodParty) -> bool {
+/// Whether `other` is on the network of the Node of `me`.
+fn is_on_my_node(me: &PodParty, other: &Party) -> Sure {
     match other {
-        Party::Pod(other) => other.host_network && other.node.is_some() && other.node == pod.node,
-        Party::Address(_) => false,
+        Party::Pod(other) if other.host_network => match (&me.node, &other.node) {
+            (Some(own), Some(node)) => (own == node).into(),
+            _ => Sure::Unknown,
+        },
+        Party::Pod(_) => Sure::No,
+        Party::Address(address) => me.node_addresses.contains(address).into(),
     }
 }
 
@@ -321,8 +436,9 @@ fn close(
     why: HalfWhy,
     open: Between,
     mut rules: Vec<TalkRule>,
-    asked: &PortSet,
+    asked: &Asked,
 ) -> Judged {
+    let asked = &asked.ports;
     rules.sort_by_key(rank);
     let more_rules = rules.len().saturating_sub(TALK_MAX_RULES);
     rules.truncate(TALK_MAX_RULES);
@@ -336,6 +452,8 @@ fn close(
             policies: Vec::new(),
             rules,
             more_rules: u32::try_from(more_rules).unwrap_or(u32::MAX),
+            filters: false,
+            invalid: Vec::new(),
             others: Vec::new(),
         },
         yes: open.yes,
@@ -343,14 +461,17 @@ fn close(
     }
 }
 
-/// The rules that let through, then those that may, then the nearest ones.
+/// The rules that refuse, then those that let through, then those that may, then the nearest
+/// ones. A refusal about others comes last.
 fn rank(rule: &TalkRule) -> (u8, usize) {
     let missing = rule.checks.iter().filter(|check| check.passes == Sure::No);
-    match (rule.passes, &rule.peer) {
-        (Sure::Yes, _) => (0, 0),
-        (Sure::Unknown, _) => (1, 0),
-        (Sure::No, TalkPeer::Nobody) => (3, 0),
-        (Sure::No, _) => (2, missing.count()),
+    match (rule.passes, rule.denies, &rule.peer) {
+        (Sure::Yes, true, _) => (0, 0),
+        (Sure::Yes, false, _) => (1, 0),
+        (Sure::Unknown, _, _) => (2, 0),
+        (Sure::No, false, TalkPeer::Nobody) => (4, 0),
+        (Sure::No, false, _) => (3, missing.count()),
+        (Sure::No, true, _) => (5, 0),
     }
 }
 
@@ -360,6 +481,8 @@ pub(super) fn nobody(policy: &Policy) -> TalkRule {
         policy: policy.key.clone(),
         peer: TalkPeer::Nobody,
         ports: Vec::new(),
+        denies: false,
+        filters: false,
         passes: Sure::No,
         near: false,
         checks: Vec::new(),
@@ -380,8 +503,10 @@ pub(super) fn row(
         policy: policy.key.clone(),
         peer: peer.words(policy.namespace()),
         ports: rule.ports.iter().map(|port| port.text.clone()).collect(),
+        denies: rule.denies,
+        filters: rule.filters,
         passes,
-        near: passes == Sure::No && missing.count() == 1,
+        near: passes == Sure::No && !rule.denies && missing.count() == 1,
         checks,
         now: None,
     }
@@ -390,67 +515,200 @@ pub(super) fn row(
 // ------------------------------------------------------------------ whom a rule lets through
 
 /// Whether `peer`, of a policy of `namespace`, is `other`; and line by line.
-pub(super) fn check_peer(peer: &Peer, namespace: &str, other: &Party) -> (Sure, Vec<TalkCheck>) {
+pub(super) fn check_peer(
+    peer: &Peer,
+    namespace: &str,
+    other: &Party,
+    view: View<'_>,
+) -> (Sure, Vec<TalkCheck>) {
+    let one = |check: TalkCheck| (check.passes, vec![check]);
     match (peer, other) {
         (Peer::Everybody, _) => (Sure::Yes, Vec::new()),
+        (Peer::Nobody, _) => (Sure::No, Vec::new()),
         (Peer::Unreadable, _) => (Sure::Unknown, Vec::new()),
-        (Peer::Block(block), Party::Address(address)) => {
-            let passes = Sure::from(block.holds(*address));
-            let check = block_check(block, address.to_string(), passes, None);
-            (passes, vec![check])
+        (Peer::Block(block), _) => one(check_block(block, other, view)),
+        (Peer::Entities(names), _) => {
+            let who = Who::of(other, view);
+            let covers = names.iter().map(|name| who.is(name)).max();
+            one(plain_check(
+                CheckWhat::Entity,
+                names.join(", "),
+                Some(who.text().to_string()),
+                covers.unwrap_or(Sure::No),
+            ))
         }
-        (Peer::Block(block), Party::Pod(pod)) => {
-            let held = pod.addresses.iter().any(|address| block.holds(*address));
-            let (passes, hint) = if pod.host_network && held {
-                (Sure::Unknown, Some(CheckHint::HostNetwork))
-            } else if held || pod.addresses.is_empty() {
-                (Sure::Unknown, Some(CheckHint::BlockOfPods))
-            } else {
-                (Sure::No, None)
+        (Peer::Names(names), _) => {
+            // Only what the DNS answers for a name outside counts: never a Pod or a Node.
+            let passes = match Who::of(other, view) {
+                Who::Outside { .. } => Sure::Unknown,
+                _ => Sure::No,
             };
-            let found: Vec<String> = pod.addresses.iter().map(IpAddr::to_string).collect();
-            let check = block_check(block, found.join(", "), passes, hint);
-            (passes, vec![check])
+            one(plain_check(CheckWhat::Name, names.join(", "), None, passes))
         }
-        (Peer::Pods { labels, .. }, Party::Address(address)) => {
-            let check = TalkCheck {
-                what: CheckWhat::Pods,
-                wanted: labels
-                    .as_ref()
-                    .map(|labels| clean(&labels.display()))
-                    .unwrap_or_default(),
-                found: Some(address.to_string()),
-                passes: Sure::No,
-                hint: None,
+        (Peer::Services(services), _) => {
+            let asked = view.service;
+            let is_asked = services.iter().any(|(namespace, name)| {
+                asked.is_some_and(|key| {
+                    key.namespace == *namespace && Some(key.name.as_str()) == name.as_deref()
+                })
+            });
+            let texts: Vec<String> = services.iter().map(service_text).collect();
+            let found =
+                asked.map(|key| service_text(&(key.namespace.clone(), Some(key.name.clone()))));
+            let passes = if is_asked { Sure::Yes } else { Sure::Unknown };
+            one(plain_check(
+                CheckWhat::Service,
+                texts.join(", "),
+                found,
+                passes,
+            ))
+        }
+        (Peer::Elsewhere(text), _) => {
+            let who = Who::of(other, view);
+            let passes = match who {
+                Who::Pod => Sure::No,
+                _ => Sure::Unknown,
             };
-            (Sure::No, vec![check])
+            let found = Some(who.text().to_string());
+            one(plain_check(CheckWhat::Entity, text.clone(), found, passes))
         }
+        (Peer::Pods { labels, .. }, Party::Address(address)) => one(plain_check(
+            CheckWhat::Pods,
+            labels
+                .as_ref()
+                .map(|labels| clean(&labels.display()))
+                .unwrap_or_default(),
+            Some(address.to_string()),
+            Sure::No,
+        )),
         (Peer::Pods { labels, namespaces }, Party::Pod(pod)) => {
             let mut checks = check_namespace(namespaces.as_ref(), namespace, pod);
-            for (key, term) in labels.iter().flat_map(Selector::terms) {
-                let value = pod.labels.get(key).map(String::as_str);
-                checks.push(TalkCheck {
-                    what: CheckWhat::Label,
-                    wanted: clean(&term.display()),
-                    found: value.map(|value| label_text(key, value)),
-                    passes: term.matches(|_| value).into(),
-                    hint: None,
-                });
-            }
+            let terms = labels.iter().flat_map(Selector::terms);
+            checks.extend(terms.map(|(key, term)| check_label(key, &term, pod, view.cilium)));
             let mut passes = least(&checks);
             // The rules see it as a Pod or as its Node: it depends on the plugin.
-            if pod.host_network && passes == Sure::Yes {
-                passes = Sure::Unknown;
+            if pod.host_network && passes != Sure::No {
+                passes = if view.cilium { Sure::No } else { Sure::Unknown };
                 checks.push(TalkCheck {
-                    what: CheckWhat::Pods,
-                    wanted: String::new(),
-                    found: None,
-                    passes,
                     hint: Some(CheckHint::HostNetwork),
+                    ..plain_check(CheckWhat::Pods, String::new(), None, passes)
                 });
             }
             (passes, checks)
         }
+    }
+}
+
+fn plain_check(what: CheckWhat, wanted: String, found: Option<String>, passes: Sure) -> TalkCheck {
+    TalkCheck {
+        what,
+        wanted,
+        found,
+        passes,
+        hint: None,
+    }
+}
+
+/// What an end is for Cilium, which has a name for each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Who {
+    Pod,
+    /// The Node of the Pod whose rules they are, or a Pod on its network.
+    MyNode,
+    /// Another Node, or a Pod on its network.
+    OtherNode,
+    /// One of the two.
+    SomeNode,
+    Outside {
+        v4: bool,
+    },
+}
+
+impl Who {
+    fn of(other: &Party, view: View<'_>) -> Who {
+        match (other, is_on_my_node(view.me, other)) {
+            (Party::Pod(pod), _) if !pod.host_network => Who::Pod,
+            (_, Sure::Yes) => Who::MyNode,
+            (_, Sure::Unknown) => Who::SomeNode,
+            (Party::Pod(_), Sure::No) => Who::OtherNode,
+            (Party::Address(address), Sure::No) => Who::Outside {
+                v4: address.is_ipv4(),
+            },
+        }
+    }
+
+    fn text(self) -> &'static str {
+        match self {
+            Who::Pod => "cluster",
+            Who::MyNode => "host",
+            Who::OtherNode => "remote-node",
+            Who::SomeNode => "host, remote-node",
+            Who::Outside { .. } => "world",
+        }
+    }
+
+    /// Whether the entity `name` holds it.
+    fn is(self, name: &str) -> Sure {
+        match (name, self) {
+            ("all", _) => Sure::Yes,
+            ("cluster" | "cluster-mesh", _) => (!matches!(self, Who::Outside { .. })).into(),
+            ("host" | "remote-node", Who::SomeNode) => Sure::Unknown,
+            ("host", _) => (self == Who::MyNode).into(),
+            ("remote-node", _) => (self == Who::OtherNode).into(),
+            ("world", _) => matches!(self, Who::Outside { .. }).into(),
+            ("world-ipv4", _) => (self == Who::Outside { v4: true }).into(),
+            ("world-ipv6", _) => (self == Who::Outside { v4: false }).into(),
+            // The API server is on a Node, or outside.
+            ("kube-apiserver", _) if self != Who::Pod => Sure::Unknown,
+            ("kube-apiserver" | "ingress" | "init" | "health" | "unmanaged" | "none", _) => {
+                Sure::No
+            }
+            _ => Sure::Unknown,
+        }
+    }
+}
+
+fn check_block(block: &Block, other: &Party, view: View<'_>) -> TalkCheck {
+    let pod = match other {
+        Party::Address(address) => {
+            let hint = (view.cilium && is_on_my_node(view.me, other) == Sure::Yes)
+                .then_some(CheckHint::BlockNotPods);
+            let passes = hint.is_none() && block.holds(*address);
+            return block_check(block, address.to_string(), passes.into(), hint);
+        }
+        Party::Pod(pod) => pod,
+    };
+    let held = pod.addresses.iter().any(|address| block.holds(*address));
+    let may = held || pod.addresses.is_empty();
+    let (passes, hint) = match (view.cilium, may) {
+        (true, _) => (Sure::No, may.then_some(CheckHint::BlockNotPods)),
+        (false, true) if pod.host_network => (Sure::Unknown, Some(CheckHint::HostNetwork)),
+        (false, true) => (Sure::Unknown, Some(CheckHint::BlockOfPods)),
+        (false, false) => (Sure::No, None),
+    };
+    let found: Vec<String> = pod.addresses.iter().map(IpAddr::to_string).collect();
+    block_check(block, found.join(", "), passes, hint)
+}
+
+/// The line of one term about the labels of `pod`.
+fn check_label(key: &str, term: &Selector, pod: &PodParty, cilium: bool) -> TalkCheck {
+    let wanted = clean(&term.display());
+    let own = pod.labels.get(key).map(String::as_str);
+    let value = match key {
+        CLUSTER if cilium => return plain_check(CheckWhat::Label, wanted, None, Sure::Unknown),
+        SERVICE_ACCOUNT if cilium => pod.service_account.as_deref(),
+        _ if cilium && is_ignored(key) => None,
+        _ => own,
+    };
+    let is_dropped = own.is_some() && value.is_none();
+    TalkCheck {
+        hint: is_dropped.then_some(CheckHint::IgnoredLabel),
+        ..plain_check(
+            CheckWhat::Label,
+            wanted,
+            value.or(own).map(|value| label_text(key, value)),
+            term.matches(|_| value).into(),
+        )
     }
 }
 
@@ -538,26 +796,24 @@ fn opened(rule: &Rule, target: &Party) -> Between {
 }
 
 fn resolve(entry: &PortRule, target: &Party) -> Between {
-    let unknown = Between {
-        yes: PortSet::none(),
-        maybe: PortSet::all(),
-    };
-    let Some(protocol) = entry.protocol else {
-        // Not one of the three protocols a question is about.
-        return Between::sure(PortSet::none());
-    };
-    match &entry.port {
-        PortRef::All => Between::sure(PortSet::all_of(protocol)),
-        PortRef::Range(first, last) => Between::sure(PortSet::range(*first, *last, protocol)),
-        PortRef::Unreadable => unknown,
-        PortRef::Named(name) => {
-            let mut ports = PortSet::none();
-            for declared in named(name, protocol, target) {
-                ports = ports.or(&PortSet::one(declared.port));
+    let mut open = Between::sure(PortSet::none());
+    // Without one of the three protocols, it is about nothing a question asks.
+    for protocol in &entry.protocols {
+        let ports = match &entry.port {
+            PortRef::All => PortSet::all_of(*protocol),
+            PortRef::Range(first, last) => PortSet::range(*first, *last, *protocol),
+            PortRef::Unreadable => {
+                open.maybe = open.maybe.or(&PortSet::all_of(*protocol));
+                continue;
             }
-            Between::sure(ports)
-        }
+            PortRef::Named(name) => named(name, *protocol, target)
+                .fold(PortSet::none(), |ports, declared| {
+                    ports.or(&PortSet::one(declared.port))
+                }),
+        };
+        open.add(&Between::sure(ports), Sure::Yes);
     }
+    open
 }
 
 /// The ports of `target` with this name and this protocol. An address has none.
@@ -603,15 +859,13 @@ fn check_ports(rule: &Rule, ports: &Between, target: &Party, asked: &Asked) -> O
         .iter()
         .filter(|declared| ports.maybe.holds(&PortSet::one(declared.port)));
     let fitting = texts(&mut open);
-    let no_such_name = rule
-        .ports
-        .iter()
-        .any(|entry| match (&entry.port, entry.protocol) {
-            (PortRef::Named(name), Some(protocol)) => {
-                named(name, protocol, target).next().is_none()
-            }
-            _ => false,
-        });
+    let no_such_name = rule.ports.iter().any(|entry| match &entry.port {
+        PortRef::Named(name) => entry
+            .protocols
+            .iter()
+            .all(|protocol| named(name, *protocol, target).next().is_none()),
+        _ => false,
+    });
     let of_service = asked.forwards.iter().find(|forward| {
         forward.service.number != forward.pod && ports.yes.holds(&PortSet::one(forward.service))
     });

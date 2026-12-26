@@ -20,6 +20,8 @@ use crate::decode_pod::decode_pod;
 use crate::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 use crate::model::Interner;
 
+mod cilium;
+
 const UID: &str = "11111111-2222-3333-4444-555555555555";
 const HASH: &str = "7d9f8b6c5d";
 
@@ -1444,12 +1446,7 @@ fn served(group: &str, plural: &str, name: &str, namespaced: bool) -> ResourceKi
 async fn policies_of_another_kind_are_counted_and_not_read() {
     let mut cluster = Cluster::new(vec![storefront(), api()], vec![lets_in(json!([]))]);
     cluster.kinds.kinds = vec![
-        served(
-            "cilium.io",
-            "ciliumnetworkpolicies",
-            "CiliumNetworkPolicy",
-            true,
-        ),
+        served("crd.antrea.io", "networkpolicies", "NetworkPolicy", true),
         served(
             "policy.networking.k8s.io",
             "adminnetworkpolicies",
@@ -1472,15 +1469,15 @@ async fn policies_of_another_kind_are_counted_and_not_read() {
     let one = |name: &str| json!({"metadata": {"name": name}});
     let list =
         |path: &str, items: Vec<Value>| (path.to_string(), json!({"metadata": {}, "items": items}));
-    let cilium = "/apis/cilium.io/v1/namespaces";
+    let antrea = "/apis/crd.antrea.io/v1/namespaces";
     let istio = "/apis/security.istio.io/v1/namespaces";
     let calico = "/apis/crd.projectcalico.org/v1/namespaces";
     cluster.objects = vec![
         list(
-            &format!("{cilium}/payments/ciliumnetworkpolicies"),
+            &format!("{antrea}/payments/networkpolicies"),
             vec![one("a"), one("b")],
         ),
-        list(&format!("{cilium}/shop/ciliumnetworkpolicies"), Vec::new()),
+        list(&format!("{antrea}/shop/networkpolicies"), Vec::new()),
         list(
             &format!("{istio}/payments/authorizationpolicies"),
             vec![one("a")],
@@ -1517,8 +1514,9 @@ async fn policies_of_another_kind_are_counted_and_not_read() {
     // Istio only closes: it changes nothing of what is closed already.
     assert_eq!(
         others(&answer.into),
-        [("CiliumNetworkPolicy".to_string(), own.clone(), 2)]
+        [("NetworkPolicy".to_string(), own.clone(), 2)]
     );
+    assert_eq!(answer.into.others[0].group, "crd.antrea.io");
     assert!(answer.out.others.is_empty());
     let gaps: Vec<&str> = answered
         .gaps
@@ -1534,7 +1532,7 @@ async fn policies_of_another_kind_are_counted_and_not_read() {
     assert_eq!(
         others(&answer.into),
         [
-            ("CiliumNetworkPolicy".to_string(), own.clone(), 2),
+            ("NetworkPolicy".to_string(), own.clone(), 2),
             (istio.clone(), Some("istio-system".to_string()), 1),
             (istio, own, 1),
         ],
