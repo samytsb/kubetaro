@@ -83,6 +83,8 @@ pub mod keys {
     pub const STATE: &str = "incident.state";
     /// "Objects".
     pub const OBJECTS: &str = "incident.objects";
+    /// "state, duration, cause, objects".
+    pub const SUMMARY_LINE: &str = "incident.summary_line";
     /// "Container {container}".
     pub const CONTAINER: &str = "incident.container";
     /// "{count} restarts" (counted).
@@ -206,6 +208,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::ZONE_CHANGE,
     keys::STATE,
     keys::OBJECTS,
+    keys::SUMMARY_LINE,
     keys::CONTAINER,
     keys::RESTARTS,
     keys::LAST_END,
@@ -588,8 +591,12 @@ impl Page<'_> {
             }
             match (before, block) {
                 (None, _) => {}
-                // A list and a fenced block may follow a paragraph at once.
-                (Some(Block::Lines(_)), Block::Items(_) | Block::Log(_)) => text.push('\n'),
+                // Under a title, a list and a fenced block follow their paragraph at once.
+                (Some(Block::Lines(_)), Block::Items(_) | Block::Log(_))
+                    if section.title.is_some() =>
+                {
+                    text.push('\n');
+                }
                 _ => text.push_str("\n\n"),
             }
             text.push_str(&markdown);

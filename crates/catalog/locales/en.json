@@ -2715,6 +2715,7 @@
   "incident.state": "State",
   "incident.steps.one": "{count} step",
   "incident.steps.other": "{count} steps",
+  "incident.summary_line": "state, duration, cause, objects",
   "incident.title": "Incident report",
   "incident.usage_no_container": "Nothing to measure: no container of this problem fails",
   "incident.usage_none": "Nothing was measured for this Pod in this period",

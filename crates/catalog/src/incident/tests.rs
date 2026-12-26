@@ -56,7 +56,9 @@ fn with(blocks: Vec<Block>) -> Report {
 fn part(report: &Report) -> String {
     let text = write(report).text;
     let (_, part) = text.split_once("### Logs\n").expect("the part is there");
-    let (part, _) = part.rsplit_once("\n\nRapport").expect("the footer is there");
+    let (part, _) = part
+        .rsplit_once("\n\nRapport")
+        .expect("the footer is there");
     part.to_string()
 }
 
@@ -93,6 +95,21 @@ fn the_title_the_notes_the_parts_then_the_footer() {
          Retour à la 2.3.9.\nÉquipe *paiement* prévenue.\n\n\
          ### Logs\nPremière  \nSeconde\n- un\n- deux\n\nFin\n\n\
          Rapport de Kubetaro, 2026-11-13 21:47 UTC+1.\n"
+    );
+}
+
+/// The summary has no title: its list stands apart from the lines over it.
+#[test]
+fn a_part_without_a_title_has_its_list_after_an_empty_line() {
+    let mut report = with(vec![
+        Block::Lines(vec![Line::text("En cours")]),
+        Block::Items(vec![Line::text("un")]),
+    ]);
+    report.sections[0].title = None;
+    let text = write(&report).text;
+    assert!(
+        text.contains("boucle\n\nEn cours\n\n- un\n\nRapport"),
+        "{text}"
     );
 }
 

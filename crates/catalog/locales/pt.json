@@ -2715,6 +2715,7 @@
   "incident.state": "Estado",
   "incident.steps.one": "{count} etapa",
   "incident.steps.other": "{count} etapas",
+  "incident.summary_line": "estado, duração, causa, objetos",
   "incident.title": "Relatório de incidente",
   "incident.usage_no_container": "Nada a medir: nenhum contêiner deste problema falha",
   "incident.usage_none": "Nada foi medido para este Pod neste período",
