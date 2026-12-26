@@ -421,6 +421,32 @@ fn a_missing_kubectl_and_bad_values_are_refused_before_any_file() {
     assert!(folders.scripts_left().is_empty());
 }
 
+/// No `KUBECONFIG` can hold a path with a `:`: without it kubectl would read the default
+/// file, so nothing starts and no script is written.
+#[cfg(unix)]
+#[test]
+fn a_kubeconfig_path_that_no_list_can_hold_starts_nothing() {
+    let folders = Folders::new(true);
+    let mut environment = folders.environment(Platform::MacOs, &[]);
+    environment.script_dir = Some(folders.scripts());
+    environment.kubeconfig = vec![PathBuf::from("/home/me/24:12/prod.yaml")];
+    let launcher = Recorder::new(&[("Terminal", LaunchResult::Started)], true);
+    let refused = ExecOutcome::Unavailable {
+        code: Code::ExecInvalidArgument,
+        params: Params::new(),
+    };
+    let shell = ExecShellChoice::Sh;
+    let exec = run_exec(&environment, &pod(), "app", shell, Locale::En, &launcher);
+    assert_eq!(exec, refused);
+    let node = ObjectKey::cluster(Kind::Resource(kd_api::ResourceId::of("", "nodes")), "n1");
+    assert_eq!(
+        run_drain(&environment, &node, Locale::En, &launcher),
+        refused
+    );
+    assert!(launcher.launched().is_empty() && launcher.copied().is_empty());
+    assert!(folders.scripts_left().is_empty());
+}
+
 #[test]
 fn script_files_are_created_exclusively() {
     let folders = Folders::new(false);

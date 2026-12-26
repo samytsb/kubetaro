@@ -1252,7 +1252,7 @@
     "O YAML deste objeto não está carregado: nada foi enviado"
   ],
   "code.exec.invalid_argument.message": [
-    "Argumento recusado: contém uma quebra de linha ou um caractere nulo"
+    "Argumento recusado: contém uma quebra de linha ou um caractere nulo, ou o caminho de um arquivo kubeconfig contém “:”"
   ],
   "code.exec.kubectl_not_found.action": [
     "Copiar o comando e executá-lo em um terminal com kubectl instalado"

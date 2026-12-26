@@ -2372,6 +2372,84 @@ fn a_forward_starts_only_after_start_and_dies_with_the_host() {
     assert!(!logged.contains(&argv.display().to_string()), "{logged}");
 }
 
+/// The kubeconfig of `fixture`, in a folder whose name holds a `:` (a `/` in the Finder).
+pub(super) fn kubeconfig_with_a_colon(fixture: &Fixture) -> std::path::PathBuf {
+    let folder = fixture.root().join("24:12");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let file = folder.join("config.yaml");
+    std::fs::copy(&fixture.config(None).kubeconfig_flags[0], &file).expect("a copy");
+    file
+}
+
+/// No `KUBECONFIG` can hold a path with a `:`: kubectl would forward a port of the cluster
+/// of the default file. It never runs.
+#[test]
+fn a_forward_with_a_kubeconfig_path_that_no_list_can_hold_starts_no_kubectl() {
+    let _turn = capture_turn();
+    let fixture = Fixture::new();
+    let ran = fixture.root().join("ran");
+    set_kubectl(
+        &fixture,
+        &format!(
+            "#!/bin/sh\n: > '{}'\nfor last; do :; done\n\
+             printf 'Forwarding from 127.0.0.1:%s -> 80\\n' \"${{last%%:*}}\"\n\
+             exec /bin/sleep 300\n",
+            ran.display()
+        ),
+    );
+    let (server, _) = services_cluster();
+    let mut config = fixture.config(Some(CONTEXT));
+    config.kubeconfig_flags = vec![kubeconfig_with_a_colon(&fixture)];
+    let host = start_live(config, &server);
+    let services = kd_api::ResourceId::of("", "services");
+    let kinds = host.kinds();
+    wait_live(&host, |status| {
+        status.connection.identity.is_confirmed() && kinds.load().get(services).is_some()
+    });
+    let mut seen: Vec<EventMessage> = Vec::new();
+    send(
+        &host,
+        Command::RequestPortForward {
+            object: ObjectKey::namespaced(Kind::Resource(services), "payments", "api"),
+            remote_port: None,
+            local_port: None,
+        },
+    );
+    let Event::PortForwardConfirmation { request } =
+        next_matching(&host, &mut seen, is_forward_answer)
+    else {
+        panic!("no popup: {:?}", seen.last());
+    };
+    send(
+        &host,
+        Command::ConfirmPortForward {
+            request: request.request,
+            remote_port: 80,
+            local_port: request.ports[0].local,
+        },
+    );
+    next_matching(&host, &mut seen, is_forward_answer);
+    host.wait_for(STEP, |status| {
+        status
+            .forwards
+            .first()
+            .is_some_and(|row| row.state != ForwardState::Starting)
+    });
+    let forwards = host.status().forwards;
+    assert!(
+        matches!(
+            forwards.first().map(|row| &row.state),
+            Some(ForwardState::Failed {
+                code: Code::ExecInvalidArgument,
+                ..
+            })
+        ),
+        "{forwards:?}"
+    );
+    assert!(!ran.exists(), "kubectl ran");
+    host.shutdown().expect("host stops");
+}
+
 /// Rule L8: after a quit the context still lists the forward used before, its pin with it,
 /// and starts nothing; another context does not list it.
 #[test]

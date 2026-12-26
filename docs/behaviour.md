@@ -1058,7 +1058,11 @@ An opened file is **never a source of `current-context`** (its own is ignored), 
 it adds never carries the `current-context` chip. Exec plugins get every file read in
 `KUBECONFIG`, and a context of an opened file still needs its own exec approval (the
 approval names the file of its user entry); protected actions still ask for their
-confirmation. The sub-line counts the files actually read, each once. **Problems at launch**: an
+confirmation. On macOS and Linux, a file whose path holds a `:` is read, but no `KUBECONFIG`
+can name it: exec plugins run without that list, and a shell in the terminal of the system,
+a drain, a port-forward and a change made with `helm` are refused ("Argument refusé : …"),
+with nothing started, since kubectl and helm would read `~/.kube/config` instead.
+The sub-line counts the files actually read, each once. **Problems at launch**: an
 opened file that is missing, unreadable (Desktop, Documents and Downloads may make macOS
 ask once for access; refused, it reads as "Illisible"), not a regular file, too big, not
 YAML or with a name twice never blocks a launch: the other files are read, the launch

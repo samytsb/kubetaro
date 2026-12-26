@@ -727,26 +727,24 @@ fn script_texts(language: Locale, target: &ExecTarget, debug_line: &str) -> Scri
 /// What runs one port-forward: kubectl found as an exec finds it, with `args`, every
 /// variable of the resolved environment (from before AppRun), the `PATH` of exec
 /// plugins and the `KUBECONFIG` of the files the app loaded. `None` when kubectl is not
-/// found.
+/// found, an error when no `KUBECONFIG` can hold these files.
 pub(crate) fn forward_command(
     environment: &ExecEnvironment,
     args: Vec<String>,
-) -> Option<ForwardCommand> {
+) -> Result<Option<ForwardCommand>, ExecScriptError> {
+    let kubeconfig = kubeconfig_value(&environment.kubeconfig)?;
     let changes =
         pre_apprun_changes(&|name: &str| environment.env.expose(name).map(str::to_string));
     let restored = restored_env(&environment.env, &changes);
-    let kubectl = find_kubectl(&restored, &environment.settings, environment.platform)?;
+    let kubectl = find_kubectl(&restored, &environment.settings, environment.platform);
     let path = plugin_path_value(&restored, &environment.settings.extra_path);
-    let kubeconfig = kubeconfig_value(&environment.kubeconfig);
-    Some(ForwardCommand::new(
-        kubectl, args, &restored, path, kubeconfig,
-    ))
+    Ok(kubectl.map(|kubectl| ForwardCommand::new(kubectl, args, &restored, path, kubeconfig)))
 }
 
 /// `helm`, found and started as kubectl is: every variable of the resolved environment (from
 /// before AppRun), the `PATH` of exec plugins and the `KUBECONFIG` of the files the app
-/// loaded. `None` when it is not found.
-pub(crate) fn find_helm(environment: &ExecEnvironment) -> Option<Helm> {
+/// loaded. `None` when it is not found, an error when no `KUBECONFIG` can hold these files.
+pub(crate) fn find_helm(environment: &ExecEnvironment) -> Result<Option<Helm>, ExecScriptError> {
     let name = match environment.platform {
         Platform::Windows => "helm.exe",
         Platform::MacOs | Platform::Linux => "helm",
@@ -755,10 +753,12 @@ pub(crate) fn find_helm(environment: &ExecEnvironment) -> Option<Helm> {
         pre_apprun_changes(&|name: &str| environment.env.expose(name).map(str::to_string));
     let restored = restored_env(&environment.env, &changes);
     let extra_path = &environment.settings.extra_path;
-    let program = resolve_program(name, &restored, extra_path)?;
+    let Some(program) = resolve_program(name, &restored, extra_path) else {
+        return Ok(None);
+    };
     let path = plugin_path_value(&restored, extra_path);
-    let kubeconfig = kubeconfig_value(&environment.kubeconfig);
-    Some(Helm::new(program, &restored, path, kubeconfig))
+    let kubeconfig = kubeconfig_value(&environment.kubeconfig)?;
+    Ok(Some(Helm::new(program, &restored, path, kubeconfig)))
 }
 
 /// `env` with `changes` applied (the environment from before AppRun).

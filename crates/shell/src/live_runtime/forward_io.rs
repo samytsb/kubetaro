@@ -185,14 +185,17 @@ impl ForwardTasks {
             )),
             (Some(_), _, Err(_)) => Err(failed(Code::ProtectedInvalidTarget, Params::new())),
             (Some(_), None, Ok(_)) => Err(failed(Code::PortForwardKubectlNotFound, Params::new())),
-            (Some(_), Some(environment), Ok(args)) => forward_command(&environment, args)
-                .ok_or_else(|| {
+            (Some(_), Some(environment), Ok(args)) => match forward_command(&environment, args) {
+                Ok(Some(command)) => Ok(command),
+                Ok(None) => {
                     let params = environment
                         .path_source
                         .map(|source| Params::from([(param::PATH.to_string(), source)]))
                         .unwrap_or_default();
-                    failed(Code::PortForwardKubectlNotFound, params)
-                }),
+                    Err(failed(Code::PortForwardKubectlNotFound, params))
+                }
+                Err(error) => Err(failed(error.code(), Params::new())),
+            },
         };
         let command = match command {
             Ok(command) => command,

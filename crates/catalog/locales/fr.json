@@ -1252,7 +1252,7 @@
     "Le YAML de cet objet n'est pas chargé : rien n'a été envoyé"
   ],
   "code.exec.invalid_argument.message": [
-    "Argument refusé : il contient un retour à la ligne ou un caractère nul"
+    "Argument refusé : il contient un retour à la ligne ou un caractère nul, ou le chemin d'un fichier kubeconfig contient « : »"
   ],
   "code.exec.kubectl_not_found.action": [
     "Copier la commande et la lancer dans un terminal où kubectl est installé"

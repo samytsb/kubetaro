@@ -1252,7 +1252,7 @@
     "El YAML de este objeto no está cargado: no se envió nada"
   ],
   "code.exec.invalid_argument.message": [
-    "Argumento rechazado: contiene un salto de línea o un carácter nulo"
+    "Argumento rechazado: contiene un salto de línea o un carácter nulo, o la ruta de un archivo kubeconfig contiene «:»"
   ],
   "code.exec.kubectl_not_found.action": [
     "Copia el comando y ejecútalo en una terminal donde esté instalado kubectl"
