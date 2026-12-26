@@ -17,12 +17,15 @@ use std::sync::Arc;
 
 use dioxus::prelude::*;
 use kd_api::codes::param;
+use kd_api::debug_shell::DebugShell;
 use kd_api::detail::DetailTab;
 use kd_api::edit::{EditCause, EditChange, EditChangeKind, EditDraft, EditFacts};
+use kd_api::pod_shell::{ShellState, ShellSummary};
 use kd_api::protected::ProtectedAction;
 use kd_api::{Code, Command, Event, ObjectKey, Params, YamlText};
 use kd_catalog::{Catalog, keys};
-use kd_ui_dioxus::edit::{EditProblem, EditUi, Leave};
+use kd_shell::new_version::Version;
+use kd_ui_dioxus::edit::{EditProblem, EditUi, Leave, discard, hold_leave};
 use kd_ui_dioxus::fixture::{
     NOW, detail_fixture, detail_pod, detail_ui, pod_detail, screen_two_pods,
 };
@@ -33,8 +36,9 @@ use kd_ui_dioxus::protected::fixture::{
     CONTEXT, DELETE_UID, FAKE_VALUE, confirmation, live_fixture, popup_open, secret_fixture,
     secret_key,
 };
+use kd_ui_dioxus::shell_panel::take_list;
 use kd_ui_dioxus::source::{Fixture, Source, YamlAnswer};
-use kd_ui_dioxus::state::{Region, UiState};
+use kd_ui_dioxus::state::{Region, Screen, UiState};
 use kd_ui_dioxus::ui::{App, AppContext};
 
 fn catalog() -> Catalog {
@@ -490,6 +494,48 @@ fn leaving_a_changed_draft_asks_first() {
     assert!(
         html.contains("inert=\"true\""),
         "the window under it is inert"
+    );
+}
+
+/// The dialog holds the change as the state was before it. What the host said meanwhile is not
+/// undone by "Abandonner".
+#[test]
+fn giving_a_draft_up_keeps_what_the_host_said_meanwhile() {
+    let draft = POD_YAML.replace("replicas: 1", "replicas: 3");
+    let mut ui = yaml_ui(Some(&draft));
+    ui.shells.tall = true;
+    let before = ui.clone();
+    ui.detail = None;
+    ui.show_screen(Screen::Overview);
+    assert!(hold_leave(&before, &mut ui, &mut Vec::new()));
+
+    ui.changes_told.push(7);
+    ui.new_version.shown = Version::parse("0.9.0");
+    let image = "busybox:1.37";
+    let shell = ShellSummary {
+        id: 3,
+        pod: detail_pod(),
+        container: "kubetaro-debug-1".to_string(),
+        program: "sh".to_string(),
+        debug: Some(DebugShell {
+            target: "app".to_string(),
+            image: image.to_string(),
+            restricted: true,
+            ours: true,
+        }),
+        state: ShellState::Open,
+    };
+    let _ = take_list(&mut ui, vec![shell.clone()]);
+
+    let (Leave { next, .. }, _) = discard(&mut ui).expect("a change is held");
+    assert_eq!((next.screen, &next.detail), (Screen::Overview, &None));
+    assert_eq!(next.changes_told, [7]);
+    assert_eq!(next.new_version, ui.new_version);
+    assert_eq!(next.shells.tabs, [shell]);
+    assert_eq!(next.debug_image.as_deref(), Some(image));
+    assert!(
+        !next.shells.covers(),
+        "the shells do not hide the new screen"
     );
 }
 
