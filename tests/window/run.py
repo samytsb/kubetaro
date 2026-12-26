@@ -9,11 +9,13 @@ Only for a runner of GitHub Actions: tests/window/run.sh prepares its screen.
 import importlib
 import sys
 
+from cluster import Cluster
 from window import open_app
 
 
 def main():
     program, out, kubeconfig, context, *scenarios = sys.argv[1:]
+    cluster = Cluster(kubeconfig, context)
     window = open_app(
         program, out, "--kubeconfig", kubeconfig, "--context", context,
         "--lang", "fr", "--window-bounds", "0,0,1440,900",
@@ -21,7 +23,7 @@ def main():
     try:
         for name in scenarios:
             print(f"--- {name}", flush=True)
-            importlib.import_module(name).play(window)
+            importlib.import_module(name).play(window, cluster)
     finally:
         failed = window.report()
         if window.app.poll() is None:

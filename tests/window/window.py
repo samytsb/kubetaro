@@ -128,11 +128,13 @@ class Window:
         try:
             item.clear_cache_single()
             role, name = item.get_role_name(), item.get_name() or ""
-            if not name and Atspi.Accessible.is_text(item):
-                name = Atspi.Text.get_text(item, 0, -1) or ""
+            words = None if name else item.get_text_iface()
+            if words is not None:
+                name = Atspi.Text.get_text(words, 0, -1) or ""
             box = (0, 0, 0, 0)
-            if Atspi.Accessible.is_component(item):
-                at = Atspi.Component.get_extents(item, Atspi.CoordType.SCREEN)
+            place = item.get_component_iface()
+            if place is not None:
+                at = Atspi.Component.get_extents(place, Atspi.CoordType.SCREEN)
                 box = (at.x, at.y, at.width, at.height)
             held = item.get_state_set()
             states = {word for state, word in STATES.items() if held.contains(state)}

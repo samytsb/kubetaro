@@ -8,7 +8,7 @@ PAGES = [
 ]
 
 
-def play(window):
+def play(window, _cluster):
     with window.step("the app opens on the overview"):
         window.see("Vue d'ensemble", "Connecté", timeout=60)
     for page in PAGES:
