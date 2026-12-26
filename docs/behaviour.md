@@ -574,7 +574,9 @@ new read helps (a 409, a read the host no longer holds, a changed identity field
 answer). "Recharger" reads the YAML again and starts again from it (the draft goes).
 The popup of an edit says "Modifier Secret api-token", adds the object version to the
 recap, then "Changements": each path with its value before and after, "valeur masquée"
-for a value of a Secret, and "+n autres changements" past the list. Once "Appliquer" is
+for a value of a Secret, and "+n autres changements" past the list. A list is written whole, and
+the popup still says what changes in it, its entries by their names:
+`spec.template.spec.containers[app].image`. Two long values are shown around what differs. Once "Appliquer" is
 pressed, "Modification de api-token en cours…" until the answer. Success closes the
 editor with the toast "Modification appliquée : Secret api-token" and the tab reads
 the object again. A failure (409, 403, 404, 422, no answer) closes the popup and shows

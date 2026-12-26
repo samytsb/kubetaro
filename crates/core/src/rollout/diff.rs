@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use kd_api::edit::{EditChange, EditChangeKind, MAX_EDIT_CHANGES};
 use serde_json::{Map, Value};
 
-use crate::edit::{change_value, display_path};
+use crate::edit::{change_value, change_values, display_path};
 
 /// The fields that can name the entries of a list, in the order they are tried.
 const LIST_KEYS: [&str; 6] = [
@@ -43,6 +43,7 @@ pub(crate) struct Difference {
 impl Difference {
     /// The change as a popup shows it, its values cut.
     pub(crate) fn shown(&self) -> EditChange {
+        let (before, after) = change_values(self.before.as_ref(), self.after.as_ref());
         EditChange {
             path: self.path.clone(),
             kind: match (&self.before, &self.after) {
@@ -50,8 +51,8 @@ impl Difference {
                 (_, None) => EditChangeKind::Removed,
                 _ => EditChangeKind::Changed,
             },
-            before: self.before.as_ref().map(change_value),
-            after: self.after.as_ref().map(change_value),
+            before,
+            after,
             masked: false,
         }
     }
