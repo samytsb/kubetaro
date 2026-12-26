@@ -239,6 +239,10 @@ fn a_paste_is_one_paste() {
         b"y",
         "a key after a paste is a key"
     );
+    // Nothing to paste: the field does not change, and the next key is a key too.
+    field.paste();
+    field.key();
+    assert_eq!(field.changed("xone\ntwo\x1b[201~rm\r\nyd", bracketed), b"d");
 }
 
 #[test]
