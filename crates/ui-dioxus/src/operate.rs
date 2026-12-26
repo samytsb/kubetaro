@@ -127,6 +127,9 @@ pub fn reads(data: &ProtectedData) -> bool {
             ProtectedAction::RollBackApplication { .. } => {
                 facts.is_none_or(|facts| facts.application.is_none())
             }
+            ProtectedAction::RemoveFinalizer { .. } => {
+                facts.is_none_or(|facts| facts.finalizer.is_none())
+            }
             ProtectedAction::Exec { .. } => {
                 crate::debug_shell::facts(pending).is_some_and(|debug| debug.ready().is_none())
             }

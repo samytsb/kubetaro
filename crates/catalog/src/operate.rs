@@ -5,7 +5,7 @@
 
 use kd_api::protected::ProtectedAction;
 
-use crate::{application, rollout};
+use crate::{application, deletion, rollout};
 
 /// The keys, each with its English text.
 pub mod keys {
@@ -188,6 +188,14 @@ pub fn texts(action: &ProtectedAction) -> Option<Texts> {
             effect: application::keys::EFFECT,
             option: Some(application::keys::PRUNE),
             applied: rollout::keys::APPLIED,
+        },
+        // What stays behind depends on the finalizer: the popup adds it.
+        ProtectedAction::RemoveFinalizer { .. } => Texts {
+            title: deletion::keys::REMOVE_TITLE,
+            submit: deletion::keys::REMOVE_SUBMIT,
+            effect: deletion::keys::REMOVE_FINAL,
+            option: None,
+            applied: deletion::keys::REMOVE_APPLIED,
         },
         _ => return None,
     })

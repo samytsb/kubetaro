@@ -96,7 +96,7 @@ fn start_kind(start: &ObjectKey) -> &'static str {
 }
 
 /// A chain with its heading only.
-fn empty_chain(start: &ObjectKey, headline: Vec<TextSegment>) -> WhyChain {
+pub(super) fn empty_chain(start: &ObjectKey, headline: Vec<TextSegment>) -> WhyChain {
     WhyChain {
         start: start.clone(),
         header: WhyHeader {
@@ -122,19 +122,19 @@ fn empty_chain(start: &ObjectKey, headline: Vec<TextSegment>) -> WhyChain {
 }
 
 /// A text of the catalog and the cluster values in it.
-struct Said {
+pub(super) struct Said {
     text: String,
     cluster: Vec<String>,
 }
 
-fn say(catalog: &Catalog, key: &str, values: &[(&str, &str)]) -> Said {
+pub(super) fn say(catalog: &Catalog, key: &str, values: &[(&str, &str)]) -> Said {
     Said {
         text: catalog.text_with(key, values),
         cluster: values.iter().map(|(_, value)| value.to_string()).collect(),
     }
 }
 
-fn say_count(catalog: &Catalog, key: &str, count: u32, values: &[(&str, &str)]) -> Said {
+pub(super) fn say_count(catalog: &Catalog, key: &str, count: u32, values: &[(&str, &str)]) -> Said {
     Said {
         text: catalog.text_count(key, u64::from(count), values),
         cluster: values.iter().map(|(_, value)| value.to_string()).collect(),
@@ -153,7 +153,7 @@ impl From<Said> for WhyNote {
 
 /// The note of a step that could not be read: the right that is missing and the command that
 /// checks it, or why it failed. `None` for a step that was read, or never asked for.
-fn unread_note(
+pub(super) fn unread_note(
     catalog: &Catalog,
     step: &str,
     read: &ChainRead,
@@ -219,7 +219,7 @@ fn first_of(names: &[String], namespace: Option<&str>) -> Option<String> {
 }
 
 /// One node, a link of the way.
-fn link(id: u32, kind: &str, name: String, tone: Tone) -> WhyNode {
+pub(super) fn link(id: u32, kind: &str, name: String, tone: Tone) -> WhyNode {
     WhyNode {
         id,
         kind: kind.to_string(),
@@ -241,18 +241,18 @@ fn link(id: u32, kind: &str, name: String, tone: Tone) -> WhyNode {
 }
 
 impl WhyNode {
-    fn with_state(mut self, parts: Vec<StatePart>) -> WhyNode {
+    pub(super) fn with_state(mut self, parts: Vec<StatePart>) -> WhyNode {
         (self.state, self.state_parts) = state_of(parts);
         self
     }
 
-    fn with_sentence(mut self, said: Said) -> WhyNode {
+    pub(super) fn with_sentence(mut self, said: Said) -> WhyNode {
         self.sentence = said.text;
         self.cluster.extend(said.cluster);
         self
     }
 
-    fn with_raw(mut self, head: &str, message: String) -> WhyNode {
+    pub(super) fn with_raw(mut self, head: &str, message: String) -> WhyNode {
         self.raw = (!message.is_empty()).then(|| WhyRaw {
             head: head.to_string(),
             message,

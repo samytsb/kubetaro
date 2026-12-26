@@ -461,6 +461,7 @@ mod tests {
             ],
             primary_cells: 2,
             created_at: None,
+            deleting_at: None,
             severity: Severity::Healthy,
             marks: crate::view::ViewMarks::NONE,
             labels: vec![("kubernetes.io/os".to_string(), "linux".to_string())],

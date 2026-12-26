@@ -206,6 +206,7 @@ fn readings(now: UnixMillis) -> KindReadings {
                     claim("analytics", "spark-scratch-0"),
                     claim("batch", "export-cache"),
                 ],
+                deleting: Vec::new(),
             },
             now - 27_000,
         ),

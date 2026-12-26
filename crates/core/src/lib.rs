@@ -115,6 +115,9 @@ pub mod rollout;
 // The way of a request to a Service or through an Ingress, and where it stops.
 pub mod reach;
 
+// Why an object that is being deleted is still there, and one finalizer taken away.
+pub mod deletion;
+
 pub mod create;
 
 pub mod exec_script;

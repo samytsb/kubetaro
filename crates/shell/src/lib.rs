@@ -141,6 +141,8 @@ mod create;
 #[cfg(any(test, feature = "testkit"))]
 mod dataset;
 mod detail;
+// What keeps the object of the detail that is being deleted (uses kd-core `deletion`).
+mod deletion;
 // The builder of the diagnostic report (names kd-core); `diagnostic` is its public face.
 mod diagnostic_report;
 mod env;

@@ -90,6 +90,7 @@ fn row(plural: &str, namespace: Option<&str>, name: &str, cells: &[&str]) -> Gen
             .collect(),
         primary_cells: 7,
         created_at: None,
+        deleting_at: None,
         severity: Severity::Healthy,
         marks: Default::default(),
         labels: Vec::new(),

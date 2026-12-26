@@ -32,6 +32,7 @@ fn pods(count: usize) -> ResolvedGroup {
             uid: uid(index),
             kind_name: "Pod".to_string(),
             consequences: Vec::new(),
+            force: false,
         }),
     };
     ResolvedGroup {
@@ -531,6 +532,7 @@ fn a_write_group_sends_the_single_action_and_keeps_its_causes() {
         sync: None,
         rollback: None,
         application: None,
+        finalizer: None,
         notes: Vec::new(),
     };
     let action = GroupAction::Scale { replicas: 5 };

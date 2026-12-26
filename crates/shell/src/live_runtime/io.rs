@@ -72,6 +72,7 @@ use super::access_io::AccessTasks;
 use super::applications_io::ApplicationReads;
 use super::approvals::FileApprovals;
 use super::assistant_io::{self, AssistantService, AssistantSession};
+use super::deletion_io::DeletionTasks;
 use super::detail_io::{self, DetailTasks};
 use super::forward_io::ForwardTasks;
 use super::helm_io::{HelmService, HelmSession};
@@ -205,6 +206,8 @@ struct Io {
     rollout: RolloutTasks,
     /// The read of the way of a request.
     reach: ReachTasks,
+    /// The read of what keeps an object being deleted.
+    deletion: DeletionTasks,
     /// The read of the Prometheus of the cluster.
     usage_history: UsageHistoryTasks,
     /// The read of the roles and the bindings.
@@ -246,6 +249,7 @@ impl Io {
         let secret_values = SecretValuesTasks::new(context.inputs.clone());
         let rollout = RolloutTasks::new(context.inputs.clone());
         let reach = ReachTasks::new(context.inputs.clone());
+        let deletion = DeletionTasks::new(context.inputs.clone());
         let usage_history = UsageHistoryTasks::new(context.inputs.clone());
         let access = AccessTasks::new(context.inputs.clone());
         let talk = TalkTasks::new(context.inputs.clone());
@@ -288,6 +292,7 @@ impl Io {
             secret_values,
             rollout,
             reach,
+            deletion,
             usage_history,
             access,
             talk,
@@ -716,6 +721,7 @@ impl Io {
         self.secret_values.end_session();
         self.rollout.cancel();
         self.reach.cancel();
+        self.deletion.cancel();
         self.usage_history.cancel();
         self.access.cancel();
         self.talk.cancel();
@@ -785,6 +791,9 @@ impl Io {
                     }
                     Some(IoCommand::Reach(task)) => {
                         self.reach.execute(task, self.cluster_session.as_ref());
+                    }
+                    Some(IoCommand::Deletion(task)) => {
+                        self.deletion.execute(task, self.cluster_session.as_ref());
                     }
                     Some(IoCommand::UsageHistory(task)) => {
                         self.usage_history

@@ -114,6 +114,7 @@ fn services_fixture() -> Fixture {
             cells: vec![CellValue::Text(name.to_string())],
             primary_cells: 1,
             created_at: None,
+            deleting_at: None,
             severity: Severity::Healthy,
             marks: Default::default(),
             labels: Vec::new(),

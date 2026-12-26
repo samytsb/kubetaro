@@ -317,6 +317,8 @@ fn registry_keys() -> Vec<&'static str> {
     keys.extend_from_slice(kd_catalog::issues::ALL_KEYS);
     keys.extend(kd_catalog::kinds::all_keys());
     keys.extend(kd_catalog::changes::all_keys());
+    keys.extend_from_slice(kd_catalog::deletion::ALL_KEYS);
+    keys.extend(kd_catalog::deletion::known_keys());
     keys.extend(api_keys());
     keys
 }

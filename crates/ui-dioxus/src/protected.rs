@@ -637,6 +637,8 @@ impl ProtectedData {
                 | Code::WriteRevisionNoSource
                 | Code::WriteAutoSync
                 | Code::WriteBeingDeleted
+                | Code::WriteNotDeleting
+                | Code::WriteFinalizerGone
         ) {
             self.toast(Toast::Reason { code, params });
         } else {
@@ -1036,7 +1038,9 @@ pub fn write_in_flight(ui: &ProtectedUi, data: &ProtectedData) -> bool {
     data.confirmation.as_ref().is_some_and(|pending| {
         (matches!(
             pending.action,
-            ProtectedAction::Delete { .. } | ProtectedAction::Edit { .. }
+            ProtectedAction::Delete { .. }
+                | ProtectedAction::ForceDelete { .. }
+                | ProtectedAction::Edit { .. }
         ) || pending.action.is_write())
             && ui.popup.sent
             && ui.popup.request == Some(pending.request)
@@ -1900,6 +1904,7 @@ mod tests {
                 cells: vec![kd_api::resources::CellValue::Text("2/3".to_string())],
                 primary_cells: 1,
                 created_at: None,
+                deleting_at: None,
                 severity: kd_api::rows::Severity::Healthy,
                 marks: Default::default(),
                 labels: Vec::new(),

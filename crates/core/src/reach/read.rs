@@ -63,7 +63,7 @@ pub struct Refusals(BTreeSet<(&'static str, String, Option<String>)>);
 
 impl Refusals {
     /// The refusal to say again instead of asking.
-    fn known(
+    pub(crate) fn known(
         &self,
         verb: &'static str,
         resource: &str,
@@ -81,7 +81,7 @@ impl Refusals {
     }
 
     /// Notes `read` when it is a refusal.
-    pub(super) fn note_read(&mut self, read: &ChainRead, namespace: Option<&str>) {
+    pub(crate) fn note_read(&mut self, read: &ChainRead, namespace: Option<&str>) {
         if let ChainRead::Forbidden { verb, resource } = read {
             let verb = if verb == "list" { "list" } else { "get" };
             let asked = (verb, resource.clone(), namespace.map(str::to_string));
@@ -304,7 +304,7 @@ pub async fn read_workloads(
     facts
 }
 
-fn forbidden(verb: &str, resource: &str) -> ChainRead {
+pub(crate) fn forbidden(verb: &str, resource: &str) -> ChainRead {
     ChainRead::Forbidden {
         verb: verb.to_string(),
         resource: resource.to_string(),
@@ -754,12 +754,12 @@ impl Behind {
     }
 }
 
-pub(super) fn count(len: usize) -> u32 {
+pub(crate) fn count(len: usize) -> u32 {
     u32::try_from(len).unwrap_or(u32::MAX)
 }
 
 /// The text at a JSON pointer, safe to show.
-pub(super) fn text(object: &Value, pointer: &str) -> Option<String> {
+pub(crate) fn text(object: &Value, pointer: &str) -> Option<String> {
     object
         .pointer(pointer)
         .and_then(Value::as_str)

@@ -93,6 +93,8 @@ pub mod keys {
     pub const TITLE_APP_PROGRESSING: &str = "issues.title.app_progressing";
     /// "{name} is Suspended".
     pub const TITLE_APP_SUSPENDED: &str = "issues.title.app_suspended";
+    /// "{name} is stuck in Terminating".
+    pub const TITLE_STUCK_DELETION: &str = "issues.title.stuck_deletion";
     /// "{kind} {name} has a problem": a reason this build does not know.
     pub const TITLE_UNKNOWN: &str = "issues.title.unknown";
 
@@ -235,6 +237,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::TITLE_APP_OUT_OF_SYNC,
     keys::TITLE_APP_PROGRESSING,
     keys::TITLE_APP_SUSPENDED,
+    keys::TITLE_STUCK_DELETION,
     keys::TITLE_UNKNOWN,
     keys::PART_CANNOT_START,
     keys::PART_CRASH_LOOP,

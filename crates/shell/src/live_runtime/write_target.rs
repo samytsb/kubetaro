@@ -29,6 +29,7 @@
 
 use kd_api::application::ApplicationRollback;
 use kd_api::codes::param;
+use kd_api::deletion::FinalizerFacts;
 use kd_api::protected::{
     ProtectedAction, SyncFacts, WriteFacts, WriteNote, is_cron_job, is_deployment, is_node,
     restartable, scalable,
@@ -78,6 +79,8 @@ pub(crate) struct WriteTarget {
     pub(crate) rollback: Option<Box<RollbackFacts>>,
     /// The version an Application goes back to, once it is read.
     pub(crate) application: Option<Box<ApplicationRollback>>,
+    /// The finalizer taken away, once the object is read.
+    pub(crate) finalizer: Option<FinalizerFacts>,
     /// The notes of the popup.
     pub(crate) notes: Vec<WriteNote>,
 }
@@ -131,6 +134,7 @@ impl WriteTarget {
             sync: self.sync.clone(),
             rollback: self.rollback.clone(),
             application: self.application.clone(),
+            finalizer: self.finalizer.clone(),
             notes: self.notes.clone(),
         }
     }
@@ -190,6 +194,7 @@ pub(super) fn resolve_in(
         sync: None,
         rollback: None,
         application: None,
+        finalizer: None,
         notes: Vec::new(),
     };
     // A name or a namespace that cannot go in the path is refused before the popup

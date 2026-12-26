@@ -1025,6 +1025,9 @@ pub struct HostData {
     /// The way of a request to the Service or from the Ingress open in the detail (see
     /// [`crate::reach`]).
     pub reach: Option<crate::reach::ReachData>,
+    /// What keeps the object open in the detail, when it is being deleted (see
+    /// [`crate::deletion`]).
+    pub deletion: Option<crate::deletion::DeletionData>,
     /// The past of the CPU and memory of the object open in the detail (see
     /// [`crate::usage_history`]).
     pub usage_history: Option<crate::usage_history::HistoryData>,
@@ -1192,6 +1195,9 @@ impl HostData {
                 crate::rollout::apply(&mut self.rollout, event);
             }
             event @ Event::ReachUpdated { .. } => crate::reach::apply(&mut self.reach, event),
+            event @ Event::DeletionUpdated { .. } => {
+                crate::deletion::apply(&mut self.deletion, event);
+            }
             event @ Event::UsageHistoryUpdated { .. } => {
                 crate::usage_history::apply(&mut self.usage_history, event);
             }

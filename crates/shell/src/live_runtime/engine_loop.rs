@@ -31,6 +31,7 @@ use super::{
 use crate::access::{AccessHost, Sees, is_access_command};
 use crate::assistant_host::{AssistantHost, AssistantJob, Held, is_assistant_command};
 use crate::clock::system_now;
+use crate::deletion::DeletionHost;
 use crate::detail::{DetailAction, DetailHost, DetailInput, PodsNow, detail_host_handles};
 use crate::helm_content::{ReleaseGate, ReleaseHost, is_release_command};
 use crate::host::{
@@ -179,6 +180,8 @@ pub(crate) struct EngineLoop {
     /// The way of a request from the Service, the Ingress or the HTTPRoute of the open
     /// detail.
     reach: ReachHost,
+    /// What keeps the object of the detail that is being deleted.
+    deletion: DeletionHost,
     /// The CPU and memory of the past.
     usage_history: UsageHistoryHost,
     /// The access rights.
@@ -269,6 +272,7 @@ impl EngineLoop {
             release: ReleaseHost::default(),
             rollout: RolloutHost::new(),
             reach: ReachHost::new(),
+            deletion: DeletionHost::new(),
             usage_history: UsageHistoryHost::new(),
             access: AccessHost::new(),
             talk: TalkHost::new(),
@@ -402,6 +406,12 @@ impl EngineLoop {
             let _ = self.io.send(IoCommand::Reach(task));
         }
         let reach_sent = self.reach.flush(self.engine.generation(), &self.channels);
+        let state = self.engine.state();
+        if let Some(task) = self.deletion.tick(now, connected, state, &self.kinds) {
+            let _ = self.io.send(IoCommand::Deletion(task));
+        }
+        let generation = self.engine.generation();
+        let deletion_sent = self.deletion.flush(generation, &self.channels);
         if let Some(task) = self.usage_history.tick(now, connected, &self.kinds) {
             let _ = self.io.send(IoCommand::UsageHistory(task));
         }
@@ -472,6 +482,7 @@ impl EngineLoop {
             || release_sent
             || rollout_sent
             || reach_sent
+            || deletion_sent
             || history_sent
             || access_sent
             || talk_sent
@@ -587,6 +598,15 @@ impl EngineLoop {
                         &self.kinds,
                         object,
                     )),
+                    // Only the Pod whose page offers it: its Node does not answer.
+                    Command::RequestProtectedAction {
+                        action: ProtectedAction::ForceDelete { object },
+                    } => Some(super::delete_target::resolve_forced(
+                        &self.engine,
+                        &self.kinds,
+                        object,
+                        self.deletion.forced(object),
+                    )),
                     _ => None,
                 };
                 // An edit review plans its draft against the object its YAML tab
@@ -605,6 +625,12 @@ impl EngineLoop {
                 // name of the Job of a trigger, its notes (from what the app holds). A
                 // rollback and a request of an operator (refresh, sync, resync, renew) too.
                 let write = match &message.body {
+                    // Only what the page of its deletion offers.
+                    Command::RequestProtectedAction {
+                        action: ProtectedAction::RemoveFinalizer { object, finalizer },
+                    } if !self.deletion.can_remove(object, finalizer) => {
+                        Some(Err(super::operator_target::refused(object)))
+                    }
                     Command::RequestProtectedAction { action }
                         if super::operator_target::is_operator_action(action) =>
                     {
@@ -718,6 +744,9 @@ impl EngineLoop {
                 }
                 if let Some(task) = self.reach.navigated(self.detail.open_key()) {
                     let _ = self.io.send(IoCommand::Reach(task));
+                }
+                if let Some(task) = self.deletion.navigated(self.detail.open_key()) {
+                    let _ = self.io.send(IoCommand::Deletion(task));
                 }
             }
         }
@@ -981,6 +1010,7 @@ impl EngineLoop {
                 self.dispatch_release(actions);
                 self.rollout.session_ended();
                 self.reach.session_ended();
+                self.deletion.session_ended();
                 self.usage_history.session_ended();
                 self.access.session_ended();
                 self.talk.session_ended();
@@ -992,13 +1022,20 @@ impl EngineLoop {
                 self.send_event(Event::Notice { code, params });
             }
             EngineInput::Kinds(input) => {
-                if let crate::kinds::KindInput::Feed { feed, .. } = &input {
+                let mut namespaces = false;
+                if let crate::kinds::KindInput::Feed { feed, table, .. } = &input {
+                    namespaces = self.kinds.is_namespace_table(table);
                     let tasks = self.secret_values.kind_feed(feed);
                     self.dispatch_secret_values(tasks);
                     self.rollout.kind_feed(feed);
                     self.reach.kind_feed(feed, now);
+                    self.deletion.kind_feed(feed, now);
                 }
                 self.kinds.apply(input);
+                if namespaces {
+                    let deleting = self.kinds.deleting_namespaces();
+                    self.engine.note_deleting_namespaces(deleting);
+                }
                 if self.kinds.take_release_changed() {
                     let actions = self.release.changed();
                     self.dispatch_release(actions);
@@ -1044,6 +1081,10 @@ impl EngineLoop {
                 ) {
                     self.rollout.acted(now);
                     self.reach.acted(now);
+                    self.deletion.acted(now);
+                }
+                if matches!(input, ProtectedInput::Delete { .. }) {
+                    self.deletion.acted(now);
                 }
                 self.protected.apply(input);
             }
@@ -1053,6 +1094,7 @@ impl EngineLoop {
                     let _ = self.io.send(IoCommand::Reach(task));
                 }
             }
+            EngineInput::Deletion(input) => self.deletion.apply(input, self.engine.state(), now),
             EngineInput::UsageHistory(input) => self.usage_history.apply(input, now),
             EngineInput::Access(input) => self.access.apply(input, now),
             EngineInput::Talk(input) => self.talk.apply(input),
@@ -1170,6 +1212,7 @@ impl EngineLoop {
                     self.dispatch_release(actions);
                     self.rollout.session_ended();
                     self.reach.session_ended();
+                    self.deletion.session_ended();
                     self.usage_history.session_ended();
                     self.access.session_ended();
                     self.talk.session_ended();

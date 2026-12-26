@@ -2,7 +2,7 @@
 //! ([`crate::ui::why`]) draws in the Why tab of the detail drawer and in the issue pane,
 //! whatever the object.
 //!
-//! Four adapters fill the same [`WhyChain`]:
+//! Five adapters fill the same [`WhyChain`]:
 //! - [`document_chain`]: the chain the core computed ([`ChainDocument`]: a Pod, an
 //!   ExternalSecret), every behaviour of the chain panel kept (sibling groups that
 //!   expand, "Autres pistes (n)", the live indicator, the reveal keyed by conclusion);
@@ -18,9 +18,12 @@
 //!   [`Aside`] under the chain;
 //! - [`reach_chain`]: a Service, an Ingress or an HTTPRoute, from the way of a request the host
 //!   followed ([`kd_api::reach`]): that object at the bottom, above it the steps up to the
-//!   first place where a request stops, below an HTTPRoute the Gateways it is attached to.
+//!   first place where a request stops, below an HTTPRoute the Gateways it is attached to;
+//! - [`deletion_chain`]: an object of any kind that is being deleted, from what the host read
+//!   ([`kd_api::deletion`]): that object at the bottom, above it its finalizers and what keeps
+//!   them.
 //!
-//! Rules shared by the four:
+//! Rules shared by the five:
 //! - the cause is on top and the start at the bottom; a node is the cause, a link or
 //!   the start ([`Place`]); only the cause draws its raw message in a box, every other
 //!   node keeps its raw message for its tooltip and for the copy;
@@ -60,8 +63,10 @@ use crate::chain::{
 };
 use crate::text::display_safe;
 
+mod deletion;
 mod reach;
 
+pub use self::deletion::{DeletionInput, deletion_chain};
 pub use self::reach::{ReachInput, reach_chain};
 
 /// How many resources (Argo CD) or Challenges (cert-manager) are drawn before the
@@ -113,6 +118,8 @@ pub struct WhyHeader {
     pub probable: bool,
     /// "4 objects · 3 Pods · 3 CreateContainerConfigError".
     pub affected: Option<String>,
+    /// More label and value rows under the headline ("Deletion requested 2d14h ago").
+    pub rows: Vec<(String, String)>,
     /// The cluster values in the text parts of the headline and in "Affected" (a
     /// status, a condition type): the copy puts them in code ([`cluster_copy`]).
     pub cluster: Vec<String>,
@@ -152,6 +159,8 @@ pub enum NodeIcon {
     Certificate,
     /// An ACME Order or Challenge.
     Acme,
+    /// A finalizer.
+    Finalizer,
     /// Anything else (an owner, a resource of an Application).
     Other,
 }
@@ -415,7 +424,9 @@ pub struct WhyChain {
     pub json: bool,
     /// Enter and a double click on a node open that node (a chain of the core). On an
     /// adapter, Enter is "Open <kind> ↵" (the cause) and a double click does nothing:
-    /// its nodes are read from a detail, and opening one is a request to the cluster.
+    /// its nodes are read from a detail, and opening one is a request to the cluster. What
+    /// keeps an object that is being deleted is the exception: each step is an object to
+    /// look at.
     pub nodes_open: bool,
     /// What "Copy chain" writes ([`kd_catalog::write_markdown`]).
     pub copy: CopyChain,
@@ -546,7 +557,9 @@ pub fn node_objects(chain: &WhyChain) -> Vec<(ChainFocus, ObjectKey)> {
         .nodes()
         .filter_map(|node| {
             let object = if chain.nodes_open {
-                node.object.clone()
+                // The start of an adapter has no object to open: Enter there is the button.
+                let open = || chain.open.as_ref().map(|open| open.target.clone());
+                (node.object.clone()).or_else(|| (node.place == Place::Start).then(open)?)
             } else {
                 chain.open.as_ref().map(|open| open.target.clone())
             };
@@ -1094,6 +1107,7 @@ fn document_header(
             qualified_name(cause)
         ))),
         affected: affected_text(catalog, below, &safe(&phrase)),
+        rows: Vec::new(),
         cluster: Vec::new(),
     }
 }
@@ -1206,6 +1220,12 @@ fn summary_copy(
             ),
             &chain.header.cluster,
         ));
+    }
+    for (label, value) in &chain.header.rows {
+        parts.push(CopyText::text(catalog.text_with(
+            why_keys::LABEL_VALUE,
+            &[("label", label), ("value", value)],
+        )));
     }
     // A quiet "Why?" names its object in its heading and says nothing more: no line
     // repeats it.
@@ -1405,6 +1425,12 @@ enum BlockKind {
     Gateway,
     /// An HTTPRoute.
     HttpRoute,
+    /// What keeps an object that is being deleted.
+    Keeper,
+    /// A finalizer of it.
+    Finalizer,
+    /// The object that is being deleted.
+    Leaving,
 }
 
 /// A block of an adapter: one node, or the folded group of siblings.
@@ -1586,6 +1612,7 @@ pub fn node_chain(catalog: &Catalog, input: NodeInput<'_>, context: Option<&str>
             cause: Some(format!("{} {name}", safe(input.kind))),
             probable: false,
             affected: input.affected.map(safe),
+            rows: Vec::new(),
             cluster: Vec::new(),
         },
         lines,
@@ -2147,6 +2174,7 @@ pub fn argo_chain(
             .as_ref()
             .filter(|node| node.id != APP_ID)
             .and_then(|_| affected_text(catalog, 1, &format!("Application {app_state_text}"))),
+        rows: Vec::new(),
         cluster,
     };
     let open = match cause_node.as_ref() {
@@ -3377,6 +3405,7 @@ pub fn cert_chain(
         headline,
         cause: cause_node.as_ref().map(cause_text),
         affected: affected_text(catalog, below, &format!("Certificate {cert_state}")),
+        rows: Vec::new(),
         cluster: cause_node
             .as_ref()
             .map(|node| node.cluster.clone())

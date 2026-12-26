@@ -1,0 +1,13 @@
+/* The "Pourquoi ?" of an object that is being deleted: under its chain, a section for each
+   finalizer and the way to force a Pod (ui/why_deletion.rs) */
+.dl-title code { font-family: var(--mono); font-size: 12px; font-weight: 500; letter-spacing: 0; overflow-wrap: anywhere; }
+.why-kv.dl-kv { grid-template-columns: var(--why-kv-col, 96px) minmax(0, 1fr); row-gap: 8px; margin-bottom: 0; }
+.dl-kv p { margin: 0; }
+.dl-links { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-top: 4px; }
+.dl-link {
+  padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; cursor: pointer;
+  text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px;
+}
+.dl-link:hover { text-decoration-color: currentColor; }
+.dl-link.hot { color: var(--critical-text); }
+.dl-link:disabled { color: var(--text-3); cursor: default; text-decoration: none; }

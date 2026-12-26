@@ -16,6 +16,7 @@ use crate::charts::{EsoHistory, EsoKpis, EsoSegments};
 use crate::codes::{Code, Params};
 use crate::connection::{ConnectionCommand, ConnectionEvent};
 use crate::create::{CreateConfirmation, CreateProblem, CreateProgress, CreateReport};
+use crate::deletion::DeletionState;
 use crate::detail::{DetailView, LogLine, LogPods, LogState, LogTarget, YamlText};
 use crate::edit::{EditCause, EditDraft};
 use crate::group::{GroupAction, GroupConfirmation, GroupProgress, GroupReport};
@@ -653,6 +654,15 @@ pub enum Event {
         object: ObjectKey,
         /// Where the reading stands.
         state: ReachState,
+    },
+    /// What keeps the object open in the detail, which is being deleted
+    /// ([`crate::deletion`]): sent when its deletion is seen, once it is read, then each time
+    /// what it says changes.
+    DeletionUpdated {
+        /// The object.
+        object: ObjectKey,
+        /// Where the reading stands.
+        state: DeletionState,
     },
     /// The values of the Secret asked for with [`Command::ShowSecretValues`], for the
     /// values view only (never stored, logged or put in a tooltip). Drop them when the
@@ -1911,6 +1921,7 @@ mod tests {
                 sync: None,
                 rollback: None,
                 application: None,
+                finalizer: None,
                 notes: vec![
                     WriteNote::Autoscaler {
                         name: "api".to_string(),

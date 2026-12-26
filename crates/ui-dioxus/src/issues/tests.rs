@@ -135,6 +135,7 @@ fn every_reason_has_its_title_sentence() {
         (IssueReason::ClaimPending, "api is waiting for a volume"),
         (IssueReason::ApplicationDegraded, "api is Degraded"),
         (IssueReason::CertificateExpired, "api expired"),
+        (IssueReason::StuckDeletion, "api is stuck in Terminating"),
         (IssueReason::Unknown, "Deployment api has a problem"),
     ];
     for (reason, expected) in cases {
@@ -298,6 +299,28 @@ fn moving_folding_and_the_tabs_send_nothing() {
             .iter()
             .all(|effect| matches!(effect, Effect::RevealIssue(_) | Effect::Focus(_)))
     );
+}
+
+/// Enter and `w` on an object that does not go away: the detail of that object, on what keeps
+/// it, whatever its kind; no chain asked for.
+#[test]
+fn enter_and_w_open_a_stuck_object_on_its_why() {
+    for key in [KeyInput::plain(KeyName::Enter), KeyInput::char("w")] {
+        let (mut ui, mut list) = screen();
+        let claim = crate::fixture::deletion::claim_held().object;
+        list.open[0].reason = IssueReason::StuckDeletion;
+        list.open[0].cause.key = claim.clone();
+        list.open[0].chain = None;
+        select(&mut ui, id_of(&list, 0));
+        let outcome = press(&mut ui, &list, key);
+        assert_eq!(
+            sent(&outcome.effects),
+            vec![Command::OpenDetail { key: claim.clone() }]
+        );
+        let detail = ui.detail.as_ref().expect("its detail");
+        assert_eq!((&detail.key, detail.tab), (&claim, DetailTab::Why));
+        assert!(detail.tabs().contains(&DetailTab::Why));
+    }
 }
 
 #[test]

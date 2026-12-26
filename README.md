@@ -47,7 +47,8 @@ won't renew. If one broken SecretStore takes six objects down with it, you get o
 
 A Service that answers nobody has its why too: Kubetaro follows a request from the Ingress
 or the Gateway to the Pods and stops at the wrong label, the wrong port or the Pod that isn't
-ready.
+ready. A Namespace stuck in `Terminating` has one as well: what still holds it, and what you'd
+leave behind by forcing it.
 
 And when you wonder what moved just before it broke, **What changed** lists the new versions,
 the syncs and the failures in order of time. **Access rights** tells you who can read the Secrets

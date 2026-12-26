@@ -17,9 +17,9 @@ use std::ops::Bound;
 
 use kd_api::detail::{
     ConditionState, ConditionView, ContainerRole, ContainerStateView, ContainerView, DetailEvent,
-    DetailEventType, DetailHeader, DetailPresence, DetailStatus, DetailSummary, DetailTab,
-    DetailView, ExternalSecretSummary, KeyList, KeysSummary, LastTerminatedView, MAX_CONSUMERS,
-    MetadataView, OwnerView, PodReference, PodSummary, PortView, StoreSummary,
+    DetailEventType, DetailHeader, DetailPresence, DetailStatus, DetailSummary, DetailView,
+    ExternalSecretSummary, KeyList, KeysSummary, LastTerminatedView, MAX_CONSUMERS, MetadataView,
+    OwnerView, PodReference, PodSummary, PortView, StoreSummary,
 };
 use kd_api::rows::{EsoSyncState, Severity, StoreRefRow};
 use kd_api::{Kind, ObjectKey, UnixMillis};
@@ -28,6 +28,7 @@ use crate::model::condition::{Condition, ConditionStatus, find_condition};
 use crate::model::event::EventType;
 use crate::model::pod::{ContainerSpec, ContainerState, ContainerStatus, RefKind};
 use crate::model::{EventCompact, KeyNames, Meta, Pod, State, display_status, sync_state};
+use crate::resources::tabs_of;
 
 /// The detail of `key` at `now`, from `state`. An object that is not in the state gives
 /// an empty view with [`DetailPresence::NotFound`].
@@ -39,7 +40,8 @@ pub fn detail_view(state: &State, key: &ObjectKey, now: UnixMillis) -> DetailVie
         DetailPresence::NotFound
     };
     let (meta, status, summary) = found.unwrap_or((None, DetailStatus::None, DetailSummary::Empty));
-    let tabs = DetailTab::for_object(key.kind, fails(&status));
+    let metadata = meta.map(metadata_view).unwrap_or_default();
+    let tabs = tabs_of(key.kind, fails(&status), &metadata);
     DetailView {
         key: key.clone(),
         presence,
@@ -50,7 +52,7 @@ pub fn detail_view(state: &State, key: &ObjectKey, now: UnixMillis) -> DetailVie
             status,
             freshness: state.freshness_for(key.kind, key.namespace.as_deref()),
         },
-        metadata: meta.map(metadata_view).unwrap_or_default(),
+        metadata,
         summary,
         events: state.events_for(key).into_iter().map(event_view).collect(),
         tabs,
@@ -510,6 +512,7 @@ fn event_view(event: &EventCompact) -> DetailEvent {
 #[cfg(test)]
 mod tests {
     use kd_api::Freshness;
+    use kd_api::detail::DetailTab;
 
     use super::*;
     use crate::model::meta::OwnerRef;
@@ -742,6 +745,30 @@ mod tests {
                 DetailTab::Yaml
             ]
         );
+    }
+
+    /// Whatever its kind, and fine or not: what keeps it is one of its tabs.
+    #[test]
+    fn an_object_being_deleted_has_its_why_tab() {
+        let mut state = State::new();
+        let mut web = pod("web-0");
+        web.containers = vec![spec("app")];
+        web.container_statuses = vec![self::status("app", true, 0, ContainerState::Running)];
+        web.meta.deleted_at = Some(8_000);
+        let secret = SecretMeta {
+            meta: Meta {
+                name: Sym::new("tls"),
+                namespace: Some(Sym::new("payments")),
+                deleted_at: Some(8_000),
+                ..Meta::default()
+            },
+            keys: KeyNames::Unknown,
+        };
+        for key in [state.upsert_pod(web), state.upsert_secret(secret)] {
+            let view = detail_view(&state, &key, 9_000);
+            assert_eq!(view.metadata.deleting_at, Some(8_000));
+            assert_eq!(view.tabs[..2], [DetailTab::Overview, DetailTab::Why]);
+        }
     }
 
     #[test]

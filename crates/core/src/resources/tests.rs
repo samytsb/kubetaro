@@ -353,6 +353,7 @@ fn uid_row(
         cells: Vec::new(),
         primary_cells: 0,
         created_at: None,
+        deleting_at: None,
         severity: kd_api::rows::Severity::Healthy,
         marks: Default::default(),
         labels: Vec::new(),

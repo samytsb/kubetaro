@@ -316,7 +316,9 @@ pub fn code_params(code: Code) -> ParamSpec {
         | Code::WriteRenewRunning
         | Code::WriteRolloutPaused
         | Code::WriteAutoSync
+        | Code::WriteNotDeleting
         | Code::WriteBeingDeleted => (&[], &[KIND, NAMESPACE, NAME]),
+        Code::WriteFinalizerGone => (&[], &[KIND, NAMESPACE, NAME, FINALIZER]),
         Code::WriteRevisionGone | Code::WriteRevisionCurrent | Code::WriteRevisionNoSource => {
             (&[], &[KIND, NAMESPACE, NAME, REVISION])
         }
@@ -636,6 +638,7 @@ mod tests {
             param::JSON_PATH,
             param::PATH,
             param::REVISION,
+            param::FINALIZER,
             param::EXIT_CODE,
             param::SERVER,
             param::COMMAND,

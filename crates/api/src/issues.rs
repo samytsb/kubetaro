@@ -234,6 +234,9 @@ pub enum IssueReason {
     ApplicationProgressing,
     /// An Application `Suspended` (watched).
     ApplicationSuspended,
+    /// An object that does not go away long after its deletion was asked for (watched;
+    /// [`crate::deletion`]): "{name} is stuck in Terminating".
+    StuckDeletion,
     /// A merged issue whose certain cause is not an issue of its own (a Secret, a
     /// ConfigMap): the title is the cause sentence of the chain rule
     /// ([`IssueFacts::chain_rule`] with [`IssueFacts::chain_params`]), the one the cause
@@ -270,6 +273,7 @@ impl IssueReason {
             IssueReason::ApplicationOutOfSync => "application_out_of_sync",
             IssueReason::ApplicationProgressing => "application_progressing",
             IssueReason::ApplicationSuspended => "application_suspended",
+            IssueReason::StuckDeletion => "stuck_deletion",
             IssueReason::ChainCause => "chain_cause",
             IssueReason::Unknown => "unknown",
         }

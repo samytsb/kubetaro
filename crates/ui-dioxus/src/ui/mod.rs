@@ -99,6 +99,7 @@ pub mod upgrade;
 pub mod usage;
 pub mod usage_history;
 pub mod why;
+mod why_deletion;
 
 use std::cell::RefCell;
 use std::collections::HashMap;

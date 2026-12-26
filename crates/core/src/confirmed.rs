@@ -23,9 +23,11 @@ use kd_api::edit::EditCause;
 use kd_api::{Code, Kind, Params};
 use serde_json::Value;
 
+use crate::decode_meta::METADATA_OBJECT_MEDIA_TYPE;
 use crate::delete::{MAX_STATUS_BODY_BYTES, path_part};
 use crate::edit::status_answer;
 use crate::live::{ApiRequest, ApiTransport, HasCode, ResourceSpec, code_for_status, params_of};
+use crate::watch::media::is_metadata_object_kind;
 
 /// Each request has this deadline.
 pub const REQUEST_DEADLINE: Duration = Duration::from_secs(30);
@@ -164,11 +166,45 @@ pub(crate) async fn read_json(
     path: &str,
     limit: usize,
 ) -> Result<Value, Refused> {
+    read_as(transport, object, path, limit, JSON_MEDIA_TYPE).await
+}
+
+/// Reads the metadata of `object` once, and nothing else of it, and checks it is still the
+/// one its popup showed (`write.conflict` otherwise): for a change of the metadata of any
+/// object, a Secret too.
+pub(crate) async fn read_metadata(
+    transport: &dyn ApiTransport,
+    object: &WriteObject,
+) -> Result<Value, Refused> {
+    let refused = |code: Code| Refused::of(object, code, WriteStep::Read);
+    let path = object
+        .path()
+        .ok_or_else(|| refused(Code::ProtectedInvalidTarget))?;
+    let accept = METADATA_OBJECT_MEDIA_TYPE;
+    let read = read_as(transport, object, &path, MAX_OBJECT_BYTES, accept).await?;
+    // A server that does not know the form sends the whole object: it is dropped.
+    if !is_metadata_object_kind(read.get("kind").and_then(Value::as_str)) {
+        return Err(refused(Code::WatchMetadataUnsupported));
+    }
+    if !object.is(&read) {
+        return Err(refused(Code::WriteConflict));
+    }
+    Ok(read)
+}
+
+/// [`read_json`], in the form `accept`.
+async fn read_as(
+    transport: &dyn ApiTransport,
+    object: &WriteObject,
+    path: &str,
+    limit: usize,
+    accept: &'static str,
+) -> Result<Value, Refused> {
     let refused = |code: Code| Refused::of(object, code, WriteStep::Read);
     let request = http::Request::builder()
         .method(Method::GET)
         .uri(path)
-        .header(header::ACCEPT, JSON_MEDIA_TYPE)
+        .header(header::ACCEPT, accept)
         .body(Vec::new())
         .map_err(|_| refused(Code::ProtectedInvalidTarget))?;
     let read = async {
