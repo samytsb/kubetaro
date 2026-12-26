@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 
 use kd_api::Code;
+use kd_api::compare::{CompareGap, ComparedKind, ComparedRead, GapWhy};
 
 use super::*;
 
@@ -246,6 +247,69 @@ fn without_the_open_cluster_a_click_is_refused_at_once_and_starts_nothing_later(
         host.handle(&request, false, NOW);
         assert_eq!(host.tick(true), Some(read(id + 2, francfort)));
     }
+}
+
+#[test]
+fn an_open_cluster_that_fails_stops_the_other_one_and_says_why() {
+    let mut host = looked_up();
+    host.handle(&read_other(), false, NOW);
+    host.tick(true);
+    host.apply(step(2, ComparePart::Approval(approval())), NOW);
+    assert_eq!(host.connection_failed(), Some(CompareTask::Cancel));
+    assert_eq!(host.tick(false), None);
+    let report = told(&mut host).expect("it says why");
+    assert!(report.not_connected && !report.reading);
+    assert_eq!(report.other, Some(OtherCluster::Ask));
+    // Connected again: only a click reads it.
+    assert_eq!(host.tick(true), Some(look_up(3)));
+    assert!(!told(&mut host).expect("connected").not_connected);
+    // Nothing is said of what was not being read.
+    assert_eq!(host.connection_failed(), None);
+    host.apply(step(3, ComparePart::Access(access())), NOW);
+    assert_eq!(host.tick(false), None);
+    assert!(!told(&mut host).expect("looked up").not_connected);
+}
+
+#[test]
+fn an_answer_the_open_cluster_cut_is_read_again() {
+    let cut = |id: u64, why: GapWhy| {
+        let gap = CompareGap {
+            side: Side::Left,
+            read: ComparedRead::Kind(ComparedKind::Deployment),
+            why,
+            command: None,
+            user: None,
+            unchecked: false,
+        };
+        let answer = Comparison {
+            gaps: vec![gap],
+            ..Comparison::default()
+        };
+        let absent = Vec::new();
+        let answer = Box::new(answer);
+        step(id, ComparePart::Done { absent, answer })
+    };
+    // Its end came before the failure was known, or after.
+    for ended in [true, false] {
+        let mut host = CompareHost::new();
+        host.handle(&ask(None), false, NOW);
+        assert_eq!(host.tick(true), Some(read(1, None)));
+        if ended {
+            host.apply(cut(1, GapWhy::Failed), NOW);
+        }
+        let stopped = host.connection_failed();
+        assert_eq!(stopped, (!ended).then_some(CompareTask::Cancel));
+        assert_eq!(host.tick(false), None);
+        host.apply(cut(1, GapWhy::Failed), NOW);
+        assert_eq!(host.tick(true), Some(read(2, None)), "ended: {ended}");
+    }
+    // A refusal is an answer.
+    let mut host = CompareHost::new();
+    host.handle(&ask(None), false, NOW);
+    host.tick(true);
+    host.apply(cut(1, GapWhy::Forbidden), NOW);
+    assert_eq!(host.connection_failed(), None);
+    assert_eq!(host.tick(true), None);
 }
 
 #[test]

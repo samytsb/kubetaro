@@ -13,8 +13,10 @@
 //! - **A reference follows its pair**: a volume on the ConfigMap `api` is the same as one on
 //!   `api-staging` when the two were paired.
 //! - **A kind read on one side only is not compared**: everything would be on one side. It says
-//!   nothing of the charts of the releases either.
-//! - **A default is judged with both sides**: it is left out when the other side has nothing.
+//!   nothing of the charts of the releases either. The names that point to its objects are paired
+//!   without their hash; the page says when that does not tell.
+//! - **A default is judged with both sides**: it is left out when the other side has nothing. So
+//!   are the labels of Helm, and the names of a release in a selector.
 
 mod facts;
 mod ingress;
@@ -33,7 +35,7 @@ use kd_api::compare::{
 use kd_api::{Kind, ObjectKey};
 
 use self::facts::{About, Fact, Named, Names, Worth, add, clean, follow};
-use self::pair::{Paired, pair};
+use self::pair::{Paired, pair, pointed};
 use self::reduce::{Charted, Reduced};
 use crate::identity::CanICheck;
 use crate::kinds::engine_kind;
@@ -71,7 +73,7 @@ pub fn compare(left: Read, right: Read) -> Comparison {
     let (left, mut of_left) = left;
     let (right, mut of_right) = right;
     let mut kinds = Vec::new();
-    let mut names = Names::new();
+    let mut names = Names::default();
     let used = [&of_left, &of_right].map(objects_of);
     let mut charts: [Vec<Charted>; 2] = Default::default();
     let mut aside = [0, 0];
@@ -89,10 +91,8 @@ pub fn compare(left: Read, right: Read) -> Comparison {
                 }
                 let paired = pair(kind, sides, &used);
                 for (a, b) in &paired.both {
-                    if a.name != b.name {
-                        let there = (kind.name().to_string(), b.name.clone());
-                        names.insert(there, a.name.clone());
-                    }
+                    names.pair(kind.name(), &a.name, &b.name);
+                    names.owners(&a.owner, &b.owner);
                 }
                 for (total, own) in aside.iter_mut().zip(paired.aside) {
                     *total += own;
@@ -100,11 +100,17 @@ pub fn compare(left: Read, right: Read) -> Comparison {
                 kinds.push((kind, paired));
             }
             (a, b) => {
+                let (pairs, mut unchecked) = pointed(kind, &used);
+                for (a, b) in &pairs {
+                    names.pair(kind.name(), a, b);
+                }
                 for (side, place, read) in [(Side::Left, &left, a), (Side::Right, &right, b)] {
                     if let Err(why) = read {
-                        answer
-                            .gaps
-                            .push(gap(side, place, ComparedRead::Kind(kind), why));
+                        let gap = gap(side, place, ComparedRead::Kind(kind), why);
+                        answer.gaps.push(CompareGap {
+                            unchecked: std::mem::take(&mut unchecked),
+                            ..gap
+                        });
                     }
                 }
             }
@@ -153,9 +159,12 @@ fn objects_of(side: &SideRead) -> BTreeSet<Named> {
 /// not read.
 fn name_charts(release: &mut Reduced, charts: &[Charted]) {
     let mut versions: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-    for (owner, chart, version) in charts {
-        if *owner == release.name {
-            versions.entry(chart).or_default().insert(version);
+    for (_, chart) in charts.iter().filter(|(owner, _)| *owner == release.name) {
+        match chart {
+            Some((chart, version)) => {
+                versions.entry(chart).or_default().insert(version);
+            }
+            None => release.unnamed = true,
         }
     }
     for (chart, versions) in &versions {
@@ -190,6 +199,11 @@ fn put_kind(
         ingress::settle(&mut a, &mut b);
         b.facts = follow(b.facts, names);
         let (lines, equal) = lines(&a, &b, names);
+        if lines.is_empty() && (a.unnamed || b.unnamed) {
+            // The charts that are named are the same; there is another one.
+            answer.unknown.push(clean(&a.name));
+            continue;
+        }
         if lines.is_empty() {
             same.push(clean(&a.name));
             continue;
@@ -259,6 +273,8 @@ fn lines(left: &Reduced, right: &Reduced, names: &Names) -> (Vec<ComparedLine>, 
     for about in abouts.into_iter().filter(|about| whole(about)) {
         let (a, b) = (left.facts.get(about), right.facts.get(about));
         match (a, b) {
+            // One side knows that it is a label of Helm.
+            (Some(own), _) | (_, Some(own)) if own.tool => continue,
             (Some(a), Some(b)) if a.worth.is(&b.worth, names) => {
                 same += usize::from(a.counts() || b.counts());
                 continue;
@@ -319,6 +335,8 @@ fn values(left: Option<&Worth>, right: Option<&Worth>) -> (ComparedValue, Compar
     };
     match (left, right) {
         (Some(left), Some(right)) => match (left.shown(), right.shown()) {
+            // One name, and two objects.
+            shown if !left.objects().is_empty() && !right.objects().is_empty() => shown,
             // Cut, or worded the same: the two texts would say that nothing differs.
             (a, b) if a == b => (ComparedValue::Hidden, ComparedValue::Hidden),
             shown => shown,
@@ -377,6 +395,7 @@ fn gap(side: Side, place: &Place, read: ComparedRead, why: GapWhy) -> CompareGap
             .then(|| check.command_line(Some(&place.context)))
             .flatten(),
         user: place.user.clone().filter(|_| refused),
+        unchecked: false,
     }
 }
 

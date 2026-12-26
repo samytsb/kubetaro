@@ -407,6 +407,7 @@ pub fn refused(kind: ComparedKind, resource: &str) -> CompareGap {
             "kubectl auth can-i list {resource} -n shop --context={OTHER}"
         )),
         user: Some("jean@example.com".to_string()),
+        unchecked: false,
     }
 }
 

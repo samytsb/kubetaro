@@ -247,10 +247,13 @@ pub mod keys {
     pub const GAP_RELEASES: &str = "compare.gap.releases";
     /// "Helm releases whose chart is not known: {names}."
     pub const GAP_UNKNOWN: &str = "compare.gap.unknown";
-    /// "On at least one side, no object that was read names it: the page cannot say whether they
-    /// are the same."
+    /// "On at least one side, the objects that were read do not tell it: the page cannot say
+    /// whether they are the same."
     pub const WHY_UNKNOWN: &str = "compare.why.unknown";
-    /// "Old ConfigMaps and Secrets that Kustomize left behind, not compared."
+    /// "The names that point to them could not be checked: two different names may be one object."
+    pub const WHY_NAMES: &str = "compare.why.names";
+    /// "Other versions of ConfigMaps and Secrets made by Kustomize, which nothing read here uses,
+    /// not compared."
     pub const GAP_ASIDE: &str = "compare.gap.aside";
     /// "{place}: {count}".
     pub const WHY_COUNT: &str = "compare.why.count";
@@ -405,6 +408,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::GAP_RELEASES,
     keys::GAP_UNKNOWN,
     keys::WHY_UNKNOWN,
+    keys::WHY_NAMES,
     keys::GAP_ASIDE,
     keys::WHY_COUNT,
     keys::GAP_AUTOSCALERS,

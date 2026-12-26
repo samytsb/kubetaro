@@ -471,7 +471,10 @@ fn every_field_is_in_a_group_the_page_can_hide() {
 
 #[test]
 fn what_the_server_and_the_tools_write_is_no_difference() {
-    let bare = deployment("api", |_| {});
+    // Nobody writes a selector but the user: the server asks for one.
+    let bare = deployment("api", |own| {
+        own["spec"]["selector"] = json!({"matchLabels": {"app": "api"}});
+    });
     let filled = deployment("api", |own| {
         own["metadata"] = json!({
             "name": "api", "namespace": "shop-staging", "uid": "u", "resourceVersion": "9",

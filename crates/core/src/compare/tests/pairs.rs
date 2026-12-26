@@ -176,3 +176,87 @@ fn every_name_of_an_object_follows_its_pair() {
     assert!(answer.differ.is_empty(), "{:?}", differ(&answer));
     assert_eq!((answer.same_total(), answer.lone_total), (7, 0));
 }
+
+#[test]
+fn a_name_the_other_side_does_not_have_is_said() {
+    // The Service and the ConfigMap of the right side have other names, and what points to them
+    // was copied as it was.
+    let side = |suffix: &str| {
+        let own = |name: &str| format!("{name}{suffix}");
+        let backend = json!({"service": {"name": "shop", "port": {"number": 80}}});
+        let web = json!({"metadata": {"name": "web"}, "spec": {"rules": [
+            {"host": "a.test", "http": {"paths": [{"path": "/", "backend": backend}]}}]}});
+        vec![
+            (ComparedKind::Ingress, web),
+            mounts("shop-env"),
+            labelled(ComparedKind::Service, &own("shop"), "shop"),
+            labelled(CONFIG, &own("shop-env"), "shop"),
+        ]
+    };
+    let lines = |line: &str| vec![line.to_string()];
+    let volume = "Volume config: ConfigMap:shop-env | ConfigMap:shop-env";
+    let route = "Route /: Service:shop/80 | Service:shop/80";
+    for (left, right) in [("", "-staging"), ("-staging", "")] {
+        let answer = compared(side(left), side(right));
+        assert_eq!(
+            differ(&answer),
+            [("api", "api", lines(volume)), ("web", "web", lines(route))],
+            "{left} beside {right}"
+        );
+    }
+    assert!(compared(side(""), side("")).differ.is_empty());
+}
+
+/// Two sides, `kind` refused on the right one.
+fn refused(kind: ComparedKind, left: Objects, right: Objects) -> Comparison {
+    let marks = Marks::default();
+    let (left, mut right) = (super::side(left, &marks), super::side(right, &marks));
+    right.kinds.insert(kind, Err(GapWhy::Forbidden));
+    compare((place("shop"), left), (place("shop-staging"), right))
+}
+
+#[test]
+fn the_names_of_a_kind_that_was_refused_are_no_difference() {
+    let reads = |names: &[&str]| {
+        let object = container(|own| {
+            let from = names.iter();
+            let from = from.map(|name| json!({"secretRef": {"name": name}}));
+            own["envFrom"] = from.collect();
+            own["env"] = json!([{"name": "DB", "valueFrom": {
+                "secretKeyRef": {"name": names[0], "key": "url"}}}]);
+        });
+        vec![(DEPLOYMENT, object)]
+    };
+    let secret = ComparedKind::Secret;
+    let (here, there) = ("db-7g2k9d8h5t", "db-bf4h6m8k2t");
+    let answer = refused(secret, reads(&[here]), reads(&[there]));
+    assert!(answer.differ.is_empty(), "{:?}", differ(&answer));
+    assert_eq!(answer.gaps.len(), 1);
+    assert!(!answer.gaps[0].unchecked, "each name has its pair");
+    // Two of them on a side: which one it is cannot be told.
+    let answer = refused(secret, reads(&[here, "db-ccd4hh79t5"]), reads(&[there]));
+    assert_eq!(answer.differ_total, 1);
+    assert!(answer.gaps[0].unchecked);
+}
+
+#[test]
+fn the_page_says_that_names_could_not_be_checked() {
+    let kind = ComparedKind::Service;
+    let side = |name: &str| {
+        let object = json!({"metadata": {"name": "web"}, "spec": {"defaultBackend":
+            {"service": {"name": name, "port": {"number": 80}}}}});
+        vec![
+            (ComparedKind::Ingress, object),
+            labelled(kind, name, "search"),
+        ]
+    };
+    let answer = refused(kind, side("search"), side("search-staging"));
+    assert_eq!(answer.differ_total, 1);
+    assert!(answer.gaps[0].unchecked);
+    let answer = refused(kind, side("search"), side("search"));
+    assert_eq!(answer.differ_total, 0);
+    assert!(!answer.gaps[0].unchecked);
+    // One side only names a Service: there is no other name it could be.
+    let answer = refused(kind, side("search"), Vec::new());
+    assert!(!answer.gaps[0].unchecked);
+}

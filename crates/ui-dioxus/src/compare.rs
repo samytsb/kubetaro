@@ -211,12 +211,15 @@ pub fn answer(ui: &mut UiState, approve: bool) -> Vec<Effect> {
     };
     let fingerprint = request.fingerprint;
     ui.compare.answered = Some(fingerprint.clone());
-    if !approve {
-        // The question comes back, and its field takes the focus.
-        return vec![send(CompareRequest::Reject { fingerprint })];
-    }
+    let request = if approve {
+        CompareRequest::Approve { fingerprint }
+    } else {
+        CompareRequest::Reject { fingerprint }
+    };
+    // The button goes away with the dialog. The question that comes back takes the focus after
+    // that; what was read before does not.
     vec![
-        send(CompareRequest::Approve { fingerprint }),
+        send(request),
         Effect::Focus(FocusTarget::of_region(Region::Table)),
     ]
 }
@@ -1172,7 +1175,17 @@ impl Words<'_> {
         let differ = self.counted(keys::LEDE_DIFFER, answer.differ_total);
         let first = match (answer.differ_total, answer.lone_total) {
             (0, 0) if answer.unknown_total > 0 => format!("{differ}."),
-            (0, 0) if same == 0 => return self.text(keys::LEDE_EMPTY),
+            (0, 0) if same == 0 => {
+                // What was not read may be there.
+                let read = |gap: &CompareGap| gap.read == ComparedRead::Autoscalers;
+                let empty = answer.gaps.iter().all(read);
+                let key = if empty {
+                    keys::LEDE_EMPTY
+                } else {
+                    keys::NOTHING_COMPARED
+                };
+                return self.text(key);
+            }
             (0, 0) => return self.counted(keys::LEDE_ALL_SAME, same),
             (0, lone) => format!("{}.", self.counted(keys::LEDE_LONE_ONLY, lone)),
             (_, 0) => format!("{differ}."),
@@ -1517,6 +1530,10 @@ impl Words<'_> {
             }
         }
         let groups = groups.into_iter().map(|(gap, kinds, commands)| {
+            let unchecked = gaps.iter().any(|own| {
+                let of = |kind: &ComparedKind| own.read == ComparedRead::Kind(*kind);
+                own.unchecked && own.side == gap.side && kinds.iter().any(of)
+            });
             let what = match kinds.as_slice() {
                 [] => self.text(keys::GAP_AUTOSCALERS),
                 [ComparedKind::Release] => self.text(keys::GAP_RELEASES),
@@ -1526,7 +1543,7 @@ impl Words<'_> {
                 }
             };
             let place = self.world.place(gap.side);
-            let why = match (gap.why, gap.user.as_deref().map(safe)) {
+            let mut why = match (gap.why, gap.user.as_deref().map(safe)) {
                 (GapWhy::Forbidden, Some(user)) => {
                     self.with(keys::WHY_REFUSED, &[("place", &place), ("user", &user)])
                 }
@@ -1540,6 +1557,9 @@ impl Words<'_> {
                     self.with(key, &[("place", &place)])
                 }
             };
+            if unchecked {
+                why = format!("{why} {}", self.text(keys::WHY_NAMES));
+            }
             GapText {
                 what,
                 why,

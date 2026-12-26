@@ -8,12 +8,15 @@
 //! - another cluster is only looked up in the kubeconfig, each time the page asks about it: a
 //!   click reads it, once. It is never read again by itself, however old the answer is, and a
 //!   session that ends does not start it again;
+//! - an open cluster that can no longer be reached ends the reading of the other one: there is
+//!   nothing to compare it with. New credentials of the open cluster do not;
 //! - **a click is for now**: when the open cluster is not connected, the other one is not read,
 //!   and nothing waits for the connection. Otherwise its plugin would start long after;
 //! - closing the page, or picking another side, stops what is being read.
 
 use kd_api::compare::{
-    CompareReport, CompareRequest, ComparedPlace, Comparison, OtherAccess, OtherCluster, Side,
+    CompareReport, CompareRequest, ComparedPlace, Comparison, GapWhy, OtherAccess, OtherCluster,
+    Side,
 };
 use kd_api::connection::{ConnectionFailure, ConnectionState, PluginApprovalRequest};
 use kd_api::time::DurationMillis;
@@ -97,6 +100,14 @@ struct Kept {
     at: UnixMillis,
     absent: Vec<Side>,
     answer: Comparison,
+}
+
+impl Kept {
+    /// A list did not come: the connection may have been lost.
+    fn was_cut(&self) -> bool {
+        let mut gaps = self.answer.gaps.iter();
+        gaps.any(|gap| matches!(gap.why, GapWhy::Failed | GapWhy::Timeout))
+    }
 }
 
 /// What the page waits for.
@@ -383,6 +394,27 @@ impl CompareHost {
         let due = if self.reading { Due::Read } else { Due::LookUp };
         let stopped = self.stop();
         self.due = due;
+        stopped
+    }
+
+    /// The open cluster failed while its session goes on: its side cannot be read. The other
+    /// cluster is left alone, and the page says why. An answer the failure cut is not one: two
+    /// namespaces are read again once connected.
+    pub(crate) fn connection_failed(&mut self) -> Option<CompareTask> {
+        if self.other.is_some() {
+            if !self.reads() {
+                return None;
+            }
+            self.not_connected = true;
+            self.changed = true;
+            return self.give_up();
+        }
+        if !self.reading && !self.kept.as_ref().is_some_and(Kept::was_cut) {
+            return None;
+        }
+        self.changed = true;
+        let stopped = self.stop();
+        self.due = Due::Read;
         stopped
     }
 

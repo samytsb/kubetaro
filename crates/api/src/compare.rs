@@ -448,6 +448,9 @@ pub struct CompareGap {
     pub command: Option<String>,
     /// For a refusal: the account, when it is known.
     pub user: Option<String>,
+    /// Two names of such objects could not be told to be one object: they are shown as a
+    /// difference. Said once for a kind.
+    pub unchecked: bool,
 }
 
 /// How many objects have a difference of a group.
@@ -459,8 +462,8 @@ pub struct GroupTotal {
     pub total: usize,
 }
 
-/// The ConfigMaps and the Secrets Kustomize left behind on a side: the name of another one has
-/// a newer hash, or the hash a workload uses. They are not compared.
+/// The ConfigMaps and the Secrets of Kustomize that no object of a side uses, beside another
+/// version that one uses, or else that is newer. They are not compared.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SetAside {
     /// The side.

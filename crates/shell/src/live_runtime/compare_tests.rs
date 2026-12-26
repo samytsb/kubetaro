@@ -172,16 +172,51 @@ impl Clusters {
         ran.map_or(0, |text| text.lines().count())
     }
 
+    /// How many times a login that waits said so.
+    fn waits(&self) -> usize {
+        let waits = std::fs::read_to_string(self.fixture.root().join("waits"));
+        waits.map_or(0, |text| text.lines().count())
+    }
+
+    /// Waits until that login is over: it says nothing any more.
+    fn login_ends(&self) {
+        let deadline = Instant::now() + STEP;
+        let mut waits = 0;
+        while waits != self.waits() {
+            assert!(Instant::now() < deadline, "the login still waits");
+            waits = self.waits();
+            std::thread::sleep(std::time::Duration::from_millis(600));
+        }
+    }
+
     /// Who holds the way to the clusters. A connection is one more.
     fn holders(&self) -> usize {
         Arc::strong_count(&self.backend)
+    }
+
+    /// The same once the open cluster is quiet: each request of its start holds the way too.
+    fn at_rest(&self) -> usize {
+        let deadline = Instant::now() + STEP;
+        let (mut held, mut looks) = (self.holders(), 0);
+        while looks < 15 {
+            assert!(Instant::now() < deadline, "never quiet");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            let now = self.holders();
+            looks = if now == held { looks + 1 } else { 0 };
+            held = now;
+        }
+        held
     }
 
     /// Waits until the connection to the other cluster is gone.
     fn closes(&self, before: usize) {
         let deadline = Instant::now() + STEP;
         while self.holders() != before {
-            assert!(Instant::now() < deadline, "still {} held", self.holders());
+            let held = self.holders();
+            assert!(
+                Instant::now() < deadline,
+                "{held} held, and {before} before"
+            );
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
     }
@@ -265,7 +300,7 @@ fn two_namespaces_of_the_open_cluster_need_no_other_connection() {
 fn another_cluster_is_read_once_after_the_approval_and_closed() {
     let clusters = Clusters::new(&granted());
     let other = &clusters.backend.other;
-    let before = clusters.holders();
+    let before = clusters.at_rest();
     let cache = files(&clusters.fixture.root().join("cache"));
     clusters.ask(Some(OTHER), "shop");
     let report = clusters.told(is_asked);
@@ -318,7 +353,7 @@ fn another_cluster_is_read_once_after_the_approval_and_closed() {
 #[test]
 fn a_plugin_that_is_refused_never_runs() {
     let clusters = Clusters::new(&granted());
-    let before = clusters.holders();
+    let before = clusters.at_rest();
     clusters.ask(Some(OTHER), "shop");
     clusters.told(is_asked);
     clusters.read();
@@ -338,7 +373,7 @@ fn a_plugin_that_is_refused_never_runs() {
 #[test]
 fn a_login_that_waits_can_be_stopped() {
     let clusters = Clusters::new("echo 'open https://sso.test/device' >&2\n/bin/sleep 30\n");
-    let before = clusters.holders();
+    let before = clusters.at_rest();
     clusters.ask(Some(OTHER), "shop");
     clusters.told(is_asked);
     clusters.read();
@@ -370,7 +405,7 @@ fn new_credentials_of_the_open_cluster_leave_the_other_login_alone() {
     // Run 1 opens the cluster, run 2 is the login of the other side, run 3 renews the first.
     let login = "echo 'open https://sso.test/device' >&2\nexec /bin/sleep 120";
     let clusters = Clusters::on(OTHER, &at_run(2, login));
-    let before = clusters.holders();
+    let before = clusters.at_rest();
     let waits = |own: &CompareReport| {
         matches!(
             &own.other,
@@ -420,12 +455,38 @@ fn a_click_while_the_open_cluster_is_not_connected_runs_nothing_later() {
 }
 
 #[test]
+fn an_open_cluster_that_fails_ends_the_login_of_the_other_one() {
+    // Run 1 opens the cluster, run 2 is the login of the other side, run 3 the renewal that
+    // fails.
+    let login = "echo 'open https://sso.test/device' >&2\n\
+                 while :; do echo waits >> \"${0%/bin/*}/waits\"; /bin/sleep 0.1; done\nfi\n\
+                 if [ $n -eq 3 ]; then\necho 'no token' >&2; exit 1";
+    let clusters = Clusters::on(OTHER, &at_run(2, login));
+    let before = clusters.at_rest();
+    clusters.ask(Some(OTHER), "shop");
+    clusters.told(is_asked);
+    clusters.read();
+    clusters.told(|own| {
+        own.reading
+            && matches!(own.other, Some(OtherCluster::Connecting(_)))
+            && clusters.waits() > 0
+    });
+    clusters.renew(|state| matches!(state, ConnectionState::Failed { .. }));
+    let report = clusters.told(|own| own.not_connected);
+    assert_eq!(report.other, Some(OtherCluster::Ask));
+    assert!(!report.reading);
+    clusters.login_ends();
+    clusters.closes(before);
+    assert_eq!(clusters.runs(), 3);
+}
+
+#[test]
 fn a_login_that_expired_is_said_and_leaves_the_session_alone() {
     let clusters = Clusters::new(
         "echo 'Error when retrieving token from sso: Token has expired and refresh failed' >&2\n\
          exit 1\n",
     );
-    let before = clusters.holders();
+    let before = clusters.at_rest();
     clusters.ask(Some(OTHER), "shop");
     clusters.told(is_asked);
     clusters.read();

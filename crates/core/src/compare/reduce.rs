@@ -8,7 +8,9 @@ use kd_api::UnixMillis;
 use kd_api::compare::{ComparedField as Field, ComparedKind};
 use serde_json::{Map, Value};
 
-use super::facts::{By, Facts, Held, Marks, Named, Part, Worth, compact, reference};
+use super::facts::{
+    By, Facts, Held, Marks, Named, Part, Worth, compact, listed, reference, selector,
+};
 use super::ingress::{Rules, backend};
 use super::rules::{CLUSTER_CONFIG_MAPS, Owner, chart_of, is_tool_annotation};
 use crate::model::time::parse_rfc3339_millis;
@@ -30,6 +32,10 @@ pub(super) struct Reduced {
     pub(super) detail: Option<String>,
     /// The release that owns it, and the chart of its label.
     pub(super) release: Option<Charted>,
+    /// For a release: an object of it does not name its chart.
+    pub(super) unnamed: bool,
+    /// Which release its labels say.
+    pub(super) owner: Owner,
     pub(super) created: Option<UnixMillis>,
 }
 
@@ -41,8 +47,8 @@ impl Reduced {
     }
 }
 
-/// A release of Helm, a chart of its objects and the version of it.
-pub(super) type Charted = (String, String, String);
+/// A release of Helm, and what one of its objects names: a chart and its version.
+pub(super) type Charted = (String, Option<(String, String)>);
 
 /// The Pods a HorizontalPodAutoscaler gives a workload.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,9 +104,10 @@ pub(super) fn reduce(kind: ComparedKind, object: Value, marks: &Marks) -> Option
         release: annotations
             .get("meta.helm.sh/release-name")
             .and_then(Value::as_str)
-            .zip(label("helm.sh/chart").and_then(chart_of))
-            .map(|(release, (chart, version))| {
-                (release.to_string(), chart.to_string(), version.to_string())
+            .map(|release| {
+                let chart = label("helm.sh/chart").and_then(chart_of);
+                let chart = chart.map(|(name, version)| (name.to_string(), version.to_string()));
+                (release.to_string(), chart)
             }),
         created: text(meta.remove("creationTimestamp"))
             .and_then(|at| parse_rfc3339_millis(&at).ok()),
@@ -108,6 +115,7 @@ pub(super) fn reduce(kind: ComparedKind, object: Value, marks: &Marks) -> Option
         ..Reduced::default()
     };
     let mut facts = Facts::new(marks, Owner::of(&labels, &annotations));
+    facts.namespace = text(meta.remove("namespace"));
     written(
         &mut facts,
         (Field::Label, Field::Annotation),
@@ -131,6 +139,7 @@ pub(super) fn reduce(kind: ComparedKind, object: Value, marks: &Marks) -> Option
         ComparedKind::Secret | ComparedKind::Release => return None,
     }
     reduced.facts = facts.held;
+    reduced.owner = facts.owner;
     Some(reduced)
 }
 
@@ -171,10 +180,8 @@ fn written(
     annotations: Map<String, Value>,
 ) {
     for (key, value) in labels {
-        if !facts.owner.wrote(&key) {
-            let shown = Worth::Shown(compact(&value));
-            facts.put(Part::of(label), Some(&key), shown);
-        }
+        let shown = Worth::Shown(compact(&value));
+        facts.put_label(Part::of(label), &key, &key, shown);
     }
     for (key, value) in annotations {
         if !is_tool_annotation(&key) {
@@ -187,10 +194,8 @@ fn written(
 /// The metadata of a part of an object, by their path after `prefix`.
 fn nested(facts: &mut Facts<'_>, part: Part<'_>, prefix: &str, mut meta: Map<String, Value>) {
     for (key, value) in map(meta.remove("labels")) {
-        if !facts.owner.wrote(&key) {
-            let path = format!("{prefix}.labels[{key}]");
-            facts.put(part, Some(&path), Worth::Shown(compact(&value)));
-        }
+        let path = format!("{prefix}.labels[{key}]");
+        facts.put_label(part, &path, &key, Worth::Shown(compact(&value)));
     }
     for (key, value) in map(meta.remove("annotations")) {
         if !is_tool_annotation(&key) {
@@ -198,6 +203,13 @@ fn nested(facts: &mut Facts<'_>, part: Part<'_>, prefix: &str, mut meta: Map<Str
             let worth = facts.hidden(&value);
             facts.put(part, Some(&path), worth);
         }
+    }
+    // The one of the object says which side it is on, and nothing else.
+    if let Some(namespace) = text(meta.remove("namespace")) {
+        let own = facts.namespace.as_ref() == Some(&namespace);
+        let kind = if own { Worth::Own } else { Worth::Shown };
+        let path = format!("{prefix}.namespace");
+        facts.put_as(part, Some(&path), kind(namespace), own);
     }
     // The server writes it.
     meta.remove("creationTimestamp");
@@ -212,8 +224,11 @@ fn workload(facts: &mut Facts<'_>, kind: ComparedKind, mut spec: Map<String, Val
         let shown = Worth::Shown(replicas.unwrap_or(1).to_string());
         facts.put(Part::of(Field::Replicas), None, shown);
     }
-    // It follows the labels of the Pods.
-    spec.remove("selector");
+    let picks = map(spec.remove("selector"));
+    if !picks.is_empty() {
+        let worth = listed(vec![Value::Object(picks)]);
+        facts.put(Part::of(Field::Path), Some("selector"), worth);
+    }
     template(facts, map(spec.remove("template")));
     for own in list(spec.remove("volumeClaimTemplates")) {
         claim(facts, own);
@@ -254,6 +269,15 @@ fn cron_job(facts: &mut Facts<'_>, mut spec: Map<String, Value>) {
     nested(facts, part, "jobTemplate.metadata", meta);
     let mut job = map(job.remove("spec"));
     template(facts, map(job.remove("template")));
+    // One run, unless `parallelism` alone makes a queue of the job.
+    let queue = job.get("parallelism").is_some_and(|own| own != 1);
+    let completions = job.remove("completions").filter(|own| !own.is_null());
+    if completions.is_some() || !queue {
+        let usual = !queue && completions.as_ref().is_none_or(|own| own == 1);
+        let shown = completions.map_or_else(|| "1".to_string(), |own| compact(&own));
+        let path = Some("jobTemplate.spec.completions");
+        facts.put_as(part, path, Worth::Shown(shown), usual);
+    }
     facts.leaves(part, "jobTemplate.spec", job);
     facts.leaves(part, "", spec);
 }
@@ -262,10 +286,12 @@ fn cron_job(facts: &mut Facts<'_>, mut spec: Map<String, Value>) {
 fn template(facts: &mut Facts<'_>, mut template: Map<String, Value>) {
     let part = Part::of(Field::Path);
     let mut meta = map(template.remove("metadata"));
+    let labels = map(meta.remove("labels"));
+    facts.owner.has_pods(&labels);
     written(
         facts,
         (Field::PodLabel, Field::PodAnnotation),
-        map(meta.remove("labels")),
+        labels,
         map(meta.remove("annotations")),
     );
     nested(facts, part, "template.metadata", meta);
@@ -419,11 +445,12 @@ fn variables_from(
             };
             let named = by(format!("{kind} "), after.clone());
             let worth = reference(kind, name, None);
-            facts.put_by(at(Field::VariablesFrom), named, worth);
-            if from.remove("optional") == Some(Value::Bool(true)) {
+            facts.put_by(at(Field::VariablesFrom), named, worth, false);
+            if let Some(Value::Bool(optional)) = from.get("optional") {
                 let named = by(format!("envFrom[{kind} "), format!("{after}].optional"));
-                let shown = Worth::Shown("true".to_string());
-                facts.put_by(at(Field::Path), named, shown);
+                let shown = Worth::Shown(optional.to_string());
+                facts.put_by(at(Field::Path), named, shown, !optional);
+                from.remove("optional");
             }
             object = Some(own);
         }
@@ -495,13 +522,13 @@ fn service(facts: &mut Facts<'_>, mut spec: Map<String, Value>) {
     if spec.get("clusterIP").and_then(Value::as_str) != Some("None") {
         spec.remove("clusterIP");
     }
+    // S5 says that these are not looked at.
     for given in ["clusterIPs", "ipFamilies", "healthCheckNodePort"] {
         spec.remove(given);
     }
-    let selector = map(spec.remove("selector"));
-    if !selector.is_empty() {
-        let worth = facts.selector(&selector);
-        facts.put(Part::of(Field::Selector), None, worth);
+    let picks = map(spec.remove("selector"));
+    if !picks.is_empty() {
+        facts.put(Part::of(Field::Selector), None, selector(picks));
     }
     let path = Part::of(Field::NetworkPath);
     for mut own in list(spec.remove("ports")) {
@@ -587,10 +614,12 @@ fn external_secret(facts: &mut Facts<'_>, own_name: &str, mut spec: Map<String, 
         facts.leaves(part, &path, own);
     }
     if let Some(Value::Object(target)) = spec.get_mut("target")
-        && target.get("name").and_then(Value::as_str) == Some(own_name)
+        && let Some(name) = text(target.remove("name"))
     {
-        // What it is without a name.
-        target.remove("name");
+        // Without a name, it is the one of the object.
+        let own = name == own_name;
+        let kind = if own { Worth::Own } else { Worth::Shown };
+        facts.put_as(part, Some("target.name"), kind(name), own);
     }
     if let Some(Value::String(every)) = spec.get_mut("refreshInterval") {
         // The operator writes `1h0m0s` where somebody typed `1h`.

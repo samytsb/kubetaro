@@ -166,11 +166,10 @@ const POD_DEFAULTS: [(&str, &str); 8] = [
 ];
 
 /// What the API server and the controllers write when nobody did, by the end of the path.
-const DEFAULTS: [(&str, &str); 51] = [
+const DEFAULTS: [(&str, &str); 50] = [
     ("allocateLoadBalancerNodePorts", "true"),
     ("backoffLimit", "6"),
     ("completionMode", "NonIndexed"),
-    ("completions", "1"),
     ("concurrencyPolicy", "Allow"),
     ("conversionStrategy", "Default"),
     ("creationPolicy", "Owner"),
@@ -269,7 +268,10 @@ const TOOL_LABELS: [&str; 16] = [
 const RANCHER: &str = "workload.user.cattle.io/";
 
 /// The labels of the older charts of Helm. Anybody can write them too.
-const HELM_LABELS: [&str; 3] = ["chart", "heritage", "release"];
+const HELM_LABELS: [&str; 3] = ["chart", "heritage", RELEASE];
+
+/// The label of the release in those charts.
+const RELEASE: &str = "release";
 
 /// The annotations of the tools and of the controllers.
 const TOOL_ANNOTATIONS: [&str; 18] = [
@@ -303,6 +305,17 @@ fn is_of(names: &[&str], key: &str) -> bool {
     })
 }
 
+/// Who wrote a label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Author {
+    /// A tool or a controller, whatever the object: it is never compared.
+    Tool,
+    /// Helm, for this object is one of its charts. The other side may not know it.
+    Helm,
+    /// Somebody.
+    User,
+}
+
 /// Which labels of an object a tool wrote.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Owner {
@@ -310,6 +323,8 @@ pub(super) struct Owner {
     helm: bool,
     /// The names its release has there.
     releases: BTreeSet<String>,
+    /// What its label `release` says: the name of its release when Helm made one of the sides.
+    named: Option<String>,
 }
 
 impl Owner {
@@ -323,28 +338,51 @@ impl Owner {
                 .keys()
                 .any(|own| own.starts_with("meta.helm.sh/"));
         let annotation = annotations.get("meta.helm.sh/release-name");
-        let releases = [
-            annotation.and_then(Value::as_str),
-            label(INSTANCE),
-            label("release").filter(|_| helm),
-        ];
+        let releases = [annotation.and_then(Value::as_str), label(INSTANCE)];
         Owner {
             helm,
             releases: releases.into_iter().flatten().map(str::to_string).collect(),
+            named: label(RELEASE).map(str::to_string),
         }
     }
 
-    /// Whether a tool or a controller wrote this label.
-    pub(super) fn wrote(&self, key: &str) -> bool {
-        is_of(&TOOL_LABELS, key) || self.helm && HELM_LABELS.contains(&key)
+    /// The Pods of the object have these labels. Argo CD writes the name of its Application over
+    /// the one of the release on the object, not on them.
+    pub(super) fn has_pods(&mut self, labels: &Map<String, Value>) {
+        let release = labels.get(INSTANCE).and_then(Value::as_str);
+        self.releases.extend(release.map(str::to_string));
     }
 
-    /// Whether a tool gave this value to the label of a selector. Any other label there was
-    /// chosen: it says which Pods are picked.
-    pub(super) fn gave(&self, key: &str, value: &str) -> bool {
-        let release = key == INSTANCE || self.helm && key == "release";
-        key.starts_with(RANCHER) || release && self.releases.contains(value)
+    /// Who wrote this label.
+    pub(super) fn author(&self, key: &str) -> Author {
+        if is_of(&TOOL_LABELS, key) {
+            Author::Tool
+        } else if self.helm && HELM_LABELS.contains(&key) {
+            Author::Helm
+        } else {
+            Author::User
+        }
     }
+
+    /// The names the release of two paired objects has on each side.
+    pub(super) fn releases<'a>(&'a self, right: &'a Owner) -> [Vec<&'a String>; 2] {
+        let helm = self.helm || right.helm;
+        [self, right].map(|own| {
+            let named = own.named.iter().filter(|_| helm);
+            own.releases.iter().chain(named).collect()
+        })
+    }
+}
+
+/// Whether this label of a selector says a release. Any other label there was chosen: it says
+/// which Pods are picked.
+pub(super) fn says_release(key: &str) -> bool {
+    key == INSTANCE || key == RELEASE
+}
+
+/// Whether Rancher gave this label of a selector its value.
+pub(super) fn is_of_rancher(key: &str) -> bool {
+    key.starts_with(RANCHER)
 }
 
 /// Whether a tool or a controller wrote this annotation. A checksum follows a ConfigMap or a

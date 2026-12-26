@@ -31,7 +31,7 @@ use super::{
 use crate::access::{AccessHost, Sees, is_access_command};
 use crate::assistant_host::{AssistantHost, AssistantJob, Held, is_assistant_command};
 use crate::clock::system_now;
-use crate::compare::{CompareHost, compare_request};
+use crate::compare::{CompareHost, CompareTask, compare_request};
 use crate::deletion::DeletionHost;
 use crate::detail::{DetailAction, DetailHost, DetailInput, PodsNow, detail_host_handles};
 use crate::helm_content::{ReleaseGate, ReleaseHost, is_release_command};
@@ -1007,7 +1007,12 @@ impl EngineLoop {
 
     /// The session the two sides were read in is over: what still reads them stops.
     fn end_compare(&mut self) {
-        if let Some(task) = self.compare.session_ended() {
+        let stopped = self.compare.session_ended();
+        self.dispatch_compare(stopped);
+    }
+
+    fn dispatch_compare(&self, task: Option<CompareTask>) {
+        if let Some(task) = task {
             let _ = self.io.send(IoCommand::Compare(task));
         }
     }
@@ -1245,8 +1250,8 @@ impl EngineLoop {
                     self.upgrade.session_ended();
                 }
                 if state == ConnectionState::Starting {
-                    // Not before: the open cluster can get new credentials, or fail to, and
-                    // the other one is still being read.
+                    // Not before: the open cluster can get new credentials while the other one
+                    // is still being read.
                     self.end_compare();
                     // A new session: its watches send their own limits again (the
                     // limits of the last one could never be withdrawn).
@@ -1254,6 +1259,8 @@ impl EngineLoop {
                 }
                 if let ConnectionState::Failed { failure } = &state {
                     self.record_error(system_now(), failure.code, None, None);
+                    let stopped = self.compare.connection_failed();
+                    self.dispatch_compare(stopped);
                 }
                 if !matches!(state, ConnectionState::AwaitingApproval { .. }) {
                     self.connection.approval = None;

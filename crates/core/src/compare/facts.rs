@@ -15,8 +15,8 @@ use kd_api::text::display_safe;
 use serde_json::{Map, Value};
 
 use super::rules::{
-    HIDDEN_PARENTS, KEPT_EMPTY, KEPT_FALSE, LIST_KEYS, Owner, SHOWN_LISTS, SHOWN_TEXTS, TYPED_KEYS,
-    base_of, is_default,
+    Author, HIDDEN_PARENTS, KEPT_EMPTY, KEPT_FALSE, LIST_KEYS, Owner, SHOWN_LISTS, SHOWN_TEXTS,
+    TYPED_KEYS, base_of, is_default, is_of_rancher, is_tool_annotation, says_release,
 };
 use crate::kinds::parse_quantity;
 
@@ -37,14 +37,103 @@ impl Marks {
 /// An object, by its kind and its name.
 pub(super) type Named = (String, String);
 
-/// The objects that were paired: the name on the left side of each one of the right side.
-pub(super) type Names = BTreeMap<Named, String>;
+/// What the two sides call by two names, and is one thing.
+#[derive(Debug, Default)]
+pub(super) struct Names {
+    /// The objects of the right side whose pair has another name: that name.
+    pairs: BTreeMap<Named, String>,
+    /// The objects of the left side whose pair has another name.
+    moved: BTreeSet<Named>,
+    /// The names of the release of two objects that were paired.
+    releases: BTreeSet<(String, String)>,
+}
 
-/// The name on the left side of the object `name` of the right side.
-fn here<'a>(names: &'a Names, (kind, name): (&str, &'a str)) -> &'a str {
-    names
-        .get(&(kind.to_string(), name.to_string()))
-        .map_or(name, String::as_str)
+impl Names {
+    /// The object `left` is the object `right` of the other side.
+    pub(super) fn pair(&mut self, kind: &str, left: &str, right: &str) {
+        if left != right {
+            let own = |name: &str| (kind.to_string(), name.to_string());
+            self.pairs.insert(own(right), left.to_string());
+            self.moved.insert(own(left));
+        }
+    }
+
+    /// The owners of two objects that were paired.
+    pub(super) fn owners(&mut self, left: &Owner, right: &Owner) {
+        let [left, right] = left.releases(right);
+        for own in left {
+            let others = right.iter().filter(|other| own != **other);
+            let both = others.map(|other| (own.clone(), (*other).clone()));
+            self.releases.extend(both);
+        }
+    }
+
+    /// The name on the left side of the object `name` of the right side. None when the left
+    /// side calls another object so: that one has its pair, under another name.
+    fn here<'a>(&'a self, (kind, name): (&str, &'a str)) -> Option<&'a str> {
+        let own = (kind.to_string(), name.to_string());
+        match self.pairs.get(&own) {
+            Some(left) => Some(left),
+            None => (!self.moved.contains(&own)).then_some(name),
+        }
+    }
+
+    /// Whether the two values of the label `key` of a selector say the same.
+    fn label(&self, key: &str, left: &Value, right: &Value) -> bool {
+        let release = |left: &str, right: &str| {
+            says_release(key)
+                && self
+                    .releases
+                    .contains(&(left.to_string(), right.to_string()))
+        };
+        left == right
+            || is_of_rancher(key)
+            || matches!((left, right), (Value::String(a), Value::String(b)) if release(a, b))
+    }
+
+    /// Whether two parts of a list say the same.
+    fn alike(&self, left: &Value, right: &Value) -> bool {
+        match (left, right) {
+            (Value::Object(left), Value::Object(right)) => {
+                // `key: the label, values: [its values]`.
+                let label =
+                    |own: &'_ Map<String, Value>| own.get("key")?.as_str().map(str::to_string);
+                let label = label(left).filter(|own| Some(own) == label(right).as_ref());
+                left.len() == right.len()
+                    && left.iter().all(|(key, own)| {
+                        let Some(other) = right.get(key) else {
+                            return false;
+                        };
+                        let values = match (key.as_str(), &label, own, other) {
+                            ("values", Some(label), Value::Array(a), Value::Array(b)) => {
+                                a.len() == b.len()
+                                    && a.iter().zip(b).all(|(a, b)| self.label(label, a, b))
+                            }
+                            _ => false,
+                        };
+                        values || self.label(key, own, other) || self.alike(own, other)
+                    })
+            }
+            (Value::Array(left), Value::Array(right)) => {
+                left.len() == right.len()
+                    && left
+                        .iter()
+                        .zip(right)
+                        .all(|(own, other)| self.alike(own, other))
+            }
+            _ => left == right,
+        }
+    }
+
+    /// The same entries, in any order.
+    fn same_list(&self, left: &[Value], right: &[Value]) -> bool {
+        let mut rest: Vec<&Value> = right.iter().collect();
+        left.len() == right.len()
+            && left.iter().all(|own| {
+                let found = rest.iter().position(|other| self.alike(own, other));
+                found.map(|at| rest.swap_remove(at)).is_some()
+            })
+    }
 }
 
 /// What a fact is worth.
@@ -68,8 +157,10 @@ pub(super) enum Worth {
     References(Vec<Named>),
     /// What runs, or is read, one after the other: the order of what both sides have counts.
     Order(Vec<Named>),
-    /// A list on one line for the page, and all it says for the comparison.
-    Listed { shown: String, told: String },
+    /// A list on one line for the page, and its entries for the comparison.
+    Listed { shown: String, told: Vec<Value> },
+    /// The name of the object itself, or its namespace: each side has its own.
+    Own(String),
     /// The bounds of a HorizontalPodAutoscaler.
     Range(u32, u32),
     /// A certificate that names no Secret.
@@ -94,23 +185,33 @@ impl Worth {
                     name: other,
                     key: other_key,
                 },
-            ) => kind == other_kind && key == other_key && name == here(names, (kind, other)),
+            ) => {
+                kind == other_kind
+                    && key == other_key
+                    && names.here((kind, other)) == Some(name.as_str())
+            }
             (Worth::References(left), Worth::References(right)) => {
-                let left: BTreeSet<_> = left.iter().map(|(kind, name)| (kind, &**name)).collect();
+                let left = left.iter().map(|(kind, name)| (kind, Some(&**name)));
                 let right = right.iter();
-                let right = right.map(|(kind, name)| (kind, here(names, (kind, name))));
-                left == right.collect()
+                let right = right.map(|(kind, name)| (kind, names.here((kind, name))));
+                left.collect::<BTreeSet<_>>() == right.collect()
             }
             (Worth::Order(left), Worth::Order(right)) => {
-                let left: Vec<_> = left.iter().map(|(kind, name)| (kind, &**name)).collect();
-                let right: Vec<_> = right
-                    .iter()
-                    .map(|(kind, name)| (kind, here(names, (kind, name))))
-                    .collect();
+                let left = left.iter().map(|(kind, name)| (kind, Some(&**name)));
+                let left: Vec<_> = left.collect();
+                let right = right.iter();
+                let right = right.map(|(kind, name)| (kind, names.here((kind, name))));
+                let right: Vec<_> = right.collect();
                 let first = left.iter().filter(|own| right.contains(own));
                 first.eq(right.iter().filter(|own| left.contains(own)))
             }
-            (Worth::Listed { told: left, .. }, Worth::Listed { told: right, .. }) => left == right,
+            (Worth::Listed { told: left, .. }, Worth::Listed { told: right, .. }) => {
+                names.same_list(left, right)
+            }
+            (Worth::Own(_), Worth::Own(_)) => true,
+            (Worth::Own(left), Worth::Shown(right)) | (Worth::Shown(left), Worth::Own(right)) => {
+                left == right
+            }
             _ => self == right,
         }
     }
@@ -121,6 +222,7 @@ impl Worth {
             Worth::There(text)
             | Worth::Shown(text)
             | Worth::Quantity(text)
+            | Worth::Own(text)
             | Worth::Listed { shown: text, .. } => ComparedValue::Text(clean(text)),
             Worth::Hidden(_) => ComparedValue::Hidden,
             Worth::Reference { kind, name, key } => ComparedValue::Reference {
@@ -193,6 +295,8 @@ pub(super) struct Fact {
     pub(super) worth: Worth,
     /// It says as much as its absence: the server writes it when nobody does.
     pub(super) usual: bool,
+    /// Helm wrote it: it says nothing, whatever the other side has.
+    pub(super) tool: bool,
     by: Option<By>,
 }
 
@@ -201,6 +305,7 @@ impl Fact {
         Fact {
             worth,
             usual: false,
+            tool: false,
             by: None,
         }
     }
@@ -235,9 +340,9 @@ pub(super) fn follow(facts: Held, names: &Names) -> Held {
     for (mut about, mut fact) in facts {
         if let Some(by) = &mut fact.by {
             let (kind, name) = &by.object;
-            let name = here(names, (kind, name)).to_string();
-            if name != by.object.1 {
-                by.object.1 = name;
+            let left = names.here((kind, name)).filter(|left| left != name);
+            if let Some(left) = left.map(str::to_string) {
+                by.object.1 = left;
                 about.name = Some(clean(&by.name()));
             }
         }
@@ -281,6 +386,17 @@ struct Under {
     closed: bool,
     /// Keys somebody typed: there is no default, and an empty text is a value.
     typed: bool,
+    /// What the keys right under it are, in the metadata of a part of the object.
+    keys: Keys,
+}
+
+/// What the keys of a map are.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Keys {
+    Labels,
+    Annotations,
+    #[default]
+    Other,
 }
 
 impl Under {
@@ -295,6 +411,11 @@ impl Under {
     fn members(self, key: &str) -> Under {
         Under {
             typed: self.typed || TYPED_KEYS.contains(&key),
+            keys: match key {
+                "labels" => Keys::Labels,
+                "annotations" => Keys::Annotations,
+                _ => Keys::Other,
+            },
             ..self
         }
     }
@@ -305,6 +426,8 @@ pub(super) struct Facts<'a> {
     marks: &'a Marks,
     /// What the tools wrote in the labels of the object.
     pub(super) owner: Owner,
+    /// The namespace of the object.
+    pub(super) namespace: Option<String>,
     pub(super) held: Held,
 }
 
@@ -313,6 +436,7 @@ impl<'a> Facts<'a> {
         Facts {
             marks,
             owner,
+            namespace: None,
             held: Held::new(),
         }
     }
@@ -324,25 +448,42 @@ impl<'a> Facts<'a> {
 
     /// The same, for a value that can be `usual`.
     pub(super) fn put_as(&mut self, part: Part<'_>, name: Option<&str>, worth: Worth, usual: bool) {
+        let fact = Fact {
+            usual,
+            ..Fact::new(worth)
+        };
+        self.note(part, name, fact);
+    }
+
+    /// The same, for a fact whose name holds the one of an object.
+    pub(super) fn put_by(&mut self, part: Part<'_>, by: By, worth: Worth, usual: bool) {
+        let name = by.name();
+        let fact = Fact {
+            usual,
+            by: Some(by),
+            ..Fact::new(worth)
+        };
+        self.note(part, Some(&name), fact);
+    }
+
+    /// The label `key`, unless a tool writes it on any object. One of Helm is kept: only both
+    /// sides say that it is one.
+    pub(super) fn put_label(&mut self, part: Part<'_>, name: &str, key: &str, worth: Worth) {
+        let author = self.owner.author(key);
+        if author != Author::Tool {
+            let fact = Fact {
+                tool: author == Author::Helm,
+                ..Fact::new(worth)
+            };
+            self.note(part, Some(name), fact);
+        }
+    }
+
+    fn note(&mut self, part: Part<'_>, name: Option<&str>, fact: Fact) {
         let about = About {
             field: part.field,
             container: part.container.map(clean),
             name: name.map(clean),
-        };
-        let by = None;
-        add(&mut self.held, about, Fact { worth, usual, by });
-    }
-
-    /// The same, for a fact whose name holds the one of an object.
-    pub(super) fn put_by(&mut self, part: Part<'_>, by: By, worth: Worth) {
-        let about = About {
-            field: part.field,
-            container: part.container.map(clean),
-            name: Some(clean(&by.name())),
-        };
-        let fact = Fact {
-            by: Some(by),
-            ..Fact::new(worth)
         };
         add(&mut self.held, about, fact);
     }
@@ -385,8 +526,15 @@ impl<'a> Facts<'a> {
 
     /// One value, at `path`, under the member `key`.
     fn leaf(&mut self, part: Part<'_>, path: &str, key: &str, value: Value, under: Under) {
-        if is_empty(&value) {
+        if is_empty(&value) || under.keys == Keys::Annotations && is_tool_annotation(key) {
             return;
+        }
+        if under.keys == Keys::Labels {
+            let worth = match under.closed {
+                true => self.hidden(&value),
+                false => Worth::Shown(compact(&value)),
+            };
+            return self.put_label(part, path, key, worth);
         }
         let usual = !under.typed
             && (is_nothing(key, &value) || is_default(part.container.is_some(), path, &value));
@@ -398,7 +546,7 @@ impl<'a> Facts<'a> {
                 } else if !under.closed && key == "imagePullSecrets" {
                     Worth::References(secrets(&list))
                 } else if !under.closed && SHOWN_LISTS.contains(&key) {
-                    self.listed(&list)
+                    listed(list)
                 } else {
                     return self.entries(part, path, list, under.members(key));
                 }
@@ -447,66 +595,26 @@ impl<'a> Facts<'a> {
             }
         }
     }
+}
 
-    /// A list on one line, in an order that does not depend on the one it was written in.
-    fn listed(&self, list: &[Value]) -> Worth {
-        let mut entries: Vec<(String, String)> = list
-            .iter()
-            .map(|own| (self.told(own).to_string(), compact(own)))
-            .collect();
-        entries.sort();
-        let (told, shown): (Vec<_>, Vec<_>) = entries.into_iter().unzip();
-        Worth::Listed {
-            shown: shown.join("; "),
-            told: told.join("\n"),
-        }
+/// A list on one line, in an order that does not depend on the one it was written in.
+pub(super) fn listed(list: Vec<Value>) -> Worth {
+    let mut shown: Vec<String> = list.iter().map(compact).collect();
+    shown.sort();
+    Worth::Listed {
+        shown: shown.join("; "),
+        told: list,
     }
+}
 
-    /// What picks Pods by their labels.
-    pub(super) fn selector(&self, labels: &Map<String, Value>) -> Worth {
-        let shown = labels
-            .iter()
-            .map(|(key, value)| format!("{key}={}", compact(value)));
-        Worth::Listed {
-            shown: shown.collect::<Vec<_>>().join(", "),
-            told: self.labels(labels).to_string(),
-        }
-    }
-
-    /// `value` for the comparison: the labels a tool gave are there, without their value.
-    fn told(&self, value: &Value) -> Value {
-        match value {
-            Value::Array(list) => list.iter().map(|own| self.told(own)).collect(),
-            Value::Object(map) => {
-                let label = map.get("key").and_then(Value::as_str);
-                let told = |(key, value): (&String, &Value)| {
-                    let told = match (key.as_str(), value, label) {
-                        ("matchLabels", Value::Object(labels), _) => self.labels(labels),
-                        ("values", Value::Array(list), Some(label)) => {
-                            list.iter().map(|own| self.label(label, own)).collect()
-                        }
-                        _ => self.told(value),
-                    };
-                    (key.clone(), told)
-                };
-                Value::Object(map.iter().map(told).collect())
-            }
-            other => other.clone(),
-        }
-    }
-
-    fn labels(&self, labels: &Map<String, Value>) -> Value {
-        let told = labels.iter();
-        let told = told.map(|(key, value)| (key.clone(), self.label(key, value)));
-        Value::Object(told.collect())
-    }
-
-    /// The value of a label; nothing when a tool gave it, for it is another one on each side.
-    fn label(&self, label: &str, value: &Value) -> Value {
-        match value.as_str() {
-            Some(text) if self.owner.gave(label, text) => Value::Null,
-            _ => value.clone(),
-        }
+/// What picks Pods by their labels.
+pub(super) fn selector(labels: Map<String, Value>) -> Worth {
+    let shown = labels
+        .iter()
+        .map(|(key, value)| format!("{key}={}", compact(value)));
+    Worth::Listed {
+        shown: shown.collect::<Vec<_>>().join(", "),
+        told: vec![Value::Object(labels)],
     }
 }
 

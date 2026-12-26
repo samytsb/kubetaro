@@ -415,8 +415,10 @@ fn a_new_plugin_asks_on_the_page_only_and_once() {
     follow(&mut ui, Some(&waiting));
     assert_eq!(approval(&ui), Some(&plugin()));
     let fingerprint = plugin().fingerprint;
-    let effects = answer_of(&mut ui, false);
-    assert_eq!(effects, [CompareRequest::Reject { fingerprint }]);
+    let effects = super::answer(&mut ui, false);
+    assert_eq!(sent(&effects), [CompareRequest::Reject { fingerprint }]);
+    // What was read before can still be there: no field takes the focus then.
+    assert!(effects.contains(&focus));
     assert_eq!(answer_of(&mut ui, true), [], "nothing is asked");
 }
 
@@ -762,10 +764,11 @@ fn what_is_neither_the_same_nor_different_is_said() {
     assert_eq!(
         said,
         [
-            "Releases Helm dont le chart n'est pas connu : api, web. Au moins d'un côté, aucun \
-             objet lu ne le nomme : la page ne peut pas dire si elles sont pareilles.",
-            "Anciens ConfigMaps et Secrets laissés par Kustomize, non comparés. shop : 3, \
-             shop-staging : 1."
+            "Releases Helm dont un chart n'est pas connu : api, web. Au moins d'un côté, les \
+             objets lus ne suffisent pas à le connaître : la page ne peut pas dire si elles sont \
+             pareilles.",
+            "Autres versions de ConfigMaps et de Secrets faites par Kustomize, que rien de ce qui \
+             est lu n'utilise, non comparées. shop : 3, shop-staging : 1."
         ]
     );
     let copy = copy_of(&own, &CompareUi::default(), &Catalog::french_utc());
@@ -825,6 +828,21 @@ fn what_was_not_read_is_said_once_for_each_reason() {
             ),
         ]
     );
+    // Two names of Secrets are shown as a difference, and may be one Secret.
+    let secrets = CompareGap {
+        unchecked: true,
+        ..refused(ComparedKind::Secret, "secrets")
+    };
+    let ingresses = refused(ComparedKind::Ingress, "ingresses.networking.k8s.io");
+    own.answer.as_mut().expect("an answer").gaps = vec![ingresses, secrets];
+    let page = page_of(&own, &CompareUi::default());
+    assert_eq!(
+        plain(&page.gaps[0].why),
+        format!(
+            "{refusal} Les noms qui y renvoient n'ont pas pu être vérifiés : deux noms \
+             différents sont peut-être un même objet."
+        )
+    );
 }
 
 #[test]
@@ -875,6 +893,14 @@ fn nothing_differs_and_nothing_at_all_are_not_said_alike() {
     let page = page_of(&own, &CompareUi::default());
     assert!(plain(&page.lede).starts_with("Rien à comparer"));
     assert!(page.lines.is_empty());
+    // Nobody knows what a side that was refused has.
+    let gaps = vec![refused(ComparedKind::Deployment, "deployments.apps")];
+    own.answer = Some(Comparison {
+        gaps,
+        ..Comparison::default()
+    });
+    let page = page_of(&own, &CompareUi::default());
+    assert_eq!(plain(&page.lede), "Rien n'a été comparé.");
 }
 
 // ---------------------------------------------------------------- in Markdown

@@ -536,3 +536,230 @@ fn a_chart_comes_from_the_kinds_both_sides_read() {
     assert!(answer.differ.is_empty(), "{:?}", answer.differ);
     assert_eq!((answer.same_total(), answer.gaps.len()), (2, 1));
 }
+
+#[test]
+fn a_release_that_only_names_the_chart_it_depends_on_is_not_the_same() {
+    let marks = Marks::default();
+    let of = |own_chart: Option<&str>| {
+        let owned = |name: &str, chart: Option<&str>| {
+            deployment(name, |own| {
+                own["metadata"]["annotations"] = json!({"meta.helm.sh/release-name": "shop"});
+                if let Some(chart) = chart {
+                    own["metadata"]["labels"] = json!({"helm.sh/chart": chart});
+                }
+            })
+        };
+        let objects = vec![
+            (DEPLOYMENT, owned("api", own_chart)),
+            (DEPLOYMENT, owned("redis", Some("redis-19.1.0"))),
+        ];
+        let mut side = side(objects, &marks);
+        let release = Reduced {
+            name: "shop".to_string(),
+            ..Reduced::default()
+        };
+        side.kinds.insert(ComparedKind::Release, Ok(vec![release]));
+        side
+    };
+    let told = |left: Option<&str>, right: Option<&str>| {
+        compare(
+            (place("shop"), of(left)),
+            (place("shop-staging"), of(right)),
+        )
+    };
+    let answer = told(None, None);
+    assert_eq!(answer.unknown, ["shop"]);
+    assert_eq!(answer.same_total(), 2, "the two Deployments");
+    let both = told(Some("shop-1.0.0"), Some("shop-1.0.0"));
+    assert_eq!((both.unknown_total, both.same_total()), (0, 3));
+}
+
+// ---------------------------------------------------------------- judged with both sides
+
+const INSTANCE: &str = "app.kubernetes.io/instance";
+
+/// A Service of the release `label`, which picks the Pods of the release `picks`.
+fn picking(label: &str, picks: &str) -> Value {
+    json!({"metadata": {"name": "api", "labels": {INSTANCE: label}},
+           "spec": {"selector": {"app": "api", INSTANCE: picks}}})
+}
+
+#[test]
+fn the_label_of_a_release_is_judged_with_both_sides() {
+    // Argo CD writes the name of its Application over the label of the object, not over the
+    // selector.
+    let kind = ComparedKind::Service;
+    assert_eq!(
+        lines_of(
+            kind,
+            picking("shop", "shop"),
+            picking("shop-staging", "shop")
+        ),
+        [""; 0]
+    );
+    let spread = |label: &str| {
+        deployment("api", |own| {
+            own["metadata"]["labels"] = json!({INSTANCE: label});
+            own["spec"]["template"]["spec"]["topologySpreadConstraints"] = json!([{
+                "maxSkew": 1, "topologyKey": "zone",
+                "labelSelector": {"matchLabels": {INSTANCE: "shop"}}}]);
+        })
+    };
+    assert_eq!(
+        lines_of(DEPLOYMENT, spread("shop"), spread("shop-staging")),
+        [""; 0]
+    );
+    // Its Application has another name than the release: the Pods have the one of the release.
+    let side = |application: &str, release: &str| {
+        let own = deployment("api", |own| {
+            own["metadata"]["labels"] = json!({INSTANCE: application});
+            own["spec"]["template"]["metadata"] = json!({"labels": {INSTANCE: release}});
+        });
+        vec![(DEPLOYMENT, own), (kind, picking(application, release))]
+    };
+    let answer = compared(side("prod-api", "api-prod"), side("stg-api", "api-stg"));
+    assert!(answer.differ.is_empty(), "{:?}", answer.differ);
+    // The Pods of a release no pair is of.
+    assert_eq!(
+        lines_of(kind, picking("shop", "old"), picking("shop", "new")),
+        [format!(
+            "Selector: app=api, {INSTANCE}=old | app=api, {INSTANCE}=new"
+        )]
+    );
+}
+
+#[test]
+fn a_label_of_helm_on_one_side_is_not_absent_there() {
+    let of = |installed: bool| {
+        deployment("api", |own| {
+            let labels = json!({"app": "api", "chart": "api-1.2.0", "release": "shop"});
+            own["metadata"]["labels"] = labels.clone();
+            own["spec"]["template"]["metadata"] = json!({"labels": labels});
+            if installed {
+                own["metadata"]["annotations"] = json!({"meta.helm.sh/release-name": "shop"});
+            }
+        })
+    };
+    assert_eq!(lines_of(DEPLOYMENT, of(true), of(false)), [""; 0]);
+    assert_eq!(lines_of(DEPLOYMENT, of(false), of(true)), [""; 0]);
+}
+
+#[test]
+fn what_an_object_calls_itself_is_shown_beside_another_name() {
+    let kind = ComparedKind::ExternalSecret;
+    let of = |name: &str, target: &str| {
+        let labels = json!({"app.kubernetes.io/name": "db"});
+        json!({"metadata": {"name": name, "labels": labels},
+               "spec": {"target": {"name": target}}})
+    };
+    assert_eq!(
+        lines_of(kind, of("db", "db"), of("db", "db-credentials")),
+        ["Path target.name: db | db-credentials"]
+    );
+    // One Secret, whatever makes it.
+    assert_eq!(lines_of(kind, of("shop-db", "db"), of("db", "db")), [""; 0]);
+    // Each has its own name.
+    assert_eq!(
+        lines_of(kind, of("db", "db"), of("db-staging", "db-staging")),
+        [""; 0]
+    );
+    // The namespace of the object, in the metadata of its Pods.
+    let pods = |own: &str, written: &str| {
+        deployment("api", |object| {
+            object["metadata"]["namespace"] = json!(own);
+            object["spec"]["template"]["metadata"] = json!({"namespace": written});
+        })
+    };
+    assert_eq!(
+        lines_of(
+            DEPLOYMENT,
+            pods("shop", "shop"),
+            pods("shop-staging", "shop-staging")
+        ),
+        [""; 0]
+    );
+    assert_eq!(
+        lines_of(
+            DEPLOYMENT,
+            pods("shop", "shop"),
+            pods("shop-staging", "shop")
+        ),
+        [""; 0],
+        "the same text"
+    );
+    assert_eq!(
+        lines_of(
+            DEPLOYMENT,
+            pods("shop", "shop"),
+            pods("shop-staging", "other")
+        ),
+        ["Path template.metadata.namespace: shop | other"]
+    );
+}
+
+#[test]
+fn a_source_that_must_be_there_is_shown_beside_one_that_may_not() {
+    let of =
+        |optional: bool| json!({"envFrom": [{"secretRef": {"name": "db", "optional": optional}}]});
+    assert_eq!(
+        containers(of(false), of(true)),
+        ["Path envFrom[Secret db].optional@api: false | true"]
+    );
+    let bare = json!({"envFrom": [{"secretRef": {"name": "db"}}]});
+    assert_eq!(containers(of(false), bare), [""; 0]);
+}
+
+#[test]
+fn the_labels_of_the_tools_are_left_out_of_the_secret_that_is_made() {
+    let of = |release: &str, team: &str| {
+        external(json!({"target": {"template": {"metadata": {
+            "labels": {"helm.sh/chart": release, INSTANCE: release, "team": team},
+            "annotations": {"argocd.argoproj.io/tracking-id": release},
+        }}}}))
+    };
+    let kind = ComparedKind::ExternalSecret;
+    assert_eq!(
+        lines_of(kind, of("shop", "a"), of("shop-staging", "a")),
+        [""; 0]
+    );
+    assert_eq!(
+        lines_of(kind, of("shop", "a"), of("shop-staging", "b")),
+        ["Path target.template.metadata.labels.team: hidden | hidden"]
+    );
+}
+
+#[test]
+fn a_workload_says_which_pods_it_counts() {
+    let of = |labels: Value| {
+        deployment("api", |own| {
+            own["spec"]["selector"] = json!({"matchLabels": labels});
+            own["spec"]["template"]["metadata"] = json!({"labels": {"app": "api", "tier": "web"}});
+        })
+    };
+    let one = of(json!({"app": "api"}));
+    assert_eq!(
+        lines_of(DEPLOYMENT, one, of(json!({"app": "api", "tier": "web"}))),
+        ["Path selector: app=api | app=api tier=web"]
+    );
+}
+
+#[test]
+fn a_queue_of_a_job_is_not_one_run() {
+    let of = |spec: Value| json!({"metadata": {"name": "sync"}, "spec": {"jobTemplate": {"spec": spec}}});
+    let lines = |left: Value, right: Value| lines_of(ComparedKind::CronJob, of(left), of(right));
+    let queue = || json!({"parallelism": 5});
+    let one = || json!({"parallelism": 5, "completions": 1});
+    assert_eq!(
+        lines(queue(), one()),
+        ["Path jobTemplate.spec.completions: - | 1"]
+    );
+    assert_eq!(lines(json!({}), json!({"completions": 1})), [""; 0]);
+    assert_eq!(
+        lines(json!({}), json!({"parallelism": 1, "completions": 1})),
+        [""; 0]
+    );
+    assert_eq!(
+        lines(one(), json!({})),
+        ["Path jobTemplate.spec.parallelism: 5 | -"]
+    );
+}

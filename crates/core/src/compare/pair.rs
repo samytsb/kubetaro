@@ -66,6 +66,40 @@ pub(super) fn pair(
     }
 }
 
+/// The names of a kind that was not read on both sides, paired by what the two sides point to:
+/// the same name without its hash, when each side has one only. Then whether each side has a name left:
+/// two of them may be one object.
+pub(super) fn pointed(
+    kind: ComparedKind,
+    used: &[BTreeSet<Named>; 2],
+) -> (Vec<(String, String)>, bool) {
+    let names = used.each_ref().map(|used| {
+        let own = used.iter().filter(|(own, _)| own == kind.name());
+        own.map(|(_, name)| name.as_str()).collect::<BTreeSet<_>>()
+    });
+    let by_base = names.each_ref().map(|names| {
+        let mut bases: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for name in names {
+            let base = base_of(kind.name(), name);
+            bases.entry(base).or_default().push(name);
+        }
+        bases
+    });
+    let mut paired = [names[0].intersection(&names[1]).count(); 2];
+    let mut pairs = Vec::new();
+    for (base, left) in &by_base[0] {
+        if let ([left], Some([right])) = (left.as_slice(), by_base[1].get(base).map(Vec::as_slice))
+            && left != right
+        {
+            pairs.push(((*left).to_string(), (*right).to_string()));
+            paired = paired.map(|count| count + 1);
+        }
+    }
+    // A name of one side only is not another one of the other side.
+    let left = (0..2).all(|side| names[side].len() > paired[side]);
+    (pairs, left)
+}
+
 /// The objects of a side without the old ones of Kustomize, and how many of those there are.
 fn without_old(kind: ComparedKind, objects: Vec<Reduced>, used: &BTreeSet<Named>) -> (Side, usize) {
     let mut side = Side::new();
