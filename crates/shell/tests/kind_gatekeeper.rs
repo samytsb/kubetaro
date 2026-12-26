@@ -10,7 +10,7 @@ mod kind_support;
 
 use kd_api::codes::param;
 use kd_api::compliance::{ExceptionFor, PolicyMode, PolicyOrder, PolicyStance};
-use kd_api::{Event, ObjectKey, ProtectedAction, ResourceId};
+use kd_api::{Code, Event, ObjectKey, ProtectedAction, ResourceId};
 use kind_support::drive::{
     LONG, Session, accepts, apply, assert_applied, deployment, field, kind_of, namespace, resource,
     until, wants, with_facts,
@@ -172,9 +172,11 @@ fn constraints_are_objects_like_others_and_a_refusal_names_them() {
     session.wait_row(&deployment(ns, "api"));
     let popup = session.popup(restart(), |_| true);
     let answer = session.press(popup.request);
-    let Event::WriteFailed { params, .. } = &answer else {
+    let Event::WriteFailed { code, params, .. } = &answer else {
         panic!("{answer:?}");
     };
+    // Its 403 is no missing right.
+    assert_eq!(*code, Code::RestartInvalid);
     let message = params.get(param::MESSAGE).expect("what the server says");
     assert!(message.contains("[refuses]"), "{message}");
     assert!(message.contains("the label team is missing"), "{message}");

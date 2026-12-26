@@ -30,7 +30,7 @@ use kd_api::{Code, Kind, Params};
 use serde_json::{Map, Value};
 
 use crate::delete::{MAX_STATUS_BODY_BYTES, path_part};
-use crate::edit::status_answer;
+use crate::edit::{refusal_status, status_answer};
 use crate::live::{ApiRequest, ApiTransport, HasCode, ResourceSpec, code_for_status, params_of};
 
 /// The whole request has this deadline.
@@ -212,19 +212,16 @@ async fn send_unbounded(transport: &dyn ApiTransport, request: &CreateRequest) -
     let mut extra = Params::new();
     let mut causes = Vec::new();
     let mut reason = None;
-    if let Ok(body) = response
-        .into_body()
-        .collect_limited(MAX_STATUS_BODY_BYTES)
-        .await
-        && let Some(answer) = status_answer(&body, request.secret)
-    {
+    let body = response.into_body().collect_limited(MAX_STATUS_BODY_BYTES);
+    let body = body.await.unwrap_or_default();
+    if let Some(answer) = status_answer(&body, request.secret) {
         if let Some(message) = answer.message {
             extra.insert(param::MESSAGE.to_string(), message);
         }
         causes = answer.causes;
         reason = answer.reason;
     }
-    let code = match status {
+    let code = match refusal_status(status, &body) {
         StatusCode::FORBIDDEN => Code::CreateForbidden,
         StatusCode::NOT_FOUND => Code::CreateNotFound,
         StatusCode::CONFLICT if reason.as_deref() == Some(ALREADY_EXISTS) => Code::CreateExists,

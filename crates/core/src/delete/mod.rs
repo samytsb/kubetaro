@@ -54,7 +54,7 @@
 //! - The parameters always carry the real kind name, the name, and the namespace when
 //!   there is one: never a body, never Secret data.
 //!
-//! Depends only on [`crate::live`] and `kd-api`.
+//! Depends only on [`crate::live`], the reading of a refusal of `crate::edit`, and `kd-api`.
 //!
 //! [`TransportError::may_have_reached_server`]: crate::live::TransportError::may_have_reached_server
 
@@ -68,6 +68,7 @@ use kube_core::Request;
 use kube_core::params::{DeleteParams, Preconditions, PropagationPolicy};
 use serde::Deserialize;
 
+use crate::edit::refusal_status;
 use crate::live::{ApiTransport, HasCode, ResourceSpec, code_for_status, params_of};
 
 /// The whole request has this deadline (`delete.no_answer` after it).
@@ -222,15 +223,12 @@ async fn delete_unbounded(transport: &dyn ApiTransport, request: &DeleteRequest)
         };
     }
     let mut extra = Params::new();
-    if let Ok(body) = response
-        .into_body()
-        .collect_limited(MAX_STATUS_BODY_BYTES)
-        .await
-        && let Some(message) = status_message(&body)
-    {
+    let body = response.into_body().collect_limited(MAX_STATUS_BODY_BYTES);
+    let body = body.await.unwrap_or_default();
+    if let Some(message) = status_message(&body) {
         extra.insert(param::MESSAGE.to_string(), message);
     }
-    let code = match status {
+    let code = match refusal_status(status, &body) {
         StatusCode::FORBIDDEN => Code::DeleteForbidden,
         StatusCode::NOT_FOUND => Code::DeleteNotFound,
         StatusCode::CONFLICT => Code::DeleteConflict,

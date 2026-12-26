@@ -338,6 +338,9 @@ fn an_exception_of_kyverno_is_made_and_taken_away_as_an_object() {
     let made = || RouteMatch::post(&exceptions);
     server.on(made(), FakeResponse::json(201, "{}"));
     server.on(made(), FakeResponse::kube_status(403, "Forbidden", "no"));
+    let denied =
+        "admission webhook \"validation.gatekeeper.sh\" denied the request: [kd-it-deny] no";
+    server.on(made(), FakeResponse::kube_status(403, "Forbidden", denied));
     let gone = format!("{exceptions}/host-of-db");
     server.always(
         RouteMatch::new(Method::DELETE, &gone),
@@ -380,6 +383,16 @@ fn an_exception_of_kyverno_is_made_and_taken_away_as_an_object() {
             .as_str()
         )
     );
+
+    // Refused by a rule of Gatekeeper, with a 403 too: its words, and no right to check.
+    let (request, _) = popup(&host, &mut seen, &action);
+    let refused = press(&host, &mut seen, request);
+    let Event::WriteFailed { code, params, .. } = &refused else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(*code, Code::WriteInvalid);
+    assert_eq!(params.get(param::MESSAGE).map(String::as_str), Some(denied));
+    assert_eq!(params.get(param::COMMAND), None);
     before = writes(&server).len();
 
     // The page read the exception: no table and no detail holds it.

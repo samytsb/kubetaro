@@ -563,6 +563,9 @@ pressed, "Modification de api-token en cours…" until the answer. Success close
 editor with the toast "Modification appliquée : Secret api-token" and the tab reads
 the object again. A failure (409, 403, 404, 422, no answer) closes the popup and shows
 why in the editor, the draft kept. "Annuler" leaves edit mode and drops the draft.
+A webhook that says no with a 403, as Gatekeeper does, is no missing right. In every change of
+the app it is read like one that says no with a 400: what the cluster answers, with the name
+of the rule, and no `kubectl auth can-i` command.
 Leaving a changed draft (another object, another tab, the drawer closed, a key that
 moves away) asks first: "Abandonner les modifications ?" names the object, with
 "Abandonner" and "Continuer l'édition" (focused; Escape too). A context switch asks in

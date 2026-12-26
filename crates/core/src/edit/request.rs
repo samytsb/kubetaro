@@ -206,18 +206,15 @@ async fn send_unbounded(transport: &dyn ApiTransport, request: &EditRequest) -> 
     }
     let mut extra = Params::new();
     let mut causes = Vec::new();
-    if let Ok(body) = response
-        .into_body()
-        .collect_limited(MAX_STATUS_BODY_BYTES)
-        .await
-        && let Some(answer) = status_answer(&body, request.secret)
-    {
+    let body = response.into_body().collect_limited(MAX_STATUS_BODY_BYTES);
+    let body = body.await.unwrap_or_default();
+    if let Some(answer) = status_answer(&body, request.secret) {
         if let Some(message) = answer.message {
             extra.insert(param::MESSAGE.to_string(), message);
         }
         causes = answer.causes;
     }
-    let code = match status {
+    let code = match refusal_status(status, &body) {
         StatusCode::FORBIDDEN => Code::EditForbidden,
         StatusCode::NOT_FOUND => Code::EditNotFound,
         StatusCode::CONFLICT => Code::EditConflict,
@@ -284,6 +281,26 @@ pub(crate) struct StatusAnswer {
     /// The `reason` of the status (`AlreadyExists`), one word of Kubernetes.
     pub(crate) reason: Option<String>,
     pub(crate) causes: Vec<EditCause>,
+}
+
+/// The status to read the refusal of a write by. A webhook may say no with a 403, as Gatekeeper
+/// does: that is no missing right, so it is read like the 400 of the other ones. The API server
+/// checks the rights before it calls any webhook, and writes the first words itself: the
+/// message of a missing right names a resource or a user there.
+pub(crate) fn refusal_status(status: StatusCode, body: &[u8]) -> StatusCode {
+    let by_webhook = || {
+        let answer: StatusBody = serde_json::from_slice(body).ok()?;
+        let message = answer.message.filter(|_| answer.kind == "Status")?;
+        let (_, rest) = message
+            .strip_prefix("admission webhook \"")?
+            .split_once('"')?;
+        rest.starts_with(" denied the request").then_some(())
+    };
+    if status == StatusCode::FORBIDDEN && by_webhook().is_some() {
+        StatusCode::BAD_REQUEST
+    } else {
+        status
+    }
 }
 
 /// The message and causes of a Kubernetes `Status` body; `None` for anything else.

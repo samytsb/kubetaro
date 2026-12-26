@@ -84,7 +84,7 @@ use kd_api::{Code, Kind, Params, UnixMillis};
 use serde_json::{Value, json};
 
 use crate::delete::{MAX_STATUS_BODY_BYTES, path_part};
-use crate::edit::status_answer;
+use crate::edit::{refusal_status, status_answer};
 use crate::live::{ApiTransport, HasCode, ResourceSpec, code_for_status, params_of};
 
 /// The whole request has this deadline (`*.no_answer` after it).
@@ -319,18 +319,15 @@ async fn send_unbounded(
     }
     let mut extra = Params::new();
     let mut causes = Vec::new();
-    if let Ok(body) = response
-        .into_body()
-        .collect_limited(MAX_STATUS_BODY_BYTES)
-        .await
-        && let Some(answer) = status_answer(&body, false)
-    {
+    let body = response.into_body().collect_limited(MAX_STATUS_BODY_BYTES);
+    let body = body.await.unwrap_or_default();
+    if let Some(answer) = status_answer(&body, false) {
         if let Some(message) = answer.message {
             extra.insert(param::MESSAGE.to_string(), message);
         }
         causes = answer.causes;
     }
-    let code = match status {
+    let code = match refusal_status(status, &body) {
         StatusCode::FORBIDDEN => forbidden,
         StatusCode::NOT_FOUND => not_found,
         StatusCode::CONFLICT => conflict,

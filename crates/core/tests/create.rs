@@ -156,6 +156,28 @@ async fn the_refusals_are_said_in_their_own_code() {
     }
 }
 
+/// Gatekeeper refuses with a 403 of its own: the right is there.
+#[tokio::test]
+async fn a_rule_that_refuses_with_a_403_is_no_missing_right() {
+    let message =
+        "admission webhook \"validation.gatekeeper.sh\" denied the request: [kd-it-deny] no";
+    for secret in [false, true] {
+        let server = FakeApiServer::new();
+        server.always(
+            RouteMatch::new(Method::POST, DEPLOYMENTS),
+            FakeResponse::kube_status(403, "Forbidden", message),
+        );
+        let asked = CreateRequest {
+            secret,
+            ..request(false)
+        };
+        let (got, params, answered, _) = failure(send_create(&server, &asked).await);
+        assert_eq!((got, answered), (Code::CreateInvalid, Some(403)));
+        let said = params.get(param::MESSAGE).map(String::as_str);
+        assert_eq!(said, (!secret).then_some(message));
+    }
+}
+
 /// The server may quote a value of a Secret in what it says.
 #[tokio::test]
 async fn what_the_server_says_of_a_secret_is_dropped() {

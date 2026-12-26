@@ -178,6 +178,8 @@ async fn a_confirmed_delete_sends_one_delete_with_the_uid_precondition() {
 async fn delete_answers_map_to_clear_codes() {
     let path = "/api/v1/namespaces/payments/pods/api-0";
     let long = "y".repeat(400);
+    let by_a_rule =
+        "admission webhook \"validation.gatekeeper.sh\" denied the request: [kd-it-deny] no";
     let cases = [
         (
             FakeResponse::kube_status(403, "Forbidden", "pods \"api-0\" is forbidden"),
@@ -203,6 +205,13 @@ async fn delete_answers_map_to_clear_codes() {
                     .to_string(),
             ),
             None,
+        ),
+        // A rule of Gatekeeper: no missing right.
+        (
+            FakeResponse::kube_status(403, "Forbidden", by_a_rule),
+            Code::DeleteFailed,
+            Some(by_a_rule.to_string()),
+            Some("403"),
         ),
         (
             FakeResponse::kube_status(500, "InternalError", &long),

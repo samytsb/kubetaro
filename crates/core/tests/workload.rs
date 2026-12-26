@@ -176,6 +176,29 @@ async fn the_answers_map_to_the_codes_of_each_action() {
 /// A merge patch has no uid precondition: when the object was replaced, the API server
 /// refuses the uid sent as an immutable field (422 Invalid, the cause `metadata.uid`).
 /// That is the conflict of each action ("it changed"), never "invalid".
+/// Gatekeeper refuses with a 403 of its own: the right is there.
+#[tokio::test]
+async fn a_rule_that_refuses_with_a_403_is_no_missing_right() {
+    let message =
+        "admission webhook \"validation.gatekeeper.sh\" denied the request: [kd-it-deny] no";
+    for (asked, code) in [
+        (scale(), Code::ScaleInvalid),
+        (restart(), Code::RestartInvalid),
+    ] {
+        let server = FakeApiServer::new();
+        server.always(
+            RouteMatch::new(Method::PATCH, PATH),
+            FakeResponse::kube_status(403, "Forbidden", message),
+        );
+        let (got, params, _) = failure(send_workload(&server, &asked).await);
+        assert_eq!(got, code);
+        assert_eq!(
+            params.get(param::MESSAGE).map(String::as_str),
+            Some(message)
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_uid_refused_as_immutable_is_the_conflict_of_each_action() {
     let replaced = |status: u16| {

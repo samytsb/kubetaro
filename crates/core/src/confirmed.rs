@@ -25,7 +25,7 @@ use serde_json::Value;
 
 use crate::decode_meta::METADATA_OBJECT_MEDIA_TYPE;
 use crate::delete::{MAX_STATUS_BODY_BYTES, path_part};
-use crate::edit::status_answer;
+use crate::edit::{refusal_status, status_answer};
 use crate::live::{ApiRequest, ApiTransport, HasCode, ResourceSpec, code_for_status, params_of};
 use crate::watch::media::is_metadata_object_kind;
 
@@ -308,7 +308,7 @@ pub(crate) fn refusal(
         }
         causes = answer.causes;
     }
-    refused.code = match status {
+    refused.code = match refusal_status(status, body) {
         StatusCode::FORBIDDEN => Code::WriteForbidden,
         StatusCode::NOT_FOUND => Code::WriteNotFound,
         StatusCode::CONFLICT => Code::WriteConflict,
