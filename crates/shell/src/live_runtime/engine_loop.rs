@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, select};
 use kd_api::codes::param;
+use kd_api::compare::CompareRequest;
 use kd_api::connection::{AccessLimit, ConnectionEvent, ConnectionState};
 use kd_api::detail::LogTarget;
 use kd_api::protected::ProtectedAction;
@@ -44,12 +45,13 @@ use crate::host::{
     HostCommand, HostPhase, HostStatus, ListProgress, MAX_RECENT_ERRORS, RecentError, Waker,
 };
 use crate::incident_host::{IncidentHost, incident_request};
+use crate::kinds::{KindAction, WhyRead};
 use crate::port_forward::{
     PortForwardHost, SavedForwards, is_port_forward_command, is_port_forward_stop_command,
 };
 use crate::protected::{
-    ExecGate, Gate, ProtectedHost, ProtectedInput, ProtectedTask, is_protected_command,
-    is_protected_stop_command,
+    DeleteResult, EditResult, ExecGate, Gate, ProtectedHost, ProtectedInput, ProtectedTask,
+    is_protected_command, is_protected_stop_command,
 };
 use crate::reach::ReachHost;
 use crate::rollout::RolloutHost;
@@ -155,6 +157,8 @@ pub(crate) struct EngineLoop {
     /// The running watches, with how many times in a row each one failed to reach the cluster.
     /// One that is refused is not here: it says nothing of the network.
     reaching: BTreeMap<Scope, u32>,
+    /// The confirmed writes that create or delete something that defines kinds.
+    defining: BTreeSet<u64>,
     lists: Vec<ListTrack>,
     errors: VecDeque<RecentError>,
     /// The table commands that must survive an engine rebuild (filter, namespace,
@@ -282,6 +286,7 @@ impl EngineLoop {
             connection,
             session_open: false,
             reaching: BTreeMap::new(),
+            defining: BTreeSet::new(),
             lists: Vec::new(),
             errors: VecDeque::new(),
             sticky: BTreeMap::new(),
@@ -617,6 +622,9 @@ impl EngineLoop {
         if let Command::Connection { request } = &message.body {
             let _ = self.io.send(IoCommand::Connection(request.clone()));
             return;
+        }
+        if refreshes(&message.body) && message.generation.context_gen == self.engine.context_gen() {
+            self.read_kinds(WhyRead::Refreshed);
         }
         if is_assistant_command(&message.body) {
             // Only a question is tied to its context (never to a view).
@@ -980,6 +988,18 @@ impl EngineLoop {
     /// Sends confirmed protected actions to the I/O side.
     fn dispatch_protected(&mut self, tasks: Vec<ProtectedTask>) {
         for task in tasks {
+            let defines = match &task {
+                ProtectedTask::Delete { id, target } => {
+                    defines_kinds(&target.group, &target.plural).then_some(*id)
+                }
+                ProtectedTask::Create {
+                    id,
+                    target,
+                    dry_run: false,
+                } => defines_kinds(&target.group, &target.plural).then_some(*id),
+                _ => None,
+            };
+            self.defining.extend(defines);
             let _ = self.io.send(IoCommand::Protected(Box::new(task)));
         }
     }
@@ -1030,6 +1050,12 @@ impl EngineLoop {
         for action in actions {
             let _ = self.io.send(IoCommand::Kinds(action));
         }
+    }
+
+    /// Asks which kinds the cluster serves again (outside a session nothing is asked: the next
+    /// one starts with it).
+    fn read_kinds(&self, why: WhyRead) {
+        let _ = self.io.send(IoCommand::Kinds(KindAction::ReadKinds(why)));
     }
 
     /// Sends the actions of the generic browser to the I/O side (outside a session the
@@ -1316,6 +1342,21 @@ impl EngineLoop {
                         | ProtectedInput::Delete { .. }
                 ) {
                     self.compliance.acted();
+                }
+                let answered = match &input {
+                    ProtectedInput::Delete { id, result } => {
+                        Some((id, *result == DeleteResult::Requested))
+                    }
+                    ProtectedInput::Write { id, result } => {
+                        Some((id, *result == EditResult::Accepted))
+                    }
+                    _ => None,
+                };
+                if let Some((id, accepted)) = answered
+                    && self.defining.remove(id)
+                    && accepted
+                {
+                    self.read_kinds(WhyRead::Changed);
                 }
                 self.protected.apply(input);
             }
@@ -1794,6 +1835,31 @@ impl EngineLoop {
     }
 }
 
+/// Whether the objects of `plural` in `group` make the cluster serve kinds.
+fn defines_kinds(group: &str, plural: &str) -> bool {
+    matches!(
+        (group, plural),
+        ("apiextensions.k8s.io", "customresourcedefinitions")
+            | ("templates.gatekeeper.sh", "constrainttemplates")
+            | ("apiregistration.k8s.io", "apiservices")
+    )
+}
+
+/// Whether the user asks for a page or for a list again.
+fn refreshes(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::Refresh
+            | Command::RefreshAccess
+            | Command::RefreshTalk
+            | Command::RefreshSizing
+            | Command::RefreshUpgrade
+            | Command::RefreshScans
+            | Command::RefreshWorkloadScans
+            | Command::RefreshCompliance
+    ) || compare_request(command) == Some(&CompareRequest::Refresh)
+}
+
 /// A stable index of a table, for the sticky commands.
 fn table_index(table: TableId) -> u8 {
     match table {
@@ -1863,7 +1929,6 @@ mod tests {
     use tokio::sync::mpsc;
 
     use super::*;
-    use crate::protected::{DeleteResult, EditResult};
 
     /// An engine loop that is connected, without its threads: its I/O commands are
     /// read from the returned receiver.
@@ -2734,6 +2799,112 @@ mod tests {
         assert!(engine_loop.connection.unreachable);
         engine_loop.apply_input(connection(failed()), now);
         assert!(!engine_loop.connection.unreachable);
+    }
+
+    /// Why the kinds of the cluster are asked for again since the last call.
+    fn reads_of_kinds(io: &mut mpsc::UnboundedReceiver<IoCommand>) -> Vec<WhyRead> {
+        let mut asked = Vec::new();
+        while let Ok(command) = io.try_recv() {
+            if let IoCommand::Kinds(KindAction::ReadKinds(why)) = command {
+                asked.push(why);
+            }
+        }
+        asked
+    }
+
+    #[test]
+    fn what_defines_kinds_reads_them_again_once_the_cluster_took_it() {
+        let (mut engine_loop, mut io) = connected_loop();
+        let now = system_now();
+        let deletes = |id, group: &str, plural: &str| ProtectedTask::Delete {
+            id,
+            target: crate::live_runtime::delete_target::DeleteTarget {
+                group: group.to_string(),
+                version: "v1".to_string(),
+                plural: plural.to_string(),
+                namespaced: false,
+                namespace: None,
+                name: "x".to_string(),
+                uid: "u".to_string(),
+                kind_name: String::new(),
+                consequences: Vec::new(),
+                force: false,
+            },
+        };
+        let answer = |engine_loop: &mut EngineLoop, id, result| {
+            let input = ProtectedInput::Delete { id, result };
+            engine_loop.apply_input(EngineInput::Protected(input), now);
+        };
+        let refused = || DeleteResult::Failed {
+            code: Code::RbacForbidden,
+            params: Params::new(),
+        };
+        let definitions = ("apiextensions.k8s.io", "customresourcedefinitions");
+        let tasks = vec![
+            deletes(1, definitions.0, definitions.1),
+            deletes(2, definitions.0, definitions.1),
+            deletes(3, "", "nodes"),
+            deletes(4, "apiregistration.k8s.io", "apiservices"),
+        ];
+        engine_loop.dispatch_protected(tasks);
+        assert!(reads_of_kinds(&mut io).is_empty(), "nothing changed yet");
+        answer(&mut engine_loop, 1, refused());
+        answer(&mut engine_loop, 3, DeleteResult::Requested);
+        assert!(reads_of_kinds(&mut io).is_empty());
+        for id in [2, 4] {
+            answer(&mut engine_loop, id, DeleteResult::Requested);
+            assert_eq!(reads_of_kinds(&mut io), [WhyRead::Changed], "{id}");
+        }
+
+        // A creation counts, its dry run does not.
+        let created = |id, dry_run| ProtectedTask::Create {
+            id,
+            target: Arc::new(crate::live_runtime::create_target::CreateTarget {
+                shown: kd_api::create::CreateObject {
+                    kind_name: "ConstraintTemplate".to_string(),
+                    api_version: "templates.gatekeeper.sh/v1".to_string(),
+                    namespace: None,
+                    name: "x".to_string(),
+                    generated: false,
+                    line: 1,
+                    unchecked: false,
+                },
+                group: "templates.gatekeeper.sh".to_string(),
+                version: "v1".to_string(),
+                plural: "constrainttemplates".to_string(),
+                secret: false,
+                object: serde_json::Value::Null,
+            }),
+            dry_run,
+        };
+        engine_loop.dispatch_protected(vec![created(5, true), created(6, false)]);
+        for (id, read) in [(5, false), (6, true)] {
+            let result = EditResult::Accepted;
+            let input = ProtectedInput::Write { id, result };
+            engine_loop.apply_input(EngineInput::Protected(input), now);
+            assert_eq!(!reads_of_kinds(&mut io).is_empty(), read, "{id}");
+        }
+    }
+
+    #[test]
+    fn a_page_or_a_list_that_is_refreshed_reads_the_kinds_again() {
+        let (mut engine_loop, mut io) = connected_loop();
+        let now = engine_loop.engine.generation();
+        for command in [
+            Command::Refresh,
+            Command::RefreshCompliance,
+            Command::RefreshScans,
+        ] {
+            ui(&mut engine_loop, now, command);
+            assert_eq!(reads_of_kinds(&mut io), [WhyRead::Refreshed]);
+        }
+        let before = Generation {
+            context_gen: now.context_gen + 1,
+            ..now
+        };
+        ui(&mut engine_loop, before, Command::RefreshCompliance);
+        ui(&mut engine_loop, now, Command::LeaveCompliance);
+        assert!(reads_of_kinds(&mut io).is_empty());
     }
 
     #[test]

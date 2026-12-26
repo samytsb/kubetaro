@@ -5283,6 +5283,7 @@
   "sidebar.connected": "Connected",
   "sidebar.diagnostic": "Diagnostic report…",
   "sidebar.failing": "Failing: {count}",
+  "sidebar.kinds_unread": "The cluster did not say which kinds it serves. Trying again soon.",
   "sidebar.language": "Language",
   "sidebar.more": "More",
   "sidebar.no_context": "No context",

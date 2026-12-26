@@ -5283,6 +5283,7 @@
   "sidebar.connected": "Connecté",
   "sidebar.diagnostic": "Rapport de diagnostic…",
   "sidebar.failing": "En échec : {count}",
+  "sidebar.kinds_unread": "Le cluster n'a pas dit quels types il sert. Nouvel essai bientôt.",
   "sidebar.language": "Langue",
   "sidebar.more": "Plus",
   "sidebar.no_context": "Aucun contexte",

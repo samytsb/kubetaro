@@ -174,6 +174,9 @@ pub(crate) struct ScansHost {
     /// The lists must be read as soon as they can.
     due: bool,
     reading: Option<u64>,
+    /// The kinds of the reports read, and when the cluster said the kinds seen last.
+    kinds: ReportKinds,
+    kinds_at: Option<UnixMillis>,
     /// The board must be made again, then the first whole reports read.
     place: bool,
     /// The whole reports to read, and those being read.
@@ -337,6 +340,25 @@ impl ScansHost {
     ) -> Vec<ScansTask> {
         let mut tasks = Vec::new();
         let ready = connected && sees.knows_kinds() && sees.settled();
+        let served = sees.kinds.kinds();
+        // A tool may have been installed.
+        if ready && self.kinds_at != served.discovered_at {
+            self.kinds_at = served.discovered_at;
+            let kinds = ReportKinds::of(served);
+            if kinds != self.kinds {
+                self.kinds = kinds;
+                if self.asked.is_some() {
+                    self.due = true;
+                } else {
+                    self.kept = None;
+                }
+                if let Some(open) = &mut self.open {
+                    open.due = true;
+                }
+            }
+            self.changed = true;
+            self.tab_changed = true;
+        }
         if self.asked.is_some() {
             self.tick_page(ready, sees, &mut tasks);
             if std::mem::take(&mut self.changed) {

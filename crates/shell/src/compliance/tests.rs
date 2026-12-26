@@ -332,6 +332,30 @@ fn what_was_read_everywhere_answers_for_a_namespace_unless_a_part_is_missing() {
     only_rules(&bench.tick());
 }
 
+/// The model of a rule was just created: the kind of the rule comes with the next reading of
+/// what the cluster serves.
+#[test]
+fn a_kind_of_rules_that_comes_later_is_read_at_once() {
+    let mut bench = Bench::new(served(false));
+    bench.ask(&[]);
+    assert!(bench.tick().is_empty());
+    let _ = bench.told();
+    let serve = |bench: &mut Bench, kyverno: bool, at: UnixMillis| {
+        let mut list = served(kyverno);
+        list.discovered_at = Some(at);
+        bench.kinds.apply(crate::kinds::KindInput::Kinds(list));
+    };
+    // The same kinds, read again.
+    serve(&mut bench, false, NOW + 1);
+    assert!(bench.tick().is_empty());
+    let _ = bench.told();
+
+    serve(&mut bench, true, NOW + 2);
+    both(&bench.tick(), &[]);
+    assert!(bench.told().is_some_and(|page| page.reading));
+    assert!(bench.tick().is_empty(), "once");
+}
+
 #[test]
 fn a_page_opened_again_reads_only_what_is_old() {
     let mut bench = Bench::new(served(true));

@@ -127,6 +127,18 @@ pub(crate) enum KindAction {
     },
     /// Forget the read of a content in flight.
     CancelRelease,
+    /// Read again which kinds the cluster serves; answer with [`KindInput::Kinds`].
+    ReadKinds(WhyRead),
+}
+
+/// Why the kinds of the cluster are read again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WhyRead {
+    /// The app created or deleted an object that defines kinds: the cluster serves them, or
+    /// does not any more, a moment later.
+    Changed,
+    /// The user refreshed a page or a list.
+    Refreshed,
 }
 
 /// What a source read.

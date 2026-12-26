@@ -35,6 +35,7 @@ mod debug_io;
 pub(crate) mod delete_target;
 mod deletion_io;
 mod detail_io;
+mod discovery;
 pub(crate) mod edit_target;
 mod engine_loop;
 mod eso_release;

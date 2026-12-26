@@ -1107,6 +1107,26 @@ fn a_cluster_that_no_watch_reaches_is_offline_until_one_does() {
 }
 
 #[test]
+fn a_cluster_that_did_not_say_its_kinds_is_asked_again() {
+    let fixture = Fixture::new();
+    let server = pods_cluster("dev", &[]);
+    server.always(
+        RouteMatch::get("/apis"),
+        FakeResponse::kube_status(500, "InternalError", "not now"),
+    );
+    let host = start_live(fixture.config(Some("token-context")), &server);
+    let kinds = host.kinds();
+    wait_until("a discovery that failed", || kinds.load().failure.is_some());
+    assert!(kinds.load().discovered_at.is_none());
+    super::kinds_io::serve_discovery_with(&server, false, true);
+    wait_until("the kinds", || kinds.load().discovered_at.is_some());
+    let served = kinds.load();
+    assert_eq!(served.failure, None);
+    assert!(served.kinds.iter().any(|kind| kind.group == "argoproj.io"));
+    host.shutdown().expect("host stops");
+}
+
+#[test]
 fn the_store_follows_the_confirmed_identity() {
     let fixture = Fixture::new();
     let pods = dataset_pods(4);

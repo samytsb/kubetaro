@@ -757,10 +757,16 @@ fn section(view: &View, tree_section: &super::kinds::Section<'_>) -> Element {
         }
     }
     let title = section_title(view, category, folded, count);
+    // The custom resources are the ones that miss, or are not up to date.
+    let unread = category == KindCategory::Custom && !folded && kinds.failure.is_some();
+    let note = unread.then(|| view.catalog().text(keys::SIDEBAR_KINDS_UNREAD));
     rsx! {
         div { key: "{key}", class: "nav-section",
             {title}
             {entries.into_iter()}
+            if let Some(note) = note {
+                p { class: "nav-note", "{note}" }
+            }
         }
     }
 }
@@ -1147,6 +1153,32 @@ mod tests {
             *shown.0.borrow_mut() = kinds;
             let _ = rerender(&mut dom);
         }
+    }
+
+    /// The custom resources that are missing are not said to be none.
+    #[test]
+    fn the_custom_resources_say_that_the_kinds_could_not_be_read() {
+        const NOTE: &str = "Le cluster n&#39;a pas dit quels types il sert. Nouvel essai bientôt.";
+        let (mut dom, shown, change) = harness();
+        let mut kinds = every_section();
+        *shown.0.borrow_mut() = kinds.clone();
+        assert!(!rerender(&mut dom).contains(NOTE));
+        kinds.failure = Some(kd_api::Code::WatchUnreachable);
+        *shown.0.borrow_mut() = kinds;
+        let page = rerender(&mut dom);
+        order(
+            &page,
+            &[
+                ">Ressources personnalisées<",
+                ">external-secrets.io<",
+                NOTE,
+                ">Assistant<",
+            ],
+        );
+        *change.0.borrow_mut() = Some(Box::new(|ui: &mut UiState| {
+            ui.kinds.folded.insert(KindCategory::Custom);
+        }));
+        assert!(!rerender(&mut dom).contains(NOTE));
     }
 
     /// Fails unless every part shows in `html`, in that order.

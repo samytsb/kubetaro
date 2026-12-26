@@ -4058,7 +4058,8 @@ fixed image tag. Nothing is downloaded. Each one starts in "observe": creating i
 - A model opens in the editor of "Créer depuis un YAML…" (L8), to be read and changed first. An
   empty YAML is there too.
 - With Gatekeeper a rule is two objects. The template opens first; once it is in the cluster, the
-  same model opens the rule itself.
+  same model opens the rule itself. Its kind is new: the page reads the rules of it as soon as the
+  cluster serves it.
 
 **X19. How much is read.** Nothing before the page opens. Then the rules, their exceptions, the
 templates of Gatekeeper and the Deployments of the engines; and beside them the lists of the
@@ -4479,7 +4480,12 @@ track of 32 px, 16 px from the edge; the name starts at 42 px. A
   CertificateSigningRequests (Contrôle d'accès). They are plain lists with the
   columns of the server (a CSR shows its condition right after its name) and the
   common actions, Edit and Delete. When the cluster does not say which kinds it serves (`/api`
-  or `/apis` fails), the sidebar lists the built-in ones, without the custom resources. Other built-in kinds (PodTemplates,
+  or `/apis` fails), the sidebar lists the built-in ones, without the custom resources, or those it
+  said last. A line under the custom resources says "Le cluster n'a pas dit quels types il sert.
+  Nouvel essai bientôt.", and the app asks again after 2 s, then twice as long each time, 5 minutes
+  at most. The kinds are also read again for 30 s after the app created or deleted a
+  CustomResourceDefinition, a ConstraintTemplate or an APIService, and when you refresh a list or a
+  page, once every 30 s at most: a kind that comes shows without a new connection. Other built-in kinds (PodTemplates,
   ControllerRevisions, ValidatingAdmissionPolicies, CSIStorageCapacities…) have no
   entry. A kind the cluster does not serve, or that the user cannot list, has no
   entry, and a section without entry is left out. Every section starts open; a click on its title folds it,

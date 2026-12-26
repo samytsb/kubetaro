@@ -275,6 +275,19 @@ fn nothing_is_read_before_the_page_opens_nor_without_the_tools() {
 }
 
 #[test]
+fn a_tool_installed_while_the_app_runs_is_read_at_once() {
+    let mut bench = Bench::new(served(false), 2);
+    bench.send(&ask(&[]));
+    assert_eq!(bench.tick(), []);
+    let mut later = served(true);
+    later.discovered_at = Some(NOW + 1);
+    bench.kinds.apply(crate::kinds::KindInput::Kinds(later));
+    lists_of(&bench.tick(), &[]);
+    assert!(bench.page().tools.images);
+    assert_eq!(bench.tick(), [], "once");
+}
+
+#[test]
 fn a_cluster_that_does_not_say_what_it_serves_is_not_one_without_the_tools() {
     let not_yet = KindList {
         kinds: builtin_kinds(),
