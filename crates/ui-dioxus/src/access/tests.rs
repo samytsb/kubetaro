@@ -519,6 +519,51 @@ fn the_sentence_of_an_account_says_its_sensitive_rights() {
     );
 }
 
+/// The rows of the rights of `payments/api`, out of any other row.
+fn right_rows(rows: Vec<RightRow>, ui: &UiState) -> Vec<Row> {
+    let answer = AccountAnswer {
+        total: rows.len(),
+        rows,
+        ..AccountAnswer::default()
+    };
+    let report = report(account_query(), AccessAnswer::Account(answer));
+    let lines = french(&report, &ui.access).lines.into_iter();
+    lines
+        .filter_map(|line| match line {
+            Line::Row(row) if row.parent.is_none() => Some(*row),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_right_to_create_pods_counts_the_ways_it_does_not_name() {
+    let said = |resources: &[&str]| {
+        let held: Vec<Held> = resources
+            .iter()
+            .map(|resource| held(resource, &["create"]))
+            .collect();
+        let group = RightGroup::Sensitive(SensitiveRight::CreatePods);
+        let row = right(group, &held, "payments", &[], &[source("all", "all")]);
+        joined(&right_rows(vec![row], &account_ui())[0].name)
+    };
+    let mut ways = vec![
+        "deployments.apps",
+        "statefulsets.apps",
+        "daemonsets.apps",
+        "jobs.batch",
+    ];
+    assert_eq!(
+        said(&ways),
+        "Créer des Pods avec des Deployments, StatefulSets, DaemonSets et Jobs"
+    );
+    ways.push("cronjobs.batch");
+    assert_eq!(
+        said(&ways),
+        "Créer des Pods avec des Deployments, StatefulSets, DaemonSets, Jobs et 1 autre"
+    );
+}
+
 /// What was read in the namespaces the question is about misses nothing.
 #[test]
 fn a_list_read_in_the_picked_namespaces_is_not_missing() {

@@ -1600,11 +1600,11 @@ impl Words<'_> {
                     return None;
                 }
                 let kinds = texts(held)?;
-                let said = joined(&list_of(
-                    self.catalog,
-                    &kinds[..kinds.len().min(MAX_RESOURCES)],
-                    Tone::Plain,
-                ));
+                let said = if kinds.len() > MAX_RESOURCES {
+                    self.some_resources(held)
+                } else {
+                    joined(&list_of(self.catalog, &kinds, Tone::Plain))
+                };
                 Some(self.catalog.text_with(keys::WITH, &[("kinds", &said)]))
             }
             SensitiveRight::ChangeRights | SensitiveRight::PassLimits => {
