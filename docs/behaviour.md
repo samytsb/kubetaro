@@ -2903,11 +2903,15 @@ section says that the app cannot see whether it runs.
 deleted reads it once, then what its kind needs, with the limits written in
 [network.md](network.md) and no new watch; the Pods and the Events are those the app holds. It
 is read again when its row changes, after a confirmed action, and every 30 s while the object is
-there, since what keeps it goes elsewhere in the cluster, never twice in 3 s. Leaving the detail
-stops everything; offline, what was read stays, with "lu à HH:MM". Only names, kinds, dates,
-finalizers and conditions are kept: a Secret and a ConfigMap are read in metadata form. A step
-that is refused (403) names the missing right and its `kubectl auth can-i` command, hides
-nothing else and is not asked again while the detail stays open.
+there, since what keeps it goes elsewhere in the cluster, never twice in 3 s. Of a Pod, an
+ExternalSecret, a store or a Secret that the app watches itself, the change that counts is that
+it went, that another one took its name, or that nobody deletes it any more. Whatever the kind,
+that change drops what was read at once, with the actions it offered, and the object is read
+again without waiting for the 30 s. Leaving the detail stops everything; offline, what was read
+stays, with "lu à HH:MM". Only names, kinds, dates, finalizers and conditions are kept: a Secret
+and a ConfigMap are read in metadata form. A step that is refused (403) names the missing right
+and its `kubectl auth can-i` command, hides nothing else and is not asked again while the detail
+stays open.
 
 **B7. Taking a finalizer away.** "Copier la commande" copies the `kubectl patch` of that one
 finalizer, with its context: it is never run, and `kubectl` refuses it when the list changed.
@@ -2922,7 +2926,9 @@ finalizer at a time, never a group, never from the palette or the assistant.
 whose Node does not answer or does not exist, and that no finalizer keeps (it would stay all the
 same). The popup of L8 names the Node, says that the containers may still run there and that a
 StatefulSet could start a second Pod on the same disk. The host sends the `DELETE` of L8 with a
-grace period of 0.
+grace period of 0. Its target is the Pod that was read, by its uid: the host opens no popup when
+the Pod it holds under that name is another one, or is not being deleted any more, since a
+StatefulSet gives the name of a Pod that went to the next one.
 
 **B9. In "Problèmes".** 15 minutes after the time it had to go, an object that is still there is
 one row of "À surveiller" among the open issues, "… reste bloqué en Terminating", dated from that

@@ -21,6 +21,7 @@ use kd_core::model::Uid;
 use serde_json::Value;
 
 use super::held_index::{Dependents, HeldIndex};
+use crate::deletion::{ForcedPod, held};
 use crate::kinds::KindHost;
 
 /// The group of the CustomResourceDefinitions.
@@ -208,27 +209,37 @@ pub(super) fn resolve_in(
     })
 }
 
-/// The target of the forced delete of the Pod `object`, whose Node `node` does not answer:
-/// the one of its delete, at once. `node` comes from the reading of its deletion
-/// ([`crate::deletion::DeletionHost::dead_node`]); without it, nothing is forced.
+/// The target of the forced delete of the Pod `object`: the one of its delete, at once.
+///
+/// `read` is the Pod whose deletion was read ([`crate::deletion::DeletionHost::forced`]).
+/// Nothing is forced without it, nor when the app does not hold that very Pod any more, being
+/// deleted: a StatefulSet gives the name of a Pod that went to the next one.
 pub(crate) fn resolve_forced(
     engine: &Engine,
     kinds: &KindHost,
     object: &ObjectKey,
-    node: Option<&str>,
+    read: Option<ForcedPod<'_>>,
 ) -> Result<DeleteTarget, (Code, Params)> {
-    let Some(node) = node else {
-        return Err((
+    let refused = || {
+        (
             Code::ProtectedInvalidTarget,
             params(object.kind.as_str(), object),
-        ));
+        )
     };
+    let pod = read
+        .filter(|pod| {
+            held(object, engine.state(), kinds).is_some_and(|held| held.is_deleting(pod.uid))
+        })
+        .ok_or_else(refused)?;
     let mut target = resolve(engine, kinds, object)?;
+    if target.uid != pod.uid {
+        return Err(refused());
+    }
     target.force = true;
     target.consequences.insert(
         0,
         DeleteConsequence::Forced {
-            node: node.to_string(),
+            node: pod.node.to_string(),
         },
     );
     Ok(target)

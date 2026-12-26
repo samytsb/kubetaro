@@ -12,14 +12,19 @@
 //!   action, and every [`AGAIN_MS`] while the object is there: what keeps it goes elsewhere in
 //!   the cluster, where nothing is watched. Never less than [`READ_INTERVAL_MS`] after the
 //!   last read, one read at a time;
+//! - when the app sees that the object is not the one that was read (it went, another one took
+//!   its name, nobody deletes it any more), what was read is dropped at once with what it
+//!   offered, the answer in flight too, and the object is read again. The watch of a Pod, an
+//!   ExternalSecret or a Secret says it, or the row of any other object;
 //! - what the cluster refused (403) is not asked again while the same detail is open;
 //! - nothing is read once the detail shows another object or closes: the read in flight is
 //!   cancelled and its answer dropped;
 //! - offline, what was read stays on screen; it is read again when the connection is back.
 //!
 //! The two actions of that page (a finalizer taken away, a Pod forced) are offered on what is
-//! on screen only: [`DeletionHost::can_remove`] and [`DeletionHost::dead_node`] are asked
-//! before their popup opens.
+//! on screen only: [`DeletionHost::can_remove`] and [`DeletionHost::forced`] are asked
+//! before their popup opens. A Pod is forced only while the app holds the one that was read,
+//! being deleted ([`held`]).
 
 use std::collections::VecDeque;
 
@@ -29,10 +34,11 @@ use kd_api::resources::cert_manager::ChainRead;
 use kd_api::resources::{KindList, ResourceKind};
 use kd_api::{Event, EventMessage, Generation, ObjectKey, UnixMillis};
 use kd_core::deletion::{DeletionFacts, ReadOutcome, explain};
-use kd_core::model::State;
 use kd_core::model::event::EventType;
+use kd_core::model::{State, Uid};
 use kd_core::reach::Refusals;
 use kd_core::resources::KindFeed;
+use serde_json::Value;
 
 use crate::detail::EventSink;
 use crate::kinds::KindHost;
@@ -81,15 +87,46 @@ pub(crate) struct DeletionInput {
     pub(crate) outcome: ReadOutcome,
 }
 
+/// Which object the app holds under a name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Held {
+    /// Its uid (`None`: not known).
+    uid: Option<String>,
+    /// Whether it is being deleted.
+    deleting: bool,
+}
+
+impl Held {
+    /// Whether it is the object `uid`, being deleted.
+    pub(crate) fn is_deleting(&self, uid: &str) -> bool {
+        self.deleting && self.uid.as_deref() == Some(uid)
+    }
+}
+
+/// The Pod that was read and that can be deleted at once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ForcedPod<'a> {
+    /// Its uid: no other Pod is deleted.
+    pub(crate) uid: &'a str,
+    /// Its Node, that does not answer.
+    pub(crate) node: &'a str,
+}
+
 /// What the app holds of the open object.
 #[derive(Debug, Clone, Default)]
 struct Seen {
-    /// Whether it is being deleted.
-    deleting: bool,
+    /// Which object it is (`None`: there is none).
+    held: Option<Held>,
     /// Its kind, once discovery knows it.
     kind: Option<ResourceKind>,
     /// Its newest Warning Event.
     warning: Option<Said>,
+}
+
+impl Seen {
+    fn deleting(&self) -> bool {
+        self.held.as_ref().is_some_and(|held| held.deleting)
+    }
 }
 
 /// What is on screen.
@@ -105,6 +142,9 @@ struct Shown {
 struct Open {
     key: ObjectKey,
     seen: Seen,
+    /// What the app held when the last read was decided: it is read again when it holds
+    /// something else, once for each change.
+    read_as: Option<Held>,
     /// Whether its deletion is followed.
     active: bool,
     /// It went: nothing is read until a new one of its name is there.
@@ -128,6 +168,7 @@ impl Open {
         Open {
             key,
             seen: Seen::default(),
+            read_as: None,
             active: false,
             ended: false,
             dirty: false,
@@ -148,6 +189,34 @@ impl Open {
             self.dirty = true;
             self.not_before = self.not_before.max(now.saturating_add(SETTLE_MS));
         }
+    }
+
+    /// Whether the app holds something else than when the object was read, and not the
+    /// deletion that was read: the object went, another one took its name, or nobody deletes
+    /// it any more.
+    fn left(&self) -> bool {
+        let held = self.seen.held.as_ref();
+        if held == self.read_as.as_ref() {
+            return false;
+        }
+        let read = match &self.shown {
+            Some(shown) => Some(shown.facts.uid()),
+            None => self.read_as.as_ref().and_then(|held| held.uid.as_deref()),
+        };
+        let same = |held: &Held| match (read, &held.uid) {
+            (Some(read), Some(uid)) => read == uid,
+            _ => true,
+        };
+        !held.is_some_and(|held| held.deleting && same(held))
+    }
+
+    /// What was read is about another object than the one there now: it is not offered any
+    /// more, its answer in flight is dropped, and the object is read again as soon as it can.
+    /// What to say, when something was on screen.
+    fn drop_read(&mut self) -> Option<DeletionState> {
+        self.reading = None;
+        self.dirty = true;
+        self.shown.take().map(|_| DeletionState::Reading)
     }
 
     /// What `facts`, read at `read_at`, say now.
@@ -206,11 +275,25 @@ impl DeletionHost {
             KindFeed::Delete(key) => key,
             _ => return,
         };
-        if let Some(open) = self.open.as_mut().filter(|open| open.key == *key) {
-            if matches!(feed, KindFeed::Upsert(_)) {
+        let Some(open) = self.open.as_mut().filter(|open| open.key == *key) else {
+            return;
+        };
+        let other = match feed {
+            KindFeed::Upsert(row) => {
                 open.ended = false;
+                let read = open.shown.as_ref().map(|shown| shown.facts.uid());
+                row.uid.as_deref().is_some_and(|uid| {
+                    row.deleting_at.is_none() || read.is_some_and(|read| read != uid)
+                })
             }
-            open.changed(now);
+            _ => true,
+        };
+        open.changed(now);
+        if other
+            && open.active
+            && let Some(said) = open.drop_read()
+        {
+            self.say(said);
         }
     }
 
@@ -258,7 +341,7 @@ impl DeletionHost {
             && let Some(said) = self
                 .open
                 .as_mut()
-                .and_then(|open| look(open, seen, state, now))
+                .and_then(|open| look(open, seen, connected, state, now))
         {
             self.say(said);
         }
@@ -271,6 +354,7 @@ impl DeletionHost {
         open.dirty = false;
         open.again_at = None;
         open.reading = Some(self.last_id);
+        open.read_as = open.seen.held.clone();
         open.not_before = now.saturating_add(READ_INTERVAL_MS);
         Some(DeletionTask::Read {
             id: self.last_id,
@@ -321,15 +405,15 @@ impl DeletionHost {
         self.say(said);
     }
 
-    /// The deletion of `object` on screen.
-    fn shown(&self, object: &ObjectKey) -> Option<&Deletion> {
+    /// What is on screen of the deletion of `object`.
+    fn shown(&self, object: &ObjectKey) -> Option<&Shown> {
         let open = self.open.as_ref().filter(|open| open.key == *object)?;
-        open.shown.as_ref().map(|shown| &shown.deletion)
+        open.shown.as_ref()
     }
 
     /// Whether taking `finalizer` away from `object` is offered on screen.
     pub(crate) fn can_remove(&self, object: &ObjectKey, finalizer: &str) -> bool {
-        self.shown(object).is_some_and(|deletion| {
+        self.shown(object).is_some_and(|Shown { deletion, .. }| {
             let hop = |hop: &&kd_api::deletion::FinalizerHop| hop.name == finalizer;
             deletion
                 .finalizers
@@ -339,14 +423,20 @@ impl DeletionHost {
         })
     }
 
-    /// The Node that does not answer, when deleting the Pod `object` at once is offered on
+    /// The Pod that was read under the name `object`, when deleting it at once is offered on
     /// screen.
-    pub(crate) fn dead_node(&self, object: &ObjectKey) -> Option<&str> {
-        let deletion = self.shown(object).filter(|deletion| deletion.can_force())?;
-        deletion.blocks.iter().find_map(|block| match &block.what {
+    pub(crate) fn forced(&self, object: &ObjectKey) -> Option<ForcedPod<'_>> {
+        let shown = self.shown(object)?;
+        if !shown.deletion.can_force() {
+            return None;
+        }
+        let mut blocks = shown.deletion.blocks.iter();
+        let node = blocks.find_map(|block| match &block.what {
             BlockKind::NodeDown { node } => Some(node.key.name.as_str()),
             _ => None,
-        })
+        })?;
+        let uid = shown.facts.uid();
+        Some(ForcedPod { uid, node })
     }
 
     /// Sends what waits to `sink`, tagged with `generation`, while it has room. Returns
@@ -369,15 +459,31 @@ impl DeletionHost {
 }
 
 /// Takes what the app holds of the open object: what to say, when it changes what is shown.
-fn look(open: &mut Open, seen: Seen, state: &State, now: UnixMillis) -> Option<DeletionState> {
+fn look(
+    open: &mut Open,
+    seen: Seen,
+    connected: bool,
+    state: &State,
+    now: UnixMillis,
+) -> Option<DeletionState> {
     open.look_at = now.saturating_add(LOOK_MS);
-    open.ended &= seen.deleting;
-    let begins = seen.deleting && !open.active && !open.ended;
-    open.seen = seen;
+    let deleting = seen.deleting();
+    open.ended &= deleting;
+    let begins = deleting && !open.active && !open.ended;
+    open.seen = Seen {
+        // Nobody holds an object that went: its kind reads it one last time.
+        kind: seen.kind.or(open.seen.kind.take()),
+        ..seen
+    };
     if begins {
         open.active = true;
         open.dirty = true;
         return Some(DeletionState::Reading);
+    }
+    // Offline, what was read stays: what the app holds says nothing new.
+    if connected && open.active && open.left() {
+        open.read_as = open.seen.held.clone();
+        return open.drop_read();
     }
     if now < open.explain_at {
         return None;
@@ -393,20 +499,37 @@ fn look(open: &mut Open, seen: Seen, state: &State, now: UnixMillis) -> Option<D
     news
 }
 
+/// Which object the app holds as `key` now: the one its watch follows, else the one its
+/// generic detail read.
+pub(crate) fn held(key: &ObjectKey, state: &State, kinds: &KindHost) -> Option<Held> {
+    if let Some(meta) = state.meta(key) {
+        return Some(Held {
+            uid: (meta.uid != Uid::NIL).then(|| meta.uid.to_string()),
+            deleting: meta.deleted_at.is_some(),
+        });
+    }
+    let object = kinds.detail_object(key)?;
+    let deleted_at = object.pointer("/metadata/deletionTimestamp");
+    Some(Held {
+        uid: object
+            .pointer("/metadata/uid")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        deleting: deleted_at.is_some_and(|at| !at.is_null()),
+    })
+}
+
 /// What the engine or the generic detail holds of `key`.
 fn see(key: &ObjectKey, state: &State, kinds: &KindHost) -> Seen {
-    let in_detail = kinds
-        .detail_object(key)
-        .and_then(|object| object.pointer("/metadata/deletionTimestamp"))
-        .is_some_and(|at| !at.is_null());
-    let watched = state
-        .meta(key)
-        .is_some_and(|meta| meta.deleted_at.is_some());
-    if !in_detail && !watched {
-        return Seen::default();
+    let held = held(key, state, kinds);
+    if !held.as_ref().is_some_and(|held| held.deleting) {
+        return Seen {
+            held,
+            ..Seen::default()
+        };
     }
     Seen {
-        deleting: true,
+        held,
         kind: kinds.kind_of_key(key),
         warning: warning(key, state, kinds),
     }

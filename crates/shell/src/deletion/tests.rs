@@ -15,6 +15,8 @@ use super::*;
 /// 2026-12-26T10:00:00Z, when the object had to go.
 const DUE: UnixMillis = 1_798_279_200_000;
 const PATH: &str = "/apis/example.com/v1/namespaces/shop/widgets/blue";
+const UID: &str = "0b7c1d4e-0000-4000-8000-0000000000a1";
+const OTHER: &str = "0b7c1d4e-0000-4000-8000-0000000000b2";
 
 fn blue() -> ObjectKey {
     let id = ResourceId::of("example.com", "widgets");
@@ -40,9 +42,23 @@ fn widgets() -> ResourceKind {
 
 fn deleting() -> Seen {
     Seen {
-        deleting: true,
+        held: held(UID, true),
         kind: Some(widgets()),
         warning: None,
+    }
+}
+
+fn held(uid: &str, deleting: bool) -> Option<Held> {
+    let uid = Some(uid.to_string());
+    Some(Held { uid, deleting })
+}
+
+/// What the app holds once the object that was read is not there any more. As in the app, the
+/// kind is not looked up for an object that nobody deletes.
+fn since(held: Option<Held>) -> Seen {
+    Seen {
+        held,
+        ..Seen::default()
     }
 }
 
@@ -91,7 +107,7 @@ fn cluster(response: FakeResponse) -> FakeApiServer {
 /// The object `blue`, that a finalizer keeps.
 fn kept() -> FakeResponse {
     let object = json!({"kind": "Widget", "metadata": {"name": "blue", "namespace": "shop",
-        "uid": "0b7c1d4e-0000-4000-8000-0000000000a1", "resourceVersion": "7",
+        "uid": UID, "resourceVersion": "7",
         "deletionTimestamp": "2026-12-26T10:00:00Z", "deletionGracePeriodSeconds": 0,
         "finalizers": ["example.com/cleanup"]}});
     FakeResponse::json(200, &object.to_string())
@@ -166,7 +182,7 @@ fn it_is_read_when_its_deletion_is_seen_and_then_every_30_seconds() {
     assert_eq!(desk.server.requests().len(), 1);
     assert!(desk.host.can_remove(&blue(), "example.com/cleanup"));
     assert!(!desk.host.can_remove(&blue(), "example.com/other"));
-    assert_eq!(desk.host.dead_node(&blue()), None);
+    assert_eq!(desk.host.forced(&blue()), None);
     // Nothing new: nothing is said.
     assert!(!desk.run(now + 10_000, deleting()));
     assert!(said(&mut desk.host).is_empty());
@@ -192,6 +208,93 @@ fn an_object_that_went_is_not_read_again_until_a_new_one_is_deleted() {
     assert!(!desk.run(DUE + 11 * AGAIN_MS, Seen::default()));
     assert!(desk.run(DUE + 12 * AGAIN_MS, deleting()));
     assert_eq!(said(&mut desk.host), ["reading", "stuck"]);
+}
+
+#[test]
+fn what_was_read_goes_with_its_object_which_is_read_again_at_once() {
+    // It went, another one took its name (then deleted too), or its deletion is over.
+    let changes = [
+        None,
+        held(OTHER, false),
+        held(OTHER, true),
+        held(UID, false),
+    ];
+    for change in changes {
+        let mut desk = Desk::new(kept());
+        assert!(desk.run(DUE + STUCK_AFTER_MS, deleting()));
+        assert_eq!(said(&mut desk.host), ["reading", "stuck"]);
+        assert!(desk.host.can_remove(&blue(), "example.com/cleanup"));
+        desk.server = cluster(FakeResponse::kube_status(404, "NotFound", "not found"));
+        // Offline, what was read stays.
+        let now = DUE + STUCK_AFTER_MS + LOOK_MS;
+        let kinds = KindList::default();
+        let gone = Some(since(change.clone()));
+        let offline = desk.host.follow(now, false, &desk.state, gone, &kinds);
+        assert_eq!(offline, None);
+        assert!(said(&mut desk.host).is_empty(), "{change:?}");
+        // Half a second after the last read: not offered any more, and not read yet.
+        assert!(!desk.run(now, since(change.clone())));
+        assert_eq!(said(&mut desk.host), ["reading"], "{change:?}");
+        assert!(!desk.host.can_remove(&blue(), "example.com/cleanup"));
+        assert!(!desk.run(now + LOOK_MS, since(change.clone())));
+        assert!(said(&mut desk.host).is_empty(), "said once: {change:?}");
+        // As soon as another read can start, without its 30 seconds.
+        let again = DUE + STUCK_AFTER_MS + READ_INTERVAL_MS;
+        assert!(desk.run(again, since(change.clone())), "{change:?}");
+        assert_eq!(said(&mut desk.host), ["gone"], "{change:?}");
+        assert!(!desk.run(again + AGAIN_MS, since(change)));
+    }
+}
+
+#[test]
+fn the_answer_about_an_object_that_was_replaced_meanwhile_is_dropped() {
+    let mut desk = Desk::new(kept());
+    let Some(DeletionTask::Read { id, .. }) = desk.tick(DUE, deleting()) else {
+        panic!("nothing is read");
+    };
+    let new = || since(held(OTHER, false));
+    assert_eq!(desk.tick(DUE + LOOK_MS, new()), None);
+    desk.host.apply(
+        DeletionInput {
+            id,
+            outcome: ReadOutcome::Gone,
+        },
+        &desk.state,
+        DUE + LOOK_MS,
+    );
+    assert_eq!(said(&mut desk.host), ["reading"], "the old answer");
+    // The cluster is ahead of what the app holds: read once, not in a loop.
+    assert!(desk.run(DUE + READ_INTERVAL_MS, new()));
+    assert_eq!(said(&mut desk.host), ["waits"]);
+    assert!(!desk.run(DUE + 2 * READ_INTERVAL_MS, new()));
+    assert!(!desk.run(DUE + 3 * READ_INTERVAL_MS, new()));
+    assert!(said(&mut desk.host).is_empty());
+}
+
+#[test]
+fn a_row_that_is_not_the_object_that_was_read_drops_it_too() {
+    let row = |uid: &str, deleting_at: Option<UnixMillis>| {
+        let row = json!({"key": blue(), "uid": uid, "cells": [], "primary_cells": 0,
+            "created_at": null, "deleting_at": deleting_at, "severity": "unknown",
+            "labels": [], "owners": [], "deleted": false});
+        KindFeed::Upsert(serde_json::from_value(row).expect("a row"))
+    };
+    let now = DUE + STUCK_AFTER_MS;
+    for (feed, dropped) in [
+        (row(UID, Some(DUE)), false),
+        (row(UID, None), true),
+        (row(OTHER, Some(DUE)), true),
+        (KindFeed::Delete(blue()), true),
+    ] {
+        let mut desk = Desk::new(kept());
+        assert!(desk.run(now, deleting()));
+        said(&mut desk.host);
+        desk.host.kind_feed(&feed, now);
+        let offered = desk.host.can_remove(&blue(), "example.com/cleanup");
+        assert_eq!(offered, !dropped, "{feed:?}");
+        assert_eq!(said(&mut desk.host).len(), usize::from(dropped));
+        assert!(desk.run(now + READ_INTERVAL_MS, deleting()), "{feed:?}");
+    }
 }
 
 #[test]

@@ -92,6 +92,13 @@ pub struct DeletionFacts {
     pub refused: Refusals,
 }
 
+impl DeletionFacts {
+    /// The uid of the object that was read: another one may take its name.
+    pub fn uid(&self) -> &str {
+        &self.uid
+    }
+}
+
 /// What stands behind the object, by kind.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Behind {

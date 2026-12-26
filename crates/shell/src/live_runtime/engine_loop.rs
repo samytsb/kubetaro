@@ -575,14 +575,14 @@ impl EngineLoop {
                         &self.kinds,
                         object,
                     )),
-                    // Only what the page of its deletion offers: its Node does not answer.
+                    // Only the Pod whose page offers it: its Node does not answer.
                     Command::RequestProtectedAction {
                         action: ProtectedAction::ForceDelete { object },
                     } => Some(super::delete_target::resolve_forced(
                         &self.engine,
                         &self.kinds,
                         object,
-                        self.deletion.dead_node(object),
+                        self.deletion.forced(object),
                     )),
                     _ => None,
                 };
