@@ -343,6 +343,8 @@ pub fn modal(ui: &UiState, frame: &Frame) -> Option<Modal> {
     // The page "Compare" asks the same question for the plugin of the other cluster.
     approval_to_show(ui, frame)
         .or_else(|| crate::compare::approval(ui).cloned())
+        // And the page "All my clusters", one cluster after the other.
+        .or_else(|| crate::clusters::approval(ui).cloned())
         .map(Modal::Approval)
 }
 

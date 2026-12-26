@@ -149,9 +149,12 @@ pub fn render(view: &View) -> Element {
     let row_keys = row_keys(contexts, &shown, unread);
     let files = file_keys(&view.frame.kubeconfig, contexts, unread);
     let on_file = file_cursor(&view.ui.picker, &files);
-    // While a line of the files box is highlighted, no row is.
+    let wall = super::clusters::wall(view);
+    let on_wall = wall.is_some() && view.ui.picker.on_wall;
+    // While a line of the files box, or the one of all the clusters, is highlighted, no row is.
     let cursor = match on_file {
         Some(_) => usize::MAX,
+        None if on_wall => usize::MAX,
         None => cursor(&view.ui.picker, &row_keys),
     };
     let heading = catalog.text(keys::CONTEXT_HEADING);
@@ -161,6 +164,7 @@ pub fn render(view: &View) -> Element {
     let query = view.ui.picker.query.clone();
     let active = match on_file {
         Some(line) => Some(format!("picker-file-{line}")),
+        None if on_wall => Some(super::clusters::WALL_ID.to_string()),
         None => (!shown.is_empty()).then(|| format!("picker-row-{cursor}")),
     };
     let hints = match footer_hints(&view.ui.picker, &row_keys, &files) {
@@ -233,6 +237,7 @@ pub fn render(view: &View) -> Element {
                         class: "wlist",
                         role: "listbox",
                         "aria-label": "{list_label}",
+                        {wall}
                         if let Some(empty) = empty {
                             div { class: "wempty", {empty.into_iter()} }
                         }
@@ -1724,7 +1729,8 @@ mod tests {
         assert!(!html.contains("wfrow on"));
         assert!(html.contains(">ouvrir<") && !html.contains(">oublier<"));
         assert!(html.contains("aria-controls=\"picker-list picker-files\""));
-        assert_eq!(html.matches("role=\"option\"").count(), 6 + 3);
+        // "All my clusters", the rows, the files.
+        assert_eq!(html.matches("role=\"option\"").count(), 1 + 6 + 3);
     }
 
     /// A file that reads without any context, checked alone because a launch source is

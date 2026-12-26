@@ -599,6 +599,15 @@ impl Source {
         }
     }
 
+    /// The configuration the host runs with, for what is read beside it ([`crate::clusters`]);
+    /// `None` for fixed data.
+    pub fn live_config(&self) -> Option<LiveConfig> {
+        match self {
+            Source::Host(running) => Some(running.read().live.clone()),
+            Source::Fixture(_) => None,
+        }
+    }
+
     /// "Open a kubeconfig file…": opens `path` in the app
     /// ([`LiveConfig::add_kubeconfig_file`]: read alone first, with the loader's
     /// limits; remembered in `preferences.toml` before this returns) and lists the

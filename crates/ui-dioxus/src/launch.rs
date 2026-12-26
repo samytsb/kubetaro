@@ -23,6 +23,7 @@ use kd_tokens::room::Light;
 
 use crate::frame::SidebarFold;
 use crate::light::of_pref;
+use crate::clusters::ClusterNews;
 use crate::new_version::VersionNews;
 use crate::page::{ASSET_SCHEME, AssetServer, index_html};
 use crate::ui::{App, AppContext};
@@ -55,6 +56,7 @@ pub fn launch(mut context: AppContext, placement: WindowPlacement, versions: Opt
     context.initial.fold = SidebarFold::of(saved.sidebar);
     context.initial.debug_image = saved.debug_image;
     context.initial.compare.hidden = saved.compare_hidden;
+    context.initial.clusters.chosen = saved.clusters;
     context.initial.notifications = crate::notify::supported().then_some(saved.notifications);
     crate::notify::speak(context.catalog.locale());
     context.initial.new_version = versions
@@ -71,6 +73,7 @@ pub fn launch(mut context: AppContext, placement: WindowPlacement, versions: Opt
         .with_cfg(config)
         .with_context(context)
         .with_context(versions)
+        .with_context(Some(ClusterNews::new()))
         .launch(App);
 }
 

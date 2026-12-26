@@ -369,7 +369,7 @@ pub(super) fn copy_element_text(id: &str) {
 }
 
 /// Only `http(s)` links are drawn as links (Dioxus opens them in the system browser).
-fn is_web_url(url: &str) -> bool {
+pub(super) fn is_web_url(url: &str) -> bool {
     url.starts_with("https://") || url.starts_with("http://")
 }
 

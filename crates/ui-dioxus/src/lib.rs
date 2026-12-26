@@ -83,6 +83,8 @@
 //!   them, and their switch.
 //! - [`new_version`]: the newer versions of the app: their switch, what the foot shows, and
 //!   the watch behind them.
+//! - [`clusters`]: the page "All my clusters": its rows, the choice of the contexts, its
+//!   keys, and the readings behind it.
 //! - [`clipboard`]: "Copier" of a Secret value, cleared after 30 s (macOS), and the
 //!   plain text of "Copier la chaîne".
 //! - [`fixture`]: the data of the Pods table (screen 2), of the ESO view, of the S1
@@ -105,6 +107,7 @@ pub mod changes;
 pub mod checks;
 pub mod cli;
 pub mod clipboard;
+pub mod clusters;
 pub mod columns;
 pub mod compare;
 pub mod create;

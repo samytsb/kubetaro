@@ -106,6 +106,8 @@ pub enum FrameIcon {
     Upgrade,
     /// The page "Compare": two panes side by side.
     Compare,
+    /// The page "All my clusters": one row over another.
+    Clusters,
     /// The light of the day.
     Sun,
     /// The light of the night.
@@ -132,6 +134,7 @@ impl FrameIcon {
             Screen::Talk => FrameIcon::Talk,
             Screen::Upgrade => FrameIcon::Upgrade,
             Screen::Compare => FrameIcon::Compare,
+            Screen::Clusters => FrameIcon::Clusters,
             Screen::Pods => FrameIcon::Pods,
             Screen::ExternalSecrets => FrameIcon::ExternalSecrets,
             Screen::PortForwards => FrameIcon::PortForwards,
@@ -392,6 +395,7 @@ impl FrameIcon {
                 "M5 4h3.5A1.5 1.5 0 0 1 10 5.5v13A1.5 1.5 0 0 1 8.5 20H5a1.5 1.5 0 0 1-1.5-1.5v-13A1.5 1.5 0 0 1 5 4z",
                 "M15.5 4H19a1.5 1.5 0 0 1 1.5 1.5v13A1.5 1.5 0 0 1 19 20h-3.5a1.5 1.5 0 0 1-1.5-1.5v-13A1.5 1.5 0 0 1 15.5 4z",
             ],
+            FrameIcon::Clusters => &["M4 4.5h16v5H4zM4 14.5h16v5H4z", "M7.5 7h.01M7.5 17h.01"],
             FrameIcon::Sun => &[
                 "M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0",
                 "M12 2v2M12 20v2M2 12h2M20 12h2",

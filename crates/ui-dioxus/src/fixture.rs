@@ -44,6 +44,7 @@ use crate::state::{DetailUi, Region, Screen, UiState};
 pub mod access;
 pub mod argo;
 pub mod changes;
+pub mod clusters;
 pub mod compare;
 pub mod deletion;
 pub mod fleet;

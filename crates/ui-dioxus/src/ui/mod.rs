@@ -53,6 +53,7 @@ pub mod cert_manager;
 pub mod changes;
 pub mod charts;
 pub mod checks;
+pub mod clusters;
 pub mod compare;
 pub mod create;
 mod debug_shell;
@@ -217,6 +218,8 @@ pub struct Handles {
     pub filter_row: Signal<Option<Rc<MountedData>>>,
     /// The names of the two sides of the page "Compare", which stay under its filter row.
     pub compare_sides: Signal<Option<Rc<MountedData>>>,
+    /// The field of the choice of the page "All my clusters".
+    pub cluster_find: Signal<Option<Rc<MountedData>>>,
     /// The slab of the Overview: it scrolls when a sentence needs more than its place.
     pub deck: Signal<Option<Rc<MountedData>>>,
     /// The mounted stops of the slab, to bring that of the keyboard into view. A stop
@@ -310,6 +313,7 @@ impl Handles {
             compare_scroll: CopyValue::new((String::new(), 0.0)),
             filter_row: Signal::new(None),
             compare_sides: Signal::new(None),
+            cluster_find: Signal::new(None),
             deck: Signal::new(None),
             deck_stops: CopyValue::new(HashMap::new()),
             tally: CopyValue::new(None),
@@ -480,6 +484,7 @@ impl View {
             &mut self.host_data.clone(),
             &self.frame,
         );
+        clusters::after_change(self.state);
         narrow_issues(
             &mut self.state.clone(),
             &mut self.host_data.clone(),
@@ -939,6 +944,7 @@ pub(crate) fn reconcile_issues(
     let data = data.peek();
     let mut next = state.peek().clone();
     let moved = crate::issues::reconcile(&mut next, data.shown_issues());
+    let moved = crate::clusters::show_awaited(&mut next, data.shown_issues()).or(moved);
     if next != *state.peek() {
         state.set(next);
     }
@@ -1142,7 +1148,15 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
             Effect::CopySizing => sizing::copy(view),
             Effect::CopyUpgrade => upgrade::copy(view),
             Effect::CopyCompare => compare::copy(view),
-            Effect::PickContext(name) => pick_context(view, &name),
+            Effect::Clusters(ask) => clusters::run(view, ask),
+            Effect::PickContext(name) => {
+                // Another way than the page "All my clusters": it lands where it always did.
+                let mut state = view.state;
+                if state.peek().clusters.landing.is_some() {
+                    state.write().clusters.landing = None;
+                }
+                pick_context(view, &name);
+            }
             Effect::OpenKubeconfigFile => picker::open_file_dialog(view),
             Effect::RevealPickerRow(name) => reveal_picker_row(view.handles, &name),
             Effect::ForgetKubeconfigFile(path) => picker::forget_file(view, &path),
@@ -1555,6 +1569,7 @@ pub fn App() -> Element {
     quit::use_quit(&app.source, state);
     use_hook(notify::watch_focus);
     use_hook(|| new_version::follow(state));
+    use_hook(|| clusters::follow(state));
     use_hook(|| light::follow_system(state));
     // The tests reach the UI state through this context, to change it between two
     // renders (`ui::foot::tests`). No release build has it.
@@ -1870,8 +1885,10 @@ pub fn open_context(view: &View, name: &str) {
                 ui.namespace = saved;
                 ui.prometheus = prometheus;
                 crate::assistant::context_switched(ui, conversation, name);
+                // Opened from the page "All my clusters": on its problems.
+                let effects = crate::clusters::arrived(ui, name);
                 commands = ui.commands_for_new_context();
-                Vec::new()
+                effects
             });
             for (table, command) in commands {
                 // A stopped host shows in the sidebar foot.
@@ -1927,6 +1944,7 @@ fn screen(view: &View) -> Element {
         Screen::Talk => talk::screen(view),
         Screen::Upgrade => upgrade::screen(view),
         Screen::Compare => compare::screen(view),
+        Screen::Clusters => clusters::screen(view),
         Screen::Overview => overview::overview_screen(view),
         Screen::Pods => tables::pods_screen(view),
         Screen::ExternalSecrets => eso::eso_screen(view),
@@ -2264,6 +2282,9 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
     if next.screen == Screen::Compare && next.focus == Region::Table {
         next.compare.shown = Some(compare::shown(view));
     }
+    if next.screen == Screen::Clusters && next.focus == Region::Table {
+        next.clusters.noted = clusters::noted(view, &next);
+    }
     // And those of the two tabs of an Application.
     argo_tabs::note(view, &mut next);
     let mut outcome = handle_key(&mut next, input, &cx);
@@ -2274,6 +2295,7 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
     next.talk.stops = Vec::new();
     next.upgrade.shown = None;
     next.compare.shown = None;
+    next.clusters.noted = crate::clusters::Noted::default();
     if let Some(detail) = next.detail.as_mut() {
         detail.argo.drawn = crate::argo_tabs::Drawn::default();
     }
@@ -2357,6 +2379,7 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
         &mut view.host_data.clone(),
         &view.frame,
     );
+    clusters::after_change(state);
     narrow_issues(&mut state, &mut view.host_data.clone(), view.catalog());
     let shown = resolve_show_pending(&mut state, &view.frame);
     run_effects(shown, view);

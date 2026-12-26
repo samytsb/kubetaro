@@ -230,6 +230,8 @@ pub enum Place {
     Upgrade,
     /// On the page "Compare".
     Compare,
+    /// On the page "All my clusters".
+    Clusters,
     /// The Overview, the mark on something that can be pinned and opened.
     Overview,
 }
@@ -273,7 +275,7 @@ const fn line(label: Label, keys: Keys, place: Place) -> Shortcut {
 }
 
 /// "Partout".
-const ANYWHERE: [Shortcut; 14] = [
+const ANYWHERE: [Shortcut; 15] = [
     line(
         Label::Text(text::SHORTCUTS_SEARCH),
         Keys::One(Stroke::Command("k")),
@@ -322,6 +324,11 @@ const ANYWHERE: [Shortcut; 14] = [
     line(
         Label::GoTo(Screen::ExternalSecrets),
         Keys::Then(Stroke::Char("g"), Stroke::Char("e")),
+        Place::Anywhere,
+    ),
+    line(
+        Label::GoTo(Screen::Clusters),
+        Keys::Then(Stroke::Char("g"), Stroke::Char("a")),
         Place::Anywhere,
     ),
     line(
@@ -576,6 +583,13 @@ const COMPARE: [Shortcut; 3] = [
         Place::Compare,
     ),
 ];
+
+/// The page "All my clusters".
+const CLUSTERS: [Shortcut; 1] = [line(
+    Label::Text(kd_catalog::clusters::keys::READ_ALL),
+    Keys::One(Stroke::Char("r")),
+    Place::Clusters,
+)];
 
 /// "Pourquoi" (Pods, External Secrets, Services, Ingresses and HTTPRoutes: the other generic
 /// lists have no chain; the Why of an Application or a Certificate is in its detail, `w` there).
@@ -884,6 +898,11 @@ pub const COLUMNS: [&[Group]; 3] = [
             hint: None,
             shortcuts: &COMPARE,
         },
+        Group {
+            title: Label::Text(kd_catalog::clusters::keys::TITLE),
+            hint: None,
+            shortcuts: &CLUSTERS,
+        },
     ],
     &[
         Group {
@@ -1143,6 +1162,14 @@ mod tests {
                     ..crate::fixture::compare::compare_ui()
                 };
                 ui.compare.shown = Some(crate::fixture::compare::shown(&ui.compare));
+                vec![(ui, List::Pods)]
+            }
+            Place::Clusters => {
+                let mut ui = UiState {
+                    clock,
+                    ..crate::fixture::clusters::clusters_ui()
+                };
+                ui.clusters.noted = crate::fixture::clusters::noted(&ui.clusters);
                 vec![(ui, List::Pods)]
             }
             Place::Overview => vec![(overview(clock), List::Pods)],

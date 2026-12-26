@@ -81,6 +81,7 @@ pub fn views(screen: Screen, kind_views: &[ListView]) -> Vec<ListView> {
         | Screen::Talk
         | Screen::Upgrade
         | Screen::Compare
+        | Screen::Clusters
         | Screen::Overview
         | Screen::PortForwards => {
             return Vec::new();
@@ -460,7 +461,8 @@ pub fn shows_namespace_token(screen: Screen, covered: bool, namespaced: Option<b
         | Screen::PortForwards
         | Screen::Talk
         | Screen::Upgrade
-        | Screen::Compare => false,
+        | Screen::Compare
+        | Screen::Clusters => false,
         Screen::Issues | Screen::Sizing | Screen::Pods | Screen::ExternalSecrets => true,
         Screen::Changes | Screen::Access | Screen::Kind(_) => namespaced.unwrap_or(true),
     }
