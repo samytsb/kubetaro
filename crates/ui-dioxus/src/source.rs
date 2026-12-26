@@ -1039,6 +1039,9 @@ pub struct HostData {
     /// The last claims the host was asked for: context generation and what shows
     /// ([`crate::volume_usage::due`]).
     pub volumes_sent: Option<(u64, crate::volume_usage::Asked)>,
+    /// The Prometheus the host was last told to watch the volumes with: context generation and
+    /// Service ([`crate::volume_usage::watch_due`]).
+    pub volumes_watched: Option<(u64, Option<kd_api::usage_history::PrometheusTarget>)>,
     /// The Services that look like a Prometheus, as last listed (see
     /// [`crate::prometheus_setting`]).
     pub prometheus_search: Option<kd_api::usage_history::PrometheusSearch>,

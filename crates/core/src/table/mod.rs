@@ -290,8 +290,8 @@ impl<R: TableRow> Table<R> {
     }
 
     /// Changes a row in place for a number its object does not hold: the CPU and memory it
-    /// uses, how full its volume is. `change` must leave the key, the namespace, the filter and the saved views of
-    /// the row as they are. Returns whether the row changed.
+    /// uses, how full its volume is. `change` must leave the key, the namespace, the filter
+    /// and the saved views of the row as they are. Returns whether the row changed.
     ///
     /// In a frozen order this is not a pending update, unless the table is sorted by that
     /// number: the order is then out of date.
@@ -312,7 +312,7 @@ impl<R: TableRow> Table<R> {
             Order::Frozen(frozen)
                 if matches!(
                     self.sort.column,
-                    SortColumn::Cpu | SortColumn::Memory | SortColumn::Filled
+                    SortColumn::Cpu | SortColumn::Memory | SortColumn::Filled | SortColumn::FullIn
                 ) =>
             {
                 frozen.note_upsert(&row, shown);

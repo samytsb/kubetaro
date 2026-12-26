@@ -432,3 +432,65 @@ fn the_facts_of_a_claim_come_from_its_row_or_from_the_object() {
     // 90 % and more is nearly full.
     assert_eq!(NEARLY_FULL_PERMILLE, 900);
 }
+
+/// The volumes nearly full in `series`, with the request that asked for them.
+async fn full(series: &[Value]) -> (Vec<FullVolume>, String) {
+    let server = FakeApiServer::new();
+    server.always(RouteMatch::get(PATH), answer(series));
+    let read = read_full_volumes(&server, &prometheus(), NOW).await;
+    let [request] = server.requests().try_into().expect("one request");
+    // One instant: the present.
+    for bound in ["start", "end"] {
+        assert_eq!(request.query_value(bound), Some(END.to_string()));
+    }
+    let query = request.query_value("query").expect("a query");
+    (read.expect("an answer"), query)
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_prometheus_gives_the_volumes_nearly_full_only() {
+    let volume = |name: &str, used: u64, free: u64, total: u64| {
+        [(USED, used), (FREE, free), (CAPACITY, total)]
+            .map(|(gauge, value)| series(name, gauge, &[value]))
+    };
+    let mut answered = volume("old", 97 * GI, 3 * GI, 100 * GI).to_vec();
+    answered.extend(volume("logs", 9 * GI, GI, 10 * GI));
+    // Out of files, with room left.
+    answered.extend(volume("cache", GI, 9 * GI, 10 * GI));
+    answered.push(series("cache", INODES, &[1_000]));
+    answered.push(series("cache", INODES_USED, &[991]));
+    // Its driver gives no free part: full for the Prometheus, a third full for `df`.
+    answered.extend(volume("odd", 3 * GI, 0, 10 * GI));
+    let (full, query) = full(&answered).await;
+    let told: Vec<(&str, VolumeLimit, u32)> = full
+        .iter()
+        .map(|volume| {
+            let fill = volume.fill;
+            (
+                volume.claim.name.as_str(),
+                fill.limit,
+                fill.filled.permille(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        told,
+        [
+            ("cache", VolumeLimit::Inodes, 991),
+            ("logs", VolumeLimit::Bytes, 900),
+            ("old", VolumeLimit::Bytes, 970),
+        ]
+    );
+    assert_eq!(full[0].claim, claim("cache"));
+    assert_eq!(
+        query,
+        "max by (__name__, cluster, namespace, persistentvolumeclaim) \
+         ({__name__=~\"kubelet_volume_stats_\
+         (used_bytes|available_bytes|capacity_bytes|inodes|inodes_used)\"} \
+         and on (namespace, persistentvolumeclaim) \
+         (kubelet_volume_stats_used_bytes / \
+         (kubelet_volume_stats_used_bytes + kubelet_volume_stats_available_bytes) >= 0.9 \
+         or kubelet_volume_stats_inodes_used / kubelet_volume_stats_inodes >= 0.9) \
+         and on () (count(count by (cluster) (kubelet_volume_stats_used_bytes)) == 1))"
+    );
+}

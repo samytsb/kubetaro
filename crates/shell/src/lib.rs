@@ -187,6 +187,7 @@ mod usage_history;
 // How full the volumes of the claims are, read from the same Prometheus (uses kd-core
 // `usage_history`).
 mod volume_usage;
+mod volume_watch;
 // "Afficher les valeurs": the values of the Secret open in the detail (uses kd-core
 // `secret_values`).
 mod secret_values;

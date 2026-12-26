@@ -1,5 +1,6 @@
 //! How full the volumes of the claims are (M19 to M21 and M24): the one request for all of them
-//! ([`read_volumes`]), and what it says of a claim ([`VolumesSeen::of`]).
+//! ([`read_volumes`]), and what it says of a claim ([`VolumesSeen::of`]). And the light one for
+//! the volumes nearly full, which are problems ([`read_full_volumes`], I3).
 //!
 //! The kubelet measures a volume on each Node that mounts it (`kubelet_volume_stats_*`), and
 //! exports a field its driver does not give as a **zero**: a raw block device has a capacity and
@@ -9,10 +10,14 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use kd_api::codes::param;
-use kd_api::resources::{CellValue, ColumnDef, GenericRow};
+use kd_api::issues::VolumeFill;
+use kd_api::resources::{CellValue, ColumnDef, GenericRow, ResourceId};
+use kd_api::time::DurationMillis;
 use kd_api::usage_history::PrometheusTarget;
-use kd_api::volume_usage::{Filled, Forecast, Unmeasured, VolumeLimit, VolumeMeter, VolumeUse};
-use kd_api::{Code, ObjectKey, UnixMillis};
+use kd_api::volume_usage::{
+    Filled, Forecast, NEARLY_FULL_PERMILLE, Unmeasured, VolumeLimit, VolumeMeter, VolumeUse,
+};
+use kd_api::{Code, Kind, ObjectKey, UnixMillis};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -20,11 +25,14 @@ use super::answer::{Curve, points, reason, whole_bytes};
 use super::forecast::{HOUR_MS, forecast};
 use super::query::{Grid, literal, string};
 use super::{READ_DEADLINE, Unreadable, code_of, is_status, range_request, send};
+use crate::issues::FullVolume;
 use crate::live::ApiTransport;
 use crate::model::{State, quantity};
 
 /// The most bytes of an answer: about 1 500 claims, five curves of 25 points each.
 pub const MAX_VOLUMES_BYTES: usize = 8 * 1024 * 1024;
+
+const MINUTE_MS: DurationMillis = 60_000;
 
 /// The most namespaces named in the request: for more, all of them are asked for.
 const MOST_NAMESPACES: usize = 40;
@@ -50,9 +58,18 @@ pub(super) fn used_query(namespace: &str, claim: &str) -> String {
     )
 }
 
+/// How the curves are told apart: the same volume is measured by each Node that mounts it, and by
+/// each replica of the Prometheus.
+const BY_CLAIM: &str = "max by (__name__, cluster, namespace, persistentvolumeclaim)";
+
+/// The five gauges, of the volumes that `of` picks.
+fn gauges(of: &str) -> String {
+    let names = [USED, FREE, CAPACITY, INODES, INODES_USED].join("|");
+    format!("{{__name__=~\"{PREFIX}({names})\"{of}}}")
+}
+
 /// The five gauges of every claim of `namespaces` (empty: all of them).
 fn volumes_query(namespaces: &[String]) -> String {
-    let names = [USED, FREE, CAPACITY, INODES, INODES_USED].join("|");
     let of = match namespaces {
         [] => String::new(),
         [one] => format!(", namespace={}", string(one)),
@@ -61,9 +78,22 @@ fn volumes_query(namespaces: &[String]) -> String {
             format!(", namespace=~{}", string(&names.join("|")))
         }
     };
+    format!("{BY_CLAIM} ({})", gauges(&of))
+}
+
+/// The five gauges of the claims whose volume is nearly full, in every namespace: the Prometheus
+/// chooses, so that the answer is a few lines and can be asked for every 10 minutes.
+///
+/// It gives nothing when it holds several clusters, which the list refuses (M9): the full volume
+/// of another cluster would pass for the one of the same name here.
+fn full_volumes_query() -> String {
+    let nearly = f64::from(NEARLY_FULL_PERMILLE) / 1_000.0;
     format!(
-        "max by (__name__, cluster, namespace, persistentvolumeclaim) \
-         ({{__name__=~\"{PREFIX}({names})\"{of}}})"
+        "{BY_CLAIM} ({} and on (namespace, persistentvolumeclaim) \
+         ({PREFIX}{USED} / ({PREFIX}{USED} + {PREFIX}{FREE}) >= {nearly} \
+         or {PREFIX}{INODES_USED} / {PREFIX}{INODES} >= {nearly}) \
+         and on () (count(count by (cluster) ({PREFIX}{USED})) == 1))",
+        gauges("")
     )
 }
 
@@ -82,6 +112,22 @@ pub struct MeasuredVolume {
     pub forecast: Option<Forecast>,
 }
 
+impl MeasuredVolume {
+    /// The numbers as the app tells them.
+    fn meter(&self, shared_disk: bool) -> VolumeMeter {
+        VolumeMeter {
+            used: self.used,
+            size: self.size,
+            inodes: self.inodes,
+            forecast: self.forecast,
+            shared_disk,
+        }
+    }
+}
+
+/// What was measured of each volume, by namespace and claim.
+pub type Measures = HashMap<(String, String), MeasuredVolume>;
+
 /// The volumes of a group of namespaces at one instant, by namespace and claim.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Volumes {
@@ -90,7 +136,7 @@ pub struct Volumes {
     /// The namespaces asked for; empty: all of them.
     pub namespaces: Vec<String>,
     /// The volumes that were measured.
-    pub measured: HashMap<(String, String), MeasuredVolume>,
+    pub measured: Measures,
 }
 
 impl Volumes {
@@ -110,28 +156,75 @@ pub async fn read_volumes(
     namespaces: &[String],
     now: UnixMillis,
 ) -> Result<Volumes, Unreadable> {
-    let failed = |code: Code| Unreadable::of(target, code);
     let namespaces = if namespaces.len() > MOST_NAMESPACES {
         &[]
     } else {
         namespaces
     };
     // The last point is the present, not the last whole hour.
-    let end = now.div_euclid(60_000) * 60_000;
+    let end = whole_minute(now);
     let grid = Grid {
         start: end.saturating_sub(24 * HOUR_MS),
         end,
         step: HOUR_MS,
     };
-    let request = range_request(target, &volumes_query(namespaces), grid)
-        .ok_or_else(|| failed(Code::UsageHistoryNotFound))?;
+    let measured = ask(transport, target, &volumes_query(namespaces), grid).await?;
+    Ok(Volumes {
+        at: end,
+        namespaces: namespaces.to_vec(),
+        measured,
+    })
+}
+
+/// Reads which volumes are nearly full now, whatever their namespace, with one light request to
+/// the Prometheus `target`. In the order of the namespaces, then of the names.
+pub async fn read_full_volumes(
+    transport: &dyn ApiTransport,
+    target: &PrometheusTarget,
+    now: UnixMillis,
+) -> Result<Vec<FullVolume>, Unreadable> {
+    let end = whole_minute(now);
+    let grid = Grid {
+        start: end,
+        end,
+        step: MINUTE_MS,
+    };
+    let measured = ask(transport, target, &full_volumes_query(), grid).await?;
+    let kind = Kind::Resource(ResourceId::of("", "persistentvolumeclaims"));
+    let mut full: Vec<FullVolume> = measured
+        .into_iter()
+        .filter_map(|((namespace, name), volume)| {
+            let (limit, filled) = volume.meter(false).fullest()?;
+            // Read again here: a driver that gives no free part looks full to the Prometheus.
+            (filled.permille() >= NEARLY_FULL_PERMILLE).then(|| FullVolume {
+                claim: ObjectKey::namespaced(kind, &namespace, &name),
+                fill: VolumeFill { limit, filled },
+            })
+        })
+        .collect();
+    full.sort_by(|a, b| a.claim.cmp(&b.claim));
+    Ok(full)
+}
+
+/// The last whole minute.
+fn whole_minute(now: UnixMillis) -> UnixMillis {
+    now.div_euclid(MINUTE_MS) * MINUTE_MS
+}
+
+/// Asks the Prometheus `target` for the gauges `query` gives over `grid`: what was measured of
+/// each volume at its end.
+async fn ask(
+    transport: &dyn ApiTransport,
+    target: &PrometheusTarget,
+    query: &str,
+    grid: Grid,
+) -> Result<Measures, Unreadable> {
+    let failed = |code: Code| Unreadable::of(target, code);
+    let request =
+        range_request(target, query, grid).ok_or_else(|| failed(Code::UsageHistoryNotFound))?;
     let (status, body) = send(transport, request, MAX_VOLUMES_BYTES, READ_DEADLINE, failed).await?;
-    match read(&body, end) {
-        Answer::Volumes(measured) if status.is_success() => Ok(Volumes {
-            at: end,
-            namespaces: namespaces.to_vec(),
-            measured,
-        }),
+    match read(&body, grid.end) {
+        Answer::Volumes(measured) if status.is_success() => Ok(measured),
         Answer::SeveralClusters if status.is_success() => {
             Err(failed(Code::UsageHistorySeveralClusters))
         }
@@ -149,7 +242,7 @@ pub async fn read_volumes(
 /// What one answer says.
 #[derive(Debug, Clone, PartialEq)]
 enum Answer {
-    Volumes(HashMap<(String, String), MeasuredVolume>),
+    Volumes(Measures),
     SeveralClusters,
     Error(String),
     Unknown,
@@ -403,17 +496,12 @@ impl VolumesSeen {
         }
         let claim = (namespace, key.name.clone());
         if let Some(measured) = volumes.measured.get(&claim) {
-            return Some(VolumeUse::Measured(VolumeMeter {
-                used: measured.used,
-                size: measured.size,
-                inodes: measured.inodes,
-                forecast: measured.forecast,
-                // Half as much again: a file system is a little smaller than its claim, and a
-                // provisioner rounds a size up.
-                shared_disk: facts
-                    .capacity
-                    .is_some_and(|asked| asked > 0 && measured.capacity / 3 > asked / 2),
-            }));
+            // Half as much again: a file system is a little smaller than its claim, and a
+            // provisioner rounds a size up.
+            let shared_disk = facts
+                .capacity
+                .is_some_and(|asked| asked > 0 && measured.capacity / 3 > asked / 2);
+            return Some(VolumeUse::Measured(measured.meter(shared_disk)));
         }
         let why = match self.mounted.mounts(&claim) {
             _ if !facts.bound => Unmeasured::Unbound,

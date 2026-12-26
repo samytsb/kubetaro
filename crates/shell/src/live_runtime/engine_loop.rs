@@ -58,6 +58,7 @@ use crate::talk::{TalkHost, is_talk_command};
 use crate::upgrade::{UpgradeHost, is_upgrade_command};
 use crate::usage_history::{UsageHistoryHost, is_usage_history_command};
 use crate::volume_usage::{VolumeUsageHost, is_volume_usage_command};
+use crate::volume_watch::VolumeWatch;
 
 /// Deltas applied between two ticks at most, so that a burst never starves the UI of
 /// published views.
@@ -188,6 +189,8 @@ pub(crate) struct EngineLoop {
     usage_history: UsageHistoryHost,
     /// How full the volumes of the claims are, while they show.
     volume_usage: VolumeUsageHost,
+    /// The volumes nearly full, whatever shows: they are issues.
+    volume_watch: VolumeWatch,
     /// The access rights.
     access: AccessHost,
     /// Who can talk to whom.
@@ -281,6 +284,7 @@ impl EngineLoop {
             deletion: DeletionHost::new(),
             usage_history: UsageHistoryHost::new(),
             volume_usage: VolumeUsageHost::new(),
+            volume_watch: VolumeWatch::default(),
             access: AccessHost::new(),
             talk: TalkHost::new(),
             sizing: SizingHost::new(),
@@ -381,6 +385,16 @@ impl EngineLoop {
             self.connection.state,
             ConnectionState::Offline | ConnectionState::Failed { .. }
         ));
+        // Before the engine: its issue list is computed with them.
+        if let Some(task) = self
+            .volume_watch
+            .tick(now, self.connection.state == ConnectionState::Connected)
+        {
+            let _ = self.io.send(IoCommand::VolumeWatch(task));
+        }
+        if let Some(full) = self.volume_watch.take_news() {
+            self.engine.note_full_volumes(full);
+        }
         self.engine.tick(now);
         self.store_check.tick(&mut self.engine, now);
         if now < self.log_pods_at || now >= self.log_pods_at + LOG_PODS_REFRESH_MS {
@@ -563,6 +577,13 @@ impl EngineLoop {
             let stale = message.generation.context_gen != self.engine.context_gen();
             if let Some(task) = self.volume_usage.handle(&message.body, stale, system_now()) {
                 let _ = self.io.send(IoCommand::VolumeUsage(task));
+            }
+            return;
+        }
+        if matches!(message.body, Command::WatchVolumes { .. }) {
+            let stale = message.generation.context_gen != self.engine.context_gen();
+            if let Some(task) = self.volume_watch.handle(&message.body, stale) {
+                let _ = self.io.send(IoCommand::VolumeWatch(task));
             }
             return;
         }
@@ -1069,6 +1090,7 @@ impl EngineLoop {
                 self.deletion.session_ended();
                 self.usage_history.session_ended();
                 self.volume_usage.session_ended();
+                self.volume_watch.session_ended();
                 self.access.session_ended();
                 self.talk.session_ended();
                 self.sizing.session_ended();
@@ -1155,6 +1177,7 @@ impl EngineLoop {
             EngineInput::Deletion(input) => self.deletion.apply(input, self.engine.state(), now),
             EngineInput::UsageHistory(input) => self.usage_history.apply(input, now),
             EngineInput::VolumeUsage(input) => self.volume_usage.apply(input, now),
+            EngineInput::VolumeWatch(input) => self.volume_watch.apply(input, now),
             EngineInput::Access(input) => self.access.apply(input, now),
             EngineInput::Talk(input) => self.talk.apply(input),
             EngineInput::Sizing(input) => self.sizing.apply(input, now),
@@ -1275,6 +1298,7 @@ impl EngineLoop {
                     self.deletion.session_ended();
                     self.usage_history.session_ended();
                     self.volume_usage.session_ended();
+                    self.volume_watch.session_ended();
                     self.access.session_ended();
                     self.talk.session_ended();
                     self.sizing.session_ended();

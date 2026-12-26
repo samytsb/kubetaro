@@ -12,6 +12,8 @@
 //!   of the claims ([`crate::resources::GenericRow::volume`]).
 //! - The curve of the detail comes with the history of the object
 //!   ([`crate::usage_history::UsageHistory::volume`]).
+//! - The volumes nearly full are problems ([`crate::issues::IssueReason::VolumeNearlyFull`]). The
+//!   UI says which Service to ask with [`crate::Command::WatchVolumes`], whatever shows.
 //!
 //! The numbers stay in memory. They are never stored nor sent to the assistant.
 
@@ -24,6 +26,9 @@ use crate::time::UnixMillis;
 /// From this share of its size on, in thousandths, a volume is nearly full (M19): the same as a
 /// Pod near its limit (M2).
 pub const NEARLY_FULL_PERMILLE: u32 = 900;
+
+/// From this share on, in thousandths, a volume nearly full is a critical problem (I3).
+pub const CRITICAL_PERMILLE: u32 = 970;
 
 /// What fills a volume.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -180,6 +185,16 @@ impl VolumeUse {
         }
     }
 
+    /// What the list sorts by to have what is full the soonest first: the hours left. Without a
+    /// date, it comes after all the others.
+    pub fn soonest(&self) -> u32 {
+        match self.meter().and_then(|meter| meter.forecast) {
+            Some(Forecast::Full { .. }) => 0,
+            Some(Forecast::In { hours, .. }) => hours.saturating_add(1),
+            _ => u32::MAX,
+        }
+    }
+
     /// What the list sorts by: the share, then the bytes. What was not measured, or has no end,
     /// is under all the others.
     pub fn sort_key(&self) -> Option<(Option<u32>, u64)> {
@@ -280,5 +295,28 @@ mod tests {
         };
         assert!(empty.sort_key() > endless.sort_key());
         assert!(endless.sort_key() > silent.sort_key());
+    }
+
+    #[test]
+    fn the_soonest_full_comes_first_and_no_date_last() {
+        let volume = |forecast| {
+            VolumeUse::Measured(VolumeMeter {
+                forecast,
+                ..meter(1, Some(10), None)
+            })
+            .soonest()
+        };
+        let limit = VolumeLimit::Bytes;
+        let at = |hours| {
+            volume(Some(Forecast::In {
+                hours,
+                limit,
+                since: None,
+            }))
+        };
+        assert!(volume(Some(Forecast::Full { limit })) < at(0));
+        assert!(at(0) < at(31) && at(31) < at(290));
+        assert!(at(720) < volume(Some(Forecast::Steady)));
+        assert_eq!(volume(None), volume(Some(Forecast::Uneven)));
     }
 }

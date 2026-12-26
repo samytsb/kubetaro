@@ -8,7 +8,7 @@
 
 use kd_api::detail::DetailTab;
 use kd_api::resources::ResourceId;
-use kd_api::usage_history::PrometheusTarget;
+use kd_api::usage_history::{PrometheusTarget, UsageHistory, VolumePoint};
 use kd_api::volume_usage::{ClaimVolume, VolumeUse, VolumesState};
 use kd_api::{Command, Event, Kind, ObjectKey};
 
@@ -79,6 +79,23 @@ pub fn due(
     }
 }
 
+/// The command that names the Prometheus `picked` for the volumes nearly full, which are problems
+/// (I3), when the host was last told `sent` (with the context generation of the time). Whatever
+/// shows: they are looked for from the start of the session.
+pub fn watch_due(
+    sent: Option<&(u64, Option<PrometheusTarget>)>,
+    context_gen: u64,
+    picked: Option<&PrometheusTarget>,
+) -> Option<Command> {
+    // The host of another context was never told.
+    let told = sent
+        .filter(|(generation, _)| *generation == context_gen)
+        .and_then(|(_, target)| target.as_ref());
+    (told != picked).then(|| Command::WatchVolumes {
+        prometheus: picked.cloned(),
+    })
+}
+
 /// What the host said last.
 #[derive(Debug, Clone, PartialEq)]
 pub struct VolumesData {
@@ -106,10 +123,40 @@ pub fn apply(data: &mut Option<VolumesData>, event: Event) {
     }
 }
 
+/// The points of the curve of a volume, the oldest first: what Prometheus kept, then what is
+/// used now (`present`), so that the curve ends on the number written over it. Prometheus answers
+/// up to its last whole step, which can be an hour old over a week.
+pub fn curve_points(
+    history: Option<&UsageHistory>,
+    present: Option<VolumePoint>,
+) -> Vec<VolumePoint> {
+    let mut points = history.map_or_else(Vec::new, |history| history.volume.clone());
+    // A number alone is no curve.
+    if let Some(last) = points.last().map(|last| last.at) {
+        points.extend(present.filter(|present| present.at > last));
+    }
+    points
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::state::{DetailUi, Region};
+
+    #[test]
+    fn the_curve_of_a_volume_ends_on_the_number_told() {
+        let at = |at, used| VolumePoint { at, used };
+        let history = |points: &[VolumePoint]| UsageHistory {
+            volume: points.to_vec(),
+            ..UsageHistory::default()
+        };
+        let kept = history(&[at(10, 1), at(20, 2)]);
+        let ends = |present| curve_points(Some(&kept), Some(present)).last().copied();
+        assert_eq!(ends(at(25, 3)), Some(at(25, 3)));
+        assert_eq!(ends(at(20, 3)), Some(at(20, 2)), "older than the curve");
+        assert!(curve_points(Some(&history(&[])), Some(at(25, 3))).is_empty());
+        assert!(curve_points(None, Some(at(25, 3))).is_empty());
+    }
 
     fn prometheus() -> PrometheusTarget {
         PrometheusTarget::parse("monitoring/prometheus-operated:9090").expect("a Service")
@@ -159,6 +206,22 @@ mod tests {
         assert_eq!(asked(&ui), None);
         open(&mut ui, Kind::Pod, DetailTab::Overview);
         assert_eq!(asked(&ui), None);
+    }
+
+    #[test]
+    fn the_prometheus_to_watch_is_named_once_and_when_it_changes() {
+        let one = prometheus();
+        let named = |prometheus| Some(Command::WatchVolumes { prometheus });
+        assert_eq!(watch_due(None, 1, None), None, "nothing to say");
+        assert_eq!(watch_due(None, 1, Some(&one)), named(Some(one.clone())));
+        let sent = (1, Some(one.clone()));
+        assert_eq!(watch_due(Some(&sent), 1, Some(&one)), None);
+        assert_eq!(watch_due(Some(&sent), 1, None), named(None));
+        assert_eq!(watch_due(Some(&sent), 2, None), None, "another host");
+        assert_eq!(
+            watch_due(Some(&sent), 2, Some(&one)),
+            named(Some(one.clone()))
+        );
     }
 
     #[test]

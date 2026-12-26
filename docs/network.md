@@ -277,7 +277,13 @@ The app sends these requests for as long as a context is connected, on any scree
     refusal 10. The detail of a claim sends one more for its curve, at the pace of the charts
     above. The queries hold the namespaces shown, and the name of the claim that is open. The
     kubelets are never asked through the Nodes.
-  - The numbers stay in memory. They are never written on disk nor given to the assistant.
+  - **The volumes nearly full, for "Issues".** Once connected, then every 10 minutes while the
+    context is open and whatever shows, one GET to the same `query_range` for the last minute: the
+    volumes of the cluster that are 90 % full or more, and no other. It names no namespace and no
+    object. An answer has 20 s and 8 MiB at most. After a failure it waits 2 minutes, after a
+    refusal 10. "Turn off" in the setting stops it.
+  - The numbers stay in memory. They are never written on disk nor given to the assistant, which
+    reads in the list of the issues which claim is nearly full, without its numbers.
 - **"Right-sizing".** Nothing before you open the page, and nothing at all without a Prometheus
   picked above. As it opens:
   - one LIST of the HorizontalPodAutoscalers, and one of the VerticalPodAutoscalers when the

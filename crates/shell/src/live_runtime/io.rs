@@ -734,7 +734,7 @@ impl Io {
         self.reach.cancel();
         self.deletion.cancel();
         self.usage_history.cancel();
-        self.volume_usage.cancel();
+        self.volume_usage.end_session();
         self.access.cancel();
         self.talk.cancel();
         self.sizing.cancel();
@@ -827,6 +827,9 @@ impl Io {
                     Some(IoCommand::VolumeUsage(task)) => {
                         self.volume_usage
                             .execute(task, self.cluster_session.as_ref());
+                    }
+                    Some(IoCommand::VolumeWatch(task)) => {
+                        self.volume_usage.watch(task, self.cluster_session.as_ref());
                     }
                     Some(IoCommand::Applications(keys)) => {
                         let session = self.cluster_session.as_ref();

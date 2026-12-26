@@ -364,7 +364,7 @@ fn state_of(volumes: &Volumes) -> VolumesState {
 }
 
 /// Whether `at` is more than `time` ago. The clock may go back.
-fn is_past(at: UnixMillis, now: UnixMillis, time: DurationMillis) -> bool {
+pub(crate) fn is_past(at: UnixMillis, now: UnixMillis, time: DurationMillis) -> bool {
     now < at.saturating_sub(time) || now >= at.saturating_add(time)
 }
 
@@ -383,7 +383,7 @@ fn facts_of(key: &ObjectKey, kinds: &KindHost) -> ClaimFacts {
 }
 
 /// Whether asking again soon would give the same answer.
-fn is_lasting(code: Code) -> bool {
+pub(crate) fn is_lasting(code: Code) -> bool {
     matches!(
         code,
         Code::UsageHistoryForbidden

@@ -1,8 +1,10 @@
 //! How full the volumes are over the in-process fake cluster: the list of the claims asks the
 //! Prometheus the user picked once, through the API server, its rows get the numbers, and the
-//! detail of a claim asks for nothing more. A 403 gives its command.
+//! detail of a claim asks for nothing more. A 403 gives its command. The volumes nearly full are
+//! issues, whatever shows.
 
 use kd_api::codes::param;
+use kd_api::issues::{IssueReason, IssueSeverity};
 use kd_api::resources::ResourceId;
 use kd_api::usage_history::PrometheusTarget;
 use kd_api::volume_usage::{Unmeasured, VolumeUse, VolumesState};
@@ -219,4 +221,54 @@ fn a_refused_service_gives_the_command_to_check_the_permission() {
     );
     assert_eq!(params[param::USER], "jane");
     assert_eq!(server.requests_to(QUERY_RANGE).len(), 1);
+}
+
+#[test]
+fn a_volume_nearly_full_is_an_issue_whatever_shows() {
+    let server = pods_cluster("jane", &[pod()]);
+    let minute = crate::clock::system_now() / 60_000 * 60;
+    server.always(
+        RouteMatch::get(QUERY_RANGE),
+        FakeResponse::json(200, &numbers(minute).to_string()),
+    );
+    let fixture = Fixture::new();
+    let host = connected(&fixture, &server);
+    send(&host, Command::SubscribeIssues);
+    let issue_of = |open: bool| {
+        let has = |list: &kd_api::issues::IssueList| {
+            let mut found = list.open.iter();
+            found
+                .find(|issue| issue.reason == IssueReason::VolumeNearlyFull)
+                .cloned()
+        };
+        let event = next_matching(
+            &host,
+            &mut Vec::new(),
+            |event| matches!(event, Event::IssuesUpdated { issues } if has(issues).is_some() == open),
+        );
+        match event {
+            Event::IssuesUpdated { issues } => has(&issues),
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(issue_of(false), None);
+    assert!(
+        server.requests_to(QUERY_RANGE).is_empty(),
+        "nothing without a Prometheus picked"
+    );
+
+    let prometheus = PrometheusTarget::parse("monitoring/prometheus-operated:9090");
+    send(&host, Command::WatchVolumes { prometheus });
+    let issue = issue_of(true).expect("the volume");
+    assert_eq!(issue.cause.key.name, "data-db-0");
+    assert_eq!(issue.severity, IssueSeverity::NeedsAttention);
+    let fill = issue.facts.volume.expect("its numbers");
+    assert_eq!(fill.filled.permille(), 900);
+    assert_eq!(issue.affected.sample[0].name, "db-0");
+    assert_eq!(server.requests_to(QUERY_RANGE).len(), 1);
+
+    // No Prometheus any more: it goes, and nothing says it was resolved.
+    send(&host, Command::WatchVolumes { prometheus: None });
+    assert_eq!(issue_of(false), None);
+    host.shutdown().expect("the host stops");
 }

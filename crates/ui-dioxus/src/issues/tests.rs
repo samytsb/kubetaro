@@ -4,10 +4,11 @@
 
 use std::time::Instant;
 
-use kd_api::issues::{IssueArea, IssueReason, IssueSeverity, ReplicaCount};
+use kd_api::issues::{IssueArea, IssueReason, IssueSeverity, ReplicaCount, VolumeFill};
 use kd_api::overview::{NodeCounts, Reading};
 use kd_api::resources::{KindList, ResourceId, argo};
 use kd_api::view::TableId;
+use kd_api::volume_usage::{Filled, VolumeLimit};
 use kd_api::{Command, Kind, ObjectKey};
 use kd_catalog::Catalog;
 
@@ -140,6 +141,20 @@ fn every_reason_has_its_title_sentence() {
     ];
     for (reason, expected) in cases {
         assert_eq!(title(&catalog, &make(reason), now), expected, "{reason:?}");
+    }
+    let mut full = make(IssueReason::VolumeNearlyFull);
+    for (limit, used, expected) in [
+        (VolumeLimit::Bytes, 942, "api is 94% full"),
+        (
+            VolumeLimit::Inodes,
+            899,
+            "api is nearly out of inodes (89% used)",
+        ),
+        (VolumeLimit::Bytes, 1_000, "api is 100% full"),
+    ] {
+        let filled = Filled { used, total: 1_000 };
+        full.facts.volume = Some(VolumeFill { limit, filled });
+        assert_eq!(title(&catalog, &full, now), expected);
     }
     let mut node = make(IssueReason::NodeNotReady);
     node.cause.state = None;

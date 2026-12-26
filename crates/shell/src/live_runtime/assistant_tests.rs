@@ -517,6 +517,10 @@ fn no_assistant_code_names_the_past_of_the_usage() {
             "VolumeUse",
             "VolumeMeter",
             "row.volume",
+            // The numbers of a volume nearly full stay in the facts of its issue
+            // (`the_assistant_is_told_that_a_volume_is_nearly_full_and_not_how_much`).
+            "VolumeFill",
+            "facts.volume",
             "access_rights",
             "AccessReport",
             "SizingReport",

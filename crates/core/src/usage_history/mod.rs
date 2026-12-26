@@ -13,7 +13,8 @@
 //!   other.
 //! - **The volumes** ([`read_volumes`], M19 to M25) are one request more, for every claim of the
 //!   namespaces shown, on what the kubelet measures (`kubelet_volume_stats_*`). In how long one
-//!   is full is worked out from its answer ([`forecast()`]).
+//!   is full is worked out from its answer ([`forecast()`]). Those nearly full have a light one of
+//!   their own, for the issue list ([`read_full_volumes`], I3).
 //! - **Bounded**: an answer is read up to [`MAX_ANSWER_BYTES`] within [`READ_DEADLINE`]. The
 //!   Prometheus is told to give up a little before.
 //! - **No retry** here: the host decides when to ask again.
@@ -43,7 +44,7 @@ pub use self::forecast::{HOUR_MS, forecast};
 pub use self::query::{Grid, Subject, cpu_query, memory_query};
 pub use self::volumes::{
     ClaimFacts, MAX_VOLUMES_BYTES, MeasuredVolume, MountedClaims, Volumes, VolumesSeen,
-    read_volumes,
+    read_full_volumes, read_volumes,
 };
 
 pub(crate) use self::answer::reason;

@@ -22,17 +22,19 @@ use kd_api::{Command, Event, Kind, ObjectKey};
 use crate::keys::KeyInput;
 use crate::state::UiState;
 
-/// The kinds, beside the Pods, whose CPU and memory the charts show.
-const KINDS: [(&str, &str); 6] = [
+/// The kinds, beside the Pods, whose CPU and memory the charts show, and the claims, for how full
+/// their volume was ([`crate::volume_usage`]).
+const KINDS: [(&str, &str); 7] = [
     ("", "nodes"),
     ("apps", "deployments"),
     ("apps", "replicasets"),
     ("apps", "statefulsets"),
     ("apps", "daemonsets"),
     ("batch", "jobs"),
+    ("", "persistentvolumeclaims"),
 ];
 
-/// Whether the detail of `key` has the charts of the CPU and memory.
+/// Whether the detail of `key` has charts that go back in time.
 pub fn has_charts(key: &ObjectKey) -> bool {
     match key.kind {
         Kind::Pod => true,

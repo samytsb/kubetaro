@@ -46,6 +46,8 @@ pub enum SortColumn {
     Memory,
     /// How full the volume is (PersistentVolumeClaims).
     Filled,
+    /// In how long the volume is full (PersistentVolumeClaims).
+    FullIn,
     /// Node (Pods).
     Node,
     /// Age, from the creation time (Pods).

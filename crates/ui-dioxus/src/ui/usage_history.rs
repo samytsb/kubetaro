@@ -19,11 +19,11 @@ use crate::text::display_safe;
 use crate::usage_history::{Asked, HistoryData, shown, ticks};
 
 /// The word of a curve Prometheus gave, and the one of the readings of the app.
-const PROMETHEUS: &str = "Prometheus";
+pub(super) const PROMETHEUS: &str = "Prometheus";
 const METRICS_SERVER: &str = "metrics-server";
 
 /// The id of the command of a refused read.
-const READ_COMMAND_ID: &str = "kd-usage-history-command";
+pub(super) const READ_COMMAND_ID: &str = "kd-usage-history-command";
 
 /// The nearest to the right edge a mark of the axis is written, in shares of the axis: the
 /// time of now stands there.
@@ -57,7 +57,12 @@ impl Past {
     /// Whether Prometheus kept something to draw.
     pub fn shows(&self) -> bool {
         self.history()
-            .is_some_and(|history| !history.points.is_empty())
+            .is_some_and(|history| !(history.points.is_empty() && history.volume.is_empty()))
+    }
+
+    /// Why its last answer is an error.
+    pub fn failed(&self) -> Option<&(Code, Params)> {
+        self.data.as_ref()?.failed.as_ref()
     }
 
     /// Whether its first answer is on its way.
@@ -102,7 +107,7 @@ pub fn heading(view: &View, past: &Past, table: Option<Element>) -> Element {
 }
 
 /// "1 h", "24 h", "7 j": a group of radio buttons, as on the Overview.
-fn range_switch(view: &View, shown: OverviewRange) -> Element {
+pub(super) fn range_switch(view: &View, shown: OverviewRange) -> Element {
     let catalog = view.catalog();
     let label = catalog.text(overview::RANGE_LABEL);
     let hint = catalog.text(overview::RANGE_HINT);
@@ -160,8 +165,7 @@ pub fn axis(view: &View, range: OverviewRange, from: UnixMillis, to: UnixMillis)
 /// What is said under the charts.
 pub fn notes(view: &View, past: &Past) -> Element {
     let catalog = view.catalog();
-    let failed = past.data.as_ref().and_then(|data| data.failed.as_ref());
-    if let Some((code, params)) = failed {
+    if let Some((code, params)) = past.failed() {
         return rsx! {
             div { class: "use-note", {refusal(view, *code, params, READ_COMMAND_ID)} }
         };

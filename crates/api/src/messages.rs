@@ -464,6 +464,13 @@ pub enum Command {
     },
     /// Neither the list nor the detail of a claim shows: nothing more is read. Never stale.
     HideVolumes,
+    /// The Prometheus of the context, for the volumes nearly full of the issue list
+    /// ([`crate::issues`]): a light request every 10 minutes, whatever shows. Sent once per
+    /// context when the user picked one, then when it changes.
+    WatchVolumes {
+        /// The Service to ask; `None`: nothing more is asked, and those issues go.
+        prometheus: Option<PrometheusTarget>,
+    },
     /// Lists the Services that look like a Prometheus, once
     /// ([`Event::PrometheusFound`]).
     FindPrometheus,
