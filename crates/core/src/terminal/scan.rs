@@ -175,8 +175,11 @@ impl Scanner {
         let forgets = self.sequence == b"\x1b[3J";
         if byte == b'b' {
             let most = u32::from(size.cols) * u32::from(size.rows);
-            let asked = std::str::from_utf8(&self.sequence[2..self.sequence.len() - 1])
-                .ok()
+            // Without its start, the sequence was too long and went through already.
+            let count = self.sequence.strip_prefix(b"\x1b[");
+            let asked = count
+                .and_then(|count| count.strip_suffix(b"b"))
+                .and_then(|count| std::str::from_utf8(count).ok())
                 .and_then(|count| count.parse::<u32>().ok());
             if asked.is_some_and(|asked| asked > most) {
                 self.sequence.clear();
