@@ -415,6 +415,46 @@ async fn a_workload_one_drives_has_the_same_road_as_its_autoscaler() {
 
 // ---- the target ----
 
+/// While a team moves to Argo Rollouts, the Deployment and the Rollout have one name.
+#[tokio::test]
+async fn a_deployment_and_a_rollout_of_one_name_have_their_own_pods() {
+    const ROLLOUT: &str = "/apis/argoproj.io/v1alpha1/namespaces/shop/rollouts/web";
+    let object = web(&json!({}));
+    let routes = vec![
+        (WEB, ok(&object)),
+        (ROLLOUT, ok(&object)),
+        (HPAS, list(&[])),
+    ];
+    let server = server(routes);
+    let rollouts = kind("argoproj.io", "v1alpha1", "rollouts", "Rollout", true);
+    let kinds = with(vec![rollouts]);
+    let deployment = facts(&server, &web_key(), &kinds).await;
+    let rollout = facts(&server, &key("argoproj.io", "rollouts", "web"), &kinds).await;
+
+    let of_deployment = state(&[waits("web-7d9f-a", NO_CPU)]);
+    let of_rollout = state(&[over(
+        waits("web-58c4-a", NO_CPU),
+        &json!({
+            "/metadata/labels": {"rollouts-pod-template-hash": "58c4"},
+            "/metadata/ownerReferences/0/name": "web-58c4",
+        }),
+    )]);
+    let waiting = |facts: &ScalingFacts, state: &State| {
+        let found = waiting_pod(facts, state);
+        found.map(|pod| pod.key.name)
+    };
+    assert_eq!(
+        waiting(&deployment, &of_deployment).as_deref(),
+        Some("web-7d9f-a")
+    );
+    assert_eq!(waiting(&deployment, &of_rollout), None);
+    assert_eq!(
+        waiting(&rollout, &of_rollout).as_deref(),
+        Some("web-58c4-a")
+    );
+    assert_eq!(waiting(&rollout, &of_deployment), None);
+}
+
 #[tokio::test]
 async fn an_absent_workload_is_the_cause() {
     let hpa = hpa(&json!({"/status/conditions": [
