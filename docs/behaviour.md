@@ -2305,7 +2305,7 @@ saved (`sidebar` of `preferences.toml`), then holds at every width.
 
 A click never scrolls the sidebar: the entry stays under the pointer. j/k scroll it just enough
 to show where they are, and a jump from elsewhere (⌘K, G, a link) only when the entry is out of
-sight.
+sight. The first entry comes back with the title over it: the list is then at its top.
 
 No entry is lost: j/k and the mouse reach all of them in the rail, in the same order. In the
 open sidebar a count is never cut; a name too long for its line ends with an ellipsis, whole
