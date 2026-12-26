@@ -16,7 +16,7 @@ use kd_api::{Code, ObjectKey, UnixMillis};
 use super::Engine;
 use crate::changes::{ApplicationHistory, ChangeRecorder, LoadedChanges, Seen, build};
 use crate::overview::{ProbeOutcome, ProbeResult, ProbeValue, counter_sources_live};
-use crate::store::SnapshotStore;
+use crate::store::{SnapshotStore, StoreError};
 
 /// How often the page is built again when nothing was recorded: the period moves, and a
 /// lost connection becomes a gap.
@@ -128,7 +128,7 @@ impl Engine {
             .tick(&self.state, live, clock_trusted, now);
         if is_due(self.changes.written_at, now, WRITE_INTERVAL_MS) {
             self.changes.written_at = Some(now);
-            self.write_changes(false);
+            self.write_changes(false, now);
         }
 
         let generation = self.generation();
@@ -162,14 +162,19 @@ impl Engine {
     }
 
     /// Writes what the recorder holds and the store does not (`force`: also when the
-    /// cluster was watched until, at shutdown).
-    pub(super) fn write_changes(&mut self, force: bool) {
+    /// cluster was watched until, at shutdown). What a failed write held is written again
+    /// with the next one.
+    pub(super) fn write_changes(&mut self, force: bool, now: UnixMillis) {
         let Some(store) = self.persistence.store_mut() else {
             return;
         };
         let writes = self.changes.recorder.take_writes(force);
         if let Err(error) = store.write_changes(&writes) {
             tracing::warn!(code = error.code().as_str(), "changes not written");
+            self.changes.recorder.put_back(&writes);
+            if matches!(error, StoreError::Corrupt) {
+                self.store_damaged(now);
+            }
         }
     }
 

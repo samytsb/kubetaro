@@ -97,7 +97,7 @@ impl Watched {
         self.spans[from..].to_vec()
     }
 
-    /// The store is a new file: every span is to write.
+    /// The store is a new file, or could not write: every span is to write.
     pub fn write_again(&mut self) {
         self.written = None;
     }

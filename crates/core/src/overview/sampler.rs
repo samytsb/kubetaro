@@ -356,6 +356,11 @@ impl Sampler {
     pub fn open_minute(&self) -> UnixMillis {
         self.open_minute
     }
+    /// The readings taken last could not be written: they are to write again.
+    pub fn note_readings_unwritten(&mut self) {
+        self.readings_changed = true;
+    }
+
 
     /// Whether the open minute is observed so far (it will be recorded when it closes).
     pub fn open_minute_observed(&self) -> bool {

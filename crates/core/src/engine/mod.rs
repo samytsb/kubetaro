@@ -549,7 +549,7 @@ impl Engine {
         self.publish_views(now, true);
         self.flush_store(now, true);
         self.flush_overview();
-        self.write_changes(true);
+        self.write_changes(true, now);
         self.outbox.flush(self.generation());
     }
 

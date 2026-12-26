@@ -1020,6 +1020,18 @@ impl ChangeRecorder {
             baselines,
         }
     }
+
+    /// The store could not write `writes`: they are to write again.
+    pub fn put_back(&mut self, writes: &ChangeWrites) {
+        self.dirty
+            .extend(writes.records.iter().map(|record| record.id));
+        self.removed.extend(&writes.removed);
+        if !writes.spans.is_empty() {
+            self.watched.write_again();
+        }
+        self.spans_before = self.spans_before.max(writes.spans_before);
+        self.baselines_changed |= writes.baselines.is_some();
+    }
 }
 
 fn synced(sync: &ApplicationSync) -> Recorded {

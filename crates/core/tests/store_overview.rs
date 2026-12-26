@@ -7,11 +7,13 @@
 mod common;
 mod engine_support;
 
-use kd_api::overview::OverviewRange;
+use kd_api::overview::{NodeCounts, OverviewRange, Reading};
 use kd_api::{Code, Command, CommandMessage, Event, Freshness, Kind, Scope, UnixMillis};
 use kd_core::engine::{Engine, EngineConfig, UiHandles};
 use kd_core::model::{Delta, DeltaOp, Pod, Sym};
-use kd_core::overview::{build_summary, secrets_overview};
+use kd_core::overview::{
+    Probe, ProbeOutcome, ProbeResult, ProbeValue, build_summary, secrets_overview,
+};
 use kd_core::store::{OverviewHistory, SCHEMA_VERSION, Sample, SnapshotChange, SnapshotStore};
 use serde_json::{Value, json};
 
@@ -228,6 +230,48 @@ fn restarts_are_sampled_per_minute_and_survive_a_restart() {
     };
     assert_eq!(day.buckets.len(), 24);
     assert_eq!(day.buckets.last().map(|bucket| bucket.restarts), Some(4));
+}
+
+#[test]
+fn a_reading_whose_save_failed_is_saved_with_the_next_minute() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let path = directory.path().join("partition.sqlite");
+    let start = session_start();
+    let (mut engine, _handles) = engine_on(&path, start);
+    list_pods(&mut engine, start, 0);
+    engine.apply_overview_reading(&ProbeOutcome {
+        probe: Probe::Nodes,
+        at: start,
+        result: ProbeResult::Ready {
+            value: ProbeValue::Nodes {
+                counts: NodeCounts {
+                    ready: 9,
+                    ..NodeCounts::default()
+                },
+                rows: Vec::new(),
+            },
+            truncated: false,
+        },
+    });
+    let run = |engine: &Engine, sql: &str| {
+        let store = engine.store().expect("a store");
+        store.connection().execute_batch(sql).expect("SQL");
+    };
+    run(
+        &engine,
+        "CREATE TEMP TRIGGER refuse BEFORE INSERT ON overview_state
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    );
+    tick_live(&mut engine, start + MINUTE + 1_000);
+    run(&engine, "DROP TRIGGER refuse");
+    tick_live(&mut engine, start + 2 * MINUTE + 1_000);
+    let store = engine.store().expect("a store");
+    let readings = store.read_overview().expect("overview").readings;
+    let nodes = readings.map(|readings| readings.nodes);
+    assert!(
+        matches!(&nodes, Some(Reading::Ready { value, .. }) if value.ready == 9),
+        "{nodes:?}"
+    );
 }
 
 /// A delta of the Event watches (both deliver into the cluster-wide Event scope).
