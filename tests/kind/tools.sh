@@ -75,6 +75,12 @@ install_argo_cd() {
   # server, so no account and no password.
   manifest "https://raw.githubusercontent.com/argoproj/argo-cd/$ARGO_CD_COMMIT/manifests/core-install.yaml" \
     "$ARGO_CD_SHA256"
+  # Its Redis comes from the mirror that answers 429 to the runners (see tools.env): the same
+  # image is taken from Docker Hub.
+  sed -i.published 's|public\.ecr\.aws/docker/library/|docker.io/library/|' "$WORK/manifest.yaml"
+  if grep -q 'public\.ecr\.aws' "$WORK/manifest.yaml"; then
+    die "$EXIT_FAIL" "the manifest of Argo CD still names public.ecr.aws"
+  fi
   kc create namespace argocd
   # Server-side: the CRD of the ApplicationSets is too big for the annotation of an apply.
   kc -n argocd apply --server-side --force-conflicts -f "$WORK/manifest.yaml" >/dev/null
