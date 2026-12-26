@@ -1064,7 +1064,6 @@ fn draw_exceptions(view: &View, rule: &PolicyRule, exceptions: &[ExceptionRow]) 
                 }
             }
         });
-        let reason = own.reason.as_ref().map(|reason| format!("« {reason} »"));
         rsx! {
             div { key: "{index}", class: "rul-exc",
                 div { class: "top",
@@ -1072,7 +1071,7 @@ fn draw_exceptions(view: &View, rule: &PolicyRule, exceptions: &[ExceptionRow]) 
                     span { class: "q", "{own.place}" }
                     {button}
                 }
-                match reason {
+                match &own.reason {
                     Some(reason) => rsx! {
                         p { class: "selectable", "{reason}" }
                     },

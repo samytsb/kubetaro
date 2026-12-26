@@ -3991,7 +3991,8 @@ for a workload and its Pods, or for a namespace. Gatekeeper only knows how to le
 namespaces: the app adds one to `spec.match.excludedNamespaces` of the rule, and the form says so.
 - A reason is asked for, and the form does not go on without one. It stays in the cluster: in the
   annotation `kubernetes.io/description` of the exception, or in `exception.kubetaro/<namespace>` of
-  the rule of Gatekeeper. An exception without a reason says "Personne n'a écrit pourquoi."
+  the rule of Gatekeeper. An exception without a reason says "Personne n'a écrit pourquoi."; a reason
+  is between the quotes of the language.
 - It is two steps: the form, then the popup with what is about to change.
 - The app does not offer an exception that would do nothing: when Kyverno takes none, the button is
   dimmed with the setting to change. When the settings could not be read, the popup says that it may

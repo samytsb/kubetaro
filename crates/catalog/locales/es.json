@@ -2456,6 +2456,7 @@
   "compliance.exception.no_reason": "Nadie escribió por qué.",
   "compliance.exception.none": "Ninguna.",
   "compliance.exception.off": "No actúa: Kyverno no acepta excepciones en este clúster.",
+  "compliance.exception.reason": "«{reason}»",
   "compliance.exception.remove": "Quitar…",
   "compliance.exception.unknown": "No se sabe si actúa: no se leyeron los ajustes de Kyverno.",
   "compliance.exception.written": "Lo que dice una condición de su YAML",

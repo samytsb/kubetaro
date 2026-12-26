@@ -2456,6 +2456,7 @@
   "compliance.exception.no_reason": "Personne n'a écrit pourquoi.",
   "compliance.exception.none": "Aucune.",
   "compliance.exception.off": "N'agit pas : Kyverno n'accepte aucune exception sur ce cluster.",
+  "compliance.exception.reason": "« {reason} »",
   "compliance.exception.remove": "Retirer…",
   "compliance.exception.unknown": "On ne sait pas si elle agit : les réglages de Kyverno n'ont pas été lus.",
   "compliance.exception.written": "Ce que dit une condition de son YAML",

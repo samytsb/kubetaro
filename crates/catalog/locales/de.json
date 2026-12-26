@@ -2456,6 +2456,7 @@
   "compliance.exception.no_reason": "Niemand hat den Grund notiert.",
   "compliance.exception.none": "Keine.",
   "compliance.exception.off": "Ohne Wirkung: Kyverno nimmt auf diesem Cluster keine Ausnahmen an.",
+  "compliance.exception.reason": "„{reason}“",
   "compliance.exception.remove": "Entfernen…",
   "compliance.exception.unknown": "Nicht bekannt, ob sie wirkt: Die Einstellungen von Kyverno wurden nicht gelesen.",
   "compliance.exception.written": "Was eine Bedingung in ihrem YAML sagt",
