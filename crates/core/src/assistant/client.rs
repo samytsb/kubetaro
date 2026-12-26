@@ -353,24 +353,35 @@ impl LlmClient {
         };
         let status = response.status().as_u16();
         if !response.status().is_success() {
-            let outcome =
-                match read_body(response.into_body(), Caps::ERROR_BODY_BYTES, cancel).await {
-                    BodyRead::Stopped => RoundOutcome::Stopped {
-                        text: String::new(),
-                    },
-                    read => {
-                        let message = match read {
-                            BodyRead::Bytes(bytes) => error_message(&bytes),
-                            _ => None,
-                        };
-                        RoundOutcome::failed("", failure_for_status(status, message, self.server()))
-                    }
-                };
+            let outcome = match read_body(
+                response.into_body(),
+                Caps::ERROR_BODY_BYTES,
+                cancel,
+                self.server(),
+            )
+            .await
+            {
+                BodyRead::Stopped => RoundOutcome::Stopped {
+                    text: String::new(),
+                },
+                read => {
+                    let message = match read {
+                        BodyRead::Bytes(bytes) => error_message(&bytes),
+                        _ => None,
+                    };
+                    RoundOutcome::failed("", failure_for_status(status, message, self.server()))
+                }
+            };
             return (outcome, status);
         }
         if is_json(&response) {
-            let outcome = match read_body(response.into_body(), Caps::ANSWER_BODY_BYTES, cancel)
-                .await
+            let outcome = match read_body(
+                response.into_body(),
+                Caps::ANSWER_BODY_BYTES,
+                cancel,
+                self.server(),
+            )
+            .await
             {
                 BodyRead::Bytes(bytes) => match parse_json_answer(&bytes, round) {
                     Ok(assembled) => match pass_on(&assembled.text, &assembled.text, on_delta) {
@@ -489,7 +500,7 @@ impl LlmClient {
             } else {
                 Caps::ERROR_BODY_BYTES
             };
-            let read = read_body(response.into_body(), limit, &cancel).await;
+            let read = read_body(response.into_body(), limit, &cancel, self.server()).await;
             if !(200..300).contains(&status) {
                 let message = match read {
                     BodyRead::Bytes(bytes) => error_message(&bytes),
@@ -559,8 +570,13 @@ enum BodyRead {
     Failed(AssistantFailure),
 }
 
-/// Reads at most `limit` bytes of `body`, within [`Caps::IDLE`].
-async fn read_body(body: BodyStream, limit: usize, cancel: &CancellationToken) -> BodyRead {
+/// Reads at most `limit` bytes of `body`, an answer of `server`, within [`Caps::IDLE`].
+async fn read_body(
+    body: BodyStream,
+    limit: usize,
+    cancel: &CancellationToken,
+    server: &str,
+) -> BodyRead {
     let read = tokio::select! {
         biased;
         () = cancel.cancelled() => return BodyRead::Stopped,
@@ -570,10 +586,7 @@ async fn read_body(body: BodyStream, limit: usize, cancel: &CancellationToken) -
         Err(_) => BodyRead::Failed(idle_timeout(Caps::IDLE)),
         Ok(Ok(bytes)) => BodyRead::Bytes(bytes),
         Ok(Err(TransportError::Cancelled)) => BodyRead::Stopped,
-        Ok(Err(TransportError::BodyTooLarge { .. } | TransportError::LineTooLong { .. })) => {
-            BodyRead::Failed(AssistantFailure::new(Code::AssistantBadAnswer))
-        }
-        Ok(Err(_)) => BodyRead::Failed(AssistantFailure::new(Code::AssistantBadAnswer)),
+        Ok(Err(error)) => BodyRead::Failed(failure_for_transport(&error, server)),
     }
 }
 
@@ -716,6 +729,35 @@ mod tests {
             )
         );
         assert_eq!(server.requests().len(), 1, "the large request is not sent");
+    }
+
+    /// A connection cut in the middle of a body that is not streamed is the network, not a
+    /// server that speaks another format.
+    #[tokio::test]
+    async fn a_body_cut_by_the_network_says_the_server_is_unreachable() {
+        for error in [
+            TransportError::BodyInterrupted,
+            TransportError::ConnectionLost {
+                server: String::new(),
+                reason: String::new(),
+            },
+        ] {
+            let server = FakeApiServer::new();
+            server.always(
+                RouteMatch::post("/v1/chat/completions"),
+                FakeResponse::json(200, r#"{"choices":["#).then_fail(error),
+            );
+            let client = client(&server);
+            let cut = AssistantFailure::with(
+                Code::AssistantUnreachable,
+                &[(param::SERVER, client.server().to_string())],
+            );
+            assert_eq!(client.test().await, (Err(cut.clone()), 200));
+            let report = client
+                .stream_round("system", &[], 0, &CancellationToken::new(), &mut |_| {})
+                .await;
+            assert_eq!(report.outcome, RoundOutcome::failed("", cut));
+        }
     }
 
     #[tokio::test]
