@@ -3,8 +3,9 @@
 //! when the app opened.
 //!
 //! - A Pod that was not measured this time keeps its curve while the app holds the Pod; one
-//!   that is gone loses it at the next reading. A workload adds up the Pods it had at each
-//!   reading, so a rollout does not rewrite its past.
+//!   that is gone loses it at the next reading. A Node keeps its curve until its last point is
+//!   out of the hour. A workload adds up the Pods it had at each reading, so a rollout does not
+//!   rewrite its past.
 //! - A reading that fails keeps the last numbers for a while ([`STALE_TURNS`]), then nothing
 //!   is said to be used any more. It never writes a zero.
 
@@ -133,8 +134,6 @@ impl UsageTracker {
                 .iter()
                 .map(|node| (Arc::from(node.name.as_str()), node.used))
                 .collect();
-            self.node_points
-                .retain(|name, _| self.measured_nodes.contains_key(name));
             for (name, used) in &self.measured_nodes {
                 push(
                     self.node_points.entry(Arc::clone(name)).or_default(),
@@ -142,6 +141,8 @@ impl UsageTracker {
                     *used,
                 );
             }
+            // metrics-server leaves out a Node it could not reach this time.
+            self.node_points.retain(|_, points| is_recent(points, at));
         }
         self.add_up(state);
         if matches!(reading.pods, UsageRead::Read(_)) {
@@ -155,10 +156,8 @@ impl UsageTracker {
                 }
             }
             // One without any Pod keeps its curve until the last point is out of the hour.
-            self.workload_points.retain(|key, points| {
-                self.workloads.contains_key(key)
-                    || points.last().is_some_and(|last| at - last.at < HISTORY_MS)
-            });
+            self.workload_points
+                .retain(|key, points| self.workloads.contains_key(key) || is_recent(points, at));
         }
         self.revision = self.revision.wrapping_add(1).max(1);
     }
@@ -299,6 +298,11 @@ impl UsageTracker {
     }
 }
 
+/// Whether the last point is still in the hour before `at`.
+fn is_recent(points: &Points, at: UnixMillis) -> bool {
+    points.last().is_some_and(|last| at - last.at < HISTORY_MS)
+}
+
 /// Adds a point, and drops those out of the hour.
 fn push(points: &mut Points, at: UnixMillis, used: Amount) {
     let oldest = at - HISTORY_MS;
@@ -344,6 +348,7 @@ mod tests {
     use kd_api::Code;
     use kd_api::usage::Meter;
 
+    use super::super::read::MeasuredNode;
     use super::*;
     use crate::model::Sym;
     use crate::model::meta::{OwnerRef, Pairs};
@@ -487,6 +492,36 @@ mod tests {
             UsageState::Failed(Code::WatchUnreachable)
         );
         assert_eq!(snapshot.pods[&key].points.len(), 1, "no point was made up");
+    }
+
+    #[test]
+    fn a_node_missing_from_a_reading_keeps_its_curve() {
+        let state = State::default();
+        let mut tracker = UsageTracker::default();
+        let mut read = |at: UnixMillis, names: &[&str]| {
+            let nodes = names
+                .iter()
+                .map(|name| MeasuredNode {
+                    name: (*name).to_string(),
+                    used: used(500),
+                })
+                .collect();
+            let reading = UsageReading {
+                nodes: UsageRead::Read(nodes),
+                ..reading(at, measured(&[]))
+            };
+            tracker.read(&reading, &state);
+            snapshot(&tracker, &state).nodes
+        };
+        read(TURN, &["node-a", "node-b"]);
+        let without = read(2 * TURN, &["node-b"]);
+        assert_eq!(without["node-a"].meters.cpu.used, None, "not measured now");
+        let back = read(3 * TURN, &["node-a", "node-b"]);
+        let times: Vec<UnixMillis> = back["node-a"].points.iter().map(|point| point.at).collect();
+        assert_eq!(times, [TURN, 3 * TURN], "a hole, not a new curve");
+        // Gone for good: its last point is out of the hour.
+        let gone = read(3 * TURN + HISTORY_MS, &["node-b"]);
+        assert!(!gone.contains_key("node-a"));
     }
 
     #[test]
