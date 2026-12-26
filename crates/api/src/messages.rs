@@ -32,6 +32,7 @@ use crate::resources::ResourceId;
 use crate::rollout::RolloutState;
 use crate::search::ShownWords;
 use crate::secret_values::{HideReason, SecretValue};
+use crate::scans::{ScanPart, ScansReport, WorkloadScans};
 use crate::sizing::SizingReport;
 use crate::talk::{TalkQuery, TalkReport};
 use crate::upgrade::{Minor, UpgradeReport};
@@ -507,6 +508,34 @@ pub enum Command {
     ReadUpgradeManifests,
     /// The page of the upgrade is closed: what is being read stops. Never stale.
     LeaveUpgrade,
+    /// Asks what the scanners and the policy engines wrote ([`crate::scans`]); answered with
+    /// [`Event::ScansUpdated`]. The reports are listed when nothing is, or something old.
+    AskScans {
+        /// The namespaces picked; empty: all of them.
+        namespaces: Vec<String>,
+    },
+    /// Lists the reports again.
+    RefreshScans,
+    /// Reads the next whole reports of a part of the page, on a click of the user.
+    ReadMoreScans {
+        /// The part.
+        part: ScanPart,
+    },
+    /// Reads the whole report of the unfolded image, when it was not read.
+    OpenScan {
+        /// The image, as the page names it.
+        image: String,
+    },
+    /// The page of the scans is closed: what is being read for it stops. Never stale.
+    LeaveScans,
+    /// Asks what the reports say of a workload or of a Pod, when its tab opens; answered with
+    /// [`Event::WorkloadScansUpdated`]. `None`: the tab is closed, and that is never stale.
+    AskWorkloadScans {
+        /// The object.
+        key: Option<ObjectKey>,
+    },
+    /// Reads the reports about the object of the tab again.
+    RefreshWorkloadScans,
     /// What the page that compares two sides asks ([`crate::compare`]); answered with
     /// [`Event::CompareUpdated`]. [`CompareRequest::Leave`] is never stale.
     Compare {
@@ -1121,6 +1150,17 @@ pub enum Event {
     UpgradeUpdated {
         /// What to settle, and what was not checked.
         report: Box<UpgradeReport>,
+    },
+    /// The answer to [`Command::AskScans`]: sent at once with what is known, then each time a
+    /// part of the reading ends.
+    ScansUpdated {
+        /// What the page shows.
+        report: Box<ScansReport>,
+    },
+    /// The answer to [`Command::AskWorkloadScans`]: sent at once, then when its reports are read.
+    WorkloadScansUpdated {
+        /// What the tab shows.
+        scans: Box<WorkloadScans>,
     },
     /// The answer to [`Command::Compare`]: sent at once with what is known, then each time the
     /// other cluster or the reading goes on.

@@ -47,6 +47,7 @@ use crate::protected::{
 };
 use crate::reach::ReachHost;
 use crate::rollout::RolloutHost;
+use crate::scans::{ScansHost, is_scans_command};
 use crate::secret_values::{
     SecretValuesGate, SecretValuesHost, SecretValuesInput, SecretValuesResult, SecretValuesTask,
     is_secret_values_command,
@@ -193,6 +194,8 @@ pub(crate) struct EngineLoop {
     sizing: SizingHost,
     /// What to settle before an upgrade.
     upgrade: UpgradeHost,
+    /// What the scanners and the policy engines wrote.
+    scans: ScansHost,
     /// Two sides, put side by side.
     compare: CompareHost,
     /// The port-forwards of this host.
@@ -281,6 +284,7 @@ impl EngineLoop {
             talk: TalkHost::new(),
             sizing: SizingHost::new(),
             upgrade: UpgradeHost::new(),
+            scans: ScansHost::new(),
             compare: CompareHost::new(),
             forwards: PortForwardHost::new(parts.saved_forwards),
             assistant: AssistantHost::new(parts.assistant_jobs, parts.preferences, parts.key_store),
@@ -458,6 +462,17 @@ impl EngineLoop {
             let _ = self.io.send(IoCommand::Upgrade(task));
         }
         let upgrade_sent = self.upgrade.flush(self.engine.generation(), &self.channels);
+        if self.scans.is_open() {
+            let sees = crate::scans::Sees {
+                state: self.engine.state(),
+                holds_pods: self.engine.holds_pods(),
+                kinds: &self.kinds,
+            };
+            for task in self.scans.tick(connected, sees, now) {
+                let _ = self.io.send(IoCommand::Scans(task));
+            }
+        }
+        let scans_sent = self.scans.flush(self.engine.generation(), &self.channels);
         if let Some(task) = self.compare.tick(connected) {
             let _ = self.io.send(IoCommand::Compare(task));
         }
@@ -496,6 +511,7 @@ impl EngineLoop {
             || talk_sent
             || sizing_sent
             || upgrade_sent
+            || scans_sent
             || compare_sent
             || forwards_sent
             || assistant_sent
@@ -563,6 +579,13 @@ impl EngineLoop {
             let stale = message.generation.context_gen != self.engine.context_gen();
             if let Some(task) = self.upgrade.handle(&message.body, stale, system_now()) {
                 let _ = self.io.send(IoCommand::Upgrade(task));
+            }
+            return;
+        }
+        if is_scans_command(&message.body) {
+            let stale = message.generation.context_gen != self.engine.context_gen();
+            if let Some(task) = self.scans.handle(&message.body, stale, system_now()) {
+                let _ = self.io.send(IoCommand::Scans(task));
             }
             return;
         }
@@ -1044,6 +1067,7 @@ impl EngineLoop {
                 self.talk.session_ended();
                 self.sizing.session_ended();
                 self.upgrade.session_ended();
+                self.scans.session_ended();
                 self.end_compare();
                 self.rebuild(store, now);
             }
@@ -1129,6 +1153,7 @@ impl EngineLoop {
             EngineInput::Talk(input) => self.talk.apply(input),
             EngineInput::Sizing(input) => self.sizing.apply(input, now),
             EngineInput::Upgrade(input) => self.upgrade.apply(input, now),
+            EngineInput::Scans(input) => self.scans.apply(input, now),
             EngineInput::Compare(input) => self.compare.apply(input, now),
             EngineInput::SecretValues(input) => self.secret_values.apply(input),
             EngineInput::PortForward(input) => self.forwards.apply(input, now),
@@ -1248,6 +1273,7 @@ impl EngineLoop {
                     self.talk.session_ended();
                     self.sizing.session_ended();
                     self.upgrade.session_ended();
+                    self.scans.session_ended();
                 }
                 if state == ConnectionState::Starting {
                     // Not before: the open cluster can get new credentials while the other one

@@ -69,6 +69,7 @@ pub(crate) mod operator_target;
 mod protected_io;
 mod reach_io;
 mod rollout_io;
+mod scans_io;
 mod second_cluster;
 mod secret_values_io;
 mod setup;
@@ -120,6 +121,8 @@ mod protected_tests;
 mod reach_tests;
 #[cfg(all(test, unix))]
 mod rollout_tests;
+#[cfg(all(test, unix))]
+mod scans_tests;
 #[cfg(all(test, unix))]
 mod secret_values_tests;
 #[cfg(all(test, unix))]
@@ -227,6 +230,8 @@ pub(crate) enum EngineInput {
     Sizing(crate::sizing::SizingInput),
     /// A part of what is read for the page of the upgrade.
     Upgrade(crate::upgrade::UpgradeInput),
+    /// The reports of the scanners and of the policy engines.
+    Scans(crate::scans::ScansInput),
     /// A step of the reading of the page that compares two sides.
     Compare(crate::compare::CompareInput),
     /// What a periodic reading of the overview gave.
@@ -340,6 +345,9 @@ pub(crate) enum IoCommand {
     /// What to read for the page of the upgrade, or to stop reading (dropped outside a
     /// session too).
     Upgrade(crate::upgrade::UpgradeTask),
+    /// The reports of the scanners and of the policy engines to read, or to stop reading
+    /// (dropped outside a session too).
+    Scans(crate::scans::ScansTask),
     /// What to read for the page that compares two sides, an approval, or to stop (dropped
     /// outside a session too).
     Compare(crate::compare::CompareTask),

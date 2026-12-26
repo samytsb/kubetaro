@@ -9,8 +9,9 @@
 //!   flaws that have a fix, and the rules that are broken.
 //! - [`Subject`], [`read_workload`]: what is about one workload.
 //!
-//! `ExposedSecretReport` quotes the secrets Trivy found in the images: it is in no list of this
-//! module, and the app does not offer the kind either (`crate::discovery`). Nothing is asked
+//! `ExposedSecretReport` says where Trivy found secrets in the images, with the text around them:
+//! Trivy masks them, and the app still does not read it. It is in no list of this module, and
+//! the app does not offer the kind either (`crate::kinds::tells_secrets_found`). Nothing is asked
 //! again by itself, and nothing is stored nor logged.
 
 mod board;

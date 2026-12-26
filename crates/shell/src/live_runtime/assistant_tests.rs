@@ -1529,3 +1529,77 @@ fn a_key_kept_in_memory_answers_without_a_saved_one() {
         "the key is in a file"
     );
 }
+
+/// The reports of the secrets Trivy found in the images (X2): every tool that takes a kind is
+/// asked for one, by its name and by its resource. The kind is not one the app knows, no
+/// request leaves, and nothing of the report reaches the model.
+#[test]
+fn no_tool_reads_the_reports_of_the_secrets_found_in_the_images() {
+    const FOUND: &str = "kd-witness-found-in-an-image";
+    let _turn = capture_turn();
+    let fixture = Fixture::new();
+    let server = values_cluster(false);
+    super::scans_tests::serve_kinds(&server);
+    let report = "/apis/aquasecurity.github.io/v1alpha1/namespaces/payments/exposedsecretreports";
+    for path in [report.to_string(), format!("{report}/found")] {
+        server.always(
+            RouteMatch::get(&path),
+            FakeResponse::json(200, &json!({"report": {"match": FOUND}}).to_string()),
+        );
+    }
+    // One round of calls for each name of the kind.
+    let mut calls = 0;
+    for kind in [
+        "ExposedSecretReport",
+        "exposedsecretreports.aquasecurity.github.io",
+    ] {
+        let mut chunks = Vec::new();
+        let object = json!({"kind": kind, "namespace": "payments", "name": "found"});
+        let mut proposed = object.clone();
+        proposed["reason"] = json!("old");
+        let round = [
+            ("list_objects", json!({"kind": kind})),
+            ("get_object", object.clone()),
+            ("get_events", object),
+            ("propose_delete", proposed),
+        ];
+        for (index, (tool, arguments)) in (0..).zip(round) {
+            let id = format!("call_{calls}");
+            chunks.push(sse(&tool_call(index, &id, tool, &arguments.to_string())));
+            calls += 1;
+        }
+        chunks.push(sse(&finish("tool_calls")));
+        chunks.push("data: [DONE]\n\n".to_string());
+        server.on(RouteMatch::post(CHAT_PATH), streamed(chunks));
+    }
+    serve_the_answer(&server);
+    let writer = preferences(&fixture, true);
+    let mut config = fixture.config(Some("token-context"));
+    config.preferences = Some(writer);
+    config.key_store = Arc::new(MemoryKeyStore::holding(
+        ApiKey::new(KEY).expect("a valid key"),
+    ));
+    let host = start_live(config, &server);
+    wait_live(&host, |status| status.object_count(Kind::Pod) == 2);
+    let deadline = Instant::now() + STEP;
+    while host.kinds().load().discovered_at.is_none() {
+        assert!(Instant::now() < deadline, "discovery never ends");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let mut seen: Vec<EventMessage> = Vec::new();
+    ask(&host, &mut seen, 1, QUESTION, None);
+    let bodies = llm_bodies(&server);
+    let results = tool_results(bodies.last().expect("the model was told"));
+    assert_eq!(results.len(), calls, "{results:?}");
+    for result in &results {
+        assert!(result.contains("unknown kind"), "{result}");
+    }
+    assert!(bodies.iter().all(|body| !body.contains(FOUND)));
+    let asked = server.requests();
+    assert!(
+        asked
+            .iter()
+            .all(|request| !request.path.contains("secretreport"))
+    );
+    host.shutdown().expect("host stops");
+}

@@ -11,13 +11,15 @@
 //!   [`crate::Command::LeaveScans`] stops: the page is closed.
 //! - [`crate::Command::AskWorkloadScans`] reads what is about one workload, when its tab opens;
 //!   the host answers with [`crate::Event::WorkloadScansUpdated`] (a [`WorkloadScans`]).
+//!   [`crate::Command::RefreshWorkloadScans`] reads it again.
 //!
 //! # What is never said
 //!
 //! A container without a report was not scanned, or its report is not there yet: it has no
 //! numbers, not zeros ([`ContainerFinding::Unscanned`], [`ImageScan::counts`]). Nothing here says
 //! that something is safe. The reports of the secrets Trivy found in the images
-//! (`ExposedSecretReport`) quote them: the app never reads one.
+//! (`ExposedSecretReport`) have the text around them: Trivy masks them, and the app still never
+//! reads one.
 
 use serde::{Deserialize, Serialize};
 
@@ -374,6 +376,17 @@ pub enum ScanRead {
     Policies,
 }
 
+/// A part of the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScanPart {
+    /// The images and their flaws.
+    #[default]
+    Images,
+    /// The rules that are broken.
+    Rules,
+}
+
 /// The tools whose reports the cluster can hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct ScanTools {
@@ -450,6 +463,8 @@ impl ScanProgress {
 pub struct ScansReport {
     /// The tools the cluster has.
     pub tools: ScanTools,
+    /// The cluster did not say what it serves: whether it has a tool is not known.
+    pub tools_unknown: bool,
     /// The lists are being read.
     pub reading: bool,
     /// Whole reports are being read.
@@ -563,6 +578,23 @@ pub struct WorkloadScans {
     pub found: ScanTools,
     /// When the oldest report about its rules was written.
     pub ruled_at: Option<UnixMillis>,
+}
+
+impl WorkloadScans {
+    /// Nothing known of `key` yet.
+    pub fn new(key: ObjectKey) -> Self {
+        WorkloadScans {
+            key,
+            tools: ScanTools::default(),
+            reading: false,
+            read_at: None,
+            gaps: Vec::new(),
+            containers: Vec::new(),
+            rules: Vec::new(),
+            found: ScanTools::default(),
+            ruled_at: None,
+        }
+    }
 }
 
 #[cfg(test)]

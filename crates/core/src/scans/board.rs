@@ -29,6 +29,26 @@ pub struct Wholes {
     pub rules: HashMap<ReportRef, Result<RuleReport, GapWhy>>,
 }
 
+impl Wholes {
+    /// Keeps the reports that are the same in `new` as in `old`, the lists they were read
+    /// after: they say the same. A failure is not kept.
+    pub fn keep_unchanged(&mut self, old: &Lists, new: &Lists) {
+        type Dates<'a> = HashMap<&'a ReportRef, UnixMillis>;
+        fn dates(lists: &Lists) -> Dates<'_> {
+            let images = lists.images.iter().map(|head| (&head.at, head.written_at));
+            let rules = lists.rules.iter().map(|head| (&head.at, head.written_at));
+            images
+                .chain(rules)
+                .filter_map(|(at, written_at)| Some((at, written_at?)))
+                .collect()
+        }
+        let (old, new) = (dates(old), dates(new));
+        let same = |at: &ReportRef| old.contains_key(at) && old.get(at) == new.get(at);
+        self.images.retain(|at, read| read.is_ok() && same(at));
+        self.rules.retain(|at, read| read.is_ok() && same(at));
+    }
+}
+
 /// An image that runs, before its whole report.
 #[derive(Debug, Clone)]
 struct ImageRow {
@@ -59,7 +79,7 @@ type Slot<'a> = (&'a str, &'a str, &'a str, &'a str);
 pub(super) struct Slots<'a>(HashMap<Slot<'a>, &'a ImageHead>);
 
 impl<'a> Slots<'a> {
-    pub(super) fn of(heads: &'a [ImageHead]) -> Self {
+    pub(super) fn of(heads: impl IntoIterator<Item = &'a ImageHead>) -> Self {
         let mut slots: HashMap<Slot<'a>, &'a ImageHead> = HashMap::new();
         for head in heads {
             let slot = (
@@ -192,13 +212,22 @@ impl Board {
             runs: Runs::of(state, namespaces),
             ..Board::default()
         };
-        board.place_images(&lists.images, kinds);
-        board.place_rules(&lists.rules);
+        // The lists may be those of every namespace.
+        let here = |at: &ReportRef| {
+            namespaces.is_empty()
+                || at
+                    .namespace
+                    .as_ref()
+                    .is_some_and(|own| namespaces.contains(own))
+        };
+        let images: Vec<&ImageHead> = lists.images.iter().filter(|head| here(&head.at)).collect();
+        board.place_images(&images, kinds);
+        board.place_rules(lists.rules.iter().filter(|head| here(&head.at)));
         board
     }
 
-    fn place_images(&mut self, heads: &[ImageHead], kinds: &KindList) {
-        let slots = Slots::of(heads);
+    fn place_images(&mut self, heads: &[&ImageHead], kinds: &KindList) {
+        let slots = Slots::of(heads.iter().copied());
         let mut used: HashSet<&ReportRef> = HashSet::new();
         let mut found: BTreeMap<ImageName, Gathered<'_>> = BTreeMap::new();
         for place in &self.runs.places {
@@ -241,8 +270,8 @@ impl Board {
         self.images.sort_by_key(worst);
     }
 
-    fn place_rules(&mut self, heads: &[RuleHead]) {
-        for head in heads.iter().filter(|head| head.weight.total() > 0) {
+    fn place_rules<'a>(&mut self, heads: impl Iterator<Item = &'a RuleHead>) {
+        for head in heads.filter(|head| head.weight.total() > 0) {
             let runs = head.about.as_ref().is_none_or(|about| {
                 self.runs
                     .top(about.namespace.as_deref(), &about.kind, &about.name)

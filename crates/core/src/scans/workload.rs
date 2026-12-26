@@ -14,7 +14,7 @@ use kd_api::{ObjectKey, UnixMillis};
 use super::board::{Slots, is_old};
 use super::image::{ImageName, named};
 use super::read::{
-    ImageHead, Lists, Missing, ReportKinds, RuleHead, read_image, read_lists, read_rules,
+    ImageHead, Lists, Missing, ReportKinds, ReportRef, RuleHead, read_image, read_lists, read_rules,
 };
 use super::runs::{Named, Place, cron_of, owners, places_of};
 use super::wire::{ImageReport, RuleResult};
@@ -227,10 +227,16 @@ pub async fn read_workload(
         mut missing,
     } = read_lists(transport, kinds, namespaces).await;
 
-    let containers: Vec<ContainerScan> = stream::iter(subject.containers(&images))
-        .map(|(mut container, head)| async move {
-            if let Some(head) = head {
-                container.finding = match read_image(transport, &head.at).await {
+    // Owned: the futures of a borrowed list are not `Send`.
+    let placed: Vec<(ContainerScan, Option<ReportRef>)> = subject
+        .containers(&images)
+        .into_iter()
+        .map(|(container, head)| (container, head.map(|head| head.at.clone())))
+        .collect();
+    let containers: Vec<ContainerScan> = stream::iter(placed)
+        .map(|(mut container, at)| async move {
+            if let Some(at) = at {
+                container.finding = match read_image(transport, &at).await {
                     Ok(report) => finding(&container.image, report, now),
                     Err(why) => ContainerFinding::Unreadable(why),
                 };
@@ -255,14 +261,21 @@ pub async fn read_workload(
         policies: has(ScanRead::Policies),
     };
     let ruled_at = heads.iter().filter_map(|head| head.written_at).min();
-    let broken_ones = heads.iter().filter(|head| head.weight.total() > 0);
+    let broken_ones: Vec<ReportRef> = heads
+        .iter()
+        .filter(|head| head.weight.total() > 0)
+        .map(|head| head.at.clone())
+        .collect();
     let reports: Vec<_> = stream::iter(broken_ones)
-        .map(|head| async move { (head, read_rules(transport, &head.at).await) })
+        .map(|at| async move {
+            let read = read_rules(transport, &at).await;
+            (at, read)
+        })
         .buffered(REPORTS_AT_ONCE)
         .collect()
         .await;
     let mut results = Vec::new();
-    for (head, report) in reports {
+    for (at, report) in reports {
         match report {
             Ok(report) => results.extend(report.results.into_iter().filter(|result| {
                 let about = &result.about;
@@ -273,8 +286,8 @@ pub async fn read_workload(
                         .any(|own| about.kind == own.0 && about.name == own.1)
             })),
             Err(why) => missing.push(Missing {
-                kind: head.at.kind.clone(),
-                namespace: head.at.namespace.clone(),
+                kind: at.kind,
+                namespace: at.namespace,
                 why,
             }),
         }

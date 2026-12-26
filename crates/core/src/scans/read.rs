@@ -186,7 +186,7 @@ pub async fn read_lists(
     kinds: &ReportKinds,
     namespaces: &[String],
 ) -> Lists {
-    let mut asked: Vec<(Arc<ReportKind>, Option<&str>)> = Vec::new();
+    let mut asked: Vec<(Arc<ReportKind>, Option<String>)> = Vec::new();
     for kind in &kinds.0 {
         if namespaces.is_empty() {
             asked.push((kind.clone(), None));
@@ -194,13 +194,13 @@ pub async fn read_lists(
             asked.extend(
                 namespaces
                     .iter()
-                    .map(|namespace| (kind.clone(), Some(namespace.as_str()))),
+                    .map(|namespace| (kind.clone(), Some(namespace.clone()))),
             );
         }
     }
     let answers: Vec<_> = stream::iter(asked)
         .map(|(kind, namespace)| async move {
-            let listed = read_list(transport, &kind, namespace).await;
+            let listed = read_list(transport, &kind, namespace.as_deref()).await;
             (kind, namespace, listed)
         })
         .buffered(LISTS_AT_ONCE)
@@ -213,7 +213,7 @@ pub async fn read_lists(
             Ok(Listed::Rules(heads)) => lists.rules.extend(heads),
             Err(why) => lists.missing.push(Missing {
                 kind,
-                namespace: namespace.map(str::to_string),
+                namespace,
                 why,
             }),
         }

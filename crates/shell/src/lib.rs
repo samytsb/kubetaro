@@ -161,6 +161,8 @@ mod talk;
 mod sizing;
 // What to settle before an upgrade of the cluster (uses kd-core `upgrade`).
 mod upgrade;
+// What Trivy Operator and the policy engines wrote about what runs (uses kd-core `scans`).
+mod scans;
 // Two namespaces, of one cluster or of two, side by side (uses kd-core `compare`).
 mod compare;
 // "Afficher le contenu": the content of the Helm release open in the detail.
