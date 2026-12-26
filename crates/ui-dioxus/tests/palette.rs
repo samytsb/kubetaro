@@ -336,6 +336,53 @@ fn cmd_k_opens_the_palette_and_cmd_k_or_escape_closes_it_with_the_focus_back() {
     );
 }
 
+/// The palette gives the focus back to the field that had it: the question of the
+/// assistant, the search of the logs, the editor, the path of the files, the filter of the
+/// resources.
+#[test]
+fn closing_the_palette_gives_the_focus_back_to_the_field_it_was_opened_from() {
+    /// The field has the keyboard, or lost it.
+    type Set = fn(&mut UiState, bool);
+    fn detail(ui: &mut UiState) -> &mut kd_ui_dioxus::state::DetailUi {
+        ui.detail.as_mut().expect("a detail")
+    }
+    let fields: [(DetailTab, FocusTarget, Set); 5] = [
+        (DetailTab::Overview, FocusTarget::Composer, |ui, focused| {
+            ui.assistant.focused = focused
+        }),
+        (DetailTab::Logs, FocusTarget::LogSearch, |ui, focused| {
+            detail(ui).logs.search.focused = focused;
+        }),
+        (DetailTab::Yaml, FocusTarget::Editor, |ui, focused| {
+            detail(ui).edit.get_or_insert_default().focused = focused;
+        }),
+        (DetailTab::Files, FocusTarget::FilesPath, |ui, focused| {
+            detail(ui).files.path_focused = focused;
+        }),
+        (
+            DetailTab::Resources,
+            FocusTarget::ArgoFilter,
+            |ui, focused| detail(ui).argo.filter_focused = focused,
+        ),
+    ];
+    for (tab, target, set) in fields {
+        let mut ui = detail_ui(detail_pod(), tab);
+        // No field has it: the drawer gets it back. Then the field.
+        for (focused, back) in [(false, FocusTarget::Detail), (true, target)] {
+            set(&mut ui, focused);
+            assert!(press(&mut ui, command("k")).handled && ui.palette.open);
+            set(&mut ui, false); // the field lost the DOM focus to the palette
+            let outcome = press_palette(&mut ui, key(KeyName::Escape), &NamespaceTarget::None);
+            assert!(!ui.palette.open);
+            assert_eq!(
+                outcome.effects.last(),
+                Some(&Effect::Focus(back)),
+                "{tab:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn question_mark_opens_the_sheet_and_escape_or_question_mark_closes_it() {
     let mut ui = UiState {
