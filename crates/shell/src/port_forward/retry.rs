@@ -68,6 +68,7 @@ impl Outage {
             // The user acts first: another port, a right, a program, a new "Démarrer".
             Code::PortForwardLocalPortBusy
             | Code::PortForwardForbidden
+            | Code::PortForwardDenied
             | Code::PortForwardKubectlNotFound
             | Code::PortForwardSpawnFailed
             | Code::PortForwardChanged

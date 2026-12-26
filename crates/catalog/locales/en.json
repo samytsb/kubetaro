@@ -1382,6 +1382,9 @@
     "The context {context} or your identity changed: start it again to confirm",
     "The context or your identity changed: start it again to confirm"
   ],
+  "code.port_forward.denied.message": [
+    "A rule of the cluster refuses this port-forward: the output of kubectl says which one"
+  ],
   "code.port_forward.exited.message": [
     "kubectl stopped with exit code {exit_code}",
     "kubectl was stopped by signal {signal}",

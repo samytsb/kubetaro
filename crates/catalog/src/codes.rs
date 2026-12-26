@@ -396,6 +396,7 @@ pub fn code_params(code: Code) -> ParamSpec {
         | Code::PortForwardUnreachable
         | Code::PortForwardSignIn
         | Code::PortForwardForbidden
+        | Code::PortForwardDenied
         | Code::PortForwardWokeUp => (&[], &[]),
         Code::AssistantNotConfigured
         | Code::AssistantNoKey

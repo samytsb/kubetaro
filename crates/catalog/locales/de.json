@@ -1382,6 +1382,9 @@
     "Der Kontext {context} oder Ihre Identität hat sich geändert: Starten Sie erneut, um zu bestätigen",
     "Der Kontext oder Ihre Identität hat sich geändert: Starten Sie erneut, um zu bestätigen"
   ],
+  "code.port_forward.denied.message": [
+    "Eine Regel des Clusters lehnt diese Portweiterleitung ab: Die Ausgabe von kubectl nennt sie"
+  ],
   "code.port_forward.exited.message": [
     "kubectl wurde mit Exit-Code {exit_code} beendet",
     "kubectl wurde durch Signal {signal} beendet",

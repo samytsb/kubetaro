@@ -1382,6 +1382,9 @@
     "Le contexte {context} ou votre identité a changé : relancez pour confirmer à nouveau",
     "Le contexte ou votre identité a changé : relancez pour confirmer à nouveau"
   ],
+  "code.port_forward.denied.message": [
+    "Une règle du cluster refuse cette redirection de port : la sortie de kubectl dit laquelle"
+  ],
   "code.port_forward.exited.message": [
     "kubectl s'est arrêté avec le code de sortie {exit_code}",
     "kubectl a été arrêté par le signal {signal}",

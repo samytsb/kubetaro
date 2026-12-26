@@ -158,6 +158,26 @@ fn the_lines_of_kubectl_say_why() {
         ),
         (
             &service,
+            "error: error upgrading connection: pods \"api-7d9\" is forbidden: exceeded quota: small"
+                .to_string(),
+            Some(Sign::Denied),
+        ),
+        (
+            &service,
+            "Error from server (Forbidden): admission webhook \"x.example.com\" denied the \
+             request: no port-forward in production"
+                .to_string(),
+            Some(Sign::Denied),
+        ),
+        (
+            &service,
+            "error: error upgrading connection: unable to upgrade connection: Forbidden \
+             (user=jane, verb=create, resource=nodes, subresource=proxy)"
+                .to_string(),
+            Some(Sign::Forbidden),
+        ),
+        (
+            &service,
             "Unable to connect to the server: dial tcp: lookup k8s.example: no such host"
                 .to_string(),
             Some(Sign::Unreachable),

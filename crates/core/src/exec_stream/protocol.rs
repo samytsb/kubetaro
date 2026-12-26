@@ -10,6 +10,8 @@ use kd_api::pod_shell::{ShellEnd, TerminalSize};
 use kd_api::text::display_safe;
 use serde::Deserialize;
 
+use crate::edit::refused_by_a_rule;
+
 /// The versions the app speaks, the newest first.
 pub const SUBPROTOCOLS: &str = "v5.channel.k8s.io, v4.channel.k8s.io";
 
@@ -149,7 +151,11 @@ pub fn refusal(status: StatusCode, message: Option<String>) -> ShellEnd {
         words.iter().any(|word| lower.contains(word))
     };
     if status == StatusCode::FORBIDDEN {
-        return ShellEnd::Forbidden { message };
+        return if refused_by_a_rule(&message) {
+            ShellEnd::Refused { message }
+        } else {
+            ShellEnd::Forbidden { message }
+        };
     }
     if says(&["executable file not found", "no such file or directory"]) {
         return ShellEnd::NoProgram;
@@ -268,6 +274,21 @@ mod tests {
             refused(403, forbidden),
             ShellEnd::Forbidden {
                 message: forbidden.to_string()
+            }
+        );
+        // A 403 that names no right: a quota, a policy.
+        let policy =
+            r#"admission webhook "exec.example.com" denied the request: api is not running shells"#;
+        assert_eq!(
+            refused(403, policy),
+            ShellEnd::Refused {
+                message: policy.to_string()
+            }
+        );
+        assert_eq!(
+            refusal(StatusCode::FORBIDDEN, None),
+            ShellEnd::Forbidden {
+                message: String::new()
             }
         );
         assert_eq!(

@@ -43,6 +43,7 @@ use crate::confirmed::{
     JSON_MEDIA_TYPE, MAX_OBJECT_BYTES, REQUEST_DEADLINE, WriteObject, json_request,
 };
 use crate::delete::{MAX_STATUS_BODY_BYTES, status_message};
+use crate::edit::refused_by_a_rule;
 use crate::live::{ApiRequest, ApiTransport, TransportError};
 
 /// The seconds without a sign of the app after which the container ends.
@@ -366,7 +367,7 @@ fn refusal(status: StatusCode, body: &[u8], verb: &str, resource: &str) -> Debug
         };
     }
     match status {
-        StatusCode::FORBIDDEN => forbidden(message, verb, resource),
+        StatusCode::FORBIDDEN if !refused_by_a_rule(&message) => forbidden(message, verb, resource),
         // A path the server does not know: its answer names no object.
         StatusCode::NOT_FOUND if details.name.is_empty() => DebugEnd::TooOld,
         StatusCode::NOT_FOUND => DebugEnd::PodGone,

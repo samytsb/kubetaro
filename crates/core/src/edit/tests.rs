@@ -388,7 +388,7 @@ fn an_error_answer_keeps_its_causes_and_a_secret_answer_its_fields_only() {
 /// Seen on a real cluster (Gatekeeper 3.24.0), beside what the API server says of a missing
 /// right, of a quota and of the security of the Pods.
 #[test]
-fn only_a_webhook_that_says_no_is_no_missing_right() {
+fn only_a_right_that_is_missing_is_a_missing_right() {
     use http::StatusCode;
 
     let read_as = |status: u16, kind: &str, message: &str| {
@@ -401,6 +401,18 @@ fn only_a_webhook_that_says_no_is_no_missing_right() {
     assert_eq!(read_as(403, "Status", rule), 400);
     let silent = "admission webhook \"x.example.com\" denied the request without explanation";
     assert_eq!(read_as(403, "Status", silent), 400);
+    for message in [
+        "pods \"api\" is forbidden: exceeded quota: small, requested: pods=1, used: pods=2, \
+         limited: pods=2",
+        "pods \"api\" is forbidden: violates PodSecurity \"restricted:latest\": \
+         allowPrivilegeEscalation != false",
+        "roles.rbac.authorization.k8s.io \"r\" is forbidden: user \"jane\" (groups=[]) is \
+         attempting to grant RBAC permissions not currently held",
+        "admission webhook \"x\" denied the request: forbidden: User \"jane\" cannot do that",
+        "admission webhook \"x\" is forbidden",
+    ] {
+        assert_eq!(read_as(403, "Status", message), 400, "{message}");
+    }
     for (status, message) in [
         (400, rule),
         (500, rule),
@@ -409,13 +421,15 @@ fn only_a_webhook_that_says_no_is_no_missing_right() {
             "deployments.apps \"api\" is forbidden: User \"jane\" cannot patch resource \
              \"deployments\" in API group \"apps\" in the namespace \"payments\"",
         ),
-        // A name is free text for the server: only its own first words count.
+        // A name is free text for the server: only its own words count.
         (
             403,
             "pods is forbidden: User \"admission webhook \"x\" denied the request\" cannot list",
         ),
-        (403, "admission webhook \"x\" is forbidden"),
-        (403, "pods \"api\" is forbidden: exceeded quota: small"),
+        (
+            403,
+            "forbidden: User \"jane\" cannot get path \"/logs\": RBAC: no rule",
+        ),
         (403, ""),
     ] {
         assert_eq!(read_as(status, "Status", message), status, "{message}");
