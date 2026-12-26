@@ -390,7 +390,19 @@ fn the_detail_of_a_pod_and_of_a_workload_lead_to_the_page() {
         panic!("a kind of its own");
     };
     ui.screen = Screen::Kind(deployments);
-    let html = draw("talk-link-workload", detail, ui);
+    let html = draw("talk-link-workload", detail.clone(), ui.clone());
     in_order(&text(&html), &["Liés", "Réseau Qui peut lui parler"]);
     assert!(html.contains("Qui peut entrer dans api, et où il peut aller"));
+
+    // Nothing else is related to it: the section still says so.
+    detail.metadata.owner = None;
+    let html = draw("talk-link-alone", detail, ui);
+    in_order(
+        &text(&html),
+        &[
+            "Liés",
+            "Aucun objet lié connu",
+            "Réseau Qui peut lui parler",
+        ],
+    );
 }

@@ -478,12 +478,19 @@ fn a_section_folds_and_opens_from_the_keyboard() {
     press_and_sync(&mut ui, key(KeyName::Enter));
     assert!(!ui.kinds.folded.contains(&KindCategory::Network), "opened");
     press_and_sync(&mut ui, KeyInput::char("j"));
+    assert_eq!(
+        ui.sidebar_cursor,
+        Screen::Talk,
+        "the page comes before the kinds"
+    );
+    press_and_sync(&mut ui, KeyInput::char("j"));
     assert_eq!(ui.sidebar_cursor, services);
     press_and_sync(&mut ui, key(KeyName::Enter));
     assert_eq!(ui.screen, services);
 
     // Back on the title: ← folds (the kind on screen keeps its entry), → opens.
     press_and_sync(&mut ui, KeyInput::command_digit(1));
+    press_and_sync(&mut ui, KeyInput::char("k"));
     press_and_sync(&mut ui, KeyInput::char("k"));
     assert_eq!(ui.sidebar_cursor, title);
     press_and_sync(&mut ui, key(KeyName::ArrowLeft));
