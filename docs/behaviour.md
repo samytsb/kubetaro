@@ -1186,6 +1186,8 @@ back adds nothing to the history; a context switch forgets it.
 in a text field (the filter of a list, the search of the Issues screen, the search of
 the logs, the path of the files, the filter of the resources of an Application, the palette field, the picker search, the question field of the assistant):
 they type. In the terminal of a shell no key at all is the app's, but `⇧Esc` and ⌘5 (T3).
+A field keeps every letter, however fast somebody types: a text drawn by the app before the last
+letter it has read never takes the place of what the field holds.
 In the question field, Enter sends, ⇧Enter adds a line, Escape closes the panel and keeps
 the draft, Tab moves the focus as in any field, and the window chords (⌘K, ⌘J, ⌘O, ⌘⇧N,
 ⌘[, ⌘0 to ⌘4) still work. While a protected flow (the exec
