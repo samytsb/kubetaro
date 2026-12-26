@@ -8,7 +8,6 @@ use dioxus::prelude::*;
 use kd_api::compare::{CompareGroup, CompareReport, ComparedPlace, Side};
 use kd_api::view::is_namespace_name;
 use kd_catalog::compare::keys;
-use kd_catalog::lists::keys as list_keys;
 
 use super::icons::frame::FrameIcon;
 use super::upgrade::parts;
@@ -91,9 +90,8 @@ pub fn shown(view: &View) -> Shown {
 }
 
 /// The text of a control and the key that does the same.
-fn with_key(view: &View, label: &str, key: &str) -> String {
-    let values = [("view", label), ("key", key)];
-    view.catalog().text_with(list_keys::VIEW_TITLE, &values)
+fn with_key(label: &str, key: &str) -> String {
+    format!("{label} ({key})")
 }
 
 // ---------------------------------------------------------------- the page
@@ -293,7 +291,7 @@ fn read_at(view: &View) -> Element {
         _ => catalog.text(keys::READING),
     };
     let label = catalog.text(keys::REFRESH);
-    let title = with_key(view, &label, "r");
+    let title = with_key(&label, "r");
     let click_view = view.clone();
     rsx! {
         div { class: "cmp-read", role: "status",
@@ -321,8 +319,11 @@ fn side_row(view: &View, sides: &Sides<'_>, titles: bool) -> Element {
     let [left, right] = crate::compare::side_names(catalog, &world, sides.report);
     let object = catalog.text(keys::COL_OBJECT);
     let what = catalog.text(keys::COL_WHAT);
+    let mut over = view.handles.compare_sides;
     rsx! {
-        div { class: if titles { "cmp-sides cmp-grid" } else { "cmp-sides cmp-grid alone" },
+        div {
+            class: if titles { "cmp-sides cmp-grid" } else { "cmp-sides cmp-grid alone" },
+            onmounted: move |event| over.set(Some(event.data())),
             span {}
             span { class: "h",
                 if titles {
@@ -347,7 +348,7 @@ fn side(view: &View, side: Side, name: &SideName) -> Element {
         Side::Right => (keys::SIDE_RIGHT, "2"),
     };
     let label = view.catalog().text(label);
-    let title = with_key(view, &label, key);
+    let title = with_key(&label, key);
     let menu = view.ui.compare.menu.as_ref();
     let menu = menu.filter(|menu| menu.side == side);
     let class = match (side, menu.is_some()) {
@@ -1168,7 +1169,7 @@ mod tests {
 
     use super::*;
     use crate::fixture::compare::{
-        OTHER, access, approval, compare_fixture, compare_ui, other, place,
+        OTHER, approval, asked, compare_fixture, compare_ui, other, place,
     };
     use crate::source::{Fixture, HostData, Source};
     use crate::state::Screen;
@@ -1290,7 +1291,7 @@ mod tests {
             view.update(|ui| crate::compare::pick(ui, pick, open.as_ref()));
         });
         assert_eq!(picked, [asks(place(Some(OTHER), "shop"))]);
-        assert_eq!(window.told(other(access(false))), []);
+        assert_eq!(window.told(asked(Some(false))), []);
 
         let namespace = "shop".to_string();
         assert_eq!(window.press(enter()), [CompareRequest::Read { namespace }]);

@@ -1,12 +1,16 @@
 //! Each object of a side, reduced to its facts: what the server and the tools write is left out
 //! ([`super::rules`]), and a value somebody typed is only marked ([`super::facts`]).
+//!
+//! **What is taken out of an object ends in a fact**, or its rest goes to [`Facts::leaves`]: a
+//! part that vanishes here would be said to be the same.
 
 use kd_api::UnixMillis;
 use kd_api::compare::{ComparedField as Field, ComparedKind};
 use serde_json::{Map, Value};
 
-use super::facts::{Facts, Marks, Worth, compact};
-use super::rules::{CLUSTER_CONFIG_MAPS, chart_of, is_tool_annotation, is_tool_label};
+use super::facts::{By, Facts, Held, Marks, Named, Part, Worth, compact, reference};
+use super::ingress::{Rules, backend};
+use super::rules::{CLUSTER_CONFIG_MAPS, Owner, chart_of, is_tool_annotation};
 use crate::model::time::parse_rfc3339_millis;
 
 /// What an application calls itself, whatever the name of its objects.
@@ -19,13 +23,26 @@ pub(super) struct Reduced {
     pub(super) name: String,
     /// What pairs it with an object of another name.
     pub(super) pair: Option<String>,
-    pub(super) facts: std::collections::BTreeMap<super::facts::About, Worth>,
+    pub(super) facts: Held,
+    /// The routes and the certificates of an Ingress, until both sides are known.
+    pub(super) rules: Rules,
     /// The type of a Secret.
     pub(super) detail: Option<String>,
-    /// The release that owns it, and the chart of its label: name and version.
-    pub(super) release: Option<(String, String, String)>,
+    /// The release that owns it, and the chart of its label.
+    pub(super) release: Option<Charted>,
     pub(super) created: Option<UnixMillis>,
 }
+
+impl Reduced {
+    /// The objects it points to.
+    pub(super) fn objects(&self) -> impl Iterator<Item = Named> {
+        let facts = self.facts.values().flat_map(|own| own.worth.objects());
+        facts.chain(self.rules.objects())
+    }
+}
+
+/// A release of Helm, a chart of its objects and the version of it.
+pub(super) type Charted = (String, String, String);
 
 /// The Pods a HorizontalPodAutoscaler gives a workload.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,22 +107,24 @@ pub(super) fn reduce(kind: ComparedKind, object: Value, marks: &Marks) -> Option
         name,
         ..Reduced::default()
     };
-    let mut facts = Facts::new(marks);
+    let mut facts = Facts::new(marks, Owner::of(&labels, &annotations));
     written(
         &mut facts,
-        Field::Label,
-        Field::Annotation,
+        (Field::Label, Field::Annotation),
         labels,
         annotations,
     );
-    let spec = map(object.remove("spec"));
+    let mut spec = map(object.remove("spec"));
     match kind {
         ComparedKind::Deployment | ComparedKind::StatefulSet | ComparedKind::DaemonSet => {
             workload(&mut facts, kind, spec);
         }
         ComparedKind::CronJob => cron_job(&mut facts, spec),
         ComparedKind::Service => service(&mut facts, spec),
-        ComparedKind::Ingress => ingress(&mut facts, spec),
+        ComparedKind::Ingress => {
+            reduced.rules = Rules::take(&facts, &mut spec);
+            ingress(&mut facts, &reduced.rules, spec);
+        }
         ComparedKind::ConfigMap => config_map(&mut facts, object),
         ComparedKind::ExternalSecret => external_secret(&mut facts, &reduced.name, spec),
         // They are not read whole.
@@ -115,21 +134,21 @@ pub(super) fn reduce(kind: ComparedKind, object: Value, marks: &Marks) -> Option
     Some(reduced)
 }
 
-fn map(value: Option<Value>) -> Map<String, Value> {
+pub(super) fn map(value: Option<Value>) -> Map<String, Value> {
     match value {
         Some(Value::Object(map)) => map,
         _ => Map::new(),
     }
 }
 
-fn list(value: Option<Value>) -> Vec<Map<String, Value>> {
+pub(super) fn list(value: Option<Value>) -> Vec<Map<String, Value>> {
     match value {
         Some(Value::Array(list)) => list.into_iter().map(|own| map(Some(own))).collect(),
         _ => Vec::new(),
     }
 }
 
-fn text(value: Option<Value>) -> Option<String> {
+pub(super) fn text(value: Option<Value>) -> Option<String> {
     match value {
         Some(Value::String(text)) if !text.is_empty() => Some(text),
         _ => None,
@@ -144,33 +163,45 @@ fn port(value: Option<Value>) -> Option<String> {
         .filter(|own| !own.is_empty())
 }
 
-fn reference(kind: &str, name: String, key: Option<String>) -> Worth {
-    Worth::Reference {
-        kind: kind.to_string(),
-        name,
-        key,
-    }
-}
-
-/// The labels and the annotations somebody wrote.
+/// The labels and the annotations somebody wrote, each in its field.
 fn written(
     facts: &mut Facts<'_>,
-    label: Field,
-    annotation: Field,
+    (label, annotation): (Field, Field),
     labels: Map<String, Value>,
     annotations: Map<String, Value>,
 ) {
     for (key, value) in labels {
-        if !is_tool_label(&key) {
-            facts.put(label, None, Some(&key), Worth::Shown(compact(&value)));
+        if !facts.owner.wrote(&key) {
+            let shown = Worth::Shown(compact(&value));
+            facts.put(Part::of(label), Some(&key), shown);
         }
     }
     for (key, value) in annotations {
         if !is_tool_annotation(&key) {
             let worth = facts.hidden(&value);
-            facts.put(annotation, None, Some(&key), worth);
+            facts.put(Part::of(annotation), Some(&key), worth);
         }
     }
+}
+
+/// The metadata of a part of an object, by their path after `prefix`.
+fn nested(facts: &mut Facts<'_>, part: Part<'_>, prefix: &str, mut meta: Map<String, Value>) {
+    for (key, value) in map(meta.remove("labels")) {
+        if !facts.owner.wrote(&key) {
+            let path = format!("{prefix}.labels[{key}]");
+            facts.put(part, Some(&path), Worth::Shown(compact(&value)));
+        }
+    }
+    for (key, value) in map(meta.remove("annotations")) {
+        if !is_tool_annotation(&key) {
+            let path = format!("{prefix}.annotations[{key}]");
+            let worth = facts.hidden(&value);
+            facts.put(part, Some(&path), worth);
+        }
+    }
+    // The server writes it.
+    meta.remove("creationTimestamp");
+    facts.leaves(part, prefix, meta);
 }
 
 // ---------------------------------------------------------------- the workloads
@@ -179,152 +210,235 @@ fn workload(facts: &mut Facts<'_>, kind: ComparedKind, mut spec: Map<String, Val
     if kind != ComparedKind::DaemonSet {
         let replicas = spec.remove("replicas").and_then(|own| own.as_u64());
         let shown = Worth::Shown(replicas.unwrap_or(1).to_string());
-        facts.put(Field::Replicas, None, None, shown);
+        facts.put(Part::of(Field::Replicas), None, shown);
     }
     // It follows the labels of the Pods.
     spec.remove("selector");
     template(facts, map(spec.remove("template")));
-    for mut claim in list(spec.remove("volumeClaimTemplates")) {
-        let Some(name) = text(map(claim.remove("metadata")).remove("name")) else {
-            continue;
-        };
-        let mut claim = map(claim.remove("spec"));
-        let mut resources = map(claim.remove("resources"));
-        let size = map(resources.remove("requests")).remove("storage");
-        if let Some(size) = size {
-            let size = Worth::Quantity(compact(&size));
-            facts.put(Field::VolumeSize, None, Some(&name), size);
-        }
-        facts.leaves(Field::VolumePath, None, &name, claim);
+    for own in list(spec.remove("volumeClaimTemplates")) {
+        claim(facts, own);
     }
-    facts.leaves(Field::Path, None, "", spec);
+    facts.leaves(Part::of(Field::Path), "", spec);
+}
+
+/// The volume each Pod of a StatefulSet asks for.
+fn claim(facts: &mut Facts<'_>, mut claim: Map<String, Value>) {
+    let part = Part::of(Field::VolumePath);
+    let mut meta = map(claim.remove("metadata"));
+    let name = text(meta.remove("name")).unwrap_or_default();
+    nested(facts, part, &format!("{name}.metadata"), meta);
+    let mut spec = map(claim.remove("spec"));
+    let mut resources = map(spec.remove("resources"));
+    let mut requests = map(resources.remove("requests"));
+    if let Some(size) = requests.remove("storage") {
+        let size = Worth::Quantity(compact(&size));
+        facts.put(Part::of(Field::VolumeSize), Some(&name), size);
+    }
+    resources.insert("requests".to_string(), Value::Object(requests));
+    facts.leaves(part, &format!("{name}.resources"), resources);
+    facts.leaves(part, &name, spec);
+    // The server writes the rest.
+    for given in ["apiVersion", "kind", "status"] {
+        claim.remove(given);
+    }
+    facts.leaves(part, &name, claim);
 }
 
 fn cron_job(facts: &mut Facts<'_>, mut spec: Map<String, Value>) {
     if let Some(schedule) = text(spec.remove("schedule")) {
-        facts.put(Field::Schedule, None, None, Worth::Shown(schedule));
+        facts.put(Part::of(Field::Schedule), None, Worth::Shown(schedule));
     }
-    let mut job = map(map(spec.remove("jobTemplate")).remove("spec"));
+    let part = Part::of(Field::Path);
+    let mut job = map(spec.remove("jobTemplate"));
+    let meta = map(job.remove("metadata"));
+    nested(facts, part, "jobTemplate.metadata", meta);
+    let mut job = map(job.remove("spec"));
     template(facts, map(job.remove("template")));
-    facts.leaves(Field::Path, None, "jobTemplate.spec", job);
-    facts.leaves(Field::Path, None, "", spec);
+    facts.leaves(part, "jobTemplate.spec", job);
+    facts.leaves(part, "", spec);
 }
 
 /// The template of the Pods.
 fn template(facts: &mut Facts<'_>, mut template: Map<String, Value>) {
+    let part = Part::of(Field::Path);
     let mut meta = map(template.remove("metadata"));
     written(
         facts,
-        Field::PodLabel,
-        Field::PodAnnotation,
+        (Field::PodLabel, Field::PodAnnotation),
         map(meta.remove("labels")),
         map(meta.remove("annotations")),
     );
+    nested(facts, part, "template.metadata", meta);
     let mut spec = map(template.remove("spec"));
     // The old name of `serviceAccountName`, which the server fills too.
     spec.remove("serviceAccount");
+    let mut order = Vec::new();
     for key in ["initContainers", "containers"] {
         for own in list(spec.remove(key)) {
-            container(facts, own);
+            let name = container(facts, key, own);
+            if key == "initContainers" {
+                order.push((String::new(), name));
+            }
         }
     }
+    ordered(facts, part, "initContainers", order);
     for own in list(spec.remove("volumes")) {
         volume(facts, own);
     }
-    facts.leaves(Field::Path, None, "", spec);
+    facts.leaves(part, "", spec);
 }
 
-fn container(facts: &mut Facts<'_>, mut own: Map<String, Value>) {
-    let Some(name) = text(own.remove("name")) else {
-        return;
+/// The order of what comes one after the other. The other side can have one of them only: that
+/// one is said by itself.
+fn ordered(facts: &mut Facts<'_>, part: Part<'_>, path: &str, order: Vec<Named>) {
+    if order.len() > 1 {
+        facts.put_as(part, Some(path), Worth::Order(order), true);
+    }
+}
+
+/// A container of the list `key` of the Pod. Returns its name.
+fn container(facts: &mut Facts<'_>, key: &str, mut own: Map<String, Value>) -> String {
+    let name = text(own.remove("name")).unwrap_or_default();
+    let at = |field| Part {
+        field,
+        container: Some(&name),
     };
-    let here = Some(name.as_str());
+    let path = at(Field::Path);
     let image = text(own.remove("image")).unwrap_or_default();
     // What the server writes when nobody does depends on the tag.
     let tag = image.rsplit('/').next().unwrap_or_default();
     let moves = !tag.contains('@') && (!tag.contains(':') || tag.ends_with(":latest"));
     let pull = if moves { "Always" } else { "IfNotPresent" };
-    if own.get("imagePullPolicy").and_then(Value::as_str) == Some(pull) {
-        own.remove("imagePullPolicy");
+    if let Some(policy) = text(own.remove("imagePullPolicy")) {
+        let usual = policy == pull;
+        let shown = Worth::Shown(policy);
+        facts.put_as(path, Some("imagePullPolicy"), shown, usual);
     }
-    facts.put(Field::Container, here, None, Worth::There(image.clone()));
-    facts.put(Field::Image, here, None, Worth::Shown(image));
+    facts.put(at(Field::Container), None, Worth::There(image.clone()));
+    let list_of = Worth::Shown(key.to_string());
+    facts.put_as(at(Field::ContainerList), None, list_of, true);
+    facts.put(at(Field::Image), None, Worth::Shown(image));
     for (key, field) in [("command", Field::Command), ("args", Field::Arguments)] {
         if let Some(value) = own
             .remove(key)
             .filter(|own| own != &Value::Array(Vec::new()))
         {
             let worth = facts.hidden(&value);
-            facts.put(field, here, None, worth);
+            facts.put(at(field), None, worth);
         }
     }
     for mut variable in list(own.remove("env")) {
-        if let Some(name) = text(variable.remove("name")) {
-            let worth = value_of(facts, variable);
-            facts.put(Field::Variable, here, Some(&name), worth);
-        }
+        let name = text(variable.remove("name")).unwrap_or_default();
+        let worth = value_of(facts, path, &format!("env[{name}]"), variable);
+        facts.put(at(Field::Variable), Some(&name), worth);
     }
-    for mut source in list(own.remove("envFrom")) {
-        let prefix = text(source.remove("prefix")).unwrap_or_default();
-        for (key, kind) in [("configMapRef", "ConfigMap"), ("secretRef", "Secret")] {
-            if let Some(name) = text(map(source.remove(key)).remove("name")) {
-                let base = super::rules::base_name(&name).to_string();
-                let about = format!(
-                    "{kind} {base}{}",
-                    if prefix.is_empty() { "" } else { " · " }
-                );
-                let about = format!("{about}{prefix}");
-                let worth = reference(kind, name, None);
-                facts.put(Field::VariablesFrom, here, Some(&about), worth);
-            }
-        }
+    let mut order = Vec::new();
+    for (rank, source) in list(own.remove("envFrom")).into_iter().enumerate() {
+        order.extend(variables_from(facts, &name, rank, source));
     }
-    resources(facts, here, map(own.remove("resources")));
+    ordered(facts, path, "envFrom", order);
+    resources(facts, &name, map(own.remove("resources")));
     for mut own in list(own.remove("ports")) {
-        let Some(number) = port(own.remove("containerPort")) else {
-            continue;
-        };
-        let name = text(own.remove("name")).unwrap_or_else(|| number.clone());
-        let shown = Worth::Shown(with_protocol(number, own.remove("protocol")));
-        facts.put(Field::Port, here, Some(&name), shown);
-        facts.leaves(Field::NetworkPath, here, &format!("ports[{name}]"), own);
+        let number = port(own.remove("containerPort")).unwrap_or_default();
+        let shown = with_protocol(number, own.remove("protocol"));
+        let name = text(own.remove("name")).unwrap_or_else(|| shown.clone());
+        facts.put(at(Field::Port), Some(&name), Worth::Shown(shown));
+        facts.leaves(at(Field::NetworkPath), &format!("ports[{name}]"), own);
     }
     for mut mount in list(own.remove("volumeMounts")) {
-        let Some(path) = text(mount.remove("mountPath")) else {
-            continue;
-        };
+        let path = text(mount.remove("mountPath")).unwrap_or_default();
         let volume = text(mount.remove("name")).unwrap_or_default();
         let part = text(mount.remove("subPath"));
         let shown = part.map_or(volume.clone(), |part| format!("{volume} · {part}"));
-        facts.put(Field::Mount, here, Some(&path), Worth::Shown(shown));
-        facts.leaves(Field::VolumePath, here, &path, mount);
+        facts.put(at(Field::Mount), Some(&path), Worth::Shown(shown));
+        facts.leaves(at(Field::VolumePath), &path, mount);
     }
-    facts.leaves(Field::Path, here, "", own);
+    facts.leaves(path, "", own);
+    name
 }
 
-/// What a variable is: a text somebody typed, or where it comes from.
-fn value_of(facts: &Facts<'_>, mut variable: Map<String, Value>) -> Worth {
+/// What a variable is: a text somebody typed, or where it comes from. What else its source says
+/// (`optional`, `divisor`) is a fact of `part`, under `prefix`.
+fn value_of(
+    facts: &mut Facts<'_>,
+    part: Part<'_>,
+    prefix: &str,
+    mut variable: Map<String, Value>,
+) -> Worth {
     let mut from = map(variable.remove("valueFrom"));
-    for (key, kind) in [("secretKeyRef", "Secret"), ("configMapKeyRef", "ConfigMap")] {
+    let mut worth = None;
+    for (key, kind, member) in [
+        ("secretKeyRef", "Secret", "name"),
+        ("configMapKeyRef", "ConfigMap", "name"),
+        ("fieldRef", "", "fieldPath"),
+        ("resourceFieldRef", "", "resource"),
+    ] {
         let mut source = map(from.remove(key));
-        if let Some(name) = text(source.remove("name")) {
-            return reference(kind, name, text(source.remove("key")));
+        if let Some(name) = text(source.remove(member)) {
+            worth = Some(if kind.is_empty() {
+                Worth::Shown(name)
+            } else {
+                reference(kind, name, text(source.remove("key")))
+            });
         }
+        facts.leaves(part, &format!("{prefix}.{key}"), source);
     }
-    for (key, member) in [("fieldRef", "fieldPath"), ("resourceFieldRef", "resource")] {
-        if let Some(field) = text(map(from.remove(key)).remove(member)) {
-            return Worth::Shown(field);
-        }
-    }
-    if !from.is_empty() {
-        return facts.hidden(&Value::Object(from));
-    }
-    // No value is an empty one.
     let value = variable.remove("value").filter(|own| !own.is_null());
-    facts.hidden(&value.unwrap_or_else(|| Value::String(String::new())))
+    facts.leaves(part, prefix, variable);
+    worth.unwrap_or_else(|| {
+        if !from.is_empty() {
+            return facts.hidden(&Value::Object(from));
+        }
+        // No value is an empty one.
+        facts.hidden(&value.unwrap_or_else(|| Value::String(String::new())))
+    })
 }
 
-fn resources(facts: &mut Facts<'_>, here: Option<&str>, mut own: Map<String, Value>) {
+/// A ConfigMap or a Secret whose keys are all variables. Returns the object.
+fn variables_from(
+    facts: &mut Facts<'_>,
+    container: &str,
+    rank: usize,
+    mut source: Map<String, Value>,
+) -> Option<Named> {
+    let at = |field| Part {
+        field,
+        container: Some(container),
+    };
+    let prefix = text(source.remove("prefix"));
+    let after = prefix.map(|own| format!(" · {own}")).unwrap_or_default();
+    let mut object = None;
+    for (key, kind) in [("configMapRef", "ConfigMap"), ("secretRef", "Secret")] {
+        let mut from = map(source.remove(key));
+        if let Some(name) = text(from.remove("name")) {
+            let own: Named = (kind.to_string(), name.clone());
+            let by = |before: String, after: String| By {
+                before,
+                object: own.clone(),
+                after,
+            };
+            let named = by(format!("{kind} "), after.clone());
+            let worth = reference(kind, name, None);
+            facts.put_by(at(Field::VariablesFrom), named, worth);
+            if from.remove("optional") == Some(Value::Bool(true)) {
+                let named = by(format!("envFrom[{kind} "), format!("{after}].optional"));
+                let shown = Worth::Shown("true".to_string());
+                facts.put_by(at(Field::Path), named, shown);
+            }
+            object = Some(own);
+        }
+        let path = format!("envFrom[{rank}].{key}");
+        facts.leaves(at(Field::Path), &path, from);
+    }
+    facts.leaves(at(Field::Path), &format!("envFrom[{rank}]"), source);
+    object
+}
+
+fn resources(facts: &mut Facts<'_>, container: &str, mut own: Map<String, Value>) {
+    let at = |field| Part {
+        field,
+        container: Some(container),
+    };
     for (part, cpu, memory) in [
         ("requests", Field::CpuRequest, Field::MemoryRequest),
         ("limits", Field::CpuLimit, Field::MemoryLimit),
@@ -332,25 +446,23 @@ fn resources(facts: &mut Facts<'_>, here: Option<&str>, mut own: Map<String, Val
         for (name, value) in map(own.remove(part)) {
             let worth = Worth::Quantity(compact(&value));
             match name.as_str() {
-                "cpu" => facts.put(cpu, here, None, worth),
-                "memory" => facts.put(memory, here, None, worth),
+                "cpu" => facts.put(at(cpu), None, worth),
+                "memory" => facts.put(at(memory), None, worth),
                 _ => {
                     let path = format!("resources.{part}.{name}");
-                    facts.put(Field::Resource, here, Some(&path), worth);
+                    facts.put(at(Field::Resource), Some(&path), worth);
                 }
             }
         }
     }
-    facts.leaves(Field::Resource, here, "resources", own);
+    facts.leaves(at(Field::Resource), "resources", own);
 }
 
 fn volume(facts: &mut Facts<'_>, mut own: Map<String, Value>) {
-    let Some(name) = text(own.remove("name")) else {
-        return;
-    };
-    let Some((kind, source)) = own.into_iter().next() else {
-        return;
-    };
+    let name = text(own.remove("name")).unwrap_or_default();
+    // Without a source, it is an empty folder.
+    let source = own.into_iter().next();
+    let (kind, source) = source.unwrap_or_else(|| ("emptyDir".to_string(), Value::Null));
     let mut source = map(Some(source));
     let named = |source: &mut Map<String, Value>, kind: &str, key: &str| {
         reference(kind, text(source.remove(key)).unwrap_or_default(), None)
@@ -363,8 +475,8 @@ fn volume(facts: &mut Facts<'_>, mut own: Map<String, Value>) {
         "csi" => named(&mut source, "csi", "driver"),
         _ => Worth::Shown(kind),
     };
-    facts.put(Field::Volume, None, Some(&name), worth);
-    facts.leaves(Field::VolumePath, None, &name, source);
+    facts.put(Part::of(Field::Volume), Some(&name), worth);
+    facts.leaves(Part::of(Field::VolumePath), &name, source);
 }
 
 // ---------------------------------------------------------------- the network
@@ -378,7 +490,7 @@ fn with_protocol(port: String, protocol: Option<Value>) -> String {
 
 fn service(facts: &mut Facts<'_>, mut spec: Map<String, Value>) {
     let kind = text(spec.remove("type")).unwrap_or_else(|| "ClusterIP".to_string());
-    facts.put(Field::ServiceType, None, None, Worth::Shown(kind));
+    facts.put(Part::of(Field::ServiceType), None, Worth::Shown(kind));
     // The cluster gives the addresses and the node ports: only "no address" is a choice.
     if spec.get("clusterIP").and_then(Value::as_str) != Some("None") {
         spec.remove("clusterIP");
@@ -388,135 +500,91 @@ fn service(facts: &mut Facts<'_>, mut spec: Map<String, Value>) {
     }
     let selector = map(spec.remove("selector"));
     if !selector.is_empty() {
-        let labels: Vec<String> = selector
-            .iter()
-            .filter(|(key, _)| !is_tool_label(key))
-            .map(|(key, value)| format!("{key}={}", compact(value)))
-            .collect();
-        facts.put(Field::Selector, None, None, Worth::Shown(labels.join(", ")));
+        let worth = facts.selector(&selector);
+        facts.put(Part::of(Field::Selector), None, worth);
     }
+    let path = Part::of(Field::NetworkPath);
     for mut own in list(spec.remove("ports")) {
-        let Some(number) = port(own.remove("port")) else {
-            continue;
-        };
-        let name = text(own.remove("name")).unwrap_or_else(|| number.clone());
+        let number = port(own.remove("port")).unwrap_or_default();
         own.remove("nodePort");
         let shown = match port(own.remove("targetPort")) {
             Some(target) if target != number => format!("{number} → {target}"),
-            _ => number,
+            _ => number.clone(),
         };
+        let name = text(own.remove("name")).unwrap_or(number);
         let shown = Worth::Shown(with_protocol(shown, own.remove("protocol")));
-        facts.put(Field::Port, None, Some(&name), shown);
-        facts.leaves(Field::NetworkPath, None, &format!("ports[{name}]"), own);
+        facts.put(Part::of(Field::Port), Some(&name), shown);
+        facts.leaves(path, &format!("ports[{name}]"), own);
     }
-    facts.leaves(Field::NetworkPath, None, "", spec);
+    facts.leaves(path, "", spec);
 }
 
-/// `service:port`, or the kind and the name of another object.
-fn backend(value: Option<Value>) -> Worth {
-    let mut own = map(value);
-    let mut service = map(own.remove("service"));
-    if let Some(name) = text(service.remove("name")) {
-        let mut port = map(service.remove("port"));
-        let port = port.remove("number").or_else(|| port.remove("name"));
-        return reference("Service", name, port.map(|own| compact(&own)));
+/// The hosts of an Ingress, and what it says beside its rules and its certificates.
+fn ingress(facts: &mut Facts<'_>, rules: &Rules, mut spec: Map<String, Value>) {
+    let hosts: Vec<&str> = rules.names().into_iter().collect();
+    if !hosts.is_empty() {
+        let shown = Worth::Shown(hosts.join(", "));
+        facts.put(Part::of(Field::Hosts), None, shown);
     }
-    let mut resource = map(own.remove("resource"));
-    let kind = text(resource.remove("kind")).unwrap_or_default();
-    reference(
-        &kind,
-        text(resource.remove("name")).unwrap_or_default(),
-        None,
-    )
-}
-
-fn ingress(facts: &mut Facts<'_>, mut spec: Map<String, Value>) {
     if let Some(class) = text(spec.remove("ingressClassName")) {
-        facts.put(Field::IngressClass, None, None, Worth::Shown(class));
+        facts.put(Part::of(Field::IngressClass), None, Worth::Shown(class));
     }
     if let Some(default) = spec.remove("defaultBackend") {
-        facts.put(Field::Route, None, Some("*"), backend(Some(default)));
+        let worth = backend(Some(default));
+        facts.put(Part::of(Field::Route), Some("*"), worth);
     }
-    let mut hosts = Vec::new();
-    let mut rules = Vec::new();
-    for mut rule in list(spec.remove("rules")) {
-        let host = text(rule.remove("host")).unwrap_or_else(|| "*".to_string());
-        hosts.push(host.clone());
-        rules.push((host, list(map(rule.remove("http")).remove("paths"))));
-    }
-    // The hosts are said once: a path needs its host only when the hosts have other paths.
-    let alike = rules.windows(2).all(|pair| pair[0].1 == pair[1].1);
-    for (host, paths) in rules {
-        for mut own in paths {
-            let path = text(own.remove("path")).unwrap_or_else(|| "/".to_string());
-            let name = if alike { path } else { format!("{host}{path}") };
-            facts.put(
-                Field::Route,
-                None,
-                Some(&name),
-                backend(own.remove("backend")),
-            );
-            facts.leaves(Field::NetworkPath, None, &name, own);
-        }
-    }
-    let joined = |mut names: Vec<String>| {
-        names.sort();
-        names.dedup();
-        names.join(", ")
-    };
-    if !hosts.is_empty() {
-        facts.put(Field::Hosts, None, None, Worth::Shown(joined(hosts)));
-    }
-    let secrets: Vec<String> = list(spec.remove("tls"))
-        .into_iter()
-        .filter_map(|mut own| text(own.remove("secretName")))
-        .collect();
-    if !secrets.is_empty() {
-        let shown = Worth::Shown(joined(secrets));
-        facts.put(Field::Certificates, None, None, shown);
-    }
-    facts.leaves(Field::NetworkPath, None, "", spec);
+    facts.leaves(Part::of(Field::NetworkPath), "", spec);
 }
 
 // ---------------------------------------------------------------- the configuration
 
 fn config_map(facts: &mut Facts<'_>, mut object: Map<String, Value>) {
-    for part in ["data", "binaryData"] {
+    // The code of a file is not the file: the two parts never have the same mark.
+    for (part, what) in [("data", ""), ("binaryData", "binaryData")] {
         for (key, value) in map(object.remove(part)) {
-            let worth = facts.hidden(&value);
-            facts.put(Field::Key, None, Some(&key), worth);
+            let worth = facts.hidden_as(what, &value);
+            facts.put(Part::of(Field::Key), Some(&key), worth);
         }
     }
-    if object.remove("immutable") == Some(Value::Bool(true)) {
-        let shown = Worth::Shown("true".to_string());
-        facts.put(Field::Path, None, Some("immutable"), shown);
+    if let Some(Value::Bool(immutable)) = object.remove("immutable") {
+        let shown = Worth::Shown(immutable.to_string());
+        facts.put_as(Part::of(Field::Path), Some("immutable"), shown, !immutable);
     }
 }
 
 fn external_secret(facts: &mut Facts<'_>, own_name: &str, mut spec: Map<String, Value>) {
+    let part = Part::of(Field::Path);
+    let remote_key = Part::of(Field::RemoteKey);
     let mut store = map(spec.remove("secretStoreRef"));
     if let Some(name) = text(store.remove("name")) {
         let kind = text(store.remove("kind")).unwrap_or_else(|| "SecretStore".to_string());
-        facts.put(Field::Store, None, None, reference(&kind, name, None));
+        facts.put(Part::of(Field::Store), None, reference(&kind, name, None));
     }
+    facts.leaves(part, "secretStoreRef", store);
+    let remote = |source: &mut Map<String, Value>| {
+        let name = text(source.remove("key"))?;
+        Some(reference("", name, text(source.remove("property"))))
+    };
     for mut own in list(spec.remove("data")) {
-        let Some(key) = text(own.remove("secretKey")) else {
-            continue;
-        };
-        let mut remote = map(own.remove("remoteRef"));
-        if let Some(name) = text(remote.remove("key")) {
-            let worth = reference("", name, text(remote.remove("property")));
-            facts.put(Field::RemoteKey, None, Some(&key), worth);
+        let key = text(own.remove("secretKey")).unwrap_or_default();
+        let path = format!("data[{key}]");
+        let mut source = map(own.remove("remoteRef"));
+        if let Some(worth) = remote(&mut source) {
+            facts.put(remote_key, Some(&key), worth);
         }
-        facts.leaves(Field::Path, None, &format!("data[{key}]"), remote);
-        facts.leaves(Field::Path, None, &format!("data[{key}]"), own);
+        facts.leaves(part, &path, source);
+        facts.leaves(part, &path, own);
     }
-    if let Some(from) = spec
-        .remove("dataFrom")
-        .filter(|own| own != &Value::Array(Vec::new()))
-    {
-        let shown = Worth::Shown(compact(&from));
-        facts.put(Field::RemoteKey, None, Some("dataFrom"), shown);
+    // The last one wins for a key two of them give: their place names them.
+    for (rank, mut own) in list(spec.remove("dataFrom")).into_iter().enumerate() {
+        let path = format!("dataFrom[{rank}]");
+        facts.put(part, Some(&path), Worth::There(rank.to_string()));
+        let mut source = map(own.remove("extract"));
+        if let Some(worth) = remote(&mut source) {
+            facts.put(remote_key, Some(&path), worth);
+        }
+        facts.leaves(part, &format!("{path}.extract"), source);
+        facts.leaves(part, &path, own);
     }
     if let Some(Value::Object(target)) = spec.get_mut("target")
         && target.get("name").and_then(Value::as_str) == Some(own_name)
@@ -524,5 +592,13 @@ fn external_secret(facts: &mut Facts<'_>, own_name: &str, mut spec: Map<String, 
         // What it is without a name.
         target.remove("name");
     }
-    facts.leaves(Field::Path, None, "", spec);
+    if let Some(Value::String(every)) = spec.get_mut("refreshInterval") {
+        // The operator writes `1h0m0s` where somebody typed `1h`.
+        for (long, short) in [("m0s", "m"), ("h0m", "h")] {
+            if let Some(before) = every.strip_suffix(long) {
+                *every = format!("{before}{short}");
+            }
+        }
+    }
+    facts.leaves(part, "", spec);
 }

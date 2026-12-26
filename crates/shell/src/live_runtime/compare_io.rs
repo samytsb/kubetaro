@@ -13,7 +13,7 @@
 use std::sync::Arc;
 
 use crossbeam_channel::Sender;
-use kd_api::compare::ComparedPlace;
+use kd_api::compare::{ComparedPlace, GapWhy};
 use kd_core::compare::{Marks, Place, SideRead, absent, compare, read_side};
 use kd_core::live::ApiTransport;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
@@ -123,13 +123,20 @@ impl Drop for CompareTasks {
 /// Says a step of a task to the engine thread.
 pub(super) type Tell = Arc<dyn Fn(ComparePart) + Send + Sync>;
 
-/// The version of the ExternalSecrets of a cluster. One that could not be asked is tried.
-async fn store_version(transport: &dyn ApiTransport) -> Option<String> {
+/// The version of the ExternalSecrets of a cluster, if it has them. One that could not be asked
+/// is tried; one the app does not read is not an absence.
+async fn store_version(transport: &dyn ApiTransport) -> Result<Option<String>, GapWhy> {
     match discover_eso(transport).await {
-        EsoApi::Served { version } => Some(version),
-        EsoApi::Unknown => Some("v1".to_string()),
-        EsoApi::Absent | EsoApi::Unsupported { .. } => None,
+        EsoApi::Served { version } => Ok(Some(version)),
+        EsoApi::Unknown => Ok(Some("v1".to_string())),
+        EsoApi::Absent => Ok(None),
+        EsoApi::Unsupported { .. } => Err(GapWhy::Failed),
     }
+}
+
+/// `version`, for [`read_side`].
+fn of(version: &Result<Option<String>, GapWhy>) -> Result<Option<&str>, GapWhy> {
+    version.as_ref().map(Option::as_deref).map_err(|why| *why)
 }
 
 async fn read_one_cluster(
@@ -141,8 +148,8 @@ async fn read_one_cluster(
     let transport = &*session.transport;
     let version = store_version(transport).await;
     let (a, b) = tokio::join!(
-        read_side(transport, &left, version.as_deref(), &marks),
-        read_side(transport, &right.namespace, version.as_deref(), &marks),
+        read_side(transport, &left, of(&version), &marks),
+        read_side(transport, &right.namespace, of(&version), &marks),
     );
     done(
         (place(&session, left), a),
@@ -171,7 +178,7 @@ async fn read_two_clusters(
 async fn read_cluster(session: &ClusterSession, namespace: &str, marks: &Marks) -> SideRead {
     let transport = &*session.transport;
     let version = store_version(transport).await;
-    read_side(transport, namespace, version.as_deref(), marks).await
+    read_side(transport, namespace, of(&version), marks).await
 }
 
 fn place(session: &ClusterSession, namespace: String) -> Place {

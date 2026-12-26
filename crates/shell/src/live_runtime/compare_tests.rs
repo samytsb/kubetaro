@@ -8,14 +8,16 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use kd_api::compare::{CompareReport, CompareRequest, ComparedPlace, OtherCluster, Side};
-use kd_api::connection::ConnectionState;
+use kd_api::connection::{ConnectionCommand, ConnectionState};
 use kd_api::{Code, Command, Event};
 use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 use kd_core::live::{ApiRequest, ApiResponse, ApiTransport, BoxFuture, TransportError};
 use serde_json::{Value, json};
 
 use super::protected_tests::{CONTEXT, next_matching, send};
-use super::tests::{Fixture, STEP, dataset_pods, plugin_credential, pods_cluster, wait_live};
+use super::tests::{
+    Fixture, STEP, approve_plugin, dataset_pods, plugin_credential, pods_cluster, wait_live,
+};
 use super::{Backend, start};
 use crate::live::LiveHost;
 
@@ -88,6 +90,12 @@ struct Clusters {
 impl Clusters {
     /// The plugin of the other cluster runs `plugin`, after it left a mark.
     fn new(plugin: &str) -> Self {
+        Clusters::on(CONTEXT, plugin)
+    }
+
+    /// The same with `context` open. When it is [`OTHER`], its plugin is approved: each run of
+    /// it is one more line of the mark.
+    fn on(context: &str, plugin: &str) -> Self {
         let fixture = Fixture::new();
         let mark = fixture.root().join("ran");
         fixture.set_plugin(&format!("echo ran >> '{}'\n{plugin}", mark.display()));
@@ -98,8 +106,11 @@ impl Clusters {
         namespace(&other, "shop", "shop/api:2.0.0");
         let backend = Arc::new(Two { open, other });
         let transport = Arc::clone(&backend) as Arc<dyn ApiTransport>;
-        let config = fixture.config(Some(CONTEXT));
+        let config = fixture.config(Some(context));
         let host = start(config, None, Backend::InProcess(transport)).expect("live host starts");
+        if context == OTHER {
+            approve_plugin(&host);
+        }
         wait_live(&host, |status| status.connection.identity.is_confirmed());
         Clusters {
             fixture,
@@ -175,6 +186,18 @@ impl Clusters {
         }
     }
 
+    /// Gets new credentials for the open cluster, and waits until its connection is `wanted`.
+    fn renew(&self, wanted: impl Fn(&ConnectionState) -> bool) {
+        let runs = self.runs();
+        self.host
+            .answer(ConnectionCommand::Retry)
+            .expect("answer sent");
+        let done = self.host.wait_for(STEP, |status| {
+            self.runs() > runs && wanted(&status.connection.state)
+        });
+        assert!(done, "{:?}", self.host.connection());
+    }
+
     /// The session of the open cluster was not touched.
     fn still_open(&self) {
         let connection = self.host.connection();
@@ -188,7 +211,7 @@ fn is_closed(report: &CompareReport) -> bool {
 }
 
 fn is_asked(report: &CompareReport) -> bool {
-    matches!(&report.other, Some(OtherCluster::Ask { access: Some(_) }))
+    report.other == Some(OtherCluster::Ask) && report.access.is_some()
 }
 
 /// Every file under `folder`.
@@ -246,12 +269,7 @@ fn another_cluster_is_read_once_after_the_approval_and_closed() {
     let cache = files(&clusters.fixture.root().join("cache"));
     clusters.ask(Some(OTHER), "shop");
     let report = clusters.told(is_asked);
-    let Some(OtherCluster::Ask {
-        access: Some(access),
-    }) = report.other
-    else {
-        panic!("not looked up");
-    };
+    let access = report.access.expect("looked up");
     assert_eq!(access.server, "https://k8s.test:6443");
     assert_eq!(access.plugin.as_deref(), Some("kd-fake-plugin"));
     assert!(!access.approved);
@@ -339,6 +357,66 @@ fn a_login_that_waits_can_be_stopped() {
     clusters.closes(before);
     assert!(clusters.backend.other.requests().is_empty());
     clusters.still_open();
+}
+
+/// What the plugin does at its run number `at`; it gives a token at the other ones.
+fn at_run(at: usize, does: &str) -> String {
+    let count = "n=0; while read -r _; do n=$((n + 1)); done < \"${0%/bin/*}/ran\"\n";
+    format!("{count}if [ $n -eq {at} ]; then\n{does}\nfi\n{}", granted())
+}
+
+#[test]
+fn new_credentials_of_the_open_cluster_leave_the_other_login_alone() {
+    // Run 1 opens the cluster, run 2 is the login of the other side, run 3 renews the first.
+    let login = "echo 'open https://sso.test/device' >&2\nexec /bin/sleep 120";
+    let clusters = Clusters::on(OTHER, &at_run(2, login));
+    let before = clusters.holders();
+    let waits = |own: &CompareReport| {
+        matches!(
+            &own.other,
+            Some(OtherCluster::Connecting(ConnectionState::Connecting { stderr_tail, .. }))
+                if !stderr_tail.is_empty()
+        ) || matches!(
+            &own.other,
+            Some(OtherCluster::Connecting(
+                ConnectionState::Interactive { .. }
+            ))
+        )
+    };
+    clusters.ask(Some(OTHER), "shop");
+    clusters.told(is_asked);
+    clusters.read();
+    clusters.told(waits);
+    clusters.renew(|state| *state == ConnectionState::Connected);
+    assert_eq!(clusters.runs(), 3);
+    // The page asks where it stands: the login still waits.
+    clusters.ask(Some(OTHER), "shop");
+    let report = clusters.told(|_| true);
+    assert!(waits(&report) && report.reading, "{:?}", report.other);
+    assert!(clusters.holders() > before);
+    // And it can be stopped.
+    clusters.send(CompareRequest::Leave);
+    clusters.closes(before);
+}
+
+#[test]
+fn a_click_while_the_open_cluster_is_not_connected_runs_nothing_later() {
+    // Run 2 is the renewal that fails.
+    let clusters = Clusters::on(OTHER, &at_run(2, "echo 'no token' >&2; exit 1"));
+    clusters.ask(Some(OTHER), "shop");
+    clusters.told(is_asked);
+    clusters.renew(|state| matches!(state, ConnectionState::Failed { .. }));
+    clusters.read();
+    let report = clusters.told(|own| own.not_connected);
+    assert_eq!(report.other, Some(OtherCluster::Ask));
+    assert!(!report.reading);
+    clusters.renew(|state| *state == ConnectionState::Connected);
+    clusters.told(|own| !own.not_connected && own.access.is_some());
+    assert_eq!(clusters.runs(), 3, "the open cluster only");
+    // Another click reads it.
+    clusters.read();
+    clusters.told(is_closed);
+    assert_eq!(clusters.runs(), 4);
 }
 
 #[test]

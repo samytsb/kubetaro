@@ -1,11 +1,14 @@
 //! The pairing, each kind of difference, what is left out, and what is refused.
 
-use kd_api::compare::CompareGroup;
+use kd_api::compare::{CompareGroup, SetAside};
 use serde_json::{Value, json};
 
 use super::rules::{chart_of, is_default};
 use super::*;
 use crate::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
+
+mod pairs;
+mod same;
 
 type Objects = Vec<(ComparedKind, Value)>;
 
@@ -58,6 +61,7 @@ fn line(line: &ComparedLine) -> String {
             let key = key.as_ref().map(|key| format!("/{key}"));
             format!("{kind}:{name}{}", key.unwrap_or_default())
         }
+        ComparedValue::NoSecret => "no secret".to_string(),
     };
     let name = line.name.as_ref().map(|own| format!(" {own}"));
     let container = line.container.as_ref().map(|own| format!("@{own}"));
@@ -324,7 +328,7 @@ fn the_volumes_the_ports_and_the_rest_of_a_workload() {
             "VolumeSize data: 100Gi | 10Gi",
             "Mount /data@db: data · gp3 | data · io2",
             "VolumePath data.storageClassName: gp3 | io2",
-            "Path terminationGracePeriodSeconds: - | 60",
+            "Path terminationGracePeriodSeconds: 30 | 60",
             "Path tolerations: key=gp3 operator=Exists | key=io2 operator=Exists",
         ]
     );
@@ -439,8 +443,8 @@ fn a_cron_job_says_when_it_runs() {
         lines,
         [
             "Schedule: 0 2 * * * | 0 4 * * *",
-            "Path jobTemplate.spec.backoffLimit: - | 2",
-            "Path suspend: - | true",
+            "Path jobTemplate.spec.backoffLimit: 6 | 2",
+            "Path suspend: false | true",
         ]
     );
 }
@@ -512,12 +516,14 @@ fn what_the_server_and_the_tools_write_is_no_difference() {
 
 #[test]
 fn what_is_not_a_default_is_kept() {
-    assert!(is_default("strategy.type", &json!("RollingUpdate")));
-    assert!(!is_default("strategy.type", &json!("Recreate")));
+    assert!(is_default(false, "strategy.type", &json!("RollingUpdate")));
+    assert!(!is_default(false, "strategy.type", &json!("Recreate")));
     assert!(
-        !is_default("myprotocol", &json!("TCP")),
+        !is_default(true, "myprotocol", &json!("TCP")),
         "the end of a word"
     );
+    assert!(is_default(false, "restartPolicy", &json!("Always")));
+    assert!(!is_default(true, "restartPolicy", &json!("Always")));
     // The tag moves: the server would have written `Always`.
     let left = container(|own| own["image"] = json!("shop/api:latest"));
     let right = container(|own| {
@@ -588,11 +594,16 @@ fn list(server: &FakeApiServer, path: &str, items: &[Value]) {
 }
 
 /// The Secrets of `namespace` as a Table, and the releases Helm keeps there.
-fn secrets(server: &FakeApiServer, namespace: &str, rows: &[(&str, &str)], releases: &[&str]) {
+fn secrets(
+    server: &FakeApiServer,
+    namespace: &str,
+    rows: &[(&str, &str, &str)],
+    releases: &[&str],
+) {
     let path = format!("/api/v1/namespaces/{namespace}/secrets");
     let rows: Vec<Value> = rows
         .iter()
-        .map(|(name, kind)| json!({"cells": [name, kind, 2, "5d"], "object": null}))
+        .map(|(name, kind, age)| json!({"cells": [name, kind, 2, age], "object": null}))
         .collect();
     let table = json!({
         "kind": "Table", "metadata": {}, "rows": rows,
@@ -642,11 +653,21 @@ fn cluster(namespace: &str, version: &str, first: impl FnOnce(&FakeApiServer)) -
 }
 
 fn read(server: &FakeApiServer, namespace: &str, marks: &Marks) -> SideRead {
+    read_with(server, namespace, Ok(None), marks)
+}
+
+/// The same, with the version of the ExternalSecrets.
+fn read_with(
+    server: &FakeApiServer,
+    namespace: &str,
+    version: Result<Option<&str>, GapWhy>,
+    marks: &Marks,
+) -> SideRead {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .expect("a runtime");
-    let read = read_side(server, namespace, None, marks);
+    let read = read_side(server, namespace, version, marks);
     let bounded = async { tokio::time::timeout(std::time::Duration::from_secs(20), read).await };
     runtime.block_on(bounded).expect("read in time")
 }
@@ -662,15 +683,15 @@ fn a_side_is_read_without_the_content_of_a_secret() {
         let first = RouteMatch::get(path).query("limit", "500");
         server.always(first, FakeResponse::json(200, &body));
     });
-    let own = ("sh.helm.release.v1.shop.v3", "helm.sh/release.v1");
-    let token = ("default-token", "kubernetes.io/service-account-token");
-    let rows = [("db", "Opaque"), ("live", "Opaque"), own, token];
+    let own = ("sh.helm.release.v1.shop.v3", "helm.sh/release.v1", "5d");
+    let token = ("default-token", "kubernetes.io/service-account-token", "5d");
+    let rows = [("db", "Opaque", "5d"), ("live", "Opaque", "2d"), own, token];
     secrets(&left, "shop", &rows, &["shop"]);
     let right = cluster("shop-staging", "1.1.0", |_| {});
     secrets(
         &right,
         "shop-staging",
-        &[("db", "kubernetes.io/basic-auth")],
+        &[("db", "kubernetes.io/basic-auth", "5d")],
         &["shop"],
     );
     let marks = Marks::default();
@@ -749,6 +770,61 @@ fn a_refusal_is_one_kind_less() {
         gap.command.as_deref(),
         Some("kubectl auth can-i list deployments.apps --namespace=shop --context=eks-francfort")
     );
+}
+
+#[test]
+fn a_version_the_app_does_not_read_is_not_an_absence() {
+    let marks = Marks::default();
+    let left = cluster("shop", "1.0.0", |server| {
+        let own = json!({"metadata": {"name": "db"}, "spec": {}});
+        let path = "/apis/external-secrets.io/v1/namespaces/shop/externalsecrets";
+        list(server, path, &[own]);
+    });
+    secrets(&left, "shop", &[], &[]);
+    let right = cluster("shop", "1.0.0", |_| {});
+    secrets(&right, "shop", &[], &[]);
+    let answer = compare(
+        (
+            place("shop"),
+            read_with(&left, "shop", Ok(Some("v1")), &marks),
+        ),
+        (
+            place("shop"),
+            read_with(&right, "shop", Err(GapWhy::Failed), &marks),
+        ),
+    );
+    assert!(answer.lone.is_empty(), "{:?}", answer.lone);
+    let kind = ComparedRead::Kind(ComparedKind::ExternalSecret);
+    assert_eq!(answer.gaps.len(), 1);
+    assert_eq!(
+        (answer.gaps[0].side, answer.gaps[0].read),
+        (Side::Right, kind)
+    );
+}
+
+#[test]
+fn the_age_of_a_secret_says_which_one_is_the_newest() {
+    let marks = Marks::default();
+    let of = |rows: &[(&str, &str, &str)]| {
+        let server = cluster("shop", "1.0.0", |_| {});
+        secrets(&server, "shop", rows, &[]);
+        read(&server, "shop", &marks)
+    };
+    let left = of(&[
+        ("token-7g2k9d8h5t", "Opaque", "3h20m"),
+        ("token-bf4h6m8k2t", "Opaque", "2d"),
+    ]);
+    let right = of(&[("token-ccd4hh79t5", "Opaque", "45s")]);
+    let answer = compare((place("shop"), left), (place("shop"), right));
+    let same = answer
+        .same
+        .iter()
+        .find(|own| own.kind == ComparedKind::Secret);
+    assert_eq!(
+        same.expect("the Secret is there").names,
+        ["token-7g2k9d8h5t"]
+    );
+    assert_eq!(answer.aside.len(), 1);
 }
 
 #[test]

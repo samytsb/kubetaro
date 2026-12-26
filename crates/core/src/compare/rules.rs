@@ -2,7 +2,9 @@
 //! defaults the API server writes, the labels and the annotations of the tools, and the fields
 //! whose text is a name.
 
-use serde_json::Value;
+use std::collections::BTreeSet;
+
+use serde_json::{Map, Value};
 
 /// The fields that can name the entries of a list, in the order they are tried.
 pub(super) const LIST_KEYS: [&str; 6] = [
@@ -15,18 +17,17 @@ pub(super) const LIST_KEYS: [&str; 6] = [
 ];
 
 /// The lists shown on one line: their entries have no name.
-pub(super) const SHOWN_LISTS: [&str; 7] = [
+pub(super) const SHOWN_LISTS: [&str; 6] = [
     "tolerations",
     "topologySpreadConstraints",
     "hostAliases",
-    "imagePullSecrets",
     "nodeSelectorTerms",
     "requiredDuringSchedulingIgnoredDuringExecution",
     "preferredDuringSchedulingIgnoredDuringExecution",
 ];
 
 /// What can hold a text somebody typed, at any depth: nothing under it is shown.
-pub(super) const HIDDEN_PARENTS: [&str; 10] = [
+pub(super) const HIDDEN_PARENTS: [&str; 11] = [
     "annotations",
     "command",
     "data",
@@ -34,24 +35,43 @@ pub(super) const HIDDEN_PARENTS: [&str; 10] = [
     "options",
     "parameters",
     "stringData",
+    "tags",
     "template",
     "templateFrom",
     "volumeAttributes",
 ];
 
+/// The maps whose keys somebody typed: none of them has a default, and an empty value is one.
+pub(super) const TYPED_KEYS: [&str; 10] = [
+    "annotations",
+    "data",
+    "labels",
+    "matchLabels",
+    "nodeSelector",
+    "options",
+    "parameters",
+    "stringData",
+    "tags",
+    "volumeAttributes",
+];
+
 /// The fields whose text is a name, or a word of Kubernetes. Any other text only differs.
-pub(super) const SHOWN_TEXTS: [&str; 73] = [
+pub(super) const SHOWN_TEXTS: [&str; 81] = [
     "accessModes",
     "add",
+    "apiVersion",
     "appArmorProfile",
     "claimName",
     "clusterIP",
     "completionMode",
     "concurrencyPolicy",
+    "conditionType",
+    "containerName",
     "conversionStrategy",
     "creationPolicy",
     "decodingStrategy",
     "deletionPolicy",
+    "divisor",
     "dnsPolicy",
     "driver",
     "drop",
@@ -60,6 +80,7 @@ pub(super) const SHOWN_TEXTS: [&str; 73] = [
     "externalName",
     "externalTrafficPolicy",
     "externalIPs",
+    "fieldPath",
     "fsGroupChangePolicy",
     "fsType",
     "hostname",
@@ -93,6 +114,8 @@ pub(super) const SHOWN_TEXTS: [&str; 73] = [
     "appProtocol",
     "refreshInterval",
     "refreshPolicy",
+    "resource",
+    "resourceName",
     "restartPolicy",
     "role",
     "runtimeClassName",
@@ -105,6 +128,7 @@ pub(super) const SHOWN_TEXTS: [&str; 73] = [
     "serviceName",
     "sessionAffinity",
     "sizeLimit",
+    "storage",
     "storageClassName",
     "subdomain",
     "terminationMessagePath",
@@ -117,16 +141,32 @@ pub(super) const SHOWN_TEXTS: [&str; 73] = [
 ];
 
 /// The fields that are on by default: `false` says something there.
-pub(super) const KEPT_FALSE: [&str; 5] = [
+pub(super) const KEPT_FALSE: [&str; 6] = [
     "allocateLoadBalancerNodePorts",
     "allowPrivilegeEscalation",
     "automountServiceAccountToken",
     "enableServiceLinks",
+    "hostUsers",
     "runAsNonRoot",
 ];
 
+/// The fields whose empty text says something: no class is not the default class.
+pub(super) const KEPT_EMPTY: [&str; 1] = ["storageClassName"];
+
+/// The defaults of a Pod: the same words say something in a container or in a probe.
+const POD_DEFAULTS: [(&str, &str); 8] = [
+    ("dnsPolicy", "ClusterFirst"),
+    ("enableServiceLinks", "true"),
+    ("hostUsers", "true"),
+    ("preemptionPolicy", "PreemptLowerPriority"),
+    ("restartPolicy", "Always"),
+    ("schedulerName", "default-scheduler"),
+    ("serviceAccountName", "default"),
+    ("terminationGracePeriodSeconds", "30"),
+];
+
 /// What the API server and the controllers write when nobody did, by the end of the path.
-const DEFAULTS: [(&str, &str); 57] = [
+const DEFAULTS: [(&str, &str); 51] = [
     ("allocateLoadBalancerNodePorts", "true"),
     ("backoffLimit", "6"),
     ("completionMode", "NonIndexed"),
@@ -137,8 +177,6 @@ const DEFAULTS: [(&str, &str); 57] = [
     ("decodingStrategy", "None"),
     ("defaultMode", "420"),
     ("deletionPolicy", "Retain"),
-    ("dnsPolicy", "ClusterFirst"),
-    ("enableServiceLinks", "true"),
     ("engineVersion", "v2"),
     ("externalTrafficPolicy", "Cluster"),
     ("failedJobsHistoryLimit", "1"),
@@ -157,25 +195,21 @@ const DEFAULTS: [(&str, &str); 57] = [
     ("persistentVolumeClaimRetentionPolicy.whenScaled", "Retain"),
     ("podManagementPolicy", "OrderedReady"),
     ("podReplacementPolicy", "TerminatingOrFailed"),
-    ("preemptionPolicy", "PreemptLowerPriority"),
     ("progressDeadlineSeconds", "600"),
     ("protocol", "TCP"),
     ("recursiveReadOnly", "Disabled"),
     ("refreshInterval", "1h"),
-    ("refreshInterval", "1h0m0s"),
     ("refreshPolicy", "Periodic"),
-    ("restartPolicy", "Always"),
+    ("resourceFieldRef.divisor", "0"),
     ("revisionHistoryLimit", "10"),
-    ("schedulerName", "default-scheduler"),
     ("scheme", "HTTP"),
-    ("serviceAccountName", "default"),
+    ("serviceAccountToken.expirationSeconds", "3600"),
     ("sessionAffinity", "None"),
     ("strategy.rollingUpdate.maxSurge", "25%"),
     ("strategy.rollingUpdate.maxUnavailable", "25%"),
     ("strategy.type", "RollingUpdate"),
     ("successThreshold", "1"),
     ("successfulJobsHistoryLimit", "3"),
-    ("terminationGracePeriodSeconds", "30"),
     ("terminationMessagePath", "/dev/termination-log"),
     ("terminationMessagePolicy", "File"),
     ("timeoutSeconds", "1"),
@@ -186,14 +220,18 @@ const DEFAULTS: [(&str, &str); 57] = [
     ("volumeMode", "Filesystem"),
 ];
 
-/// Whether the value at `path` is what stands there when nobody writes it.
-pub(super) fn is_default(path: &str, value: &Value) -> bool {
+/// Whether the value at `path`, of a container or not, is what stands there when nobody writes
+/// it.
+pub(super) fn is_default(in_container: bool, path: &str, value: &Value) -> bool {
     let text = match value {
         Value::String(text) => text.clone(),
         Value::Number(number) => number.to_string(),
         Value::Bool(value) => value.to_string(),
         _ => return false,
     };
+    if !in_container && POD_DEFAULTS.contains(&(path, &text)) {
+        return true;
+    }
     DEFAULTS.iter().any(|(end, default)| {
         *default == text
             && path
@@ -202,30 +240,39 @@ pub(super) fn is_default(path: &str, value: &Value) -> bool {
     })
 }
 
+/// The label that says which release, or which Application, an object is of.
+const INSTANCE: &str = "app.kubernetes.io/instance";
+
 /// The labels of the tools: the page never says that they differ. An entry that ends with `/`
 /// is a whole domain.
-const TOOL_LABELS: [&str; 17] = [
-    "app.kubernetes.io/instance",
+const TOOL_LABELS: [&str; 16] = [
+    INSTANCE,
     "app.kubernetes.io/managed-by",
     "app.kubernetes.io/version",
     "argocd.argoproj.io/",
-    "chart",
+    "cattle.io/",
     "controller-revision-hash",
     "field.cattle.io/",
     "helm.sh/",
     "helm.toolkit.fluxcd.io/",
-    "heritage",
     "k8slens-edit-resource-version",
     "kustomize.toolkit.fluxcd.io/",
     "olm.managed",
     "pod-template-generation",
     "pod-template-hash",
     "reconcile.external-secrets.io/",
-    "release",
+    RANCHER,
 ];
 
+/// The labels Rancher puts on a workload and in the selector of its Service. They hold the
+/// namespace.
+const RANCHER: &str = "workload.user.cattle.io/";
+
+/// The labels of the older charts of Helm. Anybody can write them too.
+const HELM_LABELS: [&str; 3] = ["chart", "heritage", "release"];
+
 /// The annotations of the tools and of the controllers.
-const TOOL_ANNOTATIONS: [&str; 17] = [
+const TOOL_ANNOTATIONS: [&str; 18] = [
     "argocd.argoproj.io/",
     "autoscaling.alpha.kubernetes.io/",
     "cattle.io/",
@@ -243,6 +290,7 @@ const TOOL_ANNOTATIONS: [&str; 17] = [
     "reconcile.fluxcd.io/",
     "reloader.stakater.com/last-reloaded-from",
     "rollout.argoproj.io/",
+    RANCHER,
 ];
 
 fn is_of(names: &[&str], key: &str) -> bool {
@@ -255,13 +303,52 @@ fn is_of(names: &[&str], key: &str) -> bool {
     })
 }
 
-/// Whether a tool or a controller wrote this label.
-pub(super) fn is_tool_label(key: &str) -> bool {
-    is_of(&TOOL_LABELS, key)
+/// Which labels of an object a tool wrote.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Owner {
+    /// Helm made it, or a tool from a chart.
+    helm: bool,
+    /// The names its release has there.
+    releases: BTreeSet<String>,
 }
 
-/// The same for an annotation. A checksum follows a ConfigMap or a Secret: what changed there is
-/// said there.
+impl Owner {
+    /// The owner of the object that has these labels and these annotations.
+    pub(super) fn of(labels: &Map<String, Value>, annotations: &Map<String, Value>) -> Owner {
+        let label = |key: &str| labels.get(key).and_then(Value::as_str);
+        let helm = label("app.kubernetes.io/managed-by") == Some("Helm")
+            || labels.contains_key("heritage")
+            || labels.contains_key("helm.sh/chart")
+            || annotations
+                .keys()
+                .any(|own| own.starts_with("meta.helm.sh/"));
+        let annotation = annotations.get("meta.helm.sh/release-name");
+        let releases = [
+            annotation.and_then(Value::as_str),
+            label(INSTANCE),
+            label("release").filter(|_| helm),
+        ];
+        Owner {
+            helm,
+            releases: releases.into_iter().flatten().map(str::to_string).collect(),
+        }
+    }
+
+    /// Whether a tool or a controller wrote this label.
+    pub(super) fn wrote(&self, key: &str) -> bool {
+        is_of(&TOOL_LABELS, key) || self.helm && HELM_LABELS.contains(&key)
+    }
+
+    /// Whether a tool gave this value to the label of a selector. Any other label there was
+    /// chosen: it says which Pods are picked.
+    pub(super) fn gave(&self, key: &str, value: &str) -> bool {
+        let release = key == INSTANCE || self.helm && key == "release";
+        key.starts_with(RANCHER) || release && self.releases.contains(value)
+    }
+}
+
+/// Whether a tool or a controller wrote this annotation. A checksum follows a ConfigMap or a
+/// Secret: what changed there is said there.
 pub(super) fn is_tool_annotation(key: &str) -> bool {
     is_of(&TOOL_ANNOTATIONS, key) || key.contains("checksum") || key.contains("/hash")
 }
@@ -287,9 +374,12 @@ pub(super) fn is_own_secret(kind: &str) -> bool {
 /// The letters of the hash Kustomize adds to a name.
 const HASH_LETTERS: &str = "bcdfghkmt2456789";
 
-/// `name` without the hash Kustomize adds to it (`api-config-7g2k9d8h5t`): it follows the
-/// content, so it is another one on each side.
-pub(super) fn base_name(name: &str) -> &str {
+/// `name` without the hash Kustomize adds to the ConfigMaps and the Secrets it makes
+/// (`api-config-7g2k9d8h5t`): it follows the content, so it is another one on each side.
+pub(super) fn base_of<'a>(kind: &str, name: &'a str) -> &'a str {
+    if !matches!(kind, "ConfigMap" | "Secret") {
+        return name;
+    }
     match name.rsplit_once('-') {
         Some((base, hash))
             if !base.is_empty()

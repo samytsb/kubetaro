@@ -92,6 +92,10 @@ pub mod keys {
     /// "The plugin {plugin} will run. You have not approved it yet for this context: Kubetaro will
     /// ask you first."
     pub const ASK_PLUGIN_NEW: &str = "compare.ask.plugin_new";
+    /// "{open} is not connected: nothing was read. Try again once it is."
+    pub const ASK_NOT_CONNECTED: &str = "compare.ask.not_connected";
+    /// "The plugin {plugin} will run. Kubetaro never runs one that you have not approved."
+    pub const ASK_PLUGIN_UNKNOWN: &str = "compare.ask.plugin_unknown";
     /// "The plugin {plugin} will run. You already approved it for this context."
     pub const ASK_PLUGIN_KNOWN: &str = "compare.ask.plugin_known";
     /// "With what the kubeconfig has for this context. No program will run."
@@ -165,6 +169,8 @@ pub mod keys {
     pub const ABSENT_HER: &str = "compare.value.absent_her";
     /// "value not shown".
     pub const HIDDEN: &str = "compare.value.hidden";
+    /// "no Secret named": a certificate the controller has of its own.
+    pub const NO_SECRET: &str = "compare.value.no_secret";
     /// "different, not shown".
     pub const HIDDEN_OTHER: &str = "compare.value.hidden_other";
     /// "{min} to {max}".
@@ -221,6 +227,8 @@ pub mod keys {
     pub const FIELD_SELECTOR: &str = "compare.field.selector";
     /// "Container".
     pub const FIELD_CONTAINER: &str = "compare.field.container";
+    /// "In the list": `containers` or `initContainers`.
+    pub const FIELD_CONTAINER_LIST: &str = "compare.field.container_list";
     /// "Schedule".
     pub const FIELD_SCHEDULE: &str = "compare.field.schedule";
     /// "Label".
@@ -237,6 +245,15 @@ pub mod keys {
     pub const GAP_KINDS: &str = "compare.gap.kinds";
     /// "Helm releases, not compared."
     pub const GAP_RELEASES: &str = "compare.gap.releases";
+    /// "Helm releases whose chart is not known: {names}."
+    pub const GAP_UNKNOWN: &str = "compare.gap.unknown";
+    /// "On at least one side, no object that was read names it: the page cannot say whether they
+    /// are the same."
+    pub const WHY_UNKNOWN: &str = "compare.why.unknown";
+    /// "Old ConfigMaps and Secrets that Kustomize left behind, not compared."
+    pub const GAP_ASIDE: &str = "compare.gap.aside";
+    /// "{place}: {count}".
+    pub const WHY_COUNT: &str = "compare.why.count";
     /// "HorizontalPodAutoscalers, not read: a number of replicas may be the one they chose."
     pub const GAP_AUTOSCALERS: &str = "compare.gap.autoscalers";
     /// "{place}: {user} is not allowed to list them."
@@ -247,7 +264,7 @@ pub mod keys {
     pub const WHY_TOO_MUCH: &str = "compare.why.too_much";
     /// "{place}: the answer did not come in time."
     pub const WHY_TIMEOUT: &str = "compare.why.timeout";
-    /// "{place}: the cluster did not give them."
+    /// "{place}: Kubetaro could not read them."
     pub const WHY_FAILED: &str = "compare.why.failed";
 
     // ---- what the page does not say ----
@@ -313,6 +330,8 @@ pub const ALL_KEYS: &[&str] = &[
     keys::ASK_CLUSTER,
     keys::ASK_NAMESPACE,
     keys::ASK_ACCESS,
+    keys::ASK_NOT_CONNECTED,
+    keys::ASK_PLUGIN_UNKNOWN,
     keys::ASK_PLUGIN_NEW,
     keys::ASK_PLUGIN_KNOWN,
     keys::ASK_DIRECT,
@@ -348,6 +367,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::ABSENT,
     keys::ABSENT_HER,
     keys::HIDDEN,
+    keys::NO_SECRET,
     keys::HIDDEN_OTHER,
     keys::RANGE,
     keys::FIELD_IMAGE,
@@ -375,6 +395,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::FIELD_PORT,
     keys::FIELD_SELECTOR,
     keys::FIELD_CONTAINER,
+    keys::FIELD_CONTAINER_LIST,
     keys::FIELD_SCHEDULE,
     keys::FIELD_LABEL,
     keys::FIELD_POD_LABEL,
@@ -382,6 +403,10 @@ pub const ALL_KEYS: &[&str] = &[
     keys::FIELD_POD_ANNOTATION,
     keys::GAP_KINDS,
     keys::GAP_RELEASES,
+    keys::GAP_UNKNOWN,
+    keys::WHY_UNKNOWN,
+    keys::GAP_ASIDE,
+    keys::WHY_COUNT,
     keys::GAP_AUTOSCALERS,
     keys::WHY_REFUSED,
     keys::WHY_NO_RIGHT,

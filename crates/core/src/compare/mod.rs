@@ -12,26 +12,29 @@
 //! - **Noise**: `rules`.
 //! - **A reference follows its pair**: a volume on the ConfigMap `api` is the same as one on
 //!   `api-staging` when the two were paired.
-//! - **A kind read on one side only is not compared**: everything would be on one side.
+//! - **A kind read on one side only is not compared**: everything would be on one side. It says
+//!   nothing of the charts of the releases either.
+//! - **A default is judged with both sides**: it is left out when the other side has nothing.
 
 mod facts;
+mod ingress;
 mod pair;
 mod read;
 mod reduce;
 mod rules;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use kd_api::compare::{
-    COMPARE_MAX_LINES, COMPARE_MAX_OBJECTS, CompareGap, ComparedField, ComparedKind, ComparedLine,
-    ComparedObject, ComparedRead, ComparedValue, Comparison, GapWhy, LoneObject, SameObjects, Side,
+    COMPARE_MAX_LINES, COMPARE_MAX_OBJECTS, CompareGap, CompareGroup, ComparedField, ComparedKind,
+    ComparedLine, ComparedObject, ComparedRead, ComparedValue, Comparison, GapWhy, GroupTotal,
+    LoneObject, SameObjects, SetAside, Side,
 };
 use kd_api::{Kind, ObjectKey};
 
-use self::facts::{About, Names, Worth, clean};
+use self::facts::{About, Fact, Named, Names, Worth, add, clean, follow};
 use self::pair::{Paired, pair};
-use self::reduce::Reduced;
-use self::rules::base_name;
+use self::reduce::{Charted, Reduced};
 use crate::identity::CanICheck;
 use crate::kinds::engine_kind;
 
@@ -69,17 +72,30 @@ pub fn compare(left: Read, right: Read) -> Comparison {
     let (right, mut of_right) = right;
     let mut kinds = Vec::new();
     let mut names = Names::new();
+    let used = [&of_left, &of_right].map(objects_of);
+    let mut charts: [Vec<Charted>; 2] = Default::default();
+    let mut aside = [0, 0];
+    // The releases come last: their charts are the ones of the objects before.
     for kind in ComparedKind::ALL {
         let read = |side: &mut SideRead| side.kinds.remove(&kind).unwrap_or(Ok(Vec::new()));
         match (read(&mut of_left), read(&mut of_right)) {
             (Ok(a), Ok(b)) => {
-                let paired = pair(a, b);
-                for (a, b) in &paired.both {
-                    let (here, there) = (base_name(&a.name), base_name(&b.name));
-                    if here != there {
-                        let there = (kind.name().to_string(), there.to_string());
-                        names.insert(there, here.to_string());
+                let mut sides = [a, b];
+                for (objects, charts) in sides.iter_mut().zip(&mut charts) {
+                    if kind == ComparedKind::Release {
+                        objects.iter_mut().for_each(|own| name_charts(own, charts));
                     }
+                    charts.extend(objects.iter_mut().filter_map(|own| own.release.take()));
+                }
+                let paired = pair(kind, sides, &used);
+                for (a, b) in &paired.both {
+                    if a.name != b.name {
+                        let there = (kind.name().to_string(), b.name.clone());
+                        names.insert(there, a.name.clone());
+                    }
+                }
+                for (total, own) in aside.iter_mut().zip(paired.aside) {
+                    *total += own;
                 }
                 kinds.push((kind, paired));
             }
@@ -104,14 +120,56 @@ pub fn compare(left: Read, right: Read) -> Comparison {
                 .push(gap(side, place, ComparedRead::Autoscalers, why));
         }
     }
+    let mut groups = BTreeMap::new();
     for (kind, paired) in kinds {
-        put_kind(&mut answer, kind, paired, (&left, &right), &names);
+        let places = (&left, &right);
+        put_kind(&mut answer, kind, paired, places, &names, &mut groups);
     }
+    let groups = groups.into_iter();
+    answer.groups = groups
+        .map(|(group, total)| GroupTotal { group, total })
+        .collect();
     answer.differ_total = answer.differ.len();
     answer.differ.truncate(COMPARE_MAX_OBJECTS);
     answer.lone_total = answer.lone.len();
     answer.lone.truncate(COMPARE_MAX_OBJECTS);
+    answer.unknown_total = answer.unknown.len();
+    answer.unknown.truncate(COMPARE_MAX_OBJECTS);
+    let aside = Side::BOTH.into_iter().zip(aside);
+    answer.aside = aside
+        .filter(|(_, total)| *total > 0)
+        .map(|(side, total)| SetAside { side, total })
+        .collect();
     answer
+}
+
+/// The objects the ones of `side` point to.
+fn objects_of(side: &SideRead) -> BTreeSet<Named> {
+    let read = side.kinds.values().flatten().flatten();
+    read.flat_map(Reduced::objects).collect()
+}
+
+/// Gives `release` the charts the labels of its objects name: its Secret, which says it too, is
+/// not read.
+fn name_charts(release: &mut Reduced, charts: &[Charted]) {
+    let mut versions: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for (owner, chart, version) in charts {
+        if *owner == release.name {
+            versions.entry(chart).or_default().insert(version);
+        }
+    }
+    for (chart, versions) in &versions {
+        let about = About {
+            field: ComparedField::Chart,
+            container: None,
+            name: Some(clean(chart)),
+        };
+        let versions: Vec<&str> = versions.iter().copied().collect();
+        let shown = Worth::Shown(versions.join(", "));
+        add(&mut release.facts, about, Fact::new(shown));
+    }
+    let named: Vec<&str> = versions.into_keys().collect();
+    release.pair = (!named.is_empty()).then(|| named.join("+"));
 }
 
 /// Adds what the objects of one kind say.
@@ -121,13 +179,25 @@ fn put_kind(
     paired: Paired,
     (left, right): (&Place, &Place),
     names: &Names,
+    groups: &mut BTreeMap<CompareGroup, usize>,
 ) {
     let mut same = Vec::new();
-    for (a, b) in paired.both {
+    for (mut a, mut b) in paired.both {
+        if kind == ComparedKind::Release && (a.facts.is_empty() || b.facts.is_empty()) {
+            answer.unknown.push(clean(&a.name));
+            continue;
+        }
+        ingress::settle(&mut a, &mut b);
+        b.facts = follow(b.facts, names);
         let (lines, equal) = lines(&a, &b, names);
         if lines.is_empty() {
             same.push(clean(&a.name));
             continue;
+        }
+        // Before the list is cut: the numbers are the whole ones.
+        let own: BTreeSet<CompareGroup> = lines.iter().map(|line| line.field.group()).collect();
+        for group in own {
+            *groups.entry(group).or_default() += 1;
         }
         answer.differ.push(ComparedObject {
             kind,
@@ -183,16 +253,24 @@ fn lines(left: &Reduced, right: &Reduced, names: &Names) -> (Vec<ComparedLine>, 
     };
     let abouts: BTreeSet<&About> = left.facts.keys().chain(right.facts.keys()).collect();
     let mut lines: Vec<ComparedLine> = Vec::new();
+    // The entries of a list one side only has.
+    let mut entries: Vec<ComparedLine> = Vec::new();
     let mut same = 0;
     for about in abouts.into_iter().filter(|about| whole(about)) {
         let (a, b) = (left.facts.get(about), right.facts.get(about));
-        if let (Some(a), Some(b)) = (a, b)
-            && a.is(b, names)
-        {
-            same += usize::from(about.field != ComparedField::Container);
-            continue;
+        match (a, b) {
+            (Some(a), Some(b)) if a.worth.is(&b.worth, names) => {
+                same += usize::from(a.counts() || b.counts());
+                continue;
+            }
+            // What the server writes when nobody does, and nobody did there.
+            (Some(own), None) | (None, Some(own)) if own.usual => continue,
+            _ => {}
         }
-        let (a, b) = values(a, b);
+        let entry = about.field != ComparedField::Container
+            && matches!(a.or(b), Some(own) if matches!(own.worth, Worth::There(_)));
+        let worth = |own: Option<&'_ Fact>| own.map(|own| own.worth.clone());
+        let (a, b) = values(worth(a).as_ref(), worth(b).as_ref());
         let line = ComparedLine {
             field: about.field,
             name: about.name.clone(),
@@ -200,6 +278,10 @@ fn lines(left: &Reduced, right: &Reduced, names: &Names) -> (Vec<ComparedLine>, 
             left: a,
             right: b,
         };
+        if entry {
+            entries.push(line);
+            continue;
+        }
         // The Pods get the labels of their workload: once is enough.
         let said = about.field == ComparedField::PodLabel
             && lines.iter().any(|own| {
@@ -209,6 +291,22 @@ fn lines(left: &Reduced, right: &Reduced, names: &Names) -> (Vec<ComparedLine>, 
         if !said {
             lines.push(line);
         }
+    }
+    // Its fields say it, when one of them does.
+    entries.retain(|entry| {
+        let name = entry.name.as_deref().unwrap_or_default();
+        !lines.iter().any(|own| {
+            let rest = own.name.as_deref().and_then(|own| own.strip_prefix(name));
+            own.container == entry.container
+                && rest.is_some_and(|own| own.is_empty() || own.starts_with(['.', '[']))
+        })
+    });
+    if !entries.is_empty() {
+        lines.append(&mut entries);
+        lines.sort_by(|a, b| {
+            let about = |own: &ComparedLine| (own.field, own.container.clone(), own.name.clone());
+            about(a).cmp(&about(b))
+        });
     }
     (lines, same)
 }

@@ -211,11 +211,14 @@ pub fn answer(ui: &mut UiState, approve: bool) -> Vec<Effect> {
     };
     let fingerprint = request.fingerprint;
     ui.compare.answered = Some(fingerprint.clone());
-    vec![send(if approve {
-        CompareRequest::Approve { fingerprint }
-    } else {
-        CompareRequest::Reject { fingerprint }
-    })]
+    if !approve {
+        // The question comes back, and its field takes the focus.
+        return vec![send(CompareRequest::Reject { fingerprint })];
+    }
+    vec![
+        send(CompareRequest::Approve { fingerprint }),
+        Effect::Focus(FocusTarget::of_region(Region::Table)),
+    ]
 }
 
 // ---------------------------------------------------------------- the choice of a side
@@ -491,10 +494,13 @@ pub fn read(ui: &mut UiState) -> Vec<Effect> {
     ]
 }
 
-/// Gives up on the other cluster before it is read: what was on the right comes back.
+/// Gives up on the other cluster before it is read: what was on the right comes back, unless
+/// the left side became it meanwhile. A namespace is not compared with itself.
 pub fn cancel(ui: &mut UiState) -> Vec<Effect> {
     let compare = &mut ui.compare;
-    compare.right = compare.before.take();
+    let left = compare.left.as_deref();
+    let before = compare.before.take();
+    compare.right = before.filter(|own| Some(own.namespace.as_str()) != left);
     compare.typed = None;
     vec![Effect::Focus(FocusTarget::of_region(Region::Table))]
 }
@@ -700,7 +706,7 @@ pub struct Page {
     pub sub: String,
     /// How many objects differ in each group.
     pub groups: Vec<(CompareGroup, usize)>,
-    /// What was not read.
+    /// What was not read, or not compared.
     pub gaps: Vec<GapText>,
     /// Its lines.
     pub lines: Vec<Line>,
@@ -771,6 +777,8 @@ pub struct Inside {
     pub lines: Vec<Detail>,
     /// "9 lines differ, 41 are the same".
     pub counts: String,
+    /// Some lines are not listed: `counts` says how many.
+    pub cut: bool,
     /// The object of each side.
     pub doors: [Door; 2],
 }
@@ -896,6 +904,7 @@ fn field_key(field: ComparedField) -> Option<&'static str> {
         F::Port => keys::FIELD_PORT,
         F::Selector => keys::FIELD_SELECTOR,
         F::Container => keys::FIELD_CONTAINER,
+        F::ContainerList => keys::FIELD_CONTAINER_LIST,
         F::Schedule => keys::FIELD_SCHEDULE,
         F::Label => keys::FIELD_LABEL,
         F::PodLabel => keys::FIELD_POD_LABEL,
@@ -1008,20 +1017,26 @@ impl Words<'_> {
             let names = report.absent.iter().map(|side| missing(*side));
             Panel::Absent(names.collect())
         };
+        let question = |note| Some(Panel::Ask(self.question(report.access.as_ref(), note)));
+        let refused = report.not_connected.then(|| {
+            let open = world.open_name();
+            self.with(keys::ASK_NOT_CONNECTED, &[("open", &open)])
+        });
         match &report.other {
             None if report.reading => Some(Panel::Wait),
             None | Some(OtherCluster::Closed) if report.absent.contains(&Side::Left) => {
                 Some(absent(report))
             }
             Some(OtherCluster::Closed) if !report.absent.is_empty() => {
-                Some(Panel::Ask(self.question(None, Some(missing(Side::Right)))))
+                question(refused.or_else(|| Some(missing(Side::Right))))
             }
             None if !report.absent.is_empty() => Some(absent(report)),
             None => report.answer.is_none().then_some(Panel::Wait),
-            Some(OtherCluster::Closed) => None,
-            Some(OtherCluster::Ask { access }) => {
-                Some(Panel::Ask(self.question(access.as_ref(), None)))
+            // Over what was read before, with a way to try again.
+            Some(OtherCluster::Closed) => {
+                refused.map(|text| Panel::Failed(Box::new(Banner::said(text))))
             }
+            Some(OtherCluster::Ask) => question(refused),
             Some(OtherCluster::Approval(request)) => {
                 Some(self.busy(&ConnectionState::AwaitingApproval {
                     plugin: request.plugin.clone(),
@@ -1070,10 +1085,10 @@ impl Words<'_> {
         let access = match plugin {
             Some(plugin) => {
                 let plugin = safe(plugin);
-                let key = if access.is_some_and(|access| access.approved) {
-                    keys::ASK_PLUGIN_KNOWN
-                } else {
-                    keys::ASK_PLUGIN_NEW
+                let key = match access {
+                    Some(access) if access.approved => keys::ASK_PLUGIN_KNOWN,
+                    Some(_) => keys::ASK_PLUGIN_NEW,
+                    None => keys::ASK_PLUGIN_UNKNOWN,
                 };
                 let segments = self.catalog.text_segments(key, &[("plugin", &plugin)]);
                 segments
@@ -1139,16 +1154,14 @@ impl Words<'_> {
         if answer.same_total() > 0 {
             lines.push(Line::Fold(self.same(answer, ui)));
         }
-        let groups = CompareGroup::ALL.into_iter().map(|group| {
-            let has =
-                |own: &&ComparedObject| own.lines.iter().any(|line| line.field.group() == group);
-            (group, answer.differ.iter().filter(has).count())
-        });
+        let mut gaps = self.gaps(&answer.gaps);
+        gaps.extend(self.not_compared(answer));
+        let groups = answer.groups.iter().map(|own| (own.group, own.total));
         Page {
             lede: self.lede(answer),
             sub: self.text(keys::SUB),
-            groups: groups.filter(|(_, count)| *count > 0).collect(),
-            gaps: self.gaps(&answer.gaps),
+            groups: groups.collect(),
+            gaps,
             lines,
             limits: vec![self.text(keys::LIMIT_VALUES), self.text(keys::LIMIT_NOISE)],
         }
@@ -1158,6 +1171,7 @@ impl Words<'_> {
         let same = answer.same_total();
         let differ = self.counted(keys::LEDE_DIFFER, answer.differ_total);
         let first = match (answer.differ_total, answer.lone_total) {
+            (0, 0) if answer.unknown_total > 0 => format!("{differ}."),
             (0, 0) if same == 0 => return self.text(keys::LEDE_EMPTY),
             (0, 0) => return self.counted(keys::LEDE_ALL_SAME, same),
             (0, lone) => format!("{}.", self.counted(keys::LEDE_LONE_ONLY, lone)),
@@ -1214,6 +1228,7 @@ impl Words<'_> {
             Box::new(Inside {
                 lines: lines.iter().map(|line| self.detail(line)).collect(),
                 counts: counts.join(", "),
+                cut: object.more > 0,
                 doors: [
                     self.door(&id, Side::Left, &object.left),
                     self.door(&id, Side::Right, &object.right),
@@ -1320,6 +1335,7 @@ impl Words<'_> {
                     .map(|(name, value)| (*name, value.as_str()));
                 strong(self.with(keys::RANGE, &values))
             }
+            ComparedValue::NoSecret => strong(self.text(keys::NO_SECRET)),
             ComparedValue::Reference { kind, name, key } => {
                 let mut parts = vec![
                     part(format!("{} ", safe(kind)), Tone::Plain),
@@ -1426,19 +1442,8 @@ impl Words<'_> {
             .map(|own| named(own.kind, own.total))
             .collect();
         let rows = answer.same.iter().map(|own| {
-            let mut names: Vec<String> = own
-                .names
-                .iter()
-                .take(MAX_NAMES)
-                .map(|name| safe(name))
-                .collect();
-            let more = own.total.saturating_sub(names.len());
-            let last = (more > 0).then(|| self.counted(keys::AND_OTHERS, more));
-            let mut text = std::mem::take(&mut names).join(", ");
-            if let Some(last) = last {
-                text = format!("{text} {last}");
-            }
-            (self.kinds(own.kind), text)
+            let names = self.names(&own.names, own.total);
+            (self.kinds(own.kind), names)
         });
         Fold {
             id: "same".to_string(),
@@ -1447,6 +1452,44 @@ impl Words<'_> {
             open: ui.unfolded.contains("same"),
             rows: rows.collect(),
         }
+    }
+
+    /// The first of `names`, then how many others there are in `total`.
+    fn names(&self, names: &[String], total: usize) -> String {
+        let shown: Vec<String> = names.iter().take(MAX_NAMES).map(|own| safe(own)).collect();
+        let text = shown.join(", ");
+        match total.saturating_sub(shown.len()) {
+            0 => text,
+            more => format!("{text} {}", self.counted(keys::AND_OTHERS, more)),
+        }
+    }
+
+    /// What was read, and is neither the same nor different: the releases whose chart nothing
+    /// names, and what Kustomize left behind.
+    fn not_compared(&self, answer: &Comparison) -> Vec<GapText> {
+        let mut said = Vec::new();
+        if answer.unknown_total > 0 {
+            let names = self.names(&answer.unknown, answer.unknown_total);
+            said.push(GapText {
+                what: self.with(keys::GAP_UNKNOWN, &[("names", &names)]),
+                why: self.text(keys::WHY_UNKNOWN),
+                commands: Vec::new(),
+            });
+        }
+        if !answer.aside.is_empty() {
+            let sides = answer.aside.iter().map(|own| {
+                let count = u64::try_from(own.total).unwrap_or(u64::MAX);
+                let count = self.catalog.count(count);
+                let place = self.world.place(own.side);
+                self.with(keys::WHY_COUNT, &[("place", &place), ("count", &count)])
+            });
+            said.push(GapText {
+                what: self.text(keys::GAP_ASIDE),
+                why: format!("{}.", sides.collect::<Vec<_>>().join(", ")),
+                commands: Vec::new(),
+            });
+        }
+        said
     }
 
     /// The kinds refused for one reason on one side are said together.
@@ -1639,6 +1682,9 @@ pub fn markdown(
                     })
                     .collect();
                 blocks.push(format!("{head}\n{}", lines.join("\n")));
+                if let Some(inside) = row.inside.as_ref().filter(|inside| inside.cut) {
+                    blocks.push(markdown_text(&inside.counts));
+                }
             }
             Line::Lone(own) => {
                 let [left, _] = &own.cells;

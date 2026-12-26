@@ -58,6 +58,13 @@ fn read(id: u64, context: Option<&str>) -> CompareTask {
     }
 }
 
+fn look_up(id: u64) -> CompareTask {
+    CompareTask::LookUp {
+        id,
+        context: "eks-francfort".to_string(),
+    }
+}
+
 fn done(id: u64) -> CompareInput {
     CompareInput {
         id,
@@ -94,11 +101,7 @@ fn approval() -> PluginApprovalRequest {
 fn looked_up() -> CompareHost {
     let mut host = CompareHost::new();
     host.handle(&ask(Some("eks-francfort")), false, NOW);
-    let context = "eks-francfort".to_string();
-    assert_eq!(
-        host.tick(true),
-        Some(CompareTask::LookUp { id: 1, context })
-    );
+    assert_eq!(host.tick(true), Some(look_up(1)));
     host.apply(step(1, ComparePart::Access(access())), NOW);
     assert_eq!(host.tick(true), None);
     host
@@ -131,11 +134,9 @@ fn two_namespaces_of_the_open_cluster_are_read_at_once_and_kept_for_a_while() {
 #[test]
 fn another_cluster_waits_for_a_click_and_is_never_read_again_by_itself() {
     let mut host = looked_up();
-    let asks = OtherCluster::Ask {
-        access: Some(access()),
-    };
     let report = told(&mut host).expect("how it would be reached");
-    assert_eq!((report.other, report.reading), (Some(asks), false));
+    assert_eq!(report.other, Some(OtherCluster::Ask));
+    assert_eq!((report.access, report.reading), (Some(access()), false));
 
     host.handle(&read_other(), false, NOW);
     assert_eq!(host.tick(true), Some(read(2, Some("eks-francfort"))));
@@ -152,11 +153,14 @@ fn another_cluster_waits_for_a_click_and_is_never_read_again_by_itself() {
     host.handle(&CompareRequest::Leave, false, NOW);
     let later = NOW + 100 * FRESH_MS;
     host.handle(&ask(Some("eks-francfort")), false, later);
+    assert_eq!(host.tick(true), Some(look_up(3)), "it reads files only");
+    host.apply(step(3, ComparePart::Access(access())), later);
     assert_eq!(host.tick(true), None);
     let report = told(&mut host).expect("shown again");
     assert_eq!(report.read_at, Some(NOW));
+    assert_eq!(report.other, Some(OtherCluster::Closed));
     host.handle(&CompareRequest::Refresh, false, later);
-    assert_eq!(host.tick(true), Some(read(3, Some("eks-francfort"))));
+    assert_eq!(host.tick(true), Some(read(4, Some("eks-francfort"))));
 }
 
 #[test]
@@ -176,6 +180,12 @@ fn only_the_plugin_that_was_shown_is_approved() {
     assert_eq!(task, Some(approve));
     // Pressed twice.
     assert_eq!(host.handle(&answer(shown), false, NOW), None);
+    // The next click runs it without a question: the page must not promise one.
+    host.handle(&CompareRequest::Stop, false, NOW);
+    host.tick(true);
+    let report = told(&mut host).expect("it asks again");
+    assert_eq!(report.other, Some(OtherCluster::Ask));
+    assert!(report.access.expect("looked up").approved);
 }
 
 #[test]
@@ -193,17 +203,67 @@ fn a_refusal_a_stop_and_the_end_of_the_session_ask_again() {
                 let task = host.handle(&request, false, NOW);
                 assert_eq!(task, Some(CompareTask::Cancel));
             }
-            None => host.session_ended(),
+            None => assert_eq!(host.session_ended(), Some(CompareTask::Cancel)),
         }
-        assert_eq!(host.tick(true), None, "it waits for another click");
+        assert_eq!(host.tick(true), Some(look_up(3)), "it waits for a click");
         let report = told(&mut host).expect("it asks");
-        assert!(matches!(report.other, Some(OtherCluster::Ask { .. })));
+        assert_eq!(report.other, Some(OtherCluster::Ask));
         assert!(!report.reading);
         // What was running answers nobody.
         host.apply(done(2), NOW);
         assert_eq!(host.tick(true), None);
         assert_eq!(told(&mut host), None);
     }
+}
+
+#[test]
+fn without_the_open_cluster_a_click_is_refused_at_once_and_starts_nothing_later() {
+    let francfort = Some("eks-francfort");
+    // The first reading, then another one of what is shown.
+    for request in [read_other(), CompareRequest::Refresh] {
+        let mut host = looked_up();
+        let again = request == CompareRequest::Refresh;
+        let mut id = 1;
+        if again {
+            host.handle(&read_other(), false, NOW);
+            id += 1;
+            assert_eq!(host.tick(true), Some(read(id, francfort)));
+            host.apply(done(id), NOW);
+        }
+        host.handle(&request, false, NOW);
+        assert_eq!(host.tick(false), None);
+        let report = told(&mut host).expect("it says why");
+        assert!(report.not_connected && !report.reading);
+        assert_eq!(report.answer.is_some(), again, "what was read stays");
+        let asks = !matches!(report.other, Some(OtherCluster::Closed));
+        assert_eq!(asks, !again);
+
+        // Connected again: the files are looked up, and nothing runs.
+        assert_eq!(host.tick(true), Some(look_up(id + 1)));
+        assert!(!told(&mut host).expect("connected").not_connected);
+        host.apply(step(id + 1, ComparePart::Access(access())), NOW);
+        assert_eq!(host.tick(true), None);
+        host.handle(&request, false, NOW);
+        assert_eq!(host.tick(true), Some(read(id + 2, francfort)));
+    }
+}
+
+#[test]
+fn a_look_up_that_fails_leaves_what_was_read() {
+    let mut host = looked_up();
+    host.handle(&read_other(), false, NOW);
+    host.tick(true);
+    host.apply(done(2), NOW);
+    host.handle(&CompareRequest::Leave, false, NOW);
+    host.handle(&ask(Some("eks-francfort")), false, NOW);
+    assert_eq!(host.tick(true), Some(look_up(3)));
+    let failure = ConnectionFailure::new(Code::WatchUnreachable, Default::default());
+    host.apply(step(3, ComparePart::Failed(failure)), NOW);
+    assert_eq!(host.tick(true), None);
+    let report = told(&mut host).expect("told");
+    assert_eq!(report.other, Some(OtherCluster::Closed));
+    assert!(report.answer.is_some());
+    assert_eq!(report.access, None, "nobody knows");
 }
 
 #[test]
@@ -216,9 +276,10 @@ fn the_page_that_closes_stops_what_is_read() {
     assert_eq!(task, Some(CompareTask::Cancel));
     assert_eq!(host.tick(true), None);
     host.handle(&ask(Some("eks-francfort")), false, NOW);
-    assert_eq!(host.tick(true), None);
-    let other = told(&mut host).expect("told").other;
-    assert!(matches!(other, Some(OtherCluster::Ask { access: Some(_) })));
+    assert_eq!(host.tick(true), Some(look_up(3)));
+    let report = told(&mut host).expect("told");
+    assert_eq!(report.other, Some(OtherCluster::Ask));
+    assert_eq!(report.access, Some(access()));
 }
 
 #[test]
@@ -244,9 +305,10 @@ fn a_cluster_that_cannot_be_reached_can_be_tried_again() {
     host.tick(true);
     let failure = ConnectionFailure::new(Code::WatchUnreachable, Default::default());
     host.apply(step(2, ComparePart::Failed(failure.clone())), NOW);
-    assert_eq!(host.tick(true), None, "not by itself");
+    assert_eq!(host.tick(true), Some(look_up(3)), "not by itself");
     let other = told(&mut host).expect("told").other;
     assert_eq!(other, Some(OtherCluster::Failed(failure)));
-    host.handle(&read_other(), false, NOW);
-    assert_eq!(host.tick(true), Some(read(3, Some("eks-francfort"))));
+    let task = host.handle(&read_other(), false, NOW);
+    assert_eq!(task, Some(CompareTask::Cancel), "the look-up");
+    assert_eq!(host.tick(true), Some(read(4, Some("eks-francfort"))));
 }

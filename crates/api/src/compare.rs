@@ -253,7 +253,7 @@ pub enum ComparedField {
     Hosts,
     /// Where an Ingress sends a path.
     Route,
-    /// The Secrets of the certificates of an Ingress.
+    /// The certificate of an Ingress, or of its host [`ComparedLine::name`].
     Certificates,
     /// The class of an Ingress.
     IngressClass,
@@ -267,6 +267,8 @@ pub enum ComparedField {
     NetworkPath,
     /// A whole container that is on one side only.
     Container,
+    /// The list of the Pod a container is in: `containers` or `initContainers`.
+    ContainerList,
     /// When a CronJob runs.
     Schedule,
     /// Another field: [`ComparedLine::name`] is its path.
@@ -309,6 +311,7 @@ impl ComparedField {
             | F::Selector
             | F::NetworkPath => CompareGroup::Network,
             F::Container
+            | F::ContainerList
             | F::Schedule
             | F::Path
             | F::Label
@@ -347,6 +350,8 @@ pub enum ComparedValue {
         /// The key read in it.
         key: Option<String>,
     },
+    /// A certificate that names no Secret: the controller has its own.
+    NoSecret,
 }
 
 impl fmt::Debug for ComparedValue {
@@ -359,6 +364,7 @@ impl fmt::Debug for ComparedValue {
             ComparedValue::Text(_) => "Text",
             ComparedValue::Range { .. } => "Range",
             ComparedValue::Reference { .. } => "Reference",
+            ComparedValue::NoSecret => "NoSecret",
         })
     }
 }
@@ -444,6 +450,25 @@ pub struct CompareGap {
     pub user: Option<String>,
 }
 
+/// How many objects have a difference of a group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupTotal {
+    /// The group.
+    pub group: CompareGroup,
+    /// The objects, those that are not in [`Comparison::differ`] too.
+    pub total: usize,
+}
+
+/// The ConfigMaps and the Secrets Kustomize left behind on a side: the name of another one has
+/// a newer hash, or the hash a workload uses. They are not compared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetAside {
+    /// The side.
+    pub side: Side,
+    /// How many there are.
+    pub total: usize,
+}
+
 /// The two sides, compared.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Comparison {
@@ -451,12 +476,22 @@ pub struct Comparison {
     pub differ: Vec<ComparedObject>,
     /// How many there are.
     pub differ_total: usize,
+    /// How many of them each group has, in the order of the page; a group without any is not
+    /// there.
+    pub groups: Vec<GroupTotal>,
     /// The objects of one side only.
     pub lone: Vec<LoneObject>,
     /// How many there are.
     pub lone_total: usize,
     /// The objects that are the same, by kind.
     pub same: Vec<SameObjects>,
+    /// The releases of both sides whose chart is not known on one of them: nothing says whether
+    /// they are the same.
+    pub unknown: Vec<String>,
+    /// How many there are.
+    pub unknown_total: usize,
+    /// The old objects of Kustomize, by side.
+    pub aside: Vec<SetAside>,
     /// What was not compared.
     pub gaps: Vec<CompareGap>,
 }
@@ -484,10 +519,7 @@ pub struct OtherAccess {
 #[serde(rename_all = "snake_case")]
 pub enum OtherCluster {
     /// Not contacted: the page asks first.
-    Ask {
-        /// How it would be reached, once looked up in the kubeconfig.
-        access: Option<OtherAccess>,
-    },
+    Ask,
     /// Its exec plugin waits for the user's approval.
     Approval(PluginApprovalRequest),
     /// Its credentials are being obtained ([`ConnectionState::Connecting`], or
@@ -510,6 +542,11 @@ pub struct CompareReport {
     pub right: ComparedPlace,
     /// Where the other cluster stands. `None`: both sides are in the open one.
     pub other: Option<OtherCluster>,
+    /// How it would be reached, once looked up in the kubeconfig.
+    pub access: Option<OtherAccess>,
+    /// The other cluster was not read, for the open one is not connected: the page says so, and
+    /// nothing is read before another click.
+    pub not_connected: bool,
     /// The two sides are being read.
     pub reading: bool,
     /// When they were read.

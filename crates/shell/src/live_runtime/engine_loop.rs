@@ -1005,6 +1005,13 @@ impl EngineLoop {
         }
     }
 
+    /// The session the two sides were read in is over: what still reads them stops.
+    fn end_compare(&mut self) {
+        if let Some(task) = self.compare.session_ended() {
+            let _ = self.io.send(IoCommand::Compare(task));
+        }
+    }
+
     /// Applies one input of the I/O side.
     fn apply_input(&mut self, input: EngineInput, now: UnixMillis) {
         match input {
@@ -1032,7 +1039,7 @@ impl EngineLoop {
                 self.talk.session_ended();
                 self.sizing.session_ended();
                 self.upgrade.session_ended();
-                self.compare.session_ended();
+                self.end_compare();
                 self.rebuild(store, now);
             }
             EngineInput::Notice { code, params } => {
@@ -1236,9 +1243,11 @@ impl EngineLoop {
                     self.talk.session_ended();
                     self.sizing.session_ended();
                     self.upgrade.session_ended();
-                    self.compare.session_ended();
                 }
                 if state == ConnectionState::Starting {
+                    // Not before: the open cluster can get new credentials, or fail to, and
+                    // the other one is still being read.
+                    self.end_compare();
                     // A new session: its watches send their own limits again (the
                     // limits of the last one could never be withdrawn).
                     self.connection.limits.clear();

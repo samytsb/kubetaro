@@ -196,7 +196,7 @@ fn reveal_panel(handles: Handles, key: &str) {
     };
     spawn(async move {
         for item in items.into_iter().flatten() {
-            let _ = super::scroll_below(&item, &scroller, bar.as_ref()).await;
+            let _ = super::scroll_below(&item, &scroller, bar.as_slice()).await;
         }
     });
 }

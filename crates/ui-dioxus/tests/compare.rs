@@ -12,7 +12,7 @@ use kd_catalog::{Catalog, Locale};
 use kd_tokens::room::Light;
 use kd_ui_dioxus::compare::{follow, toggle_menu};
 use kd_ui_dioxus::fixture::compare::{
-    OTHER, access, approval, compare_fixture, compare_ui, namespaces, other, place, report,
+    OTHER, approval, asked, compare_fixture, compare_ui, namespaces, other, place, report,
     two_clusters, ui_of,
 };
 use kd_ui_dioxus::fixture::fleet::dump_page_at;
@@ -130,6 +130,10 @@ fn two_namespaces_are_side_by_side() {
     ui.compare.unfolded.insert("Deployment/api".to_string());
     let html = page_at("compare", Some(&report()), &ui, TALL);
     assert!(text(&html).contains("Comparer"));
+    assert!(
+        center(&html).contains("title=\"Côté gauche (1)"),
+        "not a view"
+    );
     in_order(
         &text(center(&html)),
         &[
@@ -237,7 +241,7 @@ fn the_page_asks_for_a_side_first() {
 #[test]
 fn the_page_asks_before_it_reads_another_cluster() {
     let ui = ui_of(Some(place(Some(OTHER), "shop")));
-    let html = page("compare-ask", &other(access(false)), &ui);
+    let html = page("compare-ask", &asked(Some(false)), &ui);
     in_order(
         &text(center(&html)),
         &[
@@ -341,7 +345,7 @@ fn a_small_window_reads_in_every_language() {
         assert!(text(&html).contains(&title), "{name}");
         let name = format!("compare-ask-{}", locale.code());
         let ui = ui_of(Some(place(Some(OTHER), "shop")));
-        let fixture = compare_fixture(Some(other(access(false))));
+        let fixture = compare_fixture(Some(asked(Some(false))));
         render_in(&name, fixture, ui, locale, SMALL);
     }
 }

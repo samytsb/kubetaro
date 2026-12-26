@@ -4,7 +4,8 @@
 //!   page, 60 s for a list.
 //! - **No Secret is read**: their list is asked as a `Table`, without their metadata, so that
 //!   neither a value nor the annotation that can hold one ever comes. The releases of Helm come
-//!   from the labels of its Secrets, in metadata form.
+//!   from the labels of its Secrets, in metadata form; their charts, from the objects of both
+//!   sides ([`super::compare`]).
 //! - **One refusal is one kind less**: the others are compared.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,9 +15,9 @@ use kd_api::compare::{ComparedField, ComparedKind, GapWhy};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::facts::{Facts, Marks, Worth};
+use super::facts::{Facts, Marks, Part, Worth};
 use super::reduce::{Reduced, Scaler, reduce};
-use super::rules::is_own_secret;
+use super::rules::{Owner, is_own_secret};
 use crate::live::ApiTransport;
 use crate::overview::probe::percent_encode;
 use crate::upgrade::{Form, LIST_DEADLINE, Page, pages};
@@ -38,11 +39,11 @@ impl std::fmt::Debug for SideRead {
 }
 
 /// Reads what the page compares in `namespace`. `store_version` is the version of the
-/// ExternalSecrets the cluster serves; `None`: it has none.
+/// ExternalSecrets the cluster serves; `Ok(None)`: it has none, `Err`: the app cannot read them.
 pub async fn read_side(
     transport: &dyn ApiTransport,
     namespace: &str,
-    store_version: Option<&str>,
+    store_version: Result<Option<&str>, GapWhy>,
     marks: &Marks,
 ) -> SideRead {
     if !exists(transport, namespace).await {
@@ -58,11 +59,12 @@ pub async fn read_side(
     };
     let external = async {
         match store_version {
-            Some(version) => {
+            Ok(Some(version)) => {
                 let group = format!("external-secrets.io/{version}");
                 whole(ComparedKind::ExternalSecret, of(&group, "externalsecrets")).await
             }
-            None => (ComparedKind::ExternalSecret, Ok(Vec::new())),
+            Ok(None) => (ComparedKind::ExternalSecret, Ok(Vec::new())),
+            Err(why) => (ComparedKind::ExternalSecret, Err(why)),
         }
     };
     let scalers_path = of("autoscaling/v2", "horizontalpodautoscalers");
@@ -96,7 +98,6 @@ pub async fn read_side(
         scalers: scalers.as_ref().err().copied(),
     };
     side.kinds.insert(ComparedKind::Secret, secrets);
-    let releases = releases.map(|names| with_charts(names, &side.kinds, marks));
     side.kinds.insert(ComparedKind::Release, releases);
     for scaler in scalers.unwrap_or_default() {
         scale(&mut side, &scaler);
@@ -149,8 +150,8 @@ struct Row {
     cells: Vec<Value>,
 }
 
-/// A Secret: its name and its type.
-type SecretRow = (String, String);
+/// A Secret: its name, its type, and how old it is.
+type SecretRow = (String, String, String);
 
 /// The Secrets of a page, and the token of the next one.
 fn read_table(body: &[u8]) -> Option<(Vec<SecretRow>, Option<String>)> {
@@ -166,16 +167,42 @@ fn read_table(body: &[u8]) -> Option<(Vec<SecretRow>, Option<String>)> {
     };
     // The columns are on the first page only; the server keeps their order.
     let (name, kind) = (at("Name").unwrap_or(0), at("Type").unwrap_or(1));
+    let age = at("Age").unwrap_or(3);
     let cell = |row: &Row, at: usize| {
         let text = row.cells.get(at).and_then(Value::as_str);
         text.unwrap_or_default().to_string()
     };
     let rows = table.rows.unwrap_or_default();
-    let named = rows.iter().map(|row| (cell(row, name), cell(row, kind)));
+    let named = rows
+        .iter()
+        .map(|row| (cell(row, name), cell(row, kind), cell(row, age)));
     Some((
-        named.filter(|(name, _)| !name.is_empty()).collect(),
+        named.filter(|(name, ..)| !name.is_empty()).collect(),
         table.metadata.next.filter(|token| !token.is_empty()),
     ))
+}
+
+/// The seconds of an age as the server writes it: `5d`, `3h20m`, `45s`.
+fn seconds(age: &str) -> Option<i64> {
+    let mut total: i64 = 0;
+    let mut number: i64 = 0;
+    for own in age.chars() {
+        let unit = match own {
+            's' => 1,
+            'm' => 60,
+            'h' => 3_600,
+            'd' => 86_400,
+            'y' => 365 * 86_400,
+            digit => {
+                let digit = i64::from(digit.to_digit(10)?);
+                number = number.checked_mul(10)?.checked_add(digit)?;
+                continue;
+            }
+        };
+        total = total.checked_add(number.checked_mul(unit)?)?;
+        number = 0;
+    }
+    (!age.is_empty()).then_some(total)
 }
 
 async fn secrets(
@@ -183,17 +210,19 @@ async fn secrets(
     path: &str,
     marks: &Marks,
 ) -> Result<Vec<Reduced>, GapWhy> {
-    let keep = |(name, kind): SecretRow| {
+    let keep = |(name, kind, age): SecretRow| {
         if is_own_secret(&kind) {
             return None;
         }
-        let mut facts = Facts::new(marks);
+        let mut facts = Facts::new(marks, Owner::default());
         let shown = Worth::Shown(kind.clone());
-        facts.put(ComparedField::SecretType, None, None, shown);
+        facts.put(Part::of(ComparedField::SecretType), None, shown);
         Some(Reduced {
             name,
             facts: facts.held,
             detail: Some(kind),
+            // Which one is the newest is all that is asked of it.
+            created: seconds(&age).map(|own| -own),
             ..Reduced::default()
         })
     };
@@ -201,8 +230,8 @@ async fn secrets(
     pages(transport, path, query, Form::Table, read_table, keep).await
 }
 
-/// The names of the releases of Helm that are there.
-async fn releases(transport: &dyn ApiTransport, path: &str) -> Result<BTreeSet<String>, GapWhy> {
+/// The releases of Helm that are there, by name only.
+async fn releases(transport: &dyn ApiTransport, path: &str) -> Result<Vec<Reduced>, GapWhy> {
     #[derive(Deserialize)]
     struct Head {
         #[serde(default)]
@@ -230,39 +259,12 @@ async fn releases(transport: &dyn ApiTransport, path: &str) -> Result<BTreeSet<S
     };
     let keep = |mut head: Head| head.metadata.labels.remove("name");
     let names = pages(transport, path, &query, Form::Metadata, read, keep).await?;
-    Ok(names.into_iter().collect())
-}
-
-/// The releases with the charts the labels of their objects name: the Secret of a release,
-/// which says it too, is not read.
-fn with_charts(
-    names: BTreeSet<String>,
-    kinds: &BTreeMap<ComparedKind, Result<Vec<Reduced>, GapWhy>>,
-    marks: &Marks,
-) -> Vec<Reduced> {
-    let objects = || kinds.values().flatten().flatten();
-    let release = |name: String| {
-        let mut charts: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-        for (release, chart, version) in objects().filter_map(|own| own.release.as_ref()) {
-            if *release == name {
-                charts.entry(chart).or_default().insert(version);
-            }
-        }
-        let mut facts = Facts::new(marks);
-        for (chart, versions) in &charts {
-            let versions: Vec<&str> = versions.iter().copied().collect();
-            let shown = Worth::Shown(versions.join(", "));
-            facts.put(ComparedField::Chart, None, Some(chart), shown);
-        }
-        let named: Vec<&str> = charts.keys().copied().collect();
-        Reduced {
-            name,
-            pair: (!named.is_empty()).then(|| named.join("+")),
-            facts: facts.held,
-            ..Reduced::default()
-        }
+    let names: BTreeSet<String> = names.into_iter().collect();
+    let release = |name| Reduced {
+        name,
+        ..Reduced::default()
     };
-    names.into_iter().map(release).collect()
+    Ok(names.into_iter().map(release).collect())
 }
 
 /// Puts the bounds of `scaler` in place of the number of Pods it chose.
@@ -279,9 +281,9 @@ fn scale(side: &mut SideRead, scaler: &Scaler) {
     let Some(target) = target else {
         return;
     };
-    for (about, worth) in &mut target.facts {
+    for (about, fact) in &mut target.facts {
         if about.field == ComparedField::Replicas {
-            *worth = Worth::Range(scaler.min, scaler.max);
+            fact.worth = Worth::Range(scaler.min, scaler.max);
         }
     }
 }

@@ -2,9 +2,9 @@
 //! the cluster `eks-paris`, then `shop` of `eks-paris` and of `eks-francfort`.
 
 use kd_api::compare::{
-    CompareGap, CompareReport, ComparedField, ComparedKind, ComparedLine, ComparedObject,
-    ComparedPlace, ComparedRead, ComparedValue, Comparison, GapWhy, LoneObject, OtherAccess,
-    OtherCluster, SameObjects, Side,
+    CompareGap, CompareGroup, CompareReport, ComparedField, ComparedKind, ComparedLine,
+    ComparedObject, ComparedPlace, ComparedRead, ComparedValue, Comparison, GapWhy, GroupTotal,
+    LoneObject, OtherAccess, OtherCluster, SameObjects, Side,
 };
 use kd_api::connection::PluginApprovalRequest;
 use kd_api::resources::CellValue;
@@ -329,6 +329,7 @@ pub fn answer(right: &str) -> Comparison {
     ];
     Comparison {
         differ_total: differ.len(),
+        groups: groups(&differ),
         differ,
         lone_total: lone.len(),
         lone,
@@ -371,8 +372,18 @@ pub fn answer(right: &str) -> Comparison {
                 ],
             ),
         ],
-        gaps: Vec::new(),
+        ..Comparison::default()
     }
+}
+
+/// How many of `differ` have a difference of each group.
+fn groups(differ: &[ComparedObject]) -> Vec<GroupTotal> {
+    let has = |own: &ComparedObject, group| own.lines.iter().any(|own| own.field.group() == group);
+    let totals = CompareGroup::ALL.into_iter().map(|group| GroupTotal {
+        group,
+        total: differ.iter().filter(|own| has(own, group)).count(),
+    });
+    totals.filter(|own| own.total > 0).collect()
 }
 
 /// `shop` and `shop-staging`, read.
@@ -406,6 +417,7 @@ pub fn two_clusters() -> CompareReport {
         .differ
         .retain(|own| own.kind != ComparedKind::Ingress);
     answer.differ_total = answer.differ.len();
+    answer.groups = groups(&answer.differ);
     answer.gaps = vec![refused(
         ComparedKind::Ingress,
         "ingresses.networking.k8s.io",
@@ -427,14 +439,16 @@ pub fn other(other: OtherCluster) -> CompareReport {
     }
 }
 
-/// How the other cluster is reached, its plugin approved or not.
-pub fn access(approved: bool) -> OtherCluster {
-    OtherCluster::Ask {
-        access: Some(OtherAccess {
-            server: "B7E1.gr7.eu-central-1.eks.example.com".to_string(),
-            plugin: Some("aws".to_string()),
-            approved,
-        }),
+/// The other cluster, not read yet, its plugin approved or not. `None`: it was not looked up.
+pub fn asked(approved: Option<bool>) -> CompareReport {
+    let access = |approved| OtherAccess {
+        server: "B7E1.gr7.eu-central-1.eks.example.com".to_string(),
+        plugin: Some("aws".to_string()),
+        approved,
+    };
+    CompareReport {
+        access: approved.map(access),
+        ..other(OtherCluster::Ask)
     }
 }
 

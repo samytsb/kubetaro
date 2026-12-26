@@ -1,10 +1,11 @@
+use kd_api::compare::SetAside;
 use kd_api::{NamespaceFilter, Params};
 use kd_catalog::Locale;
 
 use super::*;
 use crate::fixture::compare::{
-    COMPARE_NOW, OPEN, OTHER, access, answer, approval as plugin, compare_ui, contexts, line,
-    other, place, refused, report, text, two_clusters, ui_of,
+    COMPARE_NOW, OPEN, OTHER, answer, approval as plugin, asked, compare_ui, contexts, line, other,
+    place, refused, report, text, two_clusters, ui_of,
 };
 use crate::keys::handle_key;
 
@@ -302,6 +303,15 @@ fn another_cluster_is_only_named_and_cancel_comes_back() {
     assert_eq!(sent(&cancel(&mut ui)), []);
     assert_eq!(ui.compare.right, Some(place(None, "shop-staging")));
 
+    // The left side became what was on the right: it is not compared with itself.
+    let mut swapped = compare_ui();
+    picked(&mut swapped, Side::Right, context(OTHER));
+    let namespace = Pick::Namespace("shop-staging".to_string());
+    picked(&mut swapped, Side::Left, namespace);
+    cancel(&mut swapped);
+    assert_eq!(swapped.compare.left.as_deref(), Some("shop-staging"));
+    assert_eq!(swapped.compare.right, None);
+
     toggle_menu(&mut ui, Side::Right);
     assert_eq!(pick(&mut ui, Pick::Nothing, contexts().first()), []);
     assert!(ui.compare.menu.is_some(), "a context the app cannot open");
@@ -342,7 +352,7 @@ fn the_menu_keeps_its_keys() {
 #[test]
 fn the_other_cluster_is_read_only_when_the_user_asks() {
     let mut ui = ui_of(Some(place(Some(OTHER), "shop")));
-    let asks = other(access(false));
+    let asks = asked(Some(false));
     let center = shown_of(&asks, &ui.compare);
     let Some(Panel::Ask(question)) = &center.panel else {
         panic!("not a question: {:?}", center.panel);
@@ -350,11 +360,20 @@ fn the_other_cluster_is_read_only_when_the_user_asks() {
     assert_eq!(plain(&question.title), "Lire eks-francfort une fois ?");
     assert_eq!(question.server, "B7E1.gr7.eu-central-1.eks.example.com");
     assert!(plain(&joined(&question.access)).contains("Vous ne l'avez pas encore approuvé"));
-    let known = shown_of(&other(access(true)), &ui.compare);
+    let known = shown_of(&asked(Some(true)), &ui.compare);
     let Some(Panel::Ask(question)) = known.panel else {
         panic!("not a question");
     };
     assert!(plain(&joined(&question.access)).contains("Vous l'avez déjà approuvé"));
+    // Not looked up: the page says neither.
+    let unknown = shown_of(&asked(None), &ui.compare);
+    let Some(Panel::Ask(question)) = unknown.panel else {
+        panic!("not a question");
+    };
+    assert_eq!(
+        plain(&joined(&question.access)),
+        "Le plugin aws sera lancé. Kubetaro n'en lance jamais un que vous n'avez pas approuvé."
+    );
     // Before the host answered, what the kubeconfig says of it.
     let outcome = press_in(&mut ui, None, &KeyInput::char("j"));
     assert_eq!(sent(&outcome.effects), []);
@@ -384,8 +403,10 @@ fn a_new_plugin_asks_on_the_page_only_and_once() {
     assert_eq!(approval(&ui), None);
     ui.screen = Screen::Compare;
     let fingerprint = plugin().fingerprint;
-    let effects = answer_of(&mut ui, true);
-    assert_eq!(effects, [CompareRequest::Approve { fingerprint }]);
+    let effects = super::answer(&mut ui, true);
+    assert_eq!(sent(&effects), [CompareRequest::Approve { fingerprint }]);
+    let focus = Effect::Focus(FocusTarget::of_region(Region::Table));
+    assert!(effects.contains(&focus), "the button goes away with it");
     // The same report again, before the host took the answer.
     follow(&mut ui, Some(&waiting));
     assert_eq!(approval(&ui), None);
@@ -450,13 +471,16 @@ fn each_state_of_the_other_cluster_has_its_panel() {
 #[test]
 fn a_namespace_that_does_not_exist_is_said() {
     let ui = CompareUi::default();
-    let mut gone = other(OtherCluster::Closed);
+    // It was read: its plugin is approved, and nothing will ask again.
+    let mut gone = asked(Some(true));
+    gone.other = Some(OtherCluster::Closed);
     gone.absent = vec![Side::Right];
     let Some(Panel::Ask(question)) = shown_of(&gone, &ui).panel else {
         panic!("another namespace can be tried");
     };
     let note = question.note.expect("a note");
     assert_eq!(plain(&note), "eks-francfort n'a pas de namespace shop.");
+    assert!(plain(&joined(&question.access)).contains("Vous l'avez déjà approuvé"));
 
     let gone = CompareReport {
         absent: vec![Side::Left, Side::Right],
@@ -474,6 +498,27 @@ fn a_namespace_that_does_not_exist_is_said() {
             "eks-paris n'a pas de namespace shop-staging."
         ]
     );
+}
+
+#[test]
+fn a_click_without_the_open_cluster_says_why_nothing_was_read() {
+    let said = "eks-paris n'est pas connecté : rien n'a été lu. Réessayez quand il le sera.";
+    let ui = CompareUi::default();
+    let mut refused = asked(Some(true));
+    refused.not_connected = true;
+    let Some(Panel::Ask(question)) = shown_of(&refused, &ui).panel else {
+        panic!("not a question");
+    };
+    assert_eq!(question.note.as_deref().map(plain).as_deref(), Some(said));
+    // What was read before stays, with a way to try again.
+    let mut refused = two_clusters();
+    refused.not_connected = true;
+    let center = shown_of(&refused, &ui);
+    assert!(center.page.is_some());
+    let Some(Panel::Failed(banner)) = center.panel else {
+        panic!("nothing says it: {:?}", center.panel);
+    };
+    assert_eq!(plain(&banner.title), said);
 }
 
 // ---------------------------------------------------------------- the words
@@ -501,7 +546,7 @@ fn the_sides_say_what_they_are_and_when_they_were_read() {
     let read = pair(OTHER, "shop · lu à 14:06, connexion fermée");
     let open = pair(OPEN, "shop · le cluster ouvert");
     assert_eq!(names(Some(&two), Some(&two.right)), [open.clone(), read]);
-    let asks = other(access(false));
+    let asks = asked(Some(false));
     let before = pair(OTHER, "pas encore lu");
     assert_eq!(names(Some(&asks), Some(&asks.right)), [open, before]);
     let [_, choose] = names(None, None);
@@ -685,6 +730,47 @@ fn an_object_with_unlisted_lines_never_leaves_with_a_group() {
     let rows = rows(&page);
     assert_eq!(rows.len(), 1);
     assert_eq!(plain(&joined(&rows[0].what)), "et 12 autres");
+    let copy = copy_of(&own, &CompareUi::default(), &Catalog::french_utc());
+    assert!(copy.contains("12 de plus non listées"), "{copy}");
+}
+
+#[test]
+fn what_is_neither_the_same_nor_different_is_said() {
+    let mut own = report();
+    own.answer = Some(Comparison {
+        unknown: vec!["api".to_string(), "web".to_string()],
+        unknown_total: 2,
+        aside: vec![
+            SetAside {
+                side: Side::Left,
+                total: 3,
+            },
+            SetAside {
+                side: Side::Right,
+                total: 1,
+            },
+        ],
+        ..Comparison::default()
+    });
+    let page = page_of(&own, &CompareUi::default());
+    assert_eq!(plain(&page.lede), "0 objet diffère.");
+    let said: Vec<String> = page
+        .gaps
+        .iter()
+        .map(|gap| plain(&format!("{} {}", gap.what, gap.why)))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "Releases Helm dont le chart n'est pas connu : api, web. Au moins d'un côté, aucun \
+             objet lu ne le nomme : la page ne peut pas dire si elles sont pareilles.",
+            "Anciens ConfigMaps et Secrets laissés par Kustomize, non comparés. shop : 3, \
+             shop-staging : 1."
+        ]
+    );
+    let copy = copy_of(&own, &CompareUi::default(), &Catalog::french_utc());
+    assert!(copy.contains("shop-staging : 1."), "{copy}");
+    assert!(copy.contains("api, web"), "{copy}");
 }
 
 #[test]
@@ -860,7 +946,7 @@ fn a_name_of_a_cluster_cannot_write_the_copy() {
 #[test]
 fn a_page_without_an_answer_is_not_copied() {
     let contexts = contexts();
-    let asks = other(access(true));
+    let asks = asked(Some(true));
     let world = World {
         contexts: &contexts,
         left: "shop",

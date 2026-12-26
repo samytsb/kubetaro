@@ -215,6 +215,8 @@ pub struct Handles {
     /// what changed, of the access rights, of the right-sizing, of the page "Before an
     /// upgrade" or of "Who can talk to whom", the last one mounted.
     pub filter_row: Signal<Option<Rc<MountedData>>>,
+    /// The names of the two sides of the page "Compare", which stay under its filter row.
+    pub compare_sides: Signal<Option<Rc<MountedData>>>,
     /// The slab of the Overview: it scrolls when a sentence needs more than its place.
     pub deck: Signal<Option<Rc<MountedData>>>,
     /// The mounted stops of the slab, to bring that of the keyboard into view. A stop
@@ -307,6 +309,7 @@ impl Handles {
             upgrade_scroll: CopyValue::new((crate::upgrade::UpgradeTab::All, 0.0)),
             compare_scroll: CopyValue::new((String::new(), 0.0)),
             filter_row: Signal::new(None),
+            compare_sides: Signal::new(None),
             deck: Signal::new(None),
             deck_stops: CopyValue::new(HashMap::new()),
             tally: CopyValue::new(None),
@@ -1130,7 +1133,12 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
             Effect::RevealPaletteRow(index) => reveal_palette_row(view, index),
             Effect::CopyDetailChain => detail::copy_known_chain(view),
             Effect::ShowLogMatch => logs_tab::show_current_match(view),
-            Effect::RevealIssue(key) => reveal_issue(view.handles, &key),
+            Effect::RevealIssue(key) => {
+                // The names of the two sides cover the rows of "Compare" too.
+                let sides = view.handles.compare_sides.peek().clone();
+                let compares = view.state.peek().screen == Screen::Compare;
+                reveal_under(view.handles, &key, sides.filter(|_| compares));
+            }
             Effect::CopySizing => sizing::copy(view),
             Effect::CopyUpgrade => upgrade::copy(view),
             Effect::CopyCompare => compare::copy(view),
@@ -1255,14 +1263,20 @@ async fn scroll_sidebar(
 /// header) `key` is visible, at the nearest edge below the filter row, without animation (best
 /// effort).
 fn reveal_issue(handles: Handles, key: &str) {
+    reveal_under(handles, key, None);
+}
+
+/// [`reveal_issue`], with the row `second` that stays under the filter row.
+fn reveal_under(handles: Handles, key: &str, second: Option<Rc<MountedData>>) {
     let item = handles.issue_rows.read().get(key).cloned();
     let scroller = handles.table.peek().clone();
     let bar = handles.filter_row.peek().clone();
+    let bars: Vec<Rc<MountedData>> = bar.into_iter().chain(second).collect();
     let (Some(item), Some(scroller)) = (item, scroller) else {
         return;
     };
     spawn(async move {
-        let _ = scroll_below(&item, &scroller, bar.as_ref()).await;
+        let _ = scroll_below(&item, &scroller, &bars).await;
     });
 }
 
@@ -1358,22 +1372,22 @@ async fn scroll_into_view(
     item: &Rc<MountedData>,
     scroller: &Rc<MountedData>,
 ) -> Result<(), dioxus::html::MountedError> {
-    scroll_below(item, scroller, None).await
+    scroll_below(item, scroller, &[]).await
 }
 
-/// [`scroll_into_view`], with the filter row `bar` that stays over the top of the scroller
-/// ([`below_filter_row`]).
+/// [`scroll_into_view`], with the rows `bars` that stay over the top of the scroller, one under
+/// the other ([`below_filter_row`]).
 async fn scroll_below(
     item: &Rc<MountedData>,
     scroller: &Rc<MountedData>,
-    bar: Option<&Rc<MountedData>>,
+    bars: &[Rc<MountedData>],
 ) -> Result<(), dioxus::html::MountedError> {
     let line = item.get_client_rect().await?;
     let area = scroller.get_client_rect().await?;
-    let covered = match bar {
-        Some(bar) => bar.get_client_rect().await.map_or(0.0, |bar| bar.height()),
-        None => 0.0,
-    };
+    let mut covered = 0.0;
+    for bar in bars {
+        covered += bar.get_client_rect().await.map_or(0.0, |bar| bar.height());
+    }
     let offset = scroller.get_scroll_offset().await?;
     if let Some(top) = nearest_scroll_top(
         (line.min_y(), line.max_y()),
