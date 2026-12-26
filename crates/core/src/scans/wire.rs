@@ -199,6 +199,20 @@ impl Cells<'_> {
             .to_string()
     }
 
+    /// The name of what a report is about, empty when it does not say. The first column is
+    /// never it: the API server puts the name of the report itself there, under the same title.
+    pub(super) fn about(&self) -> String {
+        let at = self
+            .columns
+            .iter()
+            .rposition(|column| column.eq_ignore_ascii_case("Name"))
+            .filter(|at| *at > 0);
+        at.and_then(|at| self.cells.get(at))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    }
+
     /// The number of a column. A cell without one is 0: the column is there.
     pub(super) fn count(&self, name: &str) -> u32 {
         self.cell(name)

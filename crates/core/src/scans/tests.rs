@@ -149,14 +149,19 @@ fn shop() -> State {
 
 // ---------------------------------------------------------------- the answers
 
+/// A table as the API server writes it for a CRD: the name of the object first, then the columns
+/// of the CRD, which can have one called "Name" too.
 fn table(columns: &[&str], rows: &[(Value, Value)]) -> FakeResponse {
-    let columns: Vec<Value> = columns
-        .iter()
+    let columns: Vec<Value> = std::iter::once(&"Name")
+        .chain(columns)
         .map(|name| json!({"name": name, "type": "string"}))
         .collect();
     let rows: Vec<Value> = rows
         .iter()
         .map(|(cells, metadata)| {
+            let mut cells = cells.clone();
+            let cells = cells.as_array_mut().expect("cells");
+            cells.insert(0, metadata["name"].clone());
             json!({"cells": cells, "object": {
                 "kind": "PartialObjectMetadata", "metadata": metadata,
             }})
@@ -877,6 +882,28 @@ async fn the_tab_reads_the_reports_of_its_namespace_and_the_whole_ones_of_its_co
     assert_eq!(scans.rules[0].source, RuleSource::Trivy);
     // No report of a policy engine: an empty list would say nothing.
     assert!(scans.found.images && scans.found.checks && !scans.found.policies);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_first_column_is_the_name_of_the_report_and_not_of_its_object() {
+    let uid = "0b7c1d4e-5f60-4a1b-9c2d-3e4f5a6b7c8d";
+    let path = format!("{POLICY}/policyreports");
+    let about = |lists: Lists| lists.rules[0].about.clone().map(|about| about.name);
+    let read = async |answer: FakeResponse| {
+        let server = server(vec![(path.clone(), answer)]);
+        read_lists(&server, &ReportKinds::of(&kinds(false, true)), &[]).await
+    };
+    let row = policy_row(uid, ("Pod", "db-0"), 1);
+    let lists = read(table(&POLICY_COLUMNS, &[row])).await;
+    assert_eq!(about(lists).as_deref(), Some("db-0"));
+    // A tool whose columns do not say what a report is about.
+    let (_, metadata) = policy_row(uid, ("", ""), 1);
+    let lists = read(table(
+        &["Fail", "Warn", "Error"],
+        &[(json!([1, 0, 0]), metadata)],
+    ))
+    .await;
+    assert_eq!(about(lists), None);
 }
 
 #[tokio::test(start_paused = true)]
