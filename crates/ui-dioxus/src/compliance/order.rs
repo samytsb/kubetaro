@@ -6,9 +6,9 @@
 //! editor of "Create from a YAML…". Nothing is sent to the cluster before the button of a popup.
 
 use kd_api::compliance::{
-    ComplianceReport, ExceptionFor, ExceptionPlace, KYVERNO_GROUP, MAX_REASON_CHARS, ModeFixed,
-    PolicyFacts, PolicyFamily, PolicyFinding, PolicyManager, PolicyMode, PolicyOrder, PolicyRule,
-    PolicyStance, PolicyTool,
+    ComplianceReport, ExceptionFor, ExceptionPlace, KYVERNO_GROUP, KYVERNO_OLD_GROUP,
+    MAX_REASON_CHARS, ModeFixed, PolicyFacts, PolicyFamily, PolicyFinding, PolicyManager,
+    PolicyMode, PolicyOrder, PolicyRule, PolicyStance,
 };
 use kd_api::edit::EditDraft;
 use kd_api::protected::ProtectedAction;
@@ -264,46 +264,50 @@ pub const MODELS: [(&str, &str, &str); 6] = [
 /// "New rule…".
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewRule {
-    /// The tool that will apply it.
-    pub tool: PolicyTool,
+    /// How it is written, so the tool that will apply it.
+    pub family: PolicyFamily,
     /// The model picked, in [`MODELS`].
     pub model: usize,
 }
 
-/// The tools a rule can be written for, in the order of the switch.
-pub fn new_tools(report: &ComplianceReport) -> Vec<PolicyTool> {
+/// The families a rule can be written in, in the order of the switch: those the cluster serves.
+/// Of the two of Kyverno, the one written in CEL is first: Kyverno 1.20 does not apply the other
+/// one.
+pub fn new_families(report: &ComplianceReport, kinds: &KindList) -> Vec<PolicyFamily> {
+    let serves = |group: &str, plural: &str| {
+        let mut kinds = kinds.kinds.iter();
+        kinds.any(|kind| kind.group == group && kind.plural == plural)
+    };
+    let cel = serves(KYVERNO_GROUP, "validatingpolicies");
+    let old = serves(KYVERNO_OLD_GROUP, "clusterpolicies");
+    let tools = report.tools;
     [
-        (report.tools.kyverno, PolicyTool::Kyverno),
-        (report.tools.gatekeeper, PolicyTool::Gatekeeper),
+        (tools.kyverno && cel, PolicyFamily::Kyverno),
+        (tools.kyverno && (old || !cel), PolicyFamily::KyvernoOld),
+        (tools.gatekeeper, PolicyFamily::Gatekeeper),
     ]
     .into_iter()
-    .filter_map(|(is, tool)| is.then_some(tool))
+    .filter_map(|(is, family)| is.then_some(family))
     .collect()
 }
 
-/// The family of a new rule: of Kyverno, the one written in CEL when the cluster serves it. The
-/// first one is not applied any more since Kyverno 1.20, which always serves the other.
-pub fn new_family(tool: PolicyTool, kinds: &KindList) -> PolicyFamily {
-    match tool {
-        PolicyTool::Gatekeeper => PolicyFamily::Gatekeeper,
-        PolicyTool::Kyverno => {
-            let cel = |kind: &kd_api::resources::ResourceKind| {
-                kind.group == KYVERNO_GROUP && kind.plural == "validatingpolicies"
-            };
-            if kinds.kinds.iter().any(cel) {
-                PolicyFamily::Kyverno
-            } else {
-                PolicyFamily::KyvernoOld
-            }
-        }
+/// What the switch calls `family` among `families`: its tool, or its group when the tool has
+/// another one there.
+pub fn family_name(family: PolicyFamily, families: &[PolicyFamily]) -> &'static str {
+    let same = families.iter().filter(|own| own.tool() == family.tool());
+    let several = same.count() > 1;
+    match family {
+        PolicyFamily::Kyverno if several => KYVERNO_GROUP,
+        PolicyFamily::KyvernoOld if several => KYVERNO_OLD_GROUP,
+        _ => tool_name(family.tool()),
     }
 }
 
 /// Opens "New rule…".
-pub fn open_new(ui: &mut UiState, report: &ComplianceReport) -> Vec<Effect> {
-    if let Some(tool) = new_tools(report).first() {
+pub fn open_new(ui: &mut UiState, report: &ComplianceReport, kinds: &KindList) -> Vec<Effect> {
+    if let Some(family) = new_families(report, kinds).first() {
         ui.protected.policy = Some(Box::new(PolicyDialog::New(NewRule {
-            tool: *tool,
+            family: *family,
             model: 0,
         })));
     }
@@ -332,8 +336,7 @@ pub fn open_yaml(ui: &mut UiState, kinds: &KindList) -> Vec<Effect> {
         return Vec::new();
     };
     let (id, ..) = MODELS[form.model.min(MODELS.len() - 1)];
-    let family = new_family(form.tool, kinds);
-    let text = kd_shell::policy_models::text(id, family, kinds);
+    let text = kd_shell::policy_models::text(id, form.family, kinds);
     ui.protected.policy = None;
     let effects = crate::create::open(ui);
     if let (Some(text), Some(create)) = (text, ui.protected.create.as_mut())

@@ -495,18 +495,20 @@ fn an_exception_is_asked_for_with_its_reason() {
 /// A new rule starts from a model that observes, and its YAML opens first (X18).
 #[test]
 fn a_new_rule_starts_from_a_model() {
-    let show = |dump: &str, tool: PolicyTool| {
+    let show = |dump: &str, family: PolicyFamily| {
         let mut ui = compliance_ui();
-        ui.protected.policy = Some(Box::new(PolicyDialog::New(NewRule { tool, model: 0 })));
+        ui.protected.policy = Some(Box::new(PolicyDialog::New(NewRule { family, model: 0 })));
         page(dump, &report(), &ui)
     };
-    let html = show("compliance-new", PolicyTool::Kyverno);
+    let html = show("compliance-new", PolicyFamily::Kyverno);
     let said = text(dialog(&html));
+    // Each family of Kyverno the cluster serves has its models.
     in_order(
         &said,
         &[
             "Nouvelle règle",
-            "Kyverno",
+            "policies.kyverno.io",
+            "kyverno.io",
             "Gatekeeper",
             "observe",
             "Ouvrir le YAML",
@@ -514,7 +516,7 @@ fn a_new_rule_starts_from_a_model() {
     );
     let gatekeeper = text(dialog(&show(
         "compliance-new-gatekeeper",
-        PolicyTool::Gatekeeper,
+        PolicyFamily::Gatekeeper,
     )));
     assert_ne!(said, gatekeeper, "its template comes first");
 }

@@ -4053,6 +4053,8 @@ namespaces: the app adds one to `spec.match.excludedNamespaces` of the rule, and
 **X18. A new rule.** "Nouvelle règle…" has five models, written by us, for each family the cluster
 serves: no privileged container, known registries, CPU and memory asked for, a mandatory label, a
 fixed image tag. Nothing is downloaded. Each one starts in "observe": creating it refuses nothing.
+- When the cluster serves both families of Kyverno, the form has the two by the name of their group,
+  `policies.kyverno.io` first: Kyverno 1.20 does not apply the other one.
 - A model opens in the editor of "Créer depuis un YAML…" (L8), to be read and changed first. An
   empty YAML is there too.
 - With Gatekeeper a rule is two objects. The template opens first; once it is in the cluster, the

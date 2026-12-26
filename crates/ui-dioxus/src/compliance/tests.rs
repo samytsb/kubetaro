@@ -2,15 +2,15 @@
 
 use kd_api::ObjectKey;
 use kd_api::compliance::{
-    ComplianceGap, ComplianceTools, ExceptionFor, ExceptionPlace, KYVERNO_GROUP, MAX_REASON_CHARS,
-    ModeFixed, PolicyFamily, PolicyMode, PolicyOrder, PolicyTool, PolicyUnknown,
+    ComplianceGap, ComplianceTools, ExceptionFor, ExceptionPlace, KYVERNO_GROUP, KYVERNO_OLD_GROUP,
+    MAX_REASON_CHARS, ModeFixed, PolicyFamily, PolicyMode, PolicyOrder, PolicyUnknown,
 };
 use kd_api::upgrade::GapWhy;
 use kd_api::view::NamespaceFilter;
 
 use super::order::{
-    ExceptDialog, NewRule, PolicyDialog, except_block, mode_block, mode_items, move_model,
-    new_family, open_except, open_yaml, order_text, submit_except,
+    ExceptDialog, NewRule, PolicyDialog, except_block, family_name, mode_block, mode_items,
+    move_model, new_families, open_except, open_new, open_yaml, order_text, submit_except,
 };
 use super::*;
 use crate::fixture::compliance::{
@@ -600,29 +600,60 @@ fn a_form_asks_for_the_popup_once_complete() {
 #[test]
 fn a_new_rule_never_replaces_a_text_being_written() {
     let kinds = compliance_kinds(EVERY_TOOL);
-    assert_eq!(
-        new_family(PolicyTool::Kyverno, &kinds),
-        PolicyFamily::Kyverno
-    );
-    let mut first = kinds.clone();
-    first.kinds.retain(|kind| kind.group != KYVERNO_GROUP);
-    assert_eq!(new_family(PolicyTool::Kyverno, &first), OLD);
-
-    let open = |ui: &mut UiState, model: usize| {
-        ui.protected.policy = Some(Box::new(PolicyDialog::New(NewRule {
-            tool: PolicyTool::Kyverno,
-            model: 0,
-        })));
+    let open = |ui: &mut UiState, family: PolicyFamily, model: usize| {
+        ui.protected.policy = Some(Box::new(PolicyDialog::New(NewRule { family, model: 0 })));
         move_model(&mut ui.protected, isize::try_from(model).expect("small"));
         open_yaml(ui, &kinds);
         let create = ui.protected.create.as_ref().expect("the editor");
         create.draft.as_str().to_string()
     };
     let mut ui = compliance_ui();
-    let text = open(&mut ui, 0);
+    let text = open(&mut ui, PolicyFamily::Kyverno, 0);
     assert!(text.contains("kind: ValidatingPolicy"), "{text}");
     assert!(text.contains("Audit"), "it observes: {text}");
-    assert_eq!(open(&mut ui, 1), text, "the first one is still there");
+    let other = open(&mut ui, PolicyFamily::Kyverno, 1);
+    assert_eq!(other, text, "the first one is still there");
+
+    let first = open(&mut compliance_ui(), OLD, 0);
+    assert!(first.contains("kind: ClusterPolicy"), "{first}");
+}
+
+/// X18: the models are those of each family the cluster serves.
+#[test]
+fn a_new_rule_is_of_a_family_the_cluster_serves() {
+    use PolicyFamily::{Gatekeeper, Kyverno};
+    let kinds = compliance_kinds(EVERY_TOOL);
+    let without = |group: &str| {
+        let mut kinds = kinds.clone();
+        kinds.kinds.retain(|kind| kind.group != group);
+        new_families(&report(), &kinds)
+    };
+    let named = |families: Vec<PolicyFamily>| {
+        let name = |family: &PolicyFamily| (*family, family_name(*family, &families));
+        families.iter().map(name).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        named(new_families(&report(), &kinds)),
+        [
+            (Kyverno, "policies.kyverno.io"),
+            (OLD, "kyverno.io"),
+            (Gatekeeper, "Gatekeeper"),
+        ]
+    );
+    // One family of a tool has its name.
+    let first = [(OLD, "Kyverno"), (Gatekeeper, "Gatekeeper")];
+    assert_eq!(named(without(KYVERNO_GROUP)), first);
+    let second = [(Kyverno, "Kyverno"), (Gatekeeper, "Gatekeeper")];
+    assert_eq!(named(without(KYVERNO_OLD_GROUP)), second);
+
+    let mut ui = compliance_ui();
+    open_new(&mut ui, &report(), &kinds);
+    let form = NewRule {
+        family: Kyverno,
+        model: 0,
+    };
+    let opened = ui.protected.policy.as_deref();
+    assert_eq!(opened, Some(&PolicyDialog::New(form)));
 }
 
 fn block_text(rule: Option<&PolicyRule>, read: bool) -> super::order::OrderText {

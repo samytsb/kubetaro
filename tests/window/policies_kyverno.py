@@ -514,12 +514,18 @@ def play(window, cluster):
     with window.step("look at the form of a new rule at the keyboard, then at the empty YAML (X18)"):
         form = new_rule(window)
         dialog(window, "Nouvelle règle", "Chaque modèle commence en mode observe : le créer ne refuse rien.")
-        models = [node for node in form.all() if node.role == "radio button"]
+        radios = [node for node in form.all() if node.role == "radio button"]
+        # Kyverno 1.19 serves both families: each has its models.
+        families, models = radios[:2], radios[2:]
+        assert [family.name for family in families] == ["policies.kyverno.io", "kyverno.io"], families
         for model, label in zip(models, [*MODELS.values(), "Un YAML vide"], strict=True):
             assert model.name.startswith(label), f"{model.name!r} is not {label!r}"
         window.key("Down")
         second = window.find(models[1].name, role="radio button")
         assert "checked" in second.states, "Down does not go to the next model"
+        window.click("kyverno.io", role="radio button", within=form)
+        old = window.find("kyverno.io", role="radio button")
+        assert "checked" in old.states, "the models of the old family cannot be picked"
         escape(window, "Nouvelle règle")
         form = new_rule(window)
         window.click("Un YAML vide", role="radio button", whole=False, within=form)
@@ -563,7 +569,7 @@ def play(window, cluster):
                 patch(cluster, VALIDATING, name, {"validationActions": ["Audit"]})
 
     with window.step("the five models of the old family, from their files: listed, and they refuse too"):
-        # On Kyverno 1.19 the form only offers the new family. These are the files of the app itself.
+        # They are the files of the app itself: the form opens the same ones.
         folder = KIND.parent.parent / "crates/core/src/compliance/starters/kyverno-old"
         old = {name: f"{name}-old" for name in MODELS}
         try:

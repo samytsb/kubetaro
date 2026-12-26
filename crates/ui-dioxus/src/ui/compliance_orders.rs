@@ -4,7 +4,7 @@
 //! they ask is in [`crate::compliance::order`].
 
 use dioxus::prelude::*;
-use kd_api::compliance::{ExceptionFor, MAX_REASON_CHARS, PolicyMode, PolicyOrder};
+use kd_api::compliance::{ExceptionFor, MAX_REASON_CHARS, PolicyFamily, PolicyMode, PolicyOrder};
 use kd_api::protected::{ConfirmationRequest, ProtectedAction};
 use kd_api::view::SortColumn;
 use kd_api::{Command, ObjectKey};
@@ -20,11 +20,10 @@ use super::{View, icons};
 use crate::actions::ObjectAction;
 use crate::compliance::order::{
     Breaking, ExceptDialog, MODELS, NewRule, OrderText, PolicyDialog, WORKLOADS, ask,
-    change_except, change_new, listed_in, mode_items, new_family, new_tools, open_except, open_new,
-    open_yaml, order_text, submit_except,
+    change_except, change_new, family_name, listed_in, mode_items, new_families, open_except,
+    open_new, open_yaml, order_text, submit_except,
 };
 use crate::compliance::rule::Removal;
-use crate::compliance::tool_name;
 use crate::keys::{Effect, FocusTarget};
 use crate::protected::{ConfirmButton, delete_request};
 use crate::scans::safe;
@@ -51,9 +50,10 @@ pub(super) fn new_button(view: &View) -> Element {
             r#type: "button",
             onclick: move |_| {
                 let report = click_view.host_data.peek().compliance.clone();
+                let kinds = std::sync::Arc::clone(&click_view.frame.kinds);
                 click_view
                     .update(move |ui| {
-                        report.map(|report| open_new(ui, &report)).unwrap_or_default()
+                        report.map(|report| open_new(ui, &report, &kinds)).unwrap_or_default()
                     })
             },
             {icons::plus(13)}
@@ -469,17 +469,19 @@ fn send_and_close(view: &View, command: Command) {
     });
 }
 
-/// "New rule…": the tool when there are two, and what to start from. The YAML opens next.
+/// "New rule…": the family when there are several, and what to start from. The YAML opens next.
 fn new_dialog(view: &View, form: &NewRule) -> Element {
     let catalog = view.catalog();
     let title = catalog.text(keys::NEW_TITLE);
     let from = catalog.text(keys::NEW_FROM);
-    let tools = report(view).map(new_tools).unwrap_or_default();
-    let switch = (tools.len() > 1).then(|| {
-        let buttons = tools.iter().map(|tool| {
-            let tool = *tool;
-            let on = tool == form.tool;
-            let name = tool_name(tool);
+    let families = report(view)
+        .map(|report| new_families(report, &view.frame.kinds))
+        .unwrap_or_default();
+    let switch = (families.len() > 1).then(|| {
+        let buttons = families.iter().map(|family| {
+            let family = *family;
+            let on = family == form.family;
+            let name = family_name(family, &families);
             let click_view = view.clone();
             rsx! {
                 button {
@@ -491,7 +493,7 @@ fn new_dialog(view: &View, form: &NewRule) -> Element {
                     onclick: move |_| {
                         click_view
                             .update(move |ui| {
-                                change_new(&mut ui.protected, |form| form.tool = tool);
+                                change_new(&mut ui.protected, |form| form.family = family);
                                 Vec::new()
                             })
                     },
@@ -527,12 +529,11 @@ fn new_dialog(view: &View, form: &NewRule) -> Element {
         }
     });
     // A rule of Gatekeeper is of a kind that its template makes: the template comes first.
-    let family = new_family(form.tool, &view.frame.kinds);
     let id = MODELS[form.model.min(MODELS.len() - 1)].0;
     let note = if id.is_empty() {
         None
-    } else if form.tool == kd_api::compliance::PolicyTool::Gatekeeper {
-        let ready = kd_shell::policy_models::is_ready(id, family, &view.frame.kinds);
+    } else if form.family == PolicyFamily::Gatekeeper {
+        let ready = kd_shell::policy_models::is_ready(id, form.family, &view.frame.kinds);
         Some(if ready {
             keys::NEW_READY
         } else {
