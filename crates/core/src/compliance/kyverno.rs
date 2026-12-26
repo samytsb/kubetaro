@@ -124,13 +124,21 @@ fn old_targets(rules: &[&Value]) -> PolicyTargets {
             };
             add_names(&mut targets.kinds, said("/resources/kinds"));
             let own = said("/resources/namespaces");
-            everywhere |= own.is_empty();
+            let labels = parts
+                .iter()
+                .any(|part| says_something(part, "/resources/namespaceSelector"));
+            match (own.is_empty(), labels) {
+                (true, true) => targets.by_labels = true,
+                (true, false) => everywhere = true,
+                // Those of these names that have the labels.
+                (false, true) => targets.narrowed = true,
+                (false, false) => {}
+            }
             add_names(&mut targets.namespaces, own);
             let narrow = [
                 "/resources/name",
                 "/resources/names",
                 "/resources/selector",
-                "/resources/namespaceSelector",
                 "/resources/annotations",
                 "/resources/operations",
                 "/subjects",
@@ -165,6 +173,7 @@ fn old_targets(rules: &[&Value]) -> PolicyTargets {
     // One rule of all the namespaces is enough for the policy to reach them all.
     if everywhere {
         targets.namespaces.clear();
+        targets.by_labels = false;
     }
     targets
 }
@@ -337,8 +346,8 @@ fn new_targets(policy: &Value) -> PolicyTargets {
         add_names(&mut targets.kinds, names(rule, "/resources"));
         targets.narrowed |= says_something(rule, "/resourceNames");
     }
+    targets.by_labels = says_something(policy, &format!("{place}/namespaceSelector"));
     targets.narrowed |= excluded
-        || says_something(policy, &format!("{place}/namespaceSelector"))
         || says_something(policy, &format!("{place}/objectSelector"))
         || says_something(policy, "/spec/matchConditions");
     targets

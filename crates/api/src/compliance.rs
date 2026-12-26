@@ -280,6 +280,8 @@ pub struct PolicyTargets {
     pub kinds: Vec<String>,
     /// The only namespaces, as they are written; empty: all of them.
     pub namespaces: Vec<String>,
+    /// Namespaces picked by their labels: only those, with the ones of `namespaces`.
+    pub by_labels: bool,
     /// The namespaces left out.
     pub excluded: Vec<String>,
     /// Other conditions narrow it (labels, names, accounts): the YAML says them.

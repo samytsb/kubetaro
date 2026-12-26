@@ -531,6 +531,56 @@ fn the_exceptions_of_two_rules_never_have_the_same_name() {
 }
 
 #[test]
+fn the_labels_that_pick_the_namespaces_of_a_rule_are_not_all_of_them() {
+    let picks = json!({"matchLabels": {"tier": "1"}});
+    let old = |matched: Value| {
+        let mut policy = cluster_policy("labels", "Audit");
+        policy["spec"]["rules"] = json!([{"name": "team", "match": {"any": matched},
+            "validate": {"message": "the label team is missing"}}]);
+        read(&policy).targets
+    };
+    let new = with(
+        validating_policy("host", json!(["Audit"])),
+        json!({"spec": {"matchConstraints": {"namespaceSelector": picks}}}),
+    );
+    let gatekeeper = |matched: Value| {
+        let more = json!({"spec": {"match": matched}});
+        read(&with(constraint("team", "deny"), more)).targets
+    };
+    let by_labels = json!({"resources": {"kinds": ["Pod"], "namespaceSelector": picks}});
+    for targets in [
+        old(json!([by_labels])),
+        read(&new).targets,
+        gatekeeper(json!({"namespaceSelector": picks})),
+    ] {
+        assert!(targets.by_labels && !targets.narrowed, "{targets:?}");
+        assert!(targets.namespaces.is_empty(), "{targets:?}");
+    }
+
+    // One part of the rule is enough to reach them all.
+    let all = json!({"resources": {"kinds": ["Service"]}});
+    let every = old(json!([by_labels, all]));
+    assert!(!every.by_labels && !every.narrowed, "{every:?}");
+    let shop = json!({"resources": {"kinds": ["Pod"], "namespaces": ["shop"]}});
+    let some = old(json!([by_labels, shop]));
+    assert_eq!(
+        (some.by_labels, some.namespaces),
+        (true, vec!["shop".to_string()])
+    );
+
+    // Names and labels at once: the labels narrow the names.
+    let both = json!({"resources": {"kinds": ["Pod"], "namespaces": ["shop"],
+        "namespaceSelector": picks}});
+    for targets in [
+        old(json!([both])),
+        gatekeeper(json!({"namespaces": ["shop"], "namespaceSelector": picks})),
+    ] {
+        assert!(!targets.by_labels && targets.narrowed, "{targets:?}");
+        assert_eq!(targets.namespaces, ["shop"]);
+    }
+}
+
+#[test]
 fn the_entries_of_all_hold_together() {
     let of = |matched: Value, excluded: Value| {
         let mut policy = cluster_policy("labels", "Audit");

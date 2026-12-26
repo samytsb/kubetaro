@@ -2625,6 +2625,7 @@
   "compliance.rule.target.all": "tous",
   "compliance.rule.target.but": "tous, sauf {names}",
   "compliance.rule.target.kinds": "Types",
+  "compliance.rule.target.labels": "choisis par leurs labels",
   "compliance.rule.target.namespaces": "Namespaces",
   "compliance.rule.target.narrowed": "D'autres conditions la limitent : son YAML les dit.",
   "compliance.rule.target.only_but": "{only}, sauf {names}",

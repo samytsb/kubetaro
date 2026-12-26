@@ -432,6 +432,23 @@ fn two_exceptions_that_only_their_yaml_says_are_told_by_their_names() {
     assert_eq!(first, names.map(|name| Some(name.to_string())));
 }
 
+#[test]
+fn a_rule_of_the_namespaces_with_a_label_is_not_said_to_look_at_all() {
+    let mut rule = named(&report(), REQUESTS).clone();
+    rule.targets.by_labels = true;
+    let mut namespaces = |only: &[&str], but: &[&str]| {
+        let own = |names: &[&str]| names.iter().map(|name| name.to_string()).collect();
+        rule.targets.namespaces = own(only);
+        rule.targets.excluded = own(but);
+        card(&rule).targets.pop().expect("the namespaces").1
+    };
+    let labels = "choisis par leurs labels";
+    assert_eq!(namespaces(&[], &[]), labels);
+    assert_eq!(namespaces(&[], &["dev"]), format!("{labels}, sauf dev"));
+    let both = format!("web, des namespaces {labels}");
+    assert_eq!(namespaces(&["web"], &[]), both);
+}
+
 // ---------------------------------------------------------------- the orders
 
 #[test]

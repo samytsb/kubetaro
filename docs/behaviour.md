@@ -3990,6 +3990,8 @@ not have the same mode, who manages it, and its YAML. An object opens its worklo
   more than they do: the page gives their kinds and their namespaces, and says that other conditions
   narrow them. An exception written that way is said by its YAML, with its name: several can read the
   same, and "Retirer…" deletes one.
+- A rule for the namespaces that have some labels says that they are picked by their labels, never
+  that it looks at all of them.
 - Kyverno takes exceptions only when it was started for it (`--enablePolicyException`), and
   sometimes in one namespace only (`--exceptionNamespace`). An exception it does not take is said to
   do nothing.

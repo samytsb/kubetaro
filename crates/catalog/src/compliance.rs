@@ -222,6 +222,8 @@ pub mod keys {
     pub const TARGET_NAMESPACES: &str = "compliance.rule.target.namespaces";
     /// "all".
     pub const TARGET_ALL: &str = "compliance.rule.target.all";
+    /// "picked by their labels".
+    pub const TARGET_LABELS: &str = "compliance.rule.target.labels";
     /// "all but {names}".
     pub const TARGET_BUT: &str = "compliance.rule.target.but";
     /// "{only}, but not {names}".
@@ -548,6 +550,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::TARGET_KINDS,
     keys::TARGET_NAMESPACES,
     keys::TARGET_ALL,
+    keys::TARGET_LABELS,
     keys::TARGET_BUT,
     keys::TARGET_ONLY_BUT,
     keys::TARGET_NARROWED,

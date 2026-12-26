@@ -366,7 +366,14 @@ impl Reader<'_> {
             rows.push((self.text(keys::TARGET_KINDS), joined(&targets.kinds)));
         }
         let but = joined(&targets.excluded);
-        let only = joined(&targets.namespaces);
+        let only = match (targets.namespaces.is_empty(), targets.by_labels) {
+            (_, false) => joined(&targets.namespaces),
+            (true, true) => self.text(keys::TARGET_LABELS),
+            (false, true) => {
+                let labels = self.text(keys::OVERRIDE_LABELS);
+                format!("{}, {labels}", joined(&targets.namespaces))
+            }
+        };
         let namespaces = match (only.is_empty(), but.is_empty()) {
             (true, true) => self.text(keys::TARGET_ALL),
             (true, false) => self.with(keys::TARGET_BUT, &[("names", &but)]),
