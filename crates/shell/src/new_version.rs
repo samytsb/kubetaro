@@ -25,6 +25,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use kd_api::UnixMillis;
+use kd_api::time::is_due;
 use serde::Serialize;
 use thiserror::Error;
 
@@ -125,13 +126,9 @@ impl NewVersionPrefs {
             .filter(|latest| self.on && *latest > running && Some(*latest) > self.dismissed)
     }
 
-    /// Whether a request may leave at `now`. A last time in the future (a clock set back)
-    /// does not hold it for ever.
+    /// Whether a request may leave at `now`.
     fn due(&self, now: UnixMillis) -> bool {
-        self.on
-            && self
-                .checked
-                .is_none_or(|checked| now < checked || now - checked >= DAY_MS)
+        self.on && is_due(self.checked, now, DAY_MS)
     }
 
     /// Reads the table; `ignored` is told each value that is not what it should be.

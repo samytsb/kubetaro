@@ -269,6 +269,94 @@ fn the_watches_feed_the_page_and_the_store_gives_it_back() {
 }
 
 #[test]
+fn a_save_that_fails_once_loses_no_change() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let path = directory.path().join("partition.sqlite");
+    let start = session_start();
+    let (mut engine, _handles) = engine(&path, start);
+    lists(&mut engine, start);
+    engine.tick(start);
+    let run = |engine: &Engine, sql: &str| {
+        let store = engine.store().expect("a store");
+        store.connection().execute_batch(sql).expect("SQL");
+    };
+    run(
+        &engine,
+        "CREATE TEMP TRIGGER refuse BEFORE INSERT ON change_record
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    );
+    let failed = start + 10 * SECOND;
+    give(
+        &mut engine,
+        Kind::ExternalSecret,
+        DeltaOp::Applied,
+        Some(external_secret(false, 10)),
+        failed,
+    );
+    engine.tick(failed);
+    run(&engine, "DROP TRIGGER refuse");
+    engine.tick(failed + 2 * SECOND);
+    drop(engine);
+
+    let again = failed + MINUTE;
+    let (engine, _handles) = self::engine(&path, again);
+    let page = engine.change_page(&ChangeQuery::default(), again);
+    let names: Vec<&str> = told(&page).into_iter().map(|(name, _)| name).collect();
+    assert_eq!(names, ["db"]);
+}
+
+/// The last save, as the app closes, is the one that finds the damage: no other comes after it.
+#[test]
+fn a_file_found_damaged_as_the_app_closes_keeps_the_changes() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let path = directory.path().join("partition.sqlite");
+    let start = session_start();
+    let (mut engine, handles) = engine(&path, start);
+    lists(&mut engine, start);
+    engine.tick(start);
+    let failed = start + 10 * SECOND;
+    give(
+        &mut engine,
+        Kind::ExternalSecret,
+        DeltaOp::Applied,
+        Some(external_secret(false, 10)),
+        failed,
+    );
+    engine.tick(failed);
+    handles.events.try_iter().for_each(drop);
+
+    // Every page but the first one is damaged while the file is open.
+    let connection = engine.store().expect("a store").connection();
+    connection
+        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+        .expect("checkpoint");
+    connection
+        .execute_batch("PRAGMA shrink_memory")
+        .expect("no page in memory");
+    let mut bytes = std::fs::read(&path).expect("the file");
+    bytes[4_096..].fill(0xff);
+    std::fs::write(&path, bytes).expect("write");
+    assert_eq!(
+        engine.pending_store_changes(),
+        0,
+        "only the changes are left"
+    );
+    engine.publish(failed + SECOND);
+    let rebuilt = handles.events.try_iter().any(|message| {
+        matches!(message.body, Event::Notice { code, .. }
+            if code == kd_api::Code::StoreCorruptRebuilt)
+    });
+    assert!(rebuilt);
+    drop(engine);
+
+    let again = failed + MINUTE;
+    let (engine, _handles) = self::engine(&path, again);
+    let page = engine.change_page(&ChangeQuery::default(), again);
+    let names: Vec<&str> = told(&page).into_iter().map(|(name, _)| name).collect();
+    assert_eq!(names, ["db"]);
+}
+
+#[test]
 fn a_namespace_that_is_not_watched_any_more_deleted_nothing() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let path = directory.path().join("partition.sqlite");

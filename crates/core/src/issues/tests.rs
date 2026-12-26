@@ -1117,6 +1117,24 @@ fn an_open_issue_that_disappears_is_resolved_today() {
     assert_eq!(tracker.list().counts.critical, 1);
 }
 
+#[test]
+fn a_clock_set_back_does_not_keep_a_gone_issue_from_resolving() {
+    let none = KindReadings::default();
+    let hour = 60 * RESOLVE_AFTER_MS;
+    let mut tracker = IssueTracker::with_time_zone(NOW - hour, jiff::tz::TimeZone::UTC);
+    tracker.recompute(&crashing(&["a"]), &none, NOW);
+    tracker.recompute(&crashing(&["a"]), &none, NOW + 5_000);
+    tracker.recompute(&crashing(&[]), &none, NOW + 10_000);
+    let back = NOW - 10 * RESOLVE_AFTER_MS;
+    assert!(tracker.due(back), "the list goes on at once");
+    tracker.recompute(&crashing(&[]), &none, back);
+    assert!(tracker.list().resolved.is_empty());
+    let end = back + RESOLVE_AFTER_MS;
+    assert!(!tracker.due(end - 1) && tracker.due(end));
+    tracker.recompute(&crashing(&[]), &none, end);
+    assert_eq!(tracker.list().resolved.len(), 1);
+}
+
 /// The notifications read every open issue, past the first ones the list sends, once they
 /// were seen in two recomputes.
 #[test]

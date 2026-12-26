@@ -191,9 +191,9 @@ pub async fn run_usage<F>(
             measured(read, WireNode::measured)
         };
         let mut asked = 1;
-        let pod_read = if pushback.is_some() {
-            // The server is in trouble: the Pods wait for the next turn.
-            UsageRead::Failed(Code::WatchUnreachable)
+        let pod_read = if let (Some(_), UsageRead::Failed(code)) = (&pushback, &node_read) {
+            // The server is in trouble: the Pods wait for the next turn, for the same reason.
+            UsageRead::Failed(*code)
         } else {
             let whole = if cluster.rests() {
                 UsageRead::Forbidden
@@ -554,6 +554,17 @@ mod tests {
         };
         assert_eq!(pods[0].containers[0], ("app".to_string(), amount(121, 200)));
         assert_eq!(pods[0].used(), amount(126, 216));
+    }
+
+    #[tokio::test]
+    async fn a_server_that_pushes_back_on_the_nodes_is_not_unreachable_for_the_pods() {
+        let server = FakeApiServer::new();
+        server.always(RouteMatch::get(NODES), FakeResponse::status(429));
+        let readings = turns(&server, MetricsServed::Yes, &[], 1).await;
+        let throttled = Code::WatchThrottled;
+        assert_eq!(readings[0].nodes, UsageRead::Failed(throttled));
+        assert_eq!(readings[0].pods, UsageRead::Failed(throttled));
+        assert!(server.requests_to(PODS).is_empty(), "left alone");
     }
 
     /// What the loop says in `time`, on a paused clock, at the pace of the app.

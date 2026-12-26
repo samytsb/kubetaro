@@ -893,3 +893,28 @@ fn what_is_older_than_a_week_goes_and_a_failure_that_lasts_stays() {
     assert_eq!(writes.spans_before, Some(cluster.now - 7 * DAY));
     assert_eq!(cluster.recorder.records().count(), 1);
 }
+
+#[test]
+fn what_the_store_refused_is_written_again() {
+    let mut cluster = running();
+    let deleted = |cluster: &mut Cluster, name: &str| {
+        let key = ObjectKey::namespaced(Kind::ConfigMap, "checkout", name);
+        cluster.recorder.note_deleted(&key, Seen::Live, cluster.now);
+    };
+    deleted(&mut cluster, "old");
+    cluster.recorder.take_writes(true);
+    // Eight days later: a record goes, another comes, and a Deployment is new.
+    cluster.now += 8 * DAY;
+    cluster
+        .recorder
+        .tick(&cluster.state, true, true, cluster.now);
+    deleted(&mut cluster, "new");
+    cluster.read_deployments(&[("api", 1), ("web", 1)]);
+    let writes = cluster.recorder.take_writes(true);
+    assert!(!writes.records.is_empty() && !writes.removed.is_empty());
+    assert!(!writes.spans.is_empty() && writes.spans_before.is_some());
+    assert!(writes.baselines.is_some());
+    cluster.recorder.put_back(&writes);
+    assert_eq!(cluster.recorder.take_writes(true), writes);
+    assert!(cluster.recorder.take_writes(true).is_empty());
+}

@@ -412,6 +412,22 @@ fn a_claim_without_a_number_says_why() {
     assert_eq!(seen(elsewhere, "data", facts, None), None);
 }
 
+/// Only the namespaces picked were asked for: without a number in them, the others may have some.
+#[test]
+fn a_namespace_without_a_number_says_nothing_of_the_others() {
+    let empty = |namespaces: &[&str]| Volumes {
+        namespaces: namespaces.iter().map(ToString::to_string).collect(),
+        ..Volumes::default()
+    };
+    let facts = bound(10 * GI);
+    let why = Unmeasured::Unmounted;
+    assert_eq!(
+        seen(empty(&["shop"]), "data", facts, Some(&[])),
+        Some(VolumeUse::Unmeasured { why })
+    );
+    assert_eq!(seen(empty(&[]), "data", facts, Some(&[])), None);
+}
+
 #[test]
 fn the_facts_of_a_claim_come_from_its_row_or_from_the_object() {
     let object = json!({

@@ -1253,7 +1253,8 @@ nothing (with what it looks in), the saved view holds nothing, the namespaces ho
 nothing, or there is no such object; "Effacer le filtre" then takes away the one it names
 (the text, the view or the namespaces), as Escape in the field or the × of its token does.
 While the first rows are read, the line over the table says how far it is and the rows to
-come are drawn without a word.
+come are drawn without a word. When the list of a generic kind loses its watch, its failure
+shows over the rows it holds, until a watch opens again.
 
 **V2. Saved views.** The tabs of the top bar, "Tous" first, each with the count of
 its rows (12 px, quieter than the label; "Tous" has none, the count is the one beside the title): Pods
@@ -1579,7 +1580,8 @@ them "Reconnecting 42s" and the last reason; the ports of a container of
 a Pod have the same rows;
 "Ressources à regarder" and "Dernières versions" of an Application (G7);
 "Conditions" (the type, a status dot, the reason, the time; the message of a
-condition in its bad state under it; none for a kind that has no conditions, a
+condition in its bad state under it, "[redacted]" in place of what looks like a token, as in
+the message of an event; none for a kind that has no conditions, a
 ConfigMap, a Secret, a ServiceAccount…); "Versions" for a Deployment (below); "Derniers événements" (the 3 newest, "Tous (n)"
 opens the Events tab; the count column as wide as its widest count in the language
 shown; a message on one line, whole in its tooltip). The Events tab draws every event
@@ -1632,7 +1634,8 @@ ExternalSecret that writes such a Secret, its ServiceAccount and its Node; for a
 ExternalSecret its store, the Secret it writes and the Pods that use that Secret; for a
 generic kind its owners, children and the relations of its group (how each is
 related, "Propriétaire", "Enfant" or the label of its group, in the tooltip of its
-kind); for any other its owner. A state comes from the chain the app holds (its node label and tone), else from
+kind); for any other its owner. When two API groups have a kind of the same name, the link
+opens the one the reference names (its `apiVersion`). A state comes from the chain the app holds (its node label and tone), else from
 the index of the host (memory only, kept up to date while the drawer is open). The kind column is as wide as the longest kind shown (a kind name is never
 cut below 140 px); the names fit the column the layout uses (330 px in two columns, else
 the width of the page), counted in the letters of the font they are drawn in, so that a cut
@@ -1652,7 +1655,9 @@ already; a Secret opens over the screen shown instead, so opening it never start
 list of the Secrets of every namespace: only its metadata GET is sent. The object of the
 generic browser open in the detail is read again when its row changes in the watch of its
 list (one GET and its Events, one at a time, every 2 s at most), so that every tab follows
-it; what was read stays shown meanwhile. Gone from the list, the detail says so.
+it; what was read stays shown meanwhile. Gone from the list, the detail says so. An object
+opens whatever its name holds that a path can carry (`system:node`), though its delete is
+refused (L8).
 "Afficher les valeurs" and the YAML tab of a Secret each send one GET of it in full
 (the YAML tab once more after such a hide). Opening a Service, an Ingress or an HTTPRoute
 also reads what stands on the way of a request (W2). Opening an object that is being deleted
@@ -2105,8 +2110,10 @@ one refresh: the number, the last point of its curve, the legend, the namespaces
 cabinets are the same count of the same second; the past of the curves is the
 history the app keeps in whole periods (a minute, an hour or six hours, in UTC), so a
 figure of the period under way names its start ("depuis 08:00") and never says "last
-hour". A period when the app was closed is hatched and named, never a zero. The failing
-count is the one of the sidebar and of the list.
+hour". A period when the app was closed is hatched and named, never a zero. The restarts,
+the Warning Events and the syncs of a time nobody watched (a lost connection, a sleep) are
+not counted: they would all fall in the minute the app is back. The failing count is the
+one of the sidebar and of the list.
 
 What the page says when it has no answer: "Lecture du cluster…" until the first Pods are
 read, and "Lecture en cours…" at a chart whose reading has not answered; "Tout va bien",
@@ -2504,7 +2511,8 @@ block device, whose Pod alone knows what it holds; its storage driver gives no m
 just started. A driver that gives a size without what is used and what is free is not measured
 either. hostPath volumes are never measured by the kubelet. The reason about the Pods is only
 given when the app holds them. When the Prometheus keeps the measure of no volume at all, there is
-no column, and the word over the list says so.
+no column, and the word over the list says so. Only a request for every namespace can tell: with
+namespaces picked, a claim without a number has its dash and its reason, whatever the others have.
 
 **M21. The disk behind.** A volume that is a folder of a disk shared with others (`local`, NFS, some
 provisioners) is measured as that whole disk, the same for every claim on it. The app says it when
@@ -4421,7 +4429,8 @@ track of 32 px, 16 px from the edge; the name starts at 42 px. A
   FlowSchemas and PriorityLevelConfigs (Cluster); CSRs, the
   CertificateSigningRequests (Contrôle d'accès). They are plain lists with the
   columns of the server (a CSR shows its condition right after its name) and the
-  common actions, Edit and Delete. Other built-in kinds (PodTemplates,
+  common actions, Edit and Delete. When the cluster does not say which kinds it serves (`/api`
+  or `/apis` fails), the sidebar lists the built-in ones, without the custom resources. Other built-in kinds (PodTemplates,
   ControllerRevisions, ValidatingAdmissionPolicies, CSIStorageCapacities…) have no
   entry. A kind the cluster does not serve, or that the user cannot list, has no
   entry, and a section without entry is left out. Every section starts open; a click on its title folds it,

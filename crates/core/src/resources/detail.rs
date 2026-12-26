@@ -28,6 +28,7 @@ use serde_json::Value;
 use crate::application_set::is_application_set;
 use crate::argo_rollout::is_rollout;
 use crate::kinds::{RelationContext, enricher_for};
+use crate::model::RawMessage;
 use crate::model::meta::is_allowed_annotation;
 use crate::model::time::parse_rfc3339_millis;
 use crate::model::uid::Uid;
@@ -248,7 +249,8 @@ fn metadata_of(object: &Value) -> MetadataView {
     }
 }
 
-/// `status.conditions`: messages only for conditions that are not `True`.
+/// `status.conditions`: messages only for conditions that are not `True`, sanitized as every
+/// message of the cluster ([`RawMessage`]).
 fn conditions_of(object: &Value) -> Vec<ConditionView> {
     let Some(conditions) = object
         .pointer("/status/conditions")
@@ -270,17 +272,16 @@ fn conditions_of(object: &Value) -> Vec<ConditionView> {
                     .get(name)
                     .and_then(Value::as_str)
                     .filter(|text| !text.is_empty())
-                    .map(safe)
             };
             Some(ConditionView {
                 condition_type: safe(condition_type),
                 message: if status == ConditionState::True {
                     None
                 } else {
-                    text("message")
+                    text("message").map(|text| RawMessage::sanitized(text).into())
                 },
                 status,
-                reason: text("reason"),
+                reason: text("reason").map(safe),
                 last_transition_at: time_at(condition, "/lastTransitionTime"),
             })
         })
@@ -288,7 +289,10 @@ fn conditions_of(object: &Value) -> Vec<ConditionView> {
 }
 
 /// One `ownerReferences` entry read from JSON.
+#[derive(Clone)]
 struct JsonOwner {
+    /// `None` for the owner of a loaded row, which does not keep it.
+    api_version: Option<String>,
     kind: String,
     name: String,
     uid: String,
@@ -304,6 +308,10 @@ fn owner_refs(object: &Value) -> Vec<JsonOwner> {
                 .iter()
                 .filter_map(|owner| {
                     Some(JsonOwner {
+                        api_version: owner
+                            .get("apiVersion")
+                            .and_then(Value::as_str)
+                            .map(str::to_string),
                         kind: safe(owner.get("kind")?.as_str()?),
                         name: safe(owner.get("name")?.as_str()?),
                         uid: owner
@@ -331,37 +339,48 @@ fn owner_chain(
 ) -> Vec<RelatedObject> {
     let namespace = key.namespace.as_deref();
     let mut relations = Vec::new();
-    let mut next: Vec<(String, String, String)> = owner_refs(object)
-        .into_iter()
-        .map(|owner| (owner.kind, owner.name, owner.uid))
-        .collect();
+    let key_of = |owner: &JsonOwner| {
+        context.key_in(
+            owner.api_version.as_deref(),
+            &owner.kind,
+            namespace,
+            &owner.name,
+        )
+    };
+    let mut next = owner_refs(object);
     for _ in 0..MAX_OWNER_DEPTH {
-        let Some((kind_name, name, uid)) = next.first().cloned() else {
+        let Some(first) = next.first().cloned() else {
             break;
         };
-        for (kind_name, name, _) in &next {
+        for owner in &next {
             relations.push(RelatedObject {
                 relation: RelationKind::Owner,
                 label: None,
-                kind_name: kind_name.clone(),
+                kind_name: owner.kind.clone(),
                 namespace: namespace.map(str::to_string),
-                name: name.clone(),
-                key: context.key_of(kind_name, namespace, name),
+                name: owner.name.clone(),
+                key: key_of(owner),
             });
         }
         let parent = context
             .rows
             .iter()
-            .find(|row| row.uid.as_deref() == Some(uid.as_str()) && !uid.is_empty())
+            .find(|row| row.uid.as_deref() == Some(first.uid.as_str()) && !first.uid.is_empty())
             .or_else(|| {
-                let parent_key = context.key_of(&kind_name, namespace, &name)?;
+                let parent_key = key_of(&first)?;
                 context.rows.iter().find(|row| row.key == parent_key)
             });
         next = parent
             .map(|row| {
                 row.owners
                     .iter()
-                    .map(|owner| (owner.kind.clone(), owner.name.clone(), owner.uid.clone()))
+                    .map(|owner| JsonOwner {
+                        api_version: None,
+                        kind: owner.kind.clone(),
+                        name: owner.name.clone(),
+                        uid: owner.uid.clone(),
+                        controller: owner.controller,
+                    })
                     .collect()
             })
             .unwrap_or_default();

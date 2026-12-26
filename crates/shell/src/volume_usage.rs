@@ -359,7 +359,7 @@ impl VolumeUsageHost {
 fn state_of(volumes: &Volumes) -> VolumesState {
     VolumesState::Read {
         at: volumes.at,
-        measured: u32::try_from(volumes.measured.len()).unwrap_or(u32::MAX),
+        none_measured: volumes.knows_nothing(),
     }
 }
 

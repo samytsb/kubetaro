@@ -223,9 +223,32 @@ pub struct RelationContext<'a> {
     pub rows: &'a [GenericRow],
 }
 
+/// The group Kubernetes moved every kind out of (`extensions/v1beta1`): old objects still name
+/// it.
+const MOVED_GROUP: &str = "extensions";
+
 impl RelationContext<'_> {
+    /// The key of the object a reference names with its `apiVersion` (`apps/v1`, `v1`): the
+    /// kind of this group only. Without a group to look in, the first kind of this name
+    /// ([`Self::key_of`]).
+    pub fn key_in(
+        &self,
+        api_version: Option<&str>,
+        kind_name: &str,
+        namespace: Option<&str>,
+        name: &str,
+    ) -> Option<ObjectKey> {
+        let group = api_version
+            .filter(|version| !version.is_empty())
+            .map(|version| version.split_once('/').map_or("", |(group, _)| group));
+        match group {
+            None | Some(MOVED_GROUP) => self.key_of(kind_name, namespace, name),
+            Some(group) => self.served_key(group, kind_name, namespace, name),
+        }
+    }
+
     /// The key of an object of a Kubernetes kind (`ReplicaSet`) and name, when the kind
-    /// is discovered.
+    /// is discovered: the first kind of this name, whatever its group.
     pub fn key_of(
         &self,
         kind_name: &str,

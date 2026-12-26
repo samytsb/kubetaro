@@ -7,11 +7,13 @@
 mod common;
 mod engine_support;
 
-use kd_api::overview::OverviewRange;
+use kd_api::overview::{NodeCounts, OverviewRange, Reading};
 use kd_api::{Code, Command, CommandMessage, Event, Freshness, Kind, Scope, UnixMillis};
 use kd_core::engine::{Engine, EngineConfig, UiHandles};
 use kd_core::model::{Delta, DeltaOp, Pod, Sym};
-use kd_core::overview::{build_summary, secrets_overview};
+use kd_core::overview::{
+    Probe, ProbeOutcome, ProbeResult, ProbeValue, build_summary, secrets_overview,
+};
 use kd_core::store::{OverviewHistory, SCHEMA_VERSION, Sample, SnapshotChange, SnapshotStore};
 use serde_json::{Value, json};
 
@@ -230,6 +232,48 @@ fn restarts_are_sampled_per_minute_and_survive_a_restart() {
     assert_eq!(day.buckets.last().map(|bucket| bucket.restarts), Some(4));
 }
 
+#[test]
+fn a_reading_whose_save_failed_is_saved_with_the_next_minute() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let path = directory.path().join("partition.sqlite");
+    let start = session_start();
+    let (mut engine, _handles) = engine_on(&path, start);
+    list_pods(&mut engine, start, 0);
+    engine.apply_overview_reading(&ProbeOutcome {
+        probe: Probe::Nodes,
+        at: start,
+        result: ProbeResult::Ready {
+            value: ProbeValue::Nodes {
+                counts: NodeCounts {
+                    ready: 9,
+                    ..NodeCounts::default()
+                },
+                rows: Vec::new(),
+            },
+            truncated: false,
+        },
+    });
+    let run = |engine: &Engine, sql: &str| {
+        let store = engine.store().expect("a store");
+        store.connection().execute_batch(sql).expect("SQL");
+    };
+    run(
+        &engine,
+        "CREATE TEMP TRIGGER refuse BEFORE INSERT ON overview_state
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    );
+    tick_live(&mut engine, start + MINUTE + 1_000);
+    run(&engine, "DROP TRIGGER refuse");
+    tick_live(&mut engine, start + 2 * MINUTE + 1_000);
+    let store = engine.store().expect("a store");
+    let readings = store.read_overview().expect("overview").readings;
+    let nodes = readings.map(|readings| readings.nodes);
+    assert!(
+        matches!(&nodes, Some(Reading::Ready { value, .. }) if value.ready == 9),
+        "{nodes:?}"
+    );
+}
+
 /// A delta of the Event watches (both deliver into the cluster-wide Event scope).
 fn event_delta(seq: u64, at: UnixMillis, op: DeltaOp, object: Option<Value>) -> Delta {
     Delta {
@@ -400,6 +444,43 @@ fn warning_occurrences_of_a_refusal_are_not_counted_when_the_events_list_again()
         0,
         "the occurrences of the refusal are not counted"
     );
+}
+
+#[test]
+fn syncs_of_a_lost_watch_are_not_counted_in_the_minute_it_comes_back() {
+    let start = session_start();
+    let (mut engine, _handles) = memory_engine(64);
+    let listed = |refreshed: i64, at: UnixMillis| {
+        let object = database_secret(refreshed, "True", -7_200);
+        [
+            es_delta(1, at, DeltaOp::InitStarted, None),
+            es_delta(2, at, DeltaOp::InitApplied, Some(object)),
+            es_delta(3, at, DeltaOp::InitDone, None),
+        ]
+    };
+    list_pods(&mut engine, start, 0);
+    for item in listed(-600, start) {
+        engine.apply_delta(&item, start);
+    }
+    // The ExternalSecrets are lost for four minutes, the Pods are not.
+    let lost = es_delta(4, start + 10_000, DeltaOp::WatchError, None);
+    engine.apply_delta(&lost, lost.at_ms);
+    for minute in 1..=4 {
+        tick_live(&mut engine, start + minute * MINUTE + 1_000);
+    }
+    // It synced meanwhile, at 02:30.
+    for item in listed(150, start + 4 * MINUTE + 10_000) {
+        engine.apply_delta(&item, item.at_ms);
+    }
+    tick_live(&mut engine, start + 5 * MINUTE + 1_000);
+    // It syncs again while the watch is there.
+    let synced = database_secret(310, "True", -7_200);
+    let synced = es_delta(5, start + 311_000, DeltaOp::Applied, Some(synced));
+    engine.apply_delta(&synced, synced.at_ms);
+    tick_live(&mut engine, start + 6 * MINUTE + 1_000);
+    let minutes = &engine.overview_sampler().history().minutes;
+    let counted = |minute: i64| minutes[&(start + minute * MINUTE)].syncs_succeeded;
+    assert_eq!((counted(4), counted(5)), (0, 1));
 }
 
 #[test]

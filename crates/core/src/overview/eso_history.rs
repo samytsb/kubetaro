@@ -16,11 +16,11 @@
 //! - a failure is a `Ready=False` interval, from its `lastTransitionTime` to the next
 //!   transition; Warning Events never count (their `count` merges occurrences);
 //! - cluster times are never after the time the change was received (a cluster clock
-//!   ahead of the local one cannot put a sync in the future).
+//!   ahead of the local one cannot put a sync in the future, nor count it twice).
 //!
 //! Times and counts only: nothing here holds a message.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 use kd_api::charts::{ESO_HISTORY_HOUR_MS, ESO_HISTORY_HOURS, EsoHistory, EsoHistoryRow, EsoHour};
 use kd_api::time::DurationMillis;
@@ -44,8 +44,8 @@ pub fn first_hour(now: UnixMillis) -> UnixMillis {
 /// What the history keeps per ExternalSecret.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Track {
-    /// `refreshTime` values, each at most its reception time.
-    refreshes: BTreeSet<UnixMillis>,
+    /// Each `refreshTime` as written, and the time it counts at: at most its reception time.
+    refreshes: BTreeMap<UnixMillis, UnixMillis>,
     /// Transitions of `Ready`: when, and whether it fails from then on. In time order,
     /// each one changes the failing state.
     transitions: Vec<(UnixMillis, bool)>,
@@ -53,7 +53,9 @@ struct Track {
 
 impl Track {
     fn note_refresh(&mut self, refresh_time: UnixMillis, received_at: UnixMillis) {
-        self.refreshes.insert(refresh_time.min(received_at));
+        self.refreshes
+            .entry(refresh_time)
+            .or_insert(refresh_time.min(received_at));
         while self.refreshes.len() > MAX_REFRESHES_PER_EXTERNAL_SECRET {
             self.refreshes.pop_first();
         }
@@ -74,7 +76,7 @@ impl Track {
     /// Drops what ends before `cutoff`: refreshes before it, and the transitions before
     /// it but the last one (the state at `cutoff`).
     fn prune(&mut self, cutoff: UnixMillis) {
-        self.refreshes = self.refreshes.split_off(&cutoff);
+        self.refreshes.retain(|_, at| *at >= cutoff);
         let before = self
             .transitions
             .iter()
@@ -177,13 +179,14 @@ fn hours_of(
     let mut track = track.cloned().unwrap_or_default();
     // The current object is the latest fact, also when the journal lost its entries.
     if let Some(refresh_time) = external_secret.status.refresh_time {
-        track.refreshes.insert(refresh_time.min(now));
+        track.note_refresh(refresh_time, now);
     }
     if let Some(condition) = external_secret.ready_condition() {
         let since = condition.last_transition_at.unwrap_or(now).min(now);
         track.note_ready(since, condition.status == ConditionStatus::False);
     }
-    for refresh in track.refreshes.range(first..=now) {
+    let counted = track.refreshes.values();
+    for refresh in counted.filter(|at| (first..=now).contains(*at)) {
         if let Some(hour) = hours.get_mut(hour_index(*refresh, first)) {
             hour.succeeded = hour.succeeded.saturating_add(1);
         }
@@ -380,6 +383,19 @@ mod tests {
     }
 
     #[test]
+    fn the_last_sync_counts_once_when_the_cluster_clock_is_ahead() {
+        let refresh_time = NOW + 2_000;
+        let mut index = EsoHistoryIndex::new();
+        index.note(&key("db"), NOW, &TrackedChange::Refreshed { refresh_time });
+        // The object that was synced still says so ten seconds later.
+        let mut object = external_secret("db", None);
+        object.status.refresh_time = Some(refresh_time);
+        let state = state_of(vec![object]);
+        let history = index.build(&state, &Sampler::new(NOW), NOW + 10_000);
+        assert_eq!(history.rows[0].hours[23].succeeded, 1);
+    }
+
+    #[test]
     fn a_deletion_forgets_and_pruning_keeps_the_state_at_the_cutoff() {
         let first = first_hour(NOW);
         let mut index = EsoHistoryIndex::new();
@@ -429,10 +445,8 @@ mod tests {
         }
         let track = &index.tracks[&key("db")];
         assert_eq!(track.refreshes.len(), MAX_REFRESHES_PER_EXTERNAL_SECRET);
-        assert_eq!(
-            track.refreshes.first(),
-            Some(&(NOW - 26 * HOUR + 10 * 60_000))
-        );
+        let oldest = NOW - 26 * HOUR + 10 * 60_000;
+        assert_eq!(track.refreshes.first_key_value(), Some((&oldest, &oldest)));
     }
 
     #[test]

@@ -178,6 +178,24 @@ fn deployment_and_job_summaries_read_the_object() {
     );
 }
 
+#[test]
+fn the_duration_of_a_job_leaves_a_zero_out_as_kubectl_does() {
+    for (completed, expected) in [
+        ("2026-11-15T08:05:00Z", "5m"),
+        ("2026-11-15T11:00:00Z", "3h"),
+        ("2026-11-18T08:00:00Z", "3d"),
+        ("2026-11-15T13:12:00Z", "5h12m"),
+    ] {
+        let job = json!({"status": {"startTime": "2026-11-15T08:00:00Z",
+            "completionTime": completed}});
+        let fields = WorkloadKinds.summary_fields(&kind("jobs"), &job);
+        assert_eq!(
+            field_value(&fields, "kinds.field.duration").as_deref(),
+            Some(expected)
+        );
+    }
+}
+
 /// The ports of the containers of the template of a Deployment or a StatefulSet, each
 /// with its container; a DaemonSet (which a forward cannot target) gives none.
 #[test]
@@ -236,6 +254,42 @@ fn pod(name: &str, owner_kind: &str, owner: &str, uid_number: u32) -> serde_json
         },
         "node_name": "node-1"
     })
+}
+
+#[test]
+fn the_claims_of_a_stateful_set_follow_its_first_ordinal() {
+    let state = StateFixture::default().into_state();
+    let kinds = KindList {
+        kinds: builtin_kinds(),
+        ..KindList::default()
+    };
+    let context = RelationContext {
+        state: &state,
+        pods: &PodIndex::from_state(&state),
+        kinds: &kinds,
+        rows: &[],
+    };
+    let claims = |ordinals: serde_json::Value, replicas: i64| -> Vec<String> {
+        let set = json!({
+            "metadata": {"name": "web", "namespace": "shop"},
+            "spec": {"replicas": replicas, "ordinals": ordinals,
+                "volumeClaimTemplates": [{"metadata": {"name": "data"}}]},
+        });
+        WorkloadKinds
+            .relations(&kind("statefulsets"), &set, &context)
+            .into_iter()
+            .filter(|related| related.kind_name == "PersistentVolumeClaim")
+            .map(|related| related.name)
+            .collect()
+    };
+    assert_eq!(
+        claims(json!({"start": 5}), 3),
+        ["data-web-5", "data-web-6", "data-web-7"]
+    );
+    assert_eq!(claims(json!(null), 2), ["data-web-0", "data-web-1"]);
+    assert_eq!(claims(json!({"start": 5}), 0), Vec::<String>::new());
+    assert_eq!(claims(json!({"start": i64::MAX}), 3), Vec::<String>::new());
+    assert_eq!(claims(json!({"start": 5}), 1_000).len(), 50);
 }
 
 #[test]

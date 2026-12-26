@@ -1,14 +1,25 @@
 //! Table parsing (with and without columnDefinitions), the 406 fallback, sort and the
 //! browser.
 
-use kd_api::resources::{CellValue, ColumnType, KindMode, KindViewCell, ResourceId};
+use std::sync::Arc;
+use std::time::Duration;
+
+use kd_api::resources::{
+    CellValue, ColumnType, KindList, KindMode, KindStatus, KindViewCell, ResourceId,
+};
 use kd_api::rows::Severity;
 use kd_api::search::SearchQuery;
 use kd_api::view::{NamespaceFilter, SortColumn, SortDirection, SortSpec, TableId};
-use kd_api::{Command, CommandMessage, Generation, Kind};
+use kd_api::{Code, Command, CommandMessage, Generation, Kind};
+use tokio::sync::Notify;
+use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::time::Instant;
 
 use super::*;
-use crate::kinds::{KindRef, resource_kind};
+use crate::kinds::{KindRef, RelationContext, resource_kind};
+use crate::live::TransportError;
+use crate::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
+use crate::model::{PodIndex, State};
 use crate::table::TableRow;
 
 const DEPLOYMENTS_TABLE: &str = r#"{
@@ -230,6 +241,12 @@ fn the_browser_lists_then_watches_and_publishes() {
     browser.apply(KindFeed::Delete(gone));
     browser.publish(&cell, 3_000, false);
     assert_eq!(cell.load().table.row_count(), 1);
+
+    // The clock of the computer is set back: the list goes on at once.
+    let gone = rows_key(&converter, &page, 1);
+    browser.apply(KindFeed::Delete(gone));
+    browser.publish(&cell, 1_000, false);
+    assert_eq!(cell.load().table.row_count(), 0);
 }
 
 /// Listing the same kind in another scope (its namespace alone, after a refusal) keeps
@@ -463,18 +480,142 @@ fn rows_key(converter: &TableConverter, page: &TablePage, index: usize) -> kd_ap
     converter.key_of(&page.rows[index].meta)
 }
 
-#[test]
-fn events_are_read_newest_first() {
-    let list = r#"{"items": [
-        {"type": "Normal", "reason": "Scheduled", "message": "ok", "count": 1,
-         "lastTimestamp": "2026-11-10T10:00:00Z"},
-        {"type": "Warning", "reason": "BackOff", "message": "restart", "count": 4,
-         "lastTimestamp": "2026-11-10T11:00:00Z"}
-    ]}"#;
-    let events = parse_event_list(list.as_bytes());
+/// The Events of any kind read as those of a Pod: the newest first, and what looks like a
+/// token taken out of their message.
+#[tokio::test]
+async fn events_are_read_newest_first_without_their_tokens() {
+    let server = FakeApiServer::new();
+    server.always(
+        RouteMatch::get("/api/v1/namespaces/shop/events")
+            .query("fieldSelector", "involvedObject.uid=u-web"),
+        FakeResponse::json(
+            200,
+            r#"{"kind": "EventList", "apiVersion": "v1", "metadata": {}, "items": [
+                {"metadata": {"name": "web.1", "namespace": "shop"},
+                 "type": "Normal", "reason": "Scheduled", "message": "ok", "count": 1,
+                 "lastTimestamp": "2026-11-10T10:00:00Z"},
+                {"metadata": {"name": "web.2", "namespace": "shop"},
+                 "type": "Warning", "reason": "BackOff", "count": 4,
+                 "message": "denied for Bearer kd-witness-token",
+                 "lastTimestamp": "2026-11-10T11:00:00Z"}
+            ]}"#,
+        ),
+    );
+    let events = fetch_events(&server, "u-web", Some("shop")).await;
     assert_eq!(events.len(), 2);
     assert_eq!(events[0].reason.as_deref(), Some("BackOff"));
     assert_eq!(events[0].count, 4);
+    assert_eq!(
+        events[0].message.as_deref(),
+        Some("denied for Bearer [redacted]")
+    );
+    assert_eq!(events[1].message.as_deref(), Some("ok"));
+}
+
+/// The message of a condition, and the one of an Event opened from the list of the Events.
+#[test]
+fn the_messages_of_a_detail_lose_their_tokens() {
+    let events = resource_kind(
+        &KindRef::namespaced("", "v1", "events", "Event"),
+        kd_api::resources::KindCategory::Cluster,
+    );
+    let state = State::default();
+    let context = RelationContext {
+        state: &state,
+        pods: &PodIndex::from_state(&state),
+        kinds: &KindList::default(),
+        rows: &[],
+    };
+    for (kind, object) in [
+        (
+            deployments(),
+            serde_json::json!({
+                "metadata": {"name": "web", "namespace": "shop"},
+                "status": {"conditions": [{"type": "Progressing", "status": "False",
+                    "message": "denied for Bearer kd-witness-token"}]},
+            }),
+        ),
+        (
+            events,
+            serde_json::json!({
+                "metadata": {"name": "web", "namespace": "shop"},
+                "message": "denied for Bearer kd-witness-token",
+            }),
+        ),
+    ] {
+        let view = resource_detail_view(
+            &kind,
+            &kd_api::ObjectKey::namespaced(kind.kind, "shop", "web"),
+            ObjectState::Found(&object),
+            Vec::new(),
+            &context,
+            0,
+        );
+        let shown = format!("{view:?}");
+        assert!(
+            shown.contains("denied for Bearer [redacted]"),
+            "{}: {shown}",
+            kind.name
+        );
+        assert!(!shown.contains("witness"), "{}", kind.name);
+    }
+}
+
+/// The names of RBAC hold `:` and capitals: they are read as they are. A name that would make
+/// the request another one is not sent.
+#[tokio::test]
+async fn an_object_whose_name_holds_a_colon_is_read() {
+    let roles = resource_kind(
+        &KindRef::cluster(
+            "rbac.authorization.k8s.io",
+            "v1",
+            "clusterroles",
+            "ClusterRole",
+        ),
+        kd_api::resources::KindCategory::Access,
+    );
+    let key = |name: &str| kd_api::ObjectKey {
+        kind: roles.kind,
+        namespace: None,
+        name: name.to_string(),
+    };
+    let server = FakeApiServer::new();
+    for name in ["system:node", "system::Leader-locking"] {
+        let path = format!("/apis/rbac.authorization.k8s.io/v1/clusterroles/{name}");
+        let role = serde_json::json!({"kind": "ClusterRole", "metadata": {"name": name}});
+        server.on(
+            RouteMatch::get(&path),
+            FakeResponse::json(200, &role.to_string()),
+        );
+        let outcome = fetch_object(&server, &roles, &key(name)).await;
+        let ObjectOutcome::Found(object) = outcome else {
+            panic!("{name}: {outcome:?}");
+        };
+        assert_eq!(object["metadata"]["name"], name);
+    }
+    let sent = server.requests().len();
+    let long = "a".repeat(254);
+    for name in [
+        "",
+        ".",
+        "..",
+        "../secrets",
+        "..\\secrets",
+        "a/b",
+        "a%2fb",
+        "a?x",
+        "a#x",
+        "a b",
+        "é",
+        &long,
+    ] {
+        assert_eq!(
+            fetch_object(&server, &roles, &key(name)).await,
+            ObjectOutcome::Failed(Code::WatchError),
+            "{name}"
+        );
+    }
+    assert_eq!(server.requests().len(), sent, "nothing else is sent");
 }
 
 const CERTIFICATES_TABLE: &str = r#"{
@@ -630,10 +771,7 @@ fn certificates_read_their_expiry_from_status() {
 /// server.
 #[tokio::test(start_paused = true)]
 async fn a_hidden_built_in_kind_is_listed_then_watched_as_a_table() {
-    use std::sync::Arc;
-
     use crate::live::ApiTransport;
-    use crate::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 
     let columns_of = |names: &[&str]| -> Vec<serde_json::Value> {
         names
@@ -778,6 +916,161 @@ async fn a_hidden_built_in_kind_is_listed_then_watched_as_a_table() {
         );
         assert!(server.unmatched().is_empty(), "{plural}");
     }
+}
+
+/// The collection of the Deployments of every namespace.
+const DEPLOYMENTS: &str = "/apis/apps/v1/deployments";
+
+/// The table loop of the Deployments over `server`, whose list holds one row: what it says,
+/// and its "Refresh".
+fn follow_deployments(server: &FakeApiServer) -> (UnboundedReceiver<KindFeed>, Arc<Notify>) {
+    server.always(
+        RouteMatch::get(DEPLOYMENTS).query("limit", "500"),
+        FakeResponse::json(
+            200,
+            r#"{"kind": "Table", "metadata": {"resourceVersion": "100"},
+                "columnDefinitions": [{"name": "Name", "type": "string", "format": "name"}],
+                "rows": [{"cells": ["web"],
+                          "object": {"metadata": {"name": "web", "namespace": "shop"}}}]}"#,
+        ),
+    );
+    let (sender, feeds) = tokio::sync::mpsc::unbounded_channel();
+    let refresh = Arc::new(Notify::new());
+    tokio::spawn(run_table(
+        Arc::new(server.clone()),
+        deployments(),
+        None,
+        move |feed| {
+            let _ = sender.send(feed);
+        },
+        Arc::clone(&refresh),
+    ));
+    (feeds, refresh)
+}
+
+/// The next status the loop says, `None` when it says none for a minute.
+async fn next_status(feeds: &mut UnboundedReceiver<KindFeed>) -> Option<KindStatus> {
+    let status = async {
+        loop {
+            if let KindFeed::Status(status) = feeds.recv().await.expect("the loop runs") {
+                return status;
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(60), status)
+        .await
+        .ok()
+}
+
+/// The watch requests of the Deployments.
+fn watches(server: &FakeApiServer) -> usize {
+    server
+        .requests_to(DEPLOYMENTS)
+        .iter()
+        .filter(|request| request.query_value("watch").is_some())
+        .count()
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_failure_of_a_watch_goes_when_the_next_one_opens() {
+    let server = FakeApiServer::new();
+    let watch = RouteMatch::get(DEPLOYMENTS).query("watch", "true");
+    server.on(
+        watch.clone(),
+        FakeResponse::watch().then_fail(TransportError::BodyInterrupted),
+    );
+    server.on(
+        watch.clone(),
+        FakeResponse::kube_status(503, "ServiceUnavailable", "starting"),
+    );
+    server.always(watch, FakeResponse::watch().then_hang());
+    let (mut feeds, _refresh) = follow_deployments(&server);
+    let failed = Some(KindStatus::Failed {
+        code: Code::WatchError,
+    });
+    assert_eq!(next_status(&mut feeds).await, failed);
+    assert_eq!(next_status(&mut feeds).await, failed);
+    assert_eq!(next_status(&mut feeds).await, Some(KindStatus::Ok));
+    assert_eq!(next_status(&mut feeds).await, None, "said once");
+    assert_eq!(watches(&server), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn refresh_does_not_wait_for_the_next_try_of_a_failed_watch() {
+    let server = FakeApiServer::new();
+    server.always(
+        RouteMatch::get(DEPLOYMENTS).query("watch", "true"),
+        FakeResponse::kube_status(503, "ServiceUnavailable", "starting"),
+    );
+    let (mut feeds, refresh) = follow_deployments(&server);
+    // The sixth failure waits for 30 s.
+    for _ in 0..6 {
+        assert!(matches!(
+            next_status(&mut feeds).await,
+            Some(KindStatus::Failed { .. })
+        ));
+    }
+    let asked = Instant::now();
+    refresh.notify_one();
+    while feeds.recv().await.expect("the loop runs") != KindFeed::ListStarted {}
+    assert!(
+        asked.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        asked.elapsed()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_watch_that_worked_and_broke_is_tried_again_at_once() {
+    let server = FakeApiServer::new();
+    server.always(
+        RouteMatch::get(DEPLOYMENTS).query("watch", "true"),
+        FakeResponse::watch()
+            .event(
+                "BOOKMARK",
+                r#"{"kind":"Table","metadata":{"resourceVersion":"101"}}"#,
+            )
+            .then_fail(TransportError::BodyInterrupted),
+    );
+    let (mut feeds, _refresh) = follow_deployments(&server);
+    let started = Instant::now();
+    let mut failures = 0;
+    while failures < 6 {
+        let status = next_status(&mut feeds).await.expect("a status");
+        failures += usize::from(status != KindStatus::Ok);
+    }
+    // One second before each try: the wait does not grow from one break to the next.
+    assert!(
+        started.elapsed() <= Duration::from_secs(6),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_server_that_closes_each_watch_at_once_is_asked_less_and_less() {
+    let server = FakeApiServer::new();
+    server.always(
+        RouteMatch::get(DEPLOYMENTS).query("watch", "true"),
+        FakeResponse::watch().delay(Duration::from_millis(100)),
+    );
+    let (mut feeds, _refresh) = follow_deployments(&server);
+    // Nothing failed: the server answers, and the rows are those of the list.
+    assert_eq!(next_status(&mut feeds).await, None);
+    let sent = watches(&server);
+    assert!((3..=8).contains(&sent), "{sent} watches in a minute");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_quiet_watch_that_ends_in_its_time_resumes_at_once() {
+    let server = FakeApiServer::new();
+    server.always(
+        RouteMatch::get(DEPLOYMENTS).query("watch", "true"),
+        FakeResponse::watch().chunk_after(Duration::from_secs(300), ""),
+    );
+    let (_feeds, _refresh) = follow_deployments(&server);
+    tokio::time::sleep(Duration::from_millis(600_500)).await;
+    assert_eq!(watches(&server), 3);
 }
 
 /// The volumes of the claims fill their rows, whatever comes first, sort them the fullest

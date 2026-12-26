@@ -48,6 +48,14 @@ impl Watches {
         life.last_proof = life.last_proof.max(at);
     }
 
+    /// The wall clock may have been set back to `now`: no proof stays in the future, where it
+    /// would hide a silence until the clock is there again.
+    pub(crate) fn note_wake(&mut self, now: UnixMillis) {
+        for life in self.by_scope.values_mut() {
+            life.last_proof = life.last_proof.min(now);
+        }
+    }
+
     /// Records that the initial list of the watch of `scope` completed at `at`.
     pub(crate) fn note_listed(&mut self, scope: &Scope, at: UnixMillis) {
         self.note_proof(scope, at);

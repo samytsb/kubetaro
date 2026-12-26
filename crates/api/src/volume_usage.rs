@@ -212,9 +212,9 @@ pub enum VolumesState {
     Read {
         /// The time the numbers are of.
         at: UnixMillis,
-        /// How many volumes it knows, whatever the claims shown. None: it does not keep their
-        /// measure.
-        measured: u32,
+        /// It keeps the measure of no volume at all. Only known when it was asked for every
+        /// namespace.
+        none_measured: bool,
     },
     /// It cannot be read. The rows keep the numbers read before for a while.
     Failed {

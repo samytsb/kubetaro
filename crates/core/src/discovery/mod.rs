@@ -8,6 +8,9 @@
 //!    group. A group whose resource list fails (an aggregated APIService that is down)
 //!    is skipped: it never breaks the sidebar.
 //!
+//! When `/api` or `/apis` does not answer, the discovery fails: the caller shows the kinds
+//! it knows ([`crate::kinds::builtin_kinds`]) with the code of the failure.
+//!
 //! Then [`build_kind_list`] keeps the preferred version of each resource, drops the
 //! subresources (`pods/log`) and the resources without `list`, and gives each kind its
 //! sidebar section ([`crate::kinds::category_of`]).

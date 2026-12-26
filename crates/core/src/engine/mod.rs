@@ -64,6 +64,7 @@ use kd_api::charts::{EsoKpis, EsoSegments};
 use kd_api::fleet::FleetCell;
 use kd_api::resources::{KindListCell, KindViewCell};
 use kd_api::rows::{ExternalSecretRow, PodRow};
+use kd_api::time::is_due;
 use kd_api::usage::UsageCell;
 use kd_api::view::TableId;
 use kd_api::{
@@ -548,7 +549,7 @@ impl Engine {
         self.publish_views(now, true);
         self.flush_store(now, true);
         self.flush_overview();
-        self.write_changes(true);
+        self.write_changes(true, now);
         self.outbox.flush(self.generation());
     }
 
@@ -559,6 +560,7 @@ impl Engine {
     /// history for a while (see [`crate::overview::Sampler::note_wake`]).
     pub fn note_wake(&mut self, now: UnixMillis) {
         self.overview.sampler.note_wake(now);
+        self.watches.note_wake(now);
         let live: Vec<Scope> = self
             .state
             .freshness
@@ -689,18 +691,24 @@ impl Engine {
     }
 
     /// The store was found damaged after it opened (a `quick_check` run by the shell on
-    /// another thread, a purge step): renames its file, opens a new empty one at the same
-    /// path with a notice, and writes the current state into
-    /// it, so the next start still shows the cache. The overview history of the damaged
-    /// file is lost.
+    /// another thread, a purge step, a save): renames its file, opens a new empty one at the same
+    /// path with a notice, and writes the current state and what changed into
+    /// it at once (as the app closes, no other save comes), so the next start still shows
+    /// them. The overview history of the damaged file is lost.
     pub fn store_damaged(&mut self, now: UnixMillis) {
         if let Err(error) = self.rebuild_store(now) {
             tracing::warn!(error = %error, "damaged store not rebuilt");
             return;
         }
-        if let Some(store) = self.persistence.store_mut()
-            && let Err(error) = store.save_state(&self.state, now)
-        {
+        let Some(store) = self.persistence.store_mut() else {
+            return;
+        };
+        let writes = self.changes.recorder.take_writes(true);
+        let saved = store
+            .save_state(&self.state, now)
+            .and_then(|()| store.write_changes(&writes));
+        if let Err(error) = saved {
+            self.changes.recorder.put_back(&writes);
             tracing::warn!(
                 code = error.code().as_str(),
                 "state not written to the rebuilt store"
@@ -758,10 +766,7 @@ impl Engine {
     /// Rebuilds the ExternalSecret rows at most every [`ESO_REFRESH_INTERVAL_MS`]: a sync
     /// becomes late with time alone.
     fn refresh_external_secret_rows(&mut self, now: UnixMillis) {
-        let due = self
-            .last_eso_refresh_at
-            .is_none_or(|last| now - last >= ESO_REFRESH_INTERVAL_MS);
-        if !due {
+        if !is_due(self.last_eso_refresh_at, now, ESO_REFRESH_INTERVAL_MS) {
             return;
         }
         self.last_eso_refresh_at = Some(now);
@@ -845,13 +850,17 @@ impl Engine {
         self.outbox.send_summary(generation, kpis, segments);
     }
 
-    /// Writes the store batch when due; a failure leaves the engine in memory only,
-    /// with a notice.
+    /// Writes the store batch when due. A damaged file is rebuilt; another failure leaves
+    /// the engine in memory only, with a notice.
     fn flush_store(&mut self, now: UnixMillis, force: bool) {
-        if let Err(error) = self.persistence.flush_due(now, force) {
-            let mut params = Params::new();
-            params.insert(kd_api::codes::param::AT.to_string(), now.to_string());
-            self.send_notice(error.code(), params);
+        match self.persistence.flush_due(now, force) {
+            Ok(()) => {}
+            Err(StoreError::Corrupt) => self.store_damaged(now),
+            Err(error) => {
+                let mut params = Params::new();
+                params.insert(kd_api::codes::param::AT.to_string(), now.to_string());
+                self.send_notice(error.code(), params);
+            }
         }
     }
 }

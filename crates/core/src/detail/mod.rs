@@ -491,7 +491,7 @@ fn metadata_view(meta: &Meta) -> MetadataView {
 }
 
 /// The view of one Event.
-fn event_view(event: &EventCompact) -> DetailEvent {
+pub(crate) fn event_view(event: &EventCompact) -> DetailEvent {
     DetailEvent {
         event_type: match &event.event_type {
             EventType::Normal => DetailEventType::Normal,

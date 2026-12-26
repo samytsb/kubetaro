@@ -28,7 +28,7 @@ use serde_json::Value;
 use super::{
     KindEnricher, KindRef, RelationContext, RowCells, engine_kind, field, text_at, value_at,
 };
-use crate::model::display_status;
+use crate::model::{RawMessage, display_status};
 
 /// The kinds of the group, in sidebar order.
 const KINDS: &[KindRef] = &[
@@ -620,7 +620,10 @@ fn event_fields(object: &Value) -> Vec<SummaryField> {
         fields.push(field(keys::EVENT_FIELD_PATH, path));
     }
     if let Some(message) = text(&["message"]) {
-        fields.push(field(keys::EVENT_MESSAGE, message.trim()));
+        fields.push(field(
+            keys::EVENT_MESSAGE,
+            RawMessage::sanitized(message.trim()),
+        ));
     }
     let count = value_at(object, &["count"])
         .or_else(|| value_at(object, &["series", "count"]))
@@ -662,7 +665,12 @@ fn event_object(object: &Value, context: &RelationContext<'_>) -> Option<Related
         kind_name: safe(kind_name),
         namespace: namespace.map(safe),
         name: safe(name),
-        key: context.key_of(kind_name, namespace, name),
+        key: context.key_in(
+            text_at(object, &["involvedObject", "apiVersion"]),
+            kind_name,
+            namespace,
+            name,
+        ),
     })
 }
 

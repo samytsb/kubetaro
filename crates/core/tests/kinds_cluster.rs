@@ -1,14 +1,15 @@
 //! The hooks of the "Cluster" group: Event rows (Warnings first, preferred columns),
 //! the Node summary, the Pods of a Node and the counts of a Namespace.
 
-use kd_api::resources::{KindCategory, KindList, ResourceKind};
+use kd_api::detail::DetailSummary;
+use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind};
 use kd_api::rows::Severity;
 use kd_api::{Kind, ObjectKey};
 use kd_core::kinds::{KindRef, RelationContext, builtin_kinds, enricher_for, resource_kind};
 use kd_core::model::pod::PodPhase;
 use kd_core::model::{Meta, Pod, PodIndex, State, Sym};
-use kd_core::resources::{TableConverter, parse_table};
-use serde_json::json;
+use kd_core::resources::{ObjectState, TableConverter, parse_table, resource_detail_view};
+use serde_json::{Value, json};
 
 const EVENTS_TABLE: &str = r#"{
   "kind": "Table", "apiVersion": "meta.k8s.io/v1", "metadata": {"resourceVersion": "7"},
@@ -195,4 +196,90 @@ fn nodes_list_their_pods_and_namespaces_count_what_is_loaded() {
         object.first().and_then(|related| related.key.clone()),
         Some(ObjectKey::namespaced(Kind::Pod, "shop", "web-0"))
     );
+}
+
+/// A reference that names its API version opens the object of that group: Knative has a
+/// `Service` too, and the core `Service` of the same name often exists.
+#[test]
+fn a_reference_opens_the_kind_of_its_own_group() {
+    let mut kinds = builtin_kinds();
+    kinds.push(resource_kind(
+        &KindRef::namespaced("serving.knative.dev", "v1", "services", "Service"),
+        KindCategory::Custom,
+    ));
+    let kinds = KindList {
+        kinds,
+        ..KindList::default()
+    };
+    let state = State::default();
+    let context = RelationContext {
+        state: &state,
+        pods: &PodIndex::from_state(&state),
+        kinds: &kinds,
+        rows: &[],
+    };
+    let opened = |kind: &ResourceKind, object: &Value| {
+        let view = resource_detail_view(
+            kind,
+            &ObjectKey::namespaced(kind.kind, "shop", "one"),
+            ObjectState::Found(object),
+            Vec::new(),
+            &context,
+            0,
+        );
+        let DetailSummary::Resource(summary) = view.summary else {
+            panic!("{:?}", view.summary);
+        };
+        assert_eq!(summary.relations.len(), 1, "{:?}", summary.relations);
+        assert_eq!(summary.relations[0].kind_name, object["kind_name"]);
+        summary.relations[0].key.as_ref().map(|key| key.kind)
+    };
+    let id = |group: &str, plural: &str| Some(Kind::Resource(ResourceId::of(group, plural)));
+    for (api_version, kind_name, expected) in [
+        (
+            Some("serving.knative.dev/v1"),
+            "Service",
+            id("serving.knative.dev", "services"),
+        ),
+        (Some("v1"), "Service", id("", "services")),
+        // Without an API version, the kind of Kubernetes.
+        (None, "Service", id("", "services")),
+        (Some(""), "Service", id("", "services")),
+        // Kubernetes moved the kinds of this group to others.
+        (
+            Some("extensions/v1beta1"),
+            "Ingress",
+            id("networking.k8s.io", "ingresses"),
+        ),
+        // The cluster serves no kind of this name in this group.
+        (Some("example.com/v1"), "Service", None),
+    ] {
+        let reference = json!({"apiVersion": api_version, "kind": kind_name, "name": "web",
+            "namespace": "shop", "uid": "u-web"});
+        let metadata = json!({"name": "one", "namespace": "shop"});
+        let event = json!({"kind_name": kind_name, "metadata": metadata,
+            "involvedObject": reference});
+        assert_eq!(
+            opened(&kind("", "events"), &event),
+            expected,
+            "an Event about {reference}"
+        );
+        let autoscaler = json!({"kind_name": kind_name, "metadata": metadata,
+            "spec": {"scaleTargetRef": reference}});
+        assert_eq!(
+            opened(
+                &kind("autoscaling", "horizontalpodautoscalers"),
+                &autoscaler
+            ),
+            expected,
+            "an autoscaler of {reference}"
+        );
+        let owned = json!({"kind_name": kind_name, "metadata":
+            {"name": "one", "namespace": "shop", "ownerReferences": [reference]}});
+        assert_eq!(
+            opened(&kind("", "configmaps"), &owned),
+            expected,
+            "an object owned by {reference}"
+        );
+    }
 }

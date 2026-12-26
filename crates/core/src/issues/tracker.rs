@@ -11,6 +11,7 @@ use kd_api::issues::{
     IssueSource, ResolvedIssue, issue_order,
 };
 use kd_api::overview::{DeletingObject, KindReadings};
+use kd_api::time::is_due;
 use kd_api::{ObjectKey, Scope, UnixMillis};
 
 use super::deletion::stuck_issues;
@@ -249,18 +250,13 @@ impl IssueTracker {
     /// has chains left to compute) and the throttle allows it; an issue that is gone has
     /// waited long enough to resolve; or the states that change with time need it.
     pub fn due(&self, now: UnixMillis) -> bool {
-        match self.last_at {
-            None => true,
-            Some(last) => {
-                let changed = self.changed || self.chains_pending;
-                (changed && (self.hurry || now - last >= ISSUES_INTERVAL_MS))
-                    || self
-                        .leaving
-                        .iter()
-                        .any(|leaving| now - leaving.gone_at >= RESOLVE_AFTER_MS)
-                    || now - last >= ISSUES_REFRESH_MS
-            }
-        }
+        let changed = self.changed || self.chains_pending;
+        is_due(self.last_at, now, ISSUES_REFRESH_MS)
+            || (changed && (self.hurry || is_due(self.last_at, now, ISSUES_INTERVAL_MS)))
+            || self
+                .leaving
+                .iter()
+                .any(|leaving| now - leaving.gone_at >= RESOLVE_AFTER_MS)
     }
 
     /// Whether the list was computed at least once.
@@ -541,6 +537,8 @@ impl IssueTracker {
             if replaced(&gone.issue) {
                 continue;
             }
+            // A clock set back starts the wait again: it would last as long as the step.
+            gone.gone_at = gone.gone_at.min(now);
             if reached(&gone.issue) {
                 gone.gone_at = now;
                 self.leaving.push(gone);

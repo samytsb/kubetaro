@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use kd_api::changes::CHANGES_MAX_NAMES;
 use kd_api::resources::argo;
+use kd_api::time::is_due;
 use kd_api::{Kind, ObjectKey, UnixMillis};
 use serde::{Deserialize, Serialize};
 
@@ -935,10 +936,7 @@ impl ChangeRecorder {
             self.failures.note_gap();
             self.revision += 1;
         }
-        let due = self
-            .settled_at
-            .is_none_or(|at| now < at || now - at >= SETTLE_EVERY_MS);
-        if live && due {
+        if live && is_due(self.settled_at, now, SETTLE_EVERY_MS) {
             self.settled_at = Some(now);
             for (id, over) in self.failures.settle(state, now) {
                 if let Some(record) = self.records.get_mut(&id)
@@ -959,10 +957,7 @@ impl ChangeRecorder {
                 self.push_version(workload, kind, version, now);
             }
         }
-        let prune = self
-            .pruned_at
-            .is_none_or(|at| now < at || now - at >= PRUNE_EVERY_MS);
-        if clock_trusted && prune {
+        if clock_trusted && is_due(self.pruned_at, now, PRUNE_EVERY_MS) {
             self.pruned_at = Some(now);
             self.prune(now);
         }
@@ -1024,6 +1019,18 @@ impl ChangeRecorder {
             spans_before: self.spans_before.take(),
             baselines,
         }
+    }
+
+    /// The store could not write `writes`: they are to write again.
+    pub fn put_back(&mut self, writes: &ChangeWrites) {
+        self.dirty
+            .extend(writes.records.iter().map(|record| record.id));
+        self.removed.extend(&writes.removed);
+        if !writes.spans.is_empty() {
+            self.watched.write_again();
+        }
+        self.spans_before = self.spans_before.max(writes.spans_before);
+        self.baselines_changed |= writes.baselines.is_some();
     }
 }
 
