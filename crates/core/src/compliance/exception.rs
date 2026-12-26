@@ -54,6 +54,8 @@ fn pod_names(kind: &str, name: &str) -> Vec<String> {
         }
         "StatefulSet" => after(&["?", "??", "???"]),
         "CronJob" => after(&["????????-?????"]),
+        // Its static Pods: the name of their file, then the one of the Node.
+        "Node" => vec![format!("*-{name}")],
         // A DaemonSet, a Job, a ReplicaSet.
         _ => after(&["?????"]),
     }

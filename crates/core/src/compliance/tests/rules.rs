@@ -7,6 +7,7 @@ use super::super::{also_covered, engine, refused_by, starters};
 use super::*;
 use crate::confirmed::WriteObject;
 use crate::create::read_manifests;
+use crate::scans::Runs;
 
 fn part_modes(rule: &Definition) -> Vec<(&str, Option<PolicyMode>)> {
     rule.parts
@@ -380,10 +381,30 @@ fn target(workload: Option<(&str, &str)>) -> ExceptionFor {
     }
 }
 
+/// The page names them by their Node, and Kubernetes ends their name with it.
+#[test]
+fn an_exception_for_the_static_pods_of_a_node_covers_them() {
+    let mut state = shop();
+    state.upsert_pod(pod("etcd-worker-1", Some(("Node", "worker-1"))));
+    let top = Runs::of(&state, &[]).top(Some("shop"), "Pod", "etcd-worker-1");
+    let (kind, name) = top.expect("it runs");
+    assert_eq!((kind.as_str(), name.as_str()), ("Node", "worker-1"));
+
+    let rule = rule_object(KYVERNO_OLD_GROUP, "ClusterPolicy", None);
+    let made = exception_of(&rule, "v2", "shop", &target(Some((&kind, &name))), "why");
+    let (_, object) = made.expect("an exception");
+    let names = object["spec"]["match"]["any"][1]["resources"]["names"].clone();
+    let names: Vec<String> = serde_json::from_value(names).expect("names");
+    let covers = |pod: &str| names.iter().any(|pattern| stands_for(pattern, pod));
+    assert!(covers("etcd-worker-1"), "{names:?}");
+    assert!(!covers("etcd-worker-10") && !covers("db-0"), "{names:?}");
+}
+
 #[test]
 fn an_exception_the_app_writes_is_read_again_in_words() {
     let targets = [
         target(None),
+        target(Some(("Node", "worker-1"))),
         target(Some(("Deployment", "api.v2"))),
         target(Some(("StatefulSet", "db"))),
         target(Some(("CronJob", "nightly"))),
