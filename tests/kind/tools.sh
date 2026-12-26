@@ -157,6 +157,9 @@ install_kyverno() {
   ready kyverno deployment/kyverno-admission-controller \
     deployment/kyverno-background-controller deployment/kyverno-cleanup-controller \
     deployment/kyverno-reports-controller
+  # Ready is not reached: after an upgrade, its Service refuses for a few seconds more, and an old
+  # policy that blocks makes the API server refuse every change meanwhile.
+  try "the webhooks of Kyverno" kc apply --dry-run=server -f "$TOOLS_DIR/tools/kyverno-probe.yaml"
 }
 
 # As a cluster that is upgraded: the policies of the old family are written under 1.19.

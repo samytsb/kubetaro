@@ -1,0 +1,23 @@
+# Sent as a dry run only: accepted once both webhooks of Kyverno answer, the one that looks at any
+# object and the one that looks at its policies.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kd-it-probe
+---
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: kd-it-probe
+spec:
+  validationActions: [Audit]
+  matchConstraints:
+    namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kd-it-probe}}
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [configmaps]
+  validations:
+    - message: Never.
+      expression: "true"
