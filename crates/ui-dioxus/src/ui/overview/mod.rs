@@ -191,15 +191,16 @@ fn noted(page: &Page<'_>, notes: &[Note], place: Place) -> Element {
 /// `kubectl auth can-i …` and "Copier la commande".
 fn check(page: &Page<'_>, id: &str, command: &str) -> Element {
     let view = page.view.clone();
-    let label =
-        copied_text(&view, id).unwrap_or_else(|| page.catalog().text(ui_keys::ACTION_COPY_COMMAND));
+    let label = copied_text(&view, id, command)
+        .unwrap_or_else(|| page.catalog().text(ui_keys::ACTION_COPY_COMMAND));
     let copied = id.to_string();
+    let text = command.to_string();
     rsx! {
         div { class: "deck-check",
             code { class: "f-mono-inline", id: "{id}", title: "{command}", "{command}" }
             button {
                 r#type: "button",
-                onclick: move |_| copy_command(&view, &copied),
+                onclick: move |_| copy_command(&view, &copied, &text),
                 "{label}"
             }
         }

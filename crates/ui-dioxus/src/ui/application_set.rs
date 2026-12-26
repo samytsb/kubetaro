@@ -83,8 +83,7 @@ pub(super) fn banner(view: &View, detail: &DetailView) -> Option<Element> {
 fn message(view: &View, raw: String) -> Element {
     let catalog = view.catalog();
     let label = catalog.text(keys::COPY_MESSAGE);
-    let copied = (view.ui.live.copied.as_deref() == Some(MESSAGE_ID))
-        .then(|| catalog.text(text::TOAST_COPIED));
+    let copied = super::banner::copied_text(view, MESSAGE_ID, &raw);
     let click_view = view.clone();
     let message = raw.clone();
     rsx! {
@@ -107,12 +106,9 @@ fn message(view: &View, raw: String) -> Element {
 /// Copies the message as the app copies plain text, then says so.
 fn copy(view: &View, message: &str) {
     if clipboard::COPIES_IN_WEBVIEW {
-        super::banner::copy_command(view, MESSAGE_ID);
+        super::banner::copy_command(view, MESSAGE_ID, message);
     } else if clipboard::copy_text(message) {
-        view.update(|ui| {
-            ui.live.copied = Some(MESSAGE_ID.to_string());
-            Vec::new()
-        });
+        super::banner::note_copied(view, MESSAGE_ID, message);
     }
 }
 

@@ -288,7 +288,10 @@ pub(super) fn values_failure(view: &View, code: Code, params: &Params) -> Elemen
             .map(|action| display_safe(&action).into_owned())
     };
     let copy_label = catalog.text(keys::ACTION_COPY_COMMAND);
-    let copied = super::banner::copied_text(view, VALUES_COMMAND_ID);
+    let copied = command
+        .as_deref()
+        .and_then(|command| super::banner::copied_text(view, VALUES_COMMAND_ID, command));
+    let copy_text = command.clone().unwrap_or_default();
     let code_text = code.as_str();
     let has_command = command.is_some();
     let copy_view = view.clone();
@@ -313,7 +316,7 @@ pub(super) fn values_failure(view: &View, code: Code, params: &Params) -> Elemen
                     button {
                         class: "btn small",
                         r#type: "button",
-                        onclick: move |_| super::banner::copy_command(&copy_view, VALUES_COMMAND_ID),
+                        onclick: move |_| super::banner::copy_command(&copy_view, VALUES_COMMAND_ID, &copy_text),
                         "{copy_label}"
                     }
                     if let Some(copied) = copied {

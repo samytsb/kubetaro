@@ -1681,7 +1681,10 @@ fn exec_banner(view: &View, banner: &ExecBanner) -> Element {
     let code_text = banner.code.as_str();
     let copy_label = catalog.text(keys::ACTION_COPY_COMMAND);
     let close_label = catalog.text(keys::ACTION_CLOSE);
-    let copied = super::banner::copied_text(view, crate::protected::EXEC_COMMAND_ID);
+    let copied = command.as_deref().and_then(|command| {
+        super::banner::copied_text(view, crate::protected::EXEC_COMMAND_ID, command)
+    });
+    let copy_text = command.clone().unwrap_or_default();
     let copy_view = view.clone();
     let close_view = view.clone();
     rsx! {
@@ -1724,7 +1727,7 @@ fn exec_banner(view: &View, banner: &ExecBanner) -> Element {
                     button {
                         class: "btn primary",
                         r#type: "button",
-                        onclick: move |_| super::banner::copy_command(&copy_view, crate::protected::EXEC_COMMAND_ID),
+                        onclick: move |_| super::banner::copy_command(&copy_view, crate::protected::EXEC_COMMAND_ID, &copy_text),
                         "{copy_label}"
                     }
                 }

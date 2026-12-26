@@ -1035,7 +1035,10 @@ fn refusal(view: &View, index: usize, reason: &GroupReason) -> Element {
         .collect();
     let names = names_list(&reason.objects);
     let command_id = format!("kd-group-command-{index}");
-    let copied = super::banner::copied_text(view, &command_id);
+    let copied = command
+        .as_deref()
+        .and_then(|command| super::banner::copied_text(view, &command_id, command));
+    let copy_text = command.clone().unwrap_or_default();
     let copy_label = catalog.text(words::ACTION_COPY_COMMAND);
     let copy_view = view.clone();
     let copy_id = command_id.clone();
@@ -1050,7 +1053,7 @@ fn refusal(view: &View, index: usize, reason: &GroupReason) -> Element {
                     button {
                         class: "btn small",
                         r#type: "button",
-                        onclick: move |_| super::banner::copy_command(&copy_view, &copy_id),
+                        onclick: move |_| super::banner::copy_command(&copy_view, &copy_id, &copy_text),
                         "{copy_label}"
                     }
                 }

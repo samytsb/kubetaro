@@ -714,10 +714,11 @@ fn panel(view: &View, row: &Row) -> Element {
     let stop_label = catalog.text(keys::PORT_FORWARD_STOP);
     let restart_label = catalog.text(keys::PORT_FORWARD_RESTART);
     let remove_label = catalog.text(keys::PORT_FORWARD_REMOVE);
-    let copied = super::banner::copied_text(view, &element_id);
+    let copied = super::banner::copied_text(view, &element_id, &row.url);
     let active = forward.state == ForwardState::Active;
     let running = forward.state.is_running();
     let url = row.url.clone();
+    let copy_url = row.url.clone();
     let object: ObjectKey = forward.object.clone();
     let (remote, local) = (forward.remote_port, forward.local_port);
     // The buttons in Tab order: "Copier l'URL", then two actions (one while starting or
@@ -746,7 +747,7 @@ fn panel(view: &View, row: &Row) -> Element {
                         });
                     },
                     onkeydown: move |event| tab_in_row(handles, &event, 0, count),
-                    onclick: move |_| super::banner::copy_command(&copy_view, &url_id(id)),
+                    onclick: move |_| super::banner::copy_command(&copy_view, &url_id(id), &copy_url),
                     {icons::copy(14)}
                 }
             }

@@ -26,6 +26,7 @@ use crate::live::{
 };
 use crate::picker::{default_highlight, first_context_of, open_picker};
 use crate::source::Source;
+use crate::state::CopiedText;
 
 /// The banner of the frame, if any: the exec banner of the last action first (the
 /// user just asked for it; it stays until "Fermer"), else the connection's.
@@ -48,13 +49,14 @@ fn banner_element(view: &View, banner: &Banner) -> Element {
     } else {
         "status"
     };
-    let copied = copied_text(view, BANNER_COMMAND_ID);
+    let command = banner.command.as_ref().map(|command| command.mono.as_str());
+    let copied = command.and_then(|command| copied_text(view, BANNER_COMMAND_ID, command));
     rsx! {
         section { class: "{class}", role: role,
             {body(banner, BANNER_COMMAND_ID)}
             div { class: "banner-actions",
                 for (index , button) in banner.buttons.iter().enumerate() {
-                    {banner_button(view, button, index)}
+                    {banner_button(view, button, index, command)}
                 }
                 if let Some(copied) = copied {
                     span { class: "copied", role: "status", "{copied}" }
@@ -124,13 +126,19 @@ pub(super) fn body(banner: &Banner, command_id: &'static str) -> Element {
 }
 
 /// One button of the banner.
-fn banner_button(view: &View, button: &BannerButton, index: usize) -> Element {
+fn banner_button(
+    view: &View,
+    button: &BannerButton,
+    index: usize,
+    command: Option<&str>,
+) -> Element {
     let class = if index == 0 && button.enabled {
         "btn primary"
     } else {
         "btn"
     };
     let action = button.action;
+    let command = command.map(str::to_string);
     let click_view = view.clone();
     rsx! {
         button {
@@ -138,14 +146,15 @@ fn banner_button(view: &View, button: &BannerButton, index: usize) -> Element {
             class: class,
             r#type: "button",
             disabled: !button.enabled,
-            onclick: move |_| on_banner_action(&click_view, action),
+            onclick: move |_| on_banner_action(&click_view, action, command.as_deref()),
             "{button.label}"
         }
     }
 }
 
-/// What a banner button does. Disabled buttons never get here.
-fn on_banner_action(view: &View, action: BannerAction) {
+/// What a banner button does. Disabled buttons never get here. `command`: the one the
+/// banner shows.
+fn on_banner_action(view: &View, action: BannerAction, command: Option<&str>) {
     if action == BannerAction::Retry {
         // A failure on screen means the host took the last approval answer: its next
         // ask shows the dialog again. The frame reconcile forgets the answer too, but
@@ -156,7 +165,9 @@ fn on_banner_action(view: &View, action: BannerAction) {
         });
     }
     if action == BannerAction::CopyCommand {
-        copy_command(view, BANNER_COMMAND_ID);
+        if let Some(command) = command {
+            copy_command(view, BANNER_COMMAND_ID, command);
+        }
         return;
     }
     if action == BannerAction::AddFolder {
@@ -292,9 +303,11 @@ fn access_line(view: &View, line: &AccessLine, index: usize) -> Element {
         "access-line"
     };
     let copy_label = view.catalog().text(keys::ACTION_COPY_COMMAND);
-    let copied = copied_text(view, &id);
+    let command = line.command.as_deref();
+    let copied = command.and_then(|command| copied_text(view, &id, command));
     let click_view = view.clone();
     let click_id = id.clone();
+    let click_text = command.unwrap_or_default().to_string();
     let choose_view = view.clone();
     rsx! {
         div { key: "{index}", class: class,
@@ -307,7 +320,7 @@ fn access_line(view: &View, line: &AccessLine, index: usize) -> Element {
                 button {
                     class: "btn small",
                     r#type: "button",
-                    onclick: move |_| copy_command(&click_view, &click_id),
+                    onclick: move |_| copy_command(&click_view, &click_id, &click_text),
                     "{copy_label}"
                 }
             }
@@ -329,19 +342,30 @@ fn access_line(view: &View, line: &AccessLine, index: usize) -> Element {
     }
 }
 
-/// "Copié dans le presse-papiers" next to the command of `id`, once copied.
-pub(super) fn copied_text(view: &View, id: &str) -> Option<String> {
-    (view.ui.live.copied.as_deref() == Some(id)).then(|| view.catalog().text(keys::TOAST_COPIED))
+/// "Copié dans le presse-papiers" next to the `text` of the element `id`, once copied
+/// ([`note_copied`]).
+pub(super) fn copied_text(view: &View, id: &str, text: &str) -> Option<String> {
+    let copied = view.ui.live.copied.as_ref()?;
+    (copied.id == id && copied.text == text).then(|| view.catalog().text(keys::TOAST_COPIED))
 }
 
 /// Copies the text of the element `id` (one of this module's own ids: no text from the
-/// cluster goes into the script), then says so next to the button.
-pub(super) fn copy_command(view: &View, id: &str) {
+/// cluster goes into the script), then says so next to the button. `text`: what it shows.
+pub(super) fn copy_command(view: &View, id: &str, text: &str) {
     // Best effort: a webview that refuses leaves the command selectable on screen.
     copy_element_text(id);
-    let id = id.to_string();
-    view.update(move |ui| {
-        ui.live.copied = Some(id);
+    note_copied(view, id, text);
+}
+
+/// The `text` of the element `id` is in the clipboard: its button says so
+/// ([`crate::state::CopiedText`]).
+pub(super) fn note_copied(view: &View, id: &str, text: &str) {
+    let copied = CopiedText {
+        id: id.to_string(),
+        text: text.to_string(),
+    };
+    view.update(|ui| {
+        ui.live.copied = Some(copied);
         Vec::new()
     });
 }
@@ -381,12 +405,13 @@ mod tests {
     use dioxus::dioxus_core::ScopeId;
     use kd_api::codes::param;
     use kd_api::connection::{ConnectionFailure, ConnectionState};
+    use kd_api::view::NamespaceFilter;
     use kd_api::{Command, ConnectionCommand};
     use kd_catalog::Catalog;
 
     use super::*;
     use crate::source::{Fixture, HostData};
-    use crate::state::UiState;
+    use crate::state::{Screen, UiState};
     use crate::ui::{App, AppContext, Handles, WashTracker};
 
     /// The screen 2 fixture, its plugin `kubelogin` not found.
@@ -748,7 +773,7 @@ mod tests {
         let mut dom = VirtualDom::new(App).with_root_context(app.clone());
         dom.rebuild_in_place();
         let _ = act(&mut dom, &app, |view| {
-            on_banner_action(view, BannerAction::RunInTerminal);
+            on_banner_action(view, BannerAction::RunInTerminal, None);
         });
         assert_eq!(
             answers(&source),
@@ -811,5 +836,81 @@ mod tests {
         );
         assert!(toast.contains(&format!("{}", file.display())), "{toast}");
         assert!(toast.contains("Choisir un autre dossier"), "{toast}");
+    }
+
+    /// "Copié" is about the command that was copied: another one in its place is not in
+    /// the clipboard.
+    #[test]
+    fn another_command_in_the_same_place_is_not_said_copied() {
+        let app = |profile: &str| {
+            let mut fixture = crate::fixture::screen_two();
+            let mut failure = ConnectionFailure::new(Code::AuthPluginTimeout, Params::new());
+            failure.relogin_command = Some(format!("aws sso login --profile {profile}"));
+            fixture.status.connection.state = ConnectionState::Failed { failure };
+            AppContext {
+                source: Source::fixture(fixture),
+                catalog: Catalog::french_utc(),
+                preferences: None,
+                initial: UiState::default(),
+                downloads: None,
+            }
+        };
+        let note = ">Copié dans le presse-papiers<";
+        let dev = app("dev");
+        let mut dom = VirtualDom::new(App).with_root_context(dev.clone());
+        dom.rebuild_in_place();
+        assert!(!page(&dom).contains(note));
+        let html = act(&mut dom, &dev, |view| {
+            note_copied(view, BANNER_COMMAND_ID, "aws sso login --profile dev");
+        });
+        assert!(
+            html.contains("--profile dev") && html.contains(note),
+            "{html}"
+        );
+        let other = AppContext {
+            initial: ui_of(&dom),
+            ..app("qa")
+        };
+        let mut dom = VirtualDom::new(App).with_root_context(other);
+        dom.rebuild_in_place();
+        let html = page(&dom);
+        assert!(html.contains("--profile qa"), "{html}");
+        assert!(!html.contains(note), "{html}");
+    }
+
+    /// The note of a page copied in Markdown goes away with what changes the page.
+    #[test]
+    fn what_changes_the_page_clears_the_note_of_its_markdown() {
+        use crate::compare::{Pick, cancel, pick, toggle_group, toggle_menu};
+        use kd_api::compare::{CompareGroup, Side};
+        type Change = fn(&mut UiState);
+        let changes: [(&str, Change); 6] = [
+            ("another screen", |ui| ui.show_screen(Screen::Scans)),
+            ("other namespaces", |ui| {
+                crate::lists::set_namespace(ui, NamespaceFilter::one("shop"));
+            }),
+            ("another side", |ui| {
+                toggle_menu(ui, Side::Right);
+                pick(ui, Pick::Namespace("shop".to_string()), None);
+            }),
+            ("the other cluster given up", |ui| {
+                cancel(ui);
+            }),
+            ("a group hidden", |ui| {
+                toggle_group(ui, CompareGroup::Replicas);
+            }),
+            ("another version", |ui| {
+                crate::upgrade::set_target(ui, kd_api::upgrade::Minor(34));
+            }),
+        ];
+        for (what, change) in changes {
+            let mut ui = UiState::default();
+            ui.live.copied = Some(CopiedText {
+                id: "markdown".to_string(),
+                text: String::new(),
+            });
+            change(&mut ui);
+            assert_eq!(ui.live.copied, None, "{what}");
+        }
     }
 }

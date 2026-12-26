@@ -225,15 +225,16 @@ fn refused(view: &View, said: Said) -> Element {
 /// `kubectl auth can-i …`, and the button that copies it. `id` is the one of its element.
 pub(super) fn check_command(view: &View, id: &'static str, command: &str) -> Element {
     let label = view.catalog().text(text::ACTION_COPY_COMMAND);
-    let copied = super::banner::copied_text(view, id);
+    let copied = super::banner::copied_text(view, id, command);
     let view = view.clone();
+    let text = command.to_string();
     rsx! {
         div { class: "dbg-check",
             code { id: id, class: "selectable", "{command}" }
             button {
                 class: "btn small",
                 r#type: "button",
-                onclick: move |_| super::banner::copy_command(&view, id),
+                onclick: move |_| super::banner::copy_command(&view, id, &text),
                 "{label}"
             }
             if let Some(copied) = copied {

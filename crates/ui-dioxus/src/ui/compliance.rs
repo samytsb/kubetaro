@@ -256,7 +256,7 @@ fn modes(view: &View) -> Element {
 /// "Copy as Markdown", then that it is copied.
 fn copy_button(view: &View) -> Element {
     let label = view.catalog().text(scan_keys::COPY);
-    let copied = super::banner::copied_text(view, MARKDOWN_ID);
+    let copied = super::banner::copied_text(view, MARKDOWN_ID, "");
     let source = clipboard::COPIES_IN_WEBVIEW
         .then(|| markdown(view, &view.ui))
         .flatten();
@@ -300,10 +300,7 @@ pub fn copy(view: &View) {
     } else if !text.is_some_and(|text| clipboard::copy_text(&text)) {
         return;
     }
-    view.update(|ui| {
-        ui.live.copied = Some(MARKDOWN_ID.to_string());
-        Vec::new()
-    });
+    super::banner::note_copied(view, MARKDOWN_ID, "");
 }
 
 /// "Read at 14:06" and the button that reads again.
