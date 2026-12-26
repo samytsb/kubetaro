@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use kd_api::UnixMillis;
 
-use super::Draft;
+use super::{Draft, EventObject};
 use crate::model::State;
 use crate::model::event::EventType;
 
@@ -13,14 +13,13 @@ use crate::model::event::EventType;
 /// the earliest first time, and the occurrences.
 #[derive(Debug, Default)]
 pub(crate) struct WarningIndex {
-    by_object: HashMap<(String, Option<String>, String), (UnixMillis, u32)>,
+    by_object: HashMap<EventObject, (UnixMillis, u32)>,
 }
 
 impl WarningIndex {
     /// The index of the Warning Events of `state`.
     pub(crate) fn of(state: &State) -> WarningIndex {
-        let mut by_object: HashMap<(String, Option<String>, String), (UnixMillis, u32)> =
-            HashMap::new();
+        let mut by_object: HashMap<EventObject, (UnixMillis, u32)> = HashMap::new();
         for event in state.events.values() {
             if event.event_type != EventType::Warning {
                 continue;
@@ -44,16 +43,6 @@ impl WarningIndex {
         }
         WarningIndex { by_object }
     }
-
-    fn get(&self, kind: &str, namespace: Option<&str>, name: &str) -> Option<(UnixMillis, u32)> {
-        self.by_object
-            .get(&(
-                kind.to_string(),
-                namespace.map(str::to_string),
-                name.to_string(),
-            ))
-            .copied()
-    }
 }
 
 /// Applies the Warning Events of `state` to every draft.
@@ -64,7 +53,7 @@ pub(crate) fn apply_warnings(state: &State, drafts: &mut [Draft]) {
     }
     for draft in drafts.iter_mut() {
         let cause = &draft.issue.cause;
-        let mut named: Vec<(String, Option<String>, String)> = vec![(
+        let mut named: Vec<EventObject> = vec![(
             cause.kind.clone(),
             cause.key.namespace.clone(),
             cause.key.name.clone(),
@@ -75,17 +64,11 @@ pub(crate) fn apply_warnings(state: &State, drafts: &mut [Draft]) {
             }),
         );
         named.extend(draft.event_objects.iter().cloned());
-        named.sort();
-        named.dedup();
-        let mut earliest: Option<UnixMillis> = None;
-        let mut warnings = 0u32;
-        for (kind, namespace, name) in &named {
-            if let Some((first, count)) = index.get(kind, namespace.as_deref(), name) {
-                earliest = Some(earliest.map_or(first, |known| known.min(first)));
-                warnings = warnings.saturating_add(count);
+        for object in named {
+            if let Some((first, count)) = index.by_object.get(&object).copied() {
+                draft.since_at(Some(first));
+                draft.warnings.insert(object, count);
             }
         }
-        draft.since_at(earliest);
-        draft.issue.warnings = warnings;
     }
 }

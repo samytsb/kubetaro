@@ -438,13 +438,10 @@ fn merged_draft(cause: &ObjectKey, members: &[&Draft]) -> Draft {
         .unwrap_or(draft.issue.severity);
     for member in members {
         draft.since_at(member.issue.since);
-        draft.issue.warnings = draft.issue.warnings.saturating_add(member.issue.warnings);
+        draft.warnings.extend(member.warnings.clone());
         for (key, object) in &member.objects {
             draft.affect(key.clone(), &object.kind, object.reason);
         }
-        draft
-            .event_objects
-            .extend(member.event_objects.iter().cloned());
         // The objects between the cause and the start of the member chain.
         if let Some(document) = member.issue.chain.as_deref()
             && let Some(track) = document.tracks.first()

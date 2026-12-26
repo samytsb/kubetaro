@@ -861,6 +861,25 @@ fn issues_reaching_the_same_certain_cause_merge_into_one() {
     );
 }
 
+/// The store counts the Events of its ExternalSecrets, which are members of the merge too.
+#[test]
+fn a_merged_issue_counts_each_warning_event_once() {
+    let mut yaml = format!("{S1}events:\n");
+    for (kind, name, count) in [
+        ("SecretStore", "source", 5),
+        ("ExternalSecret", "db", 40),
+        ("ExternalSecret", "session", 30),
+        ("Pod", "api-7d9f-a", 2),
+    ] {
+        yaml.push_str(&format!(
+            "  - meta: {{name: {name}.1, namespace: payments}}\n    involved: {{kind: {kind}, namespace: payments, name: {name}}}\n    event_type: Warning\n    reason: Failed\n    count: {count}\n    first_at: 1763106500000\n"
+        ));
+    }
+    let issues = merged(&state(&yaml), S1_NOW);
+    assert_eq!(issues.len(), 1, "{issues:#?}");
+    assert_eq!(issues[0].warnings, 5 + 40 + 30 + 2);
+}
+
 #[test]
 fn a_store_with_no_failing_dependant_stays_alone() {
     let state = state(ESO);
