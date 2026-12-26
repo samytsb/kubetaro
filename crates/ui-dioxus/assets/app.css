@@ -507,10 +507,10 @@ button:disabled { cursor: default; }
 .trace.across.s2 { grid-template-columns: repeat(2, minmax(0, 480px)); }
 .trace.across.s3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .trace.across.s4 { grid-template-columns: minmax(0, 1.34fr) minmax(0, 1fr) minmax(0, 0.94fr) minmax(0, 1.14fr); }
-.step { position: relative; min-width: 0; padding-top: 30px; }
-.step > .num { position: absolute; left: 0; top: 0; }
-.step:not(:last-child)::before { content: ""; position: absolute; top: 10px; left: 28px; right: -16px; height: 1px; background: var(--line-3); }
-.step > .lines { list-style: none; margin: 0; padding: 0; }
+.trace.across > .step { position: relative; min-width: 0; padding-top: 30px; }
+.trace.across > .step > .num { position: absolute; left: 0; top: 0; }
+.trace.across > .step:not(:last-child)::before { content: ""; position: absolute; top: 10px; left: 28px; right: -16px; height: 1px; background: var(--line-3); }
+.trace.across > .step > .lines { list-style: none; margin: 0; padding: 0; }
 .trace.across .edge {
   position: absolute; top: 0; left: 28px; right: -16px; width: fit-content; max-width: calc(100% - 28px); height: 20px;
   margin: 0 auto; padding: 0 var(--space-2); background: var(--app);
@@ -812,16 +812,16 @@ button:disabled { cursor: default; }
 /* The state of the object in one sentence, then the way from the cause to it. */
 .pbanner.dbanner { padding: 0; border: 0; border-radius: 0; background: none; }
 .pbanner.dbanner .lede { margin: 0; max-width: 60ch; font-size: 16px; font-weight: 500; letter-spacing: -0.01em; line-height: 1.4; color: var(--text); text-wrap: pretty; overflow-wrap: anywhere; }
-.path { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 5px; margin-top: 11px; font-size: 12.5px; font-stretch: 91%; }
-.path .step {
+.cause-path { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 5px; margin-top: 11px; font-size: 12.5px; font-stretch: 91%; }
+.cause-path .step {
   display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; height: 26px; padding: 0 9px; border-radius: var(--r-radius-row);
   background: var(--hover-wash); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.path .step b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 540; color: var(--text); }
-.path .step em { flex: none; font-style: normal; font-weight: 540; color: var(--critical-text); }
-.path .step.cause { box-shadow: inset 0 0 0 1.5px var(--critical); }
-.path .step.own { background: var(--r-slab-wash-2); color: var(--text); }
-.path .to { display: flex; color: var(--text-3); }
+.cause-path .step b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 540; color: var(--text); }
+.cause-path .step em { flex: none; font-style: normal; font-weight: 540; color: var(--critical-text); }
+.cause-path .step.cause { box-shadow: inset 0 0 0 1.5px var(--critical); }
+.cause-path .step.own { background: var(--r-slab-wash-2); color: var(--text); }
+.cause-path .to { display: flex; color: var(--text-3); }
 .pbanner.dbanner .go { margin: 9px 0 0; gap: 16px; }
 .dbanner .copied { color: var(--text-3); font-size: 12px; }
 .dbanner .lnk { border: 0; background: transparent; padding: 0; height: 24px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-size: 12.8px; font-stretch: 91%; }

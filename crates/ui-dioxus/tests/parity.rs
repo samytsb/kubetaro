@@ -179,6 +179,16 @@ fn a_red_button_keeps_the_ring_of_the_focus() {
     assert!(!APP_CSS.contains("\n.btn.danger:focus-visible"));
 }
 
+/// `step` and `path` are also names of other parts (the words of the sentence of the cause,
+/// the path of a changed field, a line of a chart): the trace draws its steps alone.
+#[test]
+fn the_rules_of_the_trace_reach_its_steps_only() {
+    for bare in ["\n.step {", "\n.step:not(", "\n.path {"] {
+        assert!(!APP_CSS.contains(bare), "{bare}");
+    }
+    assert!(css_rule(".trace.across > .step").contains("padding-top: 30px"));
+}
+
 // ------------------------------------------------------------------ R2
 
 #[test]
