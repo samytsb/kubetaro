@@ -567,6 +567,31 @@ async fn what_a_rule_wrote_before_it_stopped_is_the_past() {
     assert!(report.others.iter().all(|own| own.policy != "labels"));
 }
 
+/// Its reports outlive it for some minutes.
+#[tokio::test(start_paused = true)]
+async fn a_rule_of_kyverno_that_was_deleted_is_not_one_of_another_tool() {
+    let kinds = served(true, false);
+    let others = async |answer: FakeResponse| {
+        let mut answers = kyverno();
+        answers.push((format!("{OLD}/v1/clusterpolicies"), answer));
+        let server = server(answers);
+        let found = read_definitions(&server, &PolicyKinds::of(&kinds), &[]).await;
+        let read = reports(&server, &kinds, 100).await;
+        let mut others: Vec<String> = page(&found, &read, &kinds)
+            .others
+            .into_iter()
+            .map(|own| own.policy)
+            .collect();
+        others.sort();
+        others
+    };
+    let deleted = list_of(&[cluster_policy("requests", "Enforce")]);
+    assert_eq!(others(deleted).await, ["shell"]);
+    // It may be there: the app could not read the rules.
+    let refused = FakeResponse::kube_status(403, "Forbidden", "no");
+    assert_eq!(others(refused).await, ["labels", "shell"]);
+}
+
 #[test]
 fn an_exception_does_something_only_where_kyverno_takes_it_from() {
     let exception = |group: &str, namespace: &str, spec: Value| {

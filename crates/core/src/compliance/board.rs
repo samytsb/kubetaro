@@ -1,7 +1,9 @@
 //! The page: the rules, with what the reports and the audits say of them. Pure.
 //!
 //! - A result of Kyverno is given to its rule by the engine that wrote it and its name. What
-//!   finds no rule, and what other engines wrote, stays apart ([`ComplianceReport::others`]).
+//!   finds no rule is about one that was deleted: its reports outlive it for some minutes. It
+//!   stays apart, with what other engines wrote ([`ComplianceReport::others`]), only when some
+//!   rules of Kyverno could not be read.
 //! - A rule nobody breaks is respected only if an engine says that it checked it. Otherwise the
 //!   page says why nothing is known ([`PolicyUnknown`]).
 
@@ -9,9 +11,10 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use kd_api::compliance::{
-    COMPLIANCE_MAX_DEBTORS, COMPLIANCE_MAX_RULES, ComplianceReport, Debt, Debtor, ExceptionCovers,
-    ExceptionPlace, ExceptionWorks, PolicyDoes, PolicyEngine, PolicyException, PolicyFamily,
-    PolicyFinding, PolicyHealth, PolicyMode, PolicyRule, PolicyTargets, PolicyUnknown,
+    COMPLIANCE_MAX_DEBTORS, COMPLIANCE_MAX_RULES, ComplianceRead, ComplianceReport, Debt, Debtor,
+    ExceptionCovers, ExceptionPlace, ExceptionWorks, PolicyDoes, PolicyEngine, PolicyException,
+    PolicyFamily, PolicyFinding, PolicyHealth, PolicyMode, PolicyRule, PolicyTargets, PolicyTool,
+    PolicyUnknown,
 };
 use kd_api::resources::KindList;
 use kd_api::scans::{RuleObject, RuleOutcome, RuleSource, SCANS_MAX_OBJECTS, ScansReport};
@@ -132,6 +135,16 @@ impl<'a> Names<'a> {
             None => get(new, kind, None, name).or_else(|| get(new, &of_namespace, namespace, name)),
         }
     }
+}
+
+/// Whether what `engine` calls `policy` in a report is a rule of Kyverno.
+fn of_kyverno(engine: &str, policy: &str) -> bool {
+    engine.eq_ignore_ascii_case("kyverno")
+        || engine.starts_with("Kyverno")
+        || (engine.ends_with("AdmissionPolicy")
+            && ["cpol-", "vpol-", "mpol-"]
+                .iter()
+                .any(|start| policy.starts_with(start)))
 }
 
 /// Whether there is something to respect in a rule that does this.
@@ -279,11 +292,17 @@ impl ComplianceBoard<'_> {
                 }
             })
             .collect();
+        let all_read = !self.definitions.missing.iter().any(|missing| {
+            let family = PolicyFamily::of_group(&missing.group);
+            missing.read == ComplianceRead::Rules
+                && family.is_some_and(|family| family.tool() == PolicyTool::Kyverno)
+        });
         let others = whole
             .rules
             .iter()
             .filter(|scan| match &scan.source {
                 RuleSource::Trivy => true,
+                RuleSource::Policy(engine) if all_read && of_kyverno(engine, &scan.policy) => false,
                 RuleSource::Policy(engine) => {
                     let of = |namespace| names.find(engine, &scan.policy, namespace);
                     of(None).is_none()

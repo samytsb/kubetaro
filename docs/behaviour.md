@@ -3952,6 +3952,9 @@ other.
 - The checks of Trivy are under a fold: Trivy only observes, so they have no mode, no exception and
   no action, and the page says why. The rules of another engine that writes policy reports are under
   a fold of their own, for the same reason.
+- The reports of Kyverno stay for some minutes after the rule they are about is deleted. That rule
+  is nowhere on the page, and never under the fold of another engine. When the rules of Kyverno could
+  not be read, that fold has the ones its reports name.
 - Outside the page: the `ValidatingAdmissionPolicy` of Kubernetes, and the page says so.
 
 **X12. The order, and no score.** What blocks comes first, since it is what stops an update. The
