@@ -194,6 +194,43 @@ async fn a_workload_adds_up_its_containers_and_all_its_pods() {
     assert!(row.reasons().is_empty());
 }
 
+/// What a real Prometheus answers for a container that uses 20 thousandths of a core all the
+/// time: a rate is a division, and its last digits are noise.
+#[tokio::test(start_paused = true)]
+async fn the_noise_of_a_rate_is_not_one_thousandth_more() {
+    let pods = || {
+        let asked = json!({"cpu": "500m", "memory": "512Mi"});
+        vec![of_deployment(
+            "shop",
+            "web",
+            "aaaaa",
+            vec![container("web", asked, json!({}))],
+        )]
+    };
+    for (rate, used, proposed) in [("0.02000000000000455", 20, 20), ("0.0201", 21, 25)] {
+        let server = FakeApiServer::new();
+        for asked in Asked::ALL {
+            let value = match asked {
+                Asked::Peak => (100 * MIB).to_string(),
+                Asked::Hours => "168".to_string(),
+                Asked::Cpu => rate.to_string(),
+            };
+            server.on(
+                RouteMatch::get(QUERY).query("query", &asked.query(&names(&["shop"]))),
+                vector(&[("shop", "r/web", "web", value)]),
+            );
+        }
+        let measures = read(&server, &["shop"]).await.expect("three answers");
+        let rows = weigh(&held(pods()), &measures, &Scalers::default(), None);
+        let cpu = row(&rows, "web").cpu;
+        assert_eq!(
+            (cpu.used, cpu.new_request),
+            (Some(used), Some(proposed)),
+            "{rate}"
+        );
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_queries_go_through_the_api_server_one_after_the_other() {
     let server = FakeApiServer::new();
