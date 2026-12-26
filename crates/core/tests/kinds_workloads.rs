@@ -178,6 +178,24 @@ fn deployment_and_job_summaries_read_the_object() {
     );
 }
 
+#[test]
+fn the_duration_of_a_job_leaves_a_zero_out_as_kubectl_does() {
+    for (completed, expected) in [
+        ("2026-11-15T08:05:00Z", "5m"),
+        ("2026-11-15T11:00:00Z", "3h"),
+        ("2026-11-18T08:00:00Z", "3d"),
+        ("2026-11-15T13:12:00Z", "5h12m"),
+    ] {
+        let job = json!({"status": {"startTime": "2026-11-15T08:00:00Z",
+            "completionTime": completed}});
+        let fields = WorkloadKinds.summary_fields(&kind("jobs"), &job);
+        assert_eq!(
+            field_value(&fields, "kinds.field.duration").as_deref(),
+            Some(expected)
+        );
+    }
+}
+
 /// The ports of the containers of the template of a Deployment or a StatefulSet, each
 /// with its container; a DaemonSet (which a forward cannot target) gives none.
 #[test]

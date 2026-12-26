@@ -7,6 +7,7 @@
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use kd_api::UnixMillis;
+pub use kd_api::time::human_duration;
 
 use crate::Locale;
 
@@ -85,56 +86,6 @@ pub fn percent(value: f64, locale: Locale) -> String {
 /// more in the future gives `"<invalid>"`, as kubectl does, in every locale.
 pub fn age(from: UnixMillis, now: UnixMillis) -> String {
     human_duration(now - from)
-}
-
-/// The kubectl `HumanDuration` of a duration in milliseconds.
-pub fn human_duration(millis: i64) -> String {
-    // Truncated toward zero, as Go's `int(d.Seconds())`: -1.5 s still reads "0s".
-    let seconds = millis / 1_000;
-    if seconds < -1 {
-        return "<invalid>".to_string();
-    }
-    if seconds < 0 {
-        return "0s".to_string();
-    }
-    if seconds < 60 * 2 {
-        return format!("{seconds}s");
-    }
-    let minutes = seconds / 60;
-    if minutes < 10 {
-        return with_remainder(minutes, "m", seconds % 60, "s");
-    }
-    if minutes < 60 * 3 {
-        return format!("{minutes}m");
-    }
-    let hours = minutes / 60;
-    if hours < 8 {
-        return with_remainder(hours, "h", minutes % 60, "m");
-    }
-    if hours < 48 {
-        return format!("{hours}h");
-    }
-    let days = hours / 24;
-    if hours < 24 * 8 {
-        return with_remainder(days, "d", hours % 24, "h");
-    }
-    if hours < 24 * 365 * 2 {
-        return format!("{days}d");
-    }
-    let years = days / 365;
-    if hours < 24 * 365 * 8 {
-        return with_remainder(years, "y", days % 365, "d");
-    }
-    format!("{years}y")
-}
-
-/// `"5m"` when the remainder is zero, `"5m30s"` otherwise.
-fn with_remainder(value: i64, unit: &str, remainder: i64, remainder_unit: &str) -> String {
-    if remainder == 0 {
-        format!("{value}{unit}")
-    } else {
-        format!("{value}{unit}{remainder}{remainder_unit}")
-    }
 }
 
 /// Converts a timestamp to a zoned date and time, `None` when out of range.
@@ -358,26 +309,9 @@ mod tests {
     }
 
     #[test]
-    fn ages_follow_kubectl() {
-        assert_eq!(human_duration(-5_000), "<invalid>");
-        assert_eq!(human_duration(-500), "0s");
-        assert_eq!(human_duration(-1_500), "0s");
-        assert_eq!(human_duration(-2_000), "<invalid>");
-        assert_eq!(human_duration(45_000), "45s");
-        assert_eq!(human_duration(119_000), "119s");
-        assert_eq!(human_duration(5 * MINUTE), "5m");
-        assert_eq!(human_duration(5 * MINUTE + 30_000), "5m30s");
-        assert_eq!(human_duration(12 * MINUTE), "12m");
-        assert_eq!(human_duration(170 * MINUTE), "170m");
-        assert_eq!(human_duration(3 * HOUR), "3h");
-        assert_eq!(human_duration(3 * HOUR + 20 * MINUTE), "3h20m");
-        assert_eq!(human_duration(12 * HOUR), "12h");
-        assert_eq!(human_duration(5 * DAY), "5d");
-        assert_eq!(human_duration(5 * DAY + 3 * HOUR), "5d3h");
-        assert_eq!(human_duration(120 * DAY), "120d");
-        assert_eq!(human_duration(2 * 365 * DAY + 30 * DAY), "2y30d");
-        assert_eq!(human_duration(9 * 365 * DAY), "9y");
+    fn an_age_is_the_duration_since_its_start() {
         assert_eq!(age(1_000, 1_000 + 3 * HOUR), "3h");
+        assert_eq!(age(1_000 + 5_000, 1_000), "<invalid>");
     }
 
     #[test]

@@ -26,6 +26,7 @@ use kd_api::detail::PortView;
 use kd_api::port_forward::MAX_PORTS;
 use kd_api::resources::{KindCategory, RelatedObject, RelationKind, ResourceKind, SummaryField};
 use kd_api::rows::Severity;
+use kd_api::time::human_duration;
 use kd_api::view::{ListView, ViewMarks};
 use serde_json::Value;
 
@@ -562,31 +563,7 @@ fn job_duration(object: &Value) -> Option<String> {
         .parse()
         .ok()?;
     let seconds = end.as_second() - start.as_second();
-    Some(human_duration(seconds))
-}
-
-/// A duration in seconds written like `kubectl` does: `45s`, `3m4s`, `75m`, `5h12m`,
-/// `3d4h`, `12d`.
-pub fn human_duration(seconds: i64) -> String {
-    let seconds = seconds.max(0);
-    let minutes = seconds / 60;
-    let hours = minutes / 60;
-    let days = hours / 24;
-    if seconds < 120 {
-        format!("{seconds}s")
-    } else if minutes < 10 {
-        format!("{minutes}m{}s", seconds % 60)
-    } else if minutes < 180 {
-        format!("{minutes}m")
-    } else if hours < 8 {
-        format!("{hours}h{}m", minutes % 60)
-    } else if hours < 48 {
-        format!("{hours}h")
-    } else if hours < 192 {
-        format!("{days}d{}h", hours % 24)
-    } else {
-        format!("{days}d")
-    }
+    Some(human_duration(seconds * 1_000))
 }
 
 fn cron_job_fields(object: &Value) -> Vec<SummaryField> {
@@ -974,17 +951,6 @@ pub fn template_references(spec: &Value) -> Vec<(&'static str, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn durations_read_like_kubectl() {
-        assert_eq!(human_duration(45), "45s");
-        assert_eq!(human_duration(184), "3m4s");
-        assert_eq!(human_duration(75 * 60), "75m");
-        assert_eq!(human_duration(5 * 3600 + 12 * 60), "5h12m");
-        assert_eq!(human_duration(30 * 3600), "30h");
-        assert_eq!(human_duration(76 * 3600), "3d4h");
-        assert_eq!(human_duration(12 * 86_400), "12d");
-    }
 
     #[test]
     fn generated_children_have_one_suffix() {
