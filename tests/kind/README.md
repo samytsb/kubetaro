@@ -23,6 +23,7 @@ tests/kind/it.sh up
 ```
 
 ```bash
+KD_IT_PULL=1 tests/kind/tools.sh image
 KD_IT_PULL=1 tests/kind/tools.sh argo-cd
 ```
 

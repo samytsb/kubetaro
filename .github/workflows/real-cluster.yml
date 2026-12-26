@@ -137,6 +137,11 @@ jobs:
           docker pull --quiet "$KIND_NODE_IMAGE"
       - name: Create the cluster
         run: tests/kind/it.sh up
+      - name: Pull the image of the test Pods (pinned)
+        if: matrix.for
+        env:
+          KD_IT_PULL: "1"
+        run: tests/kind/tools.sh image
       - name: Load the fixtures
         if: matrix.fixtures
         run: tests/kind/it.sh load

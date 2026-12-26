@@ -332,7 +332,7 @@ load_golden() {
     if kc -n "$NS_GOLDEN" get pod "$name" >/dev/null 2>&1; then
       continue
     fi
-    json=$(kubectl create --dry-run=client -o json -f "$file" --validate=false)
+    json=$(kc create --dry-run=client -o json -f "$file" --validate=false)
     deleting=$(printf '%s' "$json" | jq -r 'if .metadata.deletionTimestamp then "yes" else "no" end')
     spec_json=$(printf '%s' "$json" | jq --arg ns "$NS_GOLDEN" --arg node "$GHOST_NODE" '
       {

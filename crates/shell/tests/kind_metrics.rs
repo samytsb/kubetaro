@@ -48,6 +48,8 @@ fn the_usage_comes_from_metrics_server() {
     // Its loop takes the 100 millicores of its limit.
     let cpu = until("the CPU of the Pod", LONG, || {
         let snapshot = usage.load();
+        // Discovery is asked once per session: nothing would come after this.
+        assert_ne!(snapshot.pods_state, UsageState::NotServed);
         let cpu = snapshot.pods.get(&busy)?.points.last()?.used.cpu_milli;
         (cpu >= 50).then_some(cpu)
     });

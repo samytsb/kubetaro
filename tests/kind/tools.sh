@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # tests/kind/tools.sh: one operator in the kd-it cluster, for the tests that need it.
 #
-# Usage: KD_IT_PULL=1 tests/kind/tools.sh <argo-cd|external-secrets-2|external-secrets-3|
+# Usage: KD_IT_PULL=1 tests/kind/tools.sh <image|argo-cd|external-secrets-2|external-secrets-3|
 #                                          cert-manager|metrics>
+# `image` pulls the image of the test Pods into the node, and nothing else.
 #
 # Run it after `it.sh up`, in a cluster without the fixtures of `it.sh load` (their CRDs of
 # External Secrets have no operator). Then:
@@ -25,7 +26,7 @@ TOOLS_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 GITHUB=https://github.com
 
 tools_usage() {
-  sed -n '2,6p' "$TOOLS_DIR/tools.sh" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,7p' "$TOOLS_DIR/tools.sh" | sed 's/^# \{0,1\}//' >&2
   exit "$EXIT_PREREQ"
 }
 
@@ -61,6 +62,12 @@ try() {
     [ "$waited" -lt 120 ] || die "$EXIT_FAIL" "$what: $(tail -n 3 "$WORK/said")"
     sleep 5
   done
+}
+
+# Before the tests, and again when the registry pushes back: a kubelet waits longer and
+# longer between two tries, and a test would end first.
+pull_image() {
+  try "the image of the test Pods" docker exec "$CONTROL_PLANE" crictl pull "$BUSYBOX_IMAGE"
 }
 
 install_argo_cd() {
@@ -107,6 +114,9 @@ install_metrics() {
     -e "s|__KD_IT_PROMETHEUS_IMAGE__|$PROMETHEUS_IMAGE|g" \
     "$TOOLS_DIR/tools/prometheus.yaml" | kc apply -f -
   ready kube-system deployment/metrics-server
+  # The API server asks a new API whether it answers, and lists it from then on only.
+  kc wait --for=condition=Available apiservice/v1beta1.metrics.k8s.io --timeout=180s
+  try "the measures of the node" kc get --raw /apis/metrics.k8s.io/v1beta1/nodes
   ready kd-it-monitoring deployment/prometheus
 }
 
@@ -119,6 +129,7 @@ guard
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 case "$1" in
+  image) pull_image ;;
   argo-cd) install_argo_cd ;;
   external-secrets-2)
     install_external_secrets "$ESO_2_VERSION" "$ESO_2_SHA256"
