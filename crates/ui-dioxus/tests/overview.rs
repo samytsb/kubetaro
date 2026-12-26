@@ -916,6 +916,52 @@ fn the_page_says_when_the_history_fills() {
     assert!(html.contains("class=\"lead-number") && html.contains("class=\"lead-note"));
 }
 
+/// The place of the legend of the lead chart, its left edge and its top.
+fn legend_at(html: &str) -> (f64, f64) {
+    let style = between(html, "class=\"lead-legend\" style=\"", "\"");
+    let of = |name: &str| {
+        let value = style.split_once(name).expect("a length").1;
+        let value = value.split_once("px").expect("in pixels").0;
+        value.parse::<f64>().expect("a number")
+    };
+    (of("left:"), of("top:"))
+}
+
+/// The attribute `name` of the element that starts `part`, a number.
+fn number(part: &str, name: &str) -> f64 {
+    let value = between(part, &format!(" {name}=\""), "\"");
+    value.parse().expect("a number")
+}
+
+#[test]
+fn no_number_of_the_scale_stands_beside_the_legend() {
+    for nodes in [6, 40, 500] {
+        // Only the last hour was counted: the curves leave no place at the right.
+        let mut fixture = broken(nodes);
+        let series = fixture.data.overview_series.as_mut().expect("a history");
+        let last = series.buckets.len() - 1;
+        for bucket in &mut series.buckets[..last] {
+            *bucket = OverviewBucket {
+                start: bucket.start,
+                ..OverviewBucket::default()
+            };
+        }
+        series.collecting_since = Some(series.buckets[last].start);
+        let mut ui = overview_ui();
+        ui.window = SMALL;
+        let html = render(&format!("scale-{nodes}"), fixture, ui);
+        let (_, legend) = legend_at(&html);
+        let lead = between(&html, "class=\"lead-svg", "</svg>");
+        assert!(lead.contains("class=\"grid\""), "{nodes}: the lines stay");
+        for tick in lead.split("<text class=\"tick halo\"").skip(1) {
+            let y = number(tick, "y");
+            // A line of the legend is 20 px high, a figure 8.
+            let beside = y > legend && y - 8.0 < legend + 20.0;
+            assert!(!beside, "{nodes}: at {y} beside a legend at {legend}");
+        }
+    }
+}
+
 #[test]
 fn a_refusal_of_the_nodes_is_said_with_its_check() {
     let mut fixture = page_of(fleet::refused(40), Vec::new(), OverviewRange::Day);

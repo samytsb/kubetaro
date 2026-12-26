@@ -299,9 +299,10 @@ fn holes(page: &Page<'_>, plot: &Plot, series: &OverviewSeries, curves: &Curves)
 }
 
 /// The lines of the scale and their numbers. A line starts at the foot of the first hole,
-/// where nothing is written, else after the words. A number that would lie on the threads is left
-/// out: its line is there, and the others say the scale. The flow of a calm cluster has no
-/// scale: its sentence says what one line stands for.
+/// where nothing is written, else after the words. A number that would lie on the threads, or
+/// stand beside the legend as one of its values, is left out: its line is there, and the others
+/// say the scale. The flow of a calm cluster has no scale: its sentence says what one line
+/// stands for.
 fn grid(page: &Page<'_>, plot: &Plot, curves: &Curves, words: Words) -> Element {
     let (x0, x1) = (plot.x0, plot.x1);
     let base = rsx! {
@@ -330,12 +331,12 @@ fn grid(page: &Page<'_>, plot: &Plot, curves: &Curves, words: Words) -> Element 
     };
     let lines = ticks(threads.max, wanted).into_iter().map(|value| {
         let y = threads.y(value);
-        let free = if y > words.foot + 8.0 {
-            x0
+        let (free, legend) = if y > words.foot + 8.0 {
+            (x0, false)
         } else if y < plot.legend - 4.0 {
-            head
+            (head, false)
         } else {
-            words.right.min(x1)
+            (words.right.min(x1), true)
         };
         let text = catalog.count(value as u64);
         // After the hole, else before it: beside the words it would read as one of them.
@@ -346,20 +347,19 @@ fn grid(page: &Page<'_>, plot: &Plot, curves: &Curves, words: Words) -> Element 
             .filter(|(from, _)| from - free > 44.0)
             .map(|(from, _)| (from, from - 5.0, "end", 3.5));
         // Without a hole, at the end of the line, as far as can be from the words.
-        let end = hole
-            .is_none()
+        let end = (hole.is_none() && x1 - free > 44.0)
             .then_some((free + 8.0, x1 - 2.0, "end", -3.0));
-        let alone = Some((free + 8.0, free + 10.0, "start", -3.0));
+        let alone = (!legend).then_some((free + 8.0, free + 10.0, "start", -3.0));
         let clear = |&(_, x, anchor, dy): &(f64, f64, &str, f64)| {
             y + dy < crest(x) - 3.0 && (anchor == "end" || x + 7.0 * text.len() as f64 <= x1)
         };
         let places: Vec<_> = [after, before, end, alone].into_iter().flatten().collect();
         let place = places.iter().copied().find(clear);
-        let (start, x, anchor, dy) = place.unwrap_or(places[0]);
-        let clear = place.is_some();
+        let start = place.or(places.first().copied());
+        let start = start.map_or(free + 8.0, |(start, ..)| start);
         rsx! {
             path { key: "{text}", class: "grid", d: "M{round1(start)} {round1(y)}H{x1}" }
-            if clear {
+            if let Some((_, x, anchor, dy)) = place {
                 text { class: "tick halo", x: "{round1(x)}", y: "{round1(y + dy)}", "text-anchor": anchor, "{text}" }
             }
         }
