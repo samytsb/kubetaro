@@ -39,7 +39,7 @@ class Node:
     - `role`: "push button", "link", "table row", "table cell", "page tab", "entry"…
     - `name`: its `aria-label`, or its words; `tip`: its description, mostly the tooltip.
     - `value`: what a field holds.
-    - `states`: "selected", "checked", "focused", "expanded", "pressed", "disabled".
+    - `states`: "selected", "checked", "focused", "expanded" or "folded", "pressed", "disabled".
     - `id`: its id in the page. `parent` and `children`: the elements around it.
     """
 
@@ -107,6 +107,13 @@ def run(*command, **options):
 def flat(text):
     """`text` on one line: the page breaks its lines where it wants."""
     return re.sub(r"\s+", " ", text.replace("\ufffc", " ")).strip()
+
+
+def says(said, text):
+    """`text` is in `said`. The bus puts spaces around some words of a sentence: they do not count."""
+    if isinstance(text, re.Pattern):
+        return text.search(said) is not None
+    return re.sub(r"\s+", "", text) in re.sub(r"\s+", "", said)
 
 
 def programs():
@@ -204,6 +211,8 @@ class Window:
             states = {word for state, word in STATES.items() if held.contains(state)}
             if not held.contains(Atspi.StateType.ENABLED):
                 states.add("disabled")
+            if held.contains(Atspi.StateType.EXPANDABLE) and "expanded" not in states:
+                states.add("folded")
             node = Node(item, role, flat(name) or text, box, states, parent)
             node.tip = flat(item.get_description() or "")
             node.value = text if role in FIELDS else ""
@@ -274,13 +283,25 @@ class Window:
             time.sleep(0.4)
 
     def said(self, sidebar=False):
-        """Everything the page says, on one line, without the sidebar: it names every page."""
+        """Everything the page says, on one line, without the sidebar: it names every page.
+
+        A word in a plain `span` of a flex box has no element of its own in WebKitGTK: only the
+        element around the whole page has it. So this is the text of that element, then the names
+        and the values, which are not in it.
+        """
         nodes = self.nodes()
-        bar = None if sidebar else self._sidebar(nodes)
-        return flat(" ".join(
-            text for node in nodes if bar is None or not node.inside(bar)
-            for text in (node.name, node.value) if text and not self._around(node, bar)
-        ))
+        bar = self._sidebar(nodes)
+        whole = max((node.name for node in nodes if node.role == "section"), key=len, default="")
+        # Two copies of a chain, Markdown and JSON, that nobody sees: they are there to be copied.
+        whole = re.sub(r'### [^#]*?"conclusion_updated_at": \S+ \} \}', " ", whole)
+        if bar is not None and not sidebar:
+            foot = [node.name for node in bar.all() if node.name and node.role in ("section", "paragraph", "link")]
+            _, found, after = whole.partition(foot[-1]) if foot else ("", "", "")
+            whole = after if found else whole
+        return flat(" ".join([whole, *(
+            text for node in nodes if sidebar or bar is None or not node.inside(bar)
+            for text in (node.name, node.value) if text and not (bar is not None and bar.inside(node))
+        )]))
 
     @staticmethod
     def _sidebar(nodes):
@@ -288,20 +309,28 @@ class Window:
         links = [node for node in nodes if node.role == "link"]
         return links[0].parent.parent if links and links[0].parent else None
 
-    @staticmethod
-    def _around(node, bar):
-        """`node` holds the sidebar too: its words are the ones of the whole page."""
-        return bar is not None and bar.inside(node)
-
     def see(self, *texts, timeout=WAIT):
-        """Each of `texts` is somewhere on the page, the sidebar left out."""
-        for text in texts:
-            self.wait_for(f"the page does not say {text!r}", lambda t=text: t in self.said(), timeout)
+        """All of `texts` (texts, or patterns) are on the page at once, the sidebar left out."""
+        self._until(texts, timeout, "does not say", lambda said, text: not says(said, text))
 
     def gone(self, *texts, timeout=WAIT):
         """None of `texts` is on the page any more."""
-        for text in texts:
-            self.wait_for(f"the page still says {text!r}", lambda t=text: t not in self.said(), timeout)
+        self._until(texts, timeout, "still says", says)
+
+    def _until(self, texts, timeout, what, wrong):
+        left = []
+
+        def look():
+            said = self.said()
+            left[:] = [text for text in texts if wrong(said, text)]
+            return not left
+
+        try:
+            self.wait_for("", look, timeout)
+        except Failed as error:
+            if self.app.poll() is not None:
+                raise
+            raise Failed(f"after {timeout:.0f} s: the page {what} {left}") from error
 
     # --- the mouse and the keyboard -------------------------------------------------------
 
@@ -364,11 +393,35 @@ class Window:
         self.type(text)
 
     def go(self, page, title=None):
-        """Opens a page from its entry in the sidebar, and waits for its title."""
-        entry = re.compile(rf"^{re.escape(page)}( [\d\s]+)?$")
-        self.click(entry, role="link")
+        """Opens a page from its entry in the sidebar: its list, with no object open over it."""
+        self.click(self.entry(page))
         title = title or page
         self.wait_for(f"the title is not {title!r}", lambda: self.heading() == title)
+        self.wait_for("an object stays open over the list", lambda: not self.object())
+
+    def entry(self, page, timeout=WAIT):
+        """The entry of a page in the sidebar. It may have a count after its name, and it may be in a
+        group that is folded: its caption is opened then."""
+        named = re.compile(rf"^{re.escape(page)}( [\d\s]+| ?: .+)?$")
+
+        def look():
+            nodes = self.nodes()
+            for node in nodes:
+                if node.role == "link" and named.search(node.name) and node.shown():
+                    return node
+            bar = self._sidebar(nodes)
+            for node in bar.all() if bar is not None else ():
+                if node.role == "push button" and node.parent.parent is bar and "folded" in node.states:
+                    self.click(node)
+                    break
+            return None
+
+        return self.wait_for(f"no entry {page!r} in the sidebar", look, timeout)
+
+    def object(self):
+        """The name of the object that is open, or nothing."""
+        found = next((node for node in self.nodes() if node.id == "detail-name"), None)
+        return (found.tip or found.name) if found else ""
 
     def palette(self, text):
         """Opens the first answer of the palette to `text`."""
@@ -376,6 +429,22 @@ class Window:
         self.type(text)
         time.sleep(0.5)
         self.key("Return")
+
+    def clear(self):
+        """Back to a page with nothing over it: no popup, no menu, no text that was not kept."""
+        self.key("Escape")
+        for _ in range(8):
+            over = [node for node in self.nodes()
+                    if node.role in ("dialog", "alert", "menu", "list box") and node.shown()]
+            if not over:
+                return
+            # The last one is on top. A question about a text that would be lost: it is lost.
+            leave = [node for word in ("Abandonner", "Fermer", "Annuler") for node in over[-1].all()
+                     if node.role == "push button" and node.name.startswith(word) and "disabled" not in node.states]
+            if leave:
+                self.click(leave[0])
+            else:
+                self.key("Escape")
 
     # --- what is kept ----------------------------------------------------------------------
 
@@ -403,9 +472,8 @@ class Window:
         print(f"{'FAILED' if problem else 'ok    '} {time.time() - started:5.1f} s  {title}", flush=True)
         if problem:
             print("       " + problem.replace("\n", "\n       "), flush=True)
-            # Back to a page with nothing over it.
             with contextlib.suppress(Exception):
-                self.key("Escape", "Escape")
+                self.clear()
 
     def report(self):
         """Writes `report.md`, and says how many steps failed."""
