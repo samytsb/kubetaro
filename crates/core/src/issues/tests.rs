@@ -464,6 +464,24 @@ fn external_secrets_and_stores_give_their_issues() {
     );
 }
 
+#[test]
+fn a_403_in_an_id_or_in_a_number_is_no_denial() {
+    for denied in [
+        "api error: status code: 403, request id: 1b2c",
+        "HTTP 403",
+        "the provider answered (403).",
+    ] {
+        assert!(sources::says_denied(denied), "{denied}");
+    }
+    for other in [
+        "timeout, RequestID: 7f403a1c-90de-4c1f",
+        "timeout, request id: 5e1d-403-90de",
+        "account 403117205591: the region is missing",
+    ] {
+        assert!(!sources::says_denied(other), "{other}");
+    }
+}
+
 fn readings(now: UnixMillis) -> KindReadings {
     let certificate =
         |name: &str, ready: &str, days_left: Option<i64>, renewal: Option<i64>| CertificateState {
