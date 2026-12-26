@@ -359,6 +359,26 @@ fn a_right_that_is_missing_is_not_asked_again_and_a_failure_is() {
 }
 
 #[test]
+fn a_refused_start_is_asked_once_while_its_detail_is_open() {
+    let mut desk = Desk::new(&[]);
+    desk.server = FakeApiServer::new();
+    let refused = FakeResponse::kube_status(403, "Forbidden", "no");
+    desk.server.always(RouteMatch::get(SERVICE), refused);
+    desk.run(NOW);
+    // Somebody acts on it: the way is read again, and says the same without asking.
+    let now = NOW + READ_INTERVAL_MS;
+    desk.host.acted(now);
+    assert_eq!(desk.run(now + SETTLE_MS), 1);
+    assert_eq!(said(&mut desk.host), ["reading", "unread", "unread"]);
+    assert_eq!(desk.server.requests().len(), 1);
+    // Another detail, then this one again: it is asked again.
+    desk.host.navigated(None);
+    desk.host.navigated(Some(&web()));
+    desk.run(now + AGAIN_MS);
+    assert_eq!(desk.server.requests().len(), 2);
+}
+
+#[test]
 fn leaving_cancels_the_read_and_a_new_session_reads_again() {
     let mut desk = Desk::new(&[false]);
     let read = desk.tick(NOW).expect("a read");

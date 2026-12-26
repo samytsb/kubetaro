@@ -24,6 +24,9 @@ const CONFIG_ERROR_REASONS: &[&str] = &["CreateContainerConfigError"];
 /// Waiting reasons of a container that cannot pull its image.
 const IMAGE_PULL_REASONS: &[&str] = &["ImagePullBackOff", "ErrImagePull"];
 
+/// Waiting reasons of a container the kubelet has done nothing for yet.
+const NOT_BEGUN_REASONS: &[&str] = &["ContainerCreating", "PodInitializing"];
+
 /// What the chain needs to know about the state of one Pod.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PodFacts {
@@ -70,7 +73,7 @@ pub(crate) fn pod_facts(state: &State, key: &ObjectKey, pod: &Pod) -> PodFacts {
         facts.condition_reason = reason_text(waiting_reason(status));
     } else if healthy {
         facts.reason = Code::ReasonHealthy;
-    } else if let Some(event) = failed_mount_event(state, key) {
+    } else if let Some(event) = failed_mount_event(state, key).filter(|_| !has_mounted(pod)) {
         facts.reason = Code::ReasonFailedMount;
         facts.raw_message = raw_text(event.message.as_ref());
         facts.message_at = Some(event.sort_time());
@@ -119,6 +122,22 @@ fn failed_mount_event<'a>(
         .events_for(key)
         .into_iter()
         .find(|event| event.reason.as_deref() == Some("FailedMount"))
+}
+
+/// Whether the volumes of the Pod are mounted: the kubelet pulls no image and starts no
+/// container before, and until then each one waits with a reason of [`NOT_BEGUN_REASONS`]. A
+/// `FailedMount` Event, which stays for an hour, is over then.
+fn has_mounted(pod: &Pod) -> bool {
+    pod.init_container_statuses
+        .iter()
+        .chain(pod.container_statuses.iter())
+        .any(|status| match &status.state {
+            ContainerState::Running | ContainerState::Terminated { .. } => true,
+            ContainerState::Waiting { reason, .. } => reason
+                .as_deref()
+                .is_some_and(|reason| !NOT_BEGUN_REASONS.contains(&reason)),
+            ContainerState::Unknown => false,
+        })
 }
 
 /// The message of a Pod that is not ready for an untracked reason: the first waiting
@@ -272,4 +291,65 @@ fn status_counts<'a>(pods: impl Iterator<Item = &'a Pod>) -> Vec<StatusCount> {
             .then_with(|| first.status.cmp(&second.status))
     });
     counts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::pod::LastTerminated;
+
+    fn waiting(reason: &str) -> ContainerState {
+        ContainerState::Waiting {
+            reason: Some(Sym::new(reason)),
+            message: None,
+        }
+    }
+
+    fn ended() -> ContainerState {
+        ContainerState::Terminated {
+            reason: Some(Sym::new("Completed")),
+            exit_code: 0,
+            signal: 0,
+        }
+    }
+
+    fn status(state: ContainerState) -> ContainerStatus {
+        ContainerStatus {
+            state,
+            ..ContainerStatus::default()
+        }
+    }
+
+    #[test]
+    fn the_volumes_are_mounted_once_a_container_got_further() {
+        let pod = |init: ContainerState, app: ContainerState| Pod {
+            init_container_statuses: vec![status(init)],
+            container_statuses: vec![status(app)],
+            ..Pod::default()
+        };
+        let initializing = || waiting("PodInitializing");
+        assert!(!has_mounted(&Pod::default()));
+        assert!(!has_mounted(&pod(initializing(), initializing())));
+        assert!(has_mounted(&pod(ContainerState::Running, initializing())));
+        assert!(has_mounted(&pod(ended(), initializing())));
+        assert!(has_mounted(&pod(
+            waiting("CrashLoopBackOff"),
+            initializing()
+        )));
+        // It never started, and not because of a volume.
+        assert!(has_mounted(&pod(ended(), waiting("CreateContainerError"))));
+    }
+
+    /// Its Node came back without its containers: the volumes are mounted again first.
+    #[test]
+    fn a_pod_that_is_created_again_has_no_volume_yet() {
+        let mut again = status(waiting("ContainerCreating"));
+        again.restart_count = 1;
+        again.last_terminated = Some(LastTerminated::default());
+        let pod = Pod {
+            container_statuses: vec![again],
+            ..Pod::default()
+        };
+        assert!(!has_mounted(&pod));
+    }
 }

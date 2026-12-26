@@ -464,6 +464,25 @@ fn external_secrets_and_stores_give_their_issues() {
     );
 }
 
+#[test]
+fn a_403_in_an_id_or_in_a_number_is_no_denial() {
+    for denied in [
+        "api error: status code: 403, request id: 1b2c",
+        "HTTP 403",
+        "the provider answered (403).",
+    ] {
+        assert!(sources::says_denied(denied), "{denied}");
+    }
+    for other in [
+        "timeout, RequestID: 7f403a1c-90de-4c1f",
+        "timeout, request id: 5e1d-403-90de",
+        "account 403117205591: the region is missing",
+        "timeout at 2026-12-26 12:00:07.403 +0000 UTC",
+    ] {
+        assert!(!sources::says_denied(other), "{other}");
+    }
+}
+
 fn readings(now: UnixMillis) -> KindReadings {
     let certificate =
         |name: &str, ready: &str, days_left: Option<i64>, renewal: Option<i64>| CertificateState {
@@ -861,6 +880,25 @@ fn issues_reaching_the_same_certain_cause_merge_into_one() {
     );
 }
 
+/// The store counts the Events of its ExternalSecrets, which are members of the merge too.
+#[test]
+fn a_merged_issue_counts_each_warning_event_once() {
+    let mut yaml = format!("{S1}events:\n");
+    for (kind, name, count) in [
+        ("SecretStore", "source", 5),
+        ("ExternalSecret", "db", 40),
+        ("ExternalSecret", "session", 30),
+        ("Pod", "api-7d9f-a", 2),
+    ] {
+        yaml.push_str(&format!(
+            "  - meta: {{name: {name}.1, namespace: payments}}\n    involved: {{kind: {kind}, namespace: payments, name: {name}}}\n    event_type: Warning\n    reason: Failed\n    count: {count}\n    first_at: 1763106500000\n"
+        ));
+    }
+    let issues = merged(&state(&yaml), S1_NOW);
+    assert_eq!(issues.len(), 1, "{issues:#?}");
+    assert_eq!(issues[0].warnings, 5 + 40 + 30 + 2);
+}
+
 #[test]
 fn a_store_with_no_failing_dependant_stays_alone() {
     let state = state(ESO);
@@ -1057,6 +1095,47 @@ fn a_refused_reading_is_listed_as_unreadable() {
         Freshness::Forbidden { at: NOW },
         "the screen tells a refused Pod list"
     );
+}
+
+#[test]
+fn a_reading_that_becomes_refused_resolves_none_of_its_issues() {
+    let state = state(PODS);
+    let mut read = readings(NOW);
+    if let Reading::Ready { value, .. } = &mut read.persistent_volume_claims {
+        value.deleting.push(DeletingObject {
+            key: resource_key("", "persistentvolumeclaims", Some("shop"), "data"),
+            at: NOW - HOUR,
+        });
+    }
+    let mut tracker = IssueTracker::with_time_zone(NOW, jiff::tz::TimeZone::UTC);
+    tracker.recompute(&state, &read, NOW);
+    tracker.recompute(&state, &read, NOW + 5_000);
+    assert_eq!(tracker.list().counts.resolved, 0);
+    let at = NOW + 10_000;
+    let refused = KindReadings {
+        deployments: Reading::Forbidden { at },
+        persistent_volume_claims: Reading::Forbidden { at },
+        applications: Reading::Forbidden { at },
+        certificates: Reading::Forbidden { at },
+        // This one is still read, and its Node came back.
+        nodes: ready(NodeCounts {
+            ready: 3,
+            ..NodeCounts::default()
+        }),
+        ..KindReadings::default()
+    };
+    tracker.recompute(&state, &refused, at);
+    tracker.recompute(&state, &refused, at + RESOLVE_AFTER_MS);
+    let list = tracker.list();
+    let resolved: Vec<&str> = list
+        .resolved
+        .iter()
+        .map(|resolved| resolved.issue.id.as_str())
+        .collect();
+    assert_eq!(resolved, ["Node:/node-c#node_not_ready"]);
+    // The Pods of this Deployment are still watched.
+    let web = deployment("shop", "web");
+    find(&list.open, &web, IssueReason::CrashLoopBackOff);
 }
 
 /// A state with one crash-looping Pod `web/<name>` (no owner).

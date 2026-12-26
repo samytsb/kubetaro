@@ -495,7 +495,6 @@ impl EngineLoop {
         if self.talk.is_open() {
             let sees = crate::talk::Sees {
                 state: self.engine.state(),
-                holds_pods: self.engine.holds_pods(),
                 kinds: &self.kinds,
             };
             if let Some(task) = self.talk.tick(connected, sees, now) {

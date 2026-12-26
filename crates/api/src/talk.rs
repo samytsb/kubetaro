@@ -464,7 +464,7 @@ pub enum SideState {
     Ended,
     /// There is no Pod behind it.
     NoPods,
-    /// It could not be read.
+    /// It could not be read, or its Pods were not: nothing says that there is none.
     Unread {
         /// How the reading ended.
         read: ChainRead,
@@ -591,8 +591,6 @@ pub struct TalkReport {
     pub read_at: Option<UnixMillis>,
     /// The workloads and the Pods without one that can be picked, by namespace and name.
     pub choices: Vec<ObjectKey>,
-    /// The app holds the Pods: before, there is nothing to pick from.
-    pub holds_pods: bool,
     /// The answer; `None` while an end is not picked or nothing is read.
     pub answer: Option<TalkAnswer>,
     /// What was not read whole.

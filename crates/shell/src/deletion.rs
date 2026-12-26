@@ -395,6 +395,7 @@ impl DeletionHost {
                 DeletionState::Gone
             }
             ReadOutcome::Unread(read) => {
+                open.refused.note_read(&read, open.key.namespace.as_deref());
                 // A right that is missing stays missing; a failure may pass.
                 if matches!(read, ChainRead::Failed { .. }) {
                     open.again_at = Some(now.saturating_add(AGAIN_MS));

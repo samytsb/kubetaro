@@ -3,8 +3,9 @@
 use std::cell::RefCell;
 
 use kd_api::freshness::Freshness;
+use kd_api::resources::cert_manager::ChainRead;
 use kd_api::resources::{KindList, ResourceId};
-use kd_api::talk::{TalkAnswer, TalkPass};
+use kd_api::talk::{SideState, TalkAnswer, TalkPass};
 use kd_api::{Kind, Scope};
 use kd_core::engine::EngineChannels;
 use kd_core::kinds::builtin_kinds;
@@ -101,7 +102,6 @@ struct Bench {
     host: TalkHost,
     kinds: KindHost,
     state: State,
-    holds_pods: bool,
     server: FakeApiServer,
     now: UnixMillis,
 }
@@ -123,7 +123,6 @@ impl Bench {
             host: TalkHost::new(),
             kinds: kinds(Some(NOW)),
             state,
-            holds_pods: true,
             server: server(),
             now: NOW,
         }
@@ -132,7 +131,6 @@ impl Bench {
     fn tick(&mut self, connected: bool) -> Option<TalkTask> {
         let sees = Sees {
             state: &self.state,
-            holds_pods: self.holds_pods,
             kinds: &self.kinds,
         };
         self.host.tick(connected, sees, self.now)
@@ -310,11 +308,10 @@ fn closing_the_page_stops_the_reading() {
 fn it_waits_for_the_connection_and_for_the_pods() {
     let mut bench = Bench::new();
     let state = std::mem::take(&mut bench.state);
-    bench.holds_pods = false;
     assert_eq!(bench.host.handle(&between(), false, NOW), None);
     assert_eq!(bench.tick(false), None);
     let report = bench.report().expect("a report");
-    assert!(report.reading && !report.holds_pods && report.choices.is_empty());
+    assert!(report.reading && report.choices.is_empty());
 
     let task = bench.tick(true);
     assert!(task.is_some());
@@ -327,7 +324,6 @@ fn it_waits_for_the_connection_and_for_the_pods() {
     bench.report();
     // The Pods come: the answer is worked out again.
     bench.state = state;
-    bench.holds_pods = true;
     let task = bench.tick(true);
     assert!(matches!(task, Some(TalkTask::ReadPods { .. })));
     bench.run_all(task);
@@ -403,4 +399,38 @@ fn a_pod_that_goes_away_does_not_read_for_ever() {
         assert!(ran <= READINGS, "it never ends");
     }
     assert!(!bench.report().expect("a report").reading);
+}
+
+/// Without the right to list the Pods of the cluster, the app follows its namespaces one by one.
+#[test]
+fn the_pods_of_another_namespace_change_the_answer_when_they_come() {
+    let mut bench = Bench::new();
+    let mut pods = std::mem::take(&mut bench.state).pods;
+    let api = pods.remove(&ObjectKey::namespaced(Kind::Pod, "payments", "api"));
+    let lists = |bench: &mut Bench, namespace: &str, pod: Option<kd_core::model::Pod>| {
+        bench.state.upsert_pod(pod.expect("a Pod"));
+        let scope = Scope {
+            kind: Kind::Pod,
+            namespace: Some(namespace.to_string()),
+        };
+        bench.state.set_freshness(scope, Freshness::Live);
+    };
+    lists(&mut bench, "shop", pods.into_values().next());
+    let task = bench.send(&between());
+    bench.run_all(task);
+    let report = bench.report().expect("a report");
+    let Some(TalkAnswer::Between(answer)) = &report.answer else {
+        panic!("{report:?}");
+    };
+    let read = ChainRead::Loading;
+    assert_eq!(answer.to.state, SideState::Unread { read });
+
+    lists(&mut bench, "payments", api);
+    let task = bench.tick(true);
+    assert!(matches!(task, Some(TalkTask::ReadPods { .. })), "{task:?}");
+    bench.run_all(task);
+    assert_eq!(
+        passes(&bench.report().expect("a report")),
+        TalkPass::Nothing
+    );
 }

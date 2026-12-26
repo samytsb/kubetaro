@@ -10,6 +10,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::key::ObjectKey;
+use crate::resources::argo;
 use crate::rows::Severity;
 use crate::time::UnixMillis;
 
@@ -124,15 +125,9 @@ pub struct MadeApplication {
 }
 
 impl MadeApplication {
-    /// How it goes; [`Severity::Unknown`] while nothing says it.
+    /// How it goes, as in the list of Applications.
     pub fn severity(&self) -> Severity {
-        match (self.sync.as_deref(), self.health.as_deref()) {
-            (_, Some("Degraded" | "Missing")) => Severity::Failing,
-            (Some("OutOfSync"), _) | (_, Some("Suspended" | "Unknown")) => Severity::Warning,
-            (_, Some("Progressing")) => Severity::Progressing,
-            (_, Some("Healthy")) => Severity::Healthy,
-            _ => Severity::Unknown,
-        }
+        argo::application_severity(self.sync.as_deref(), self.health.as_deref())
     }
 }
 
@@ -234,5 +229,18 @@ mod tests {
         application.sync = Some("OutOfSync".to_string());
         application.health = Some("Healthy".to_string());
         assert_eq!(application.severity(), Severity::Warning);
+    }
+
+    /// As in the list of Applications.
+    #[test]
+    fn an_application_argo_cd_cannot_judge_is_unknown() {
+        for (sync, health) in [("Unknown", "Healthy"), ("Synced", "Unknown")] {
+            let application = MadeApplication {
+                sync: Some(sync.to_string()),
+                health: Some(health.to_string()),
+                ..MadeApplication::default()
+            };
+            assert_eq!(application.severity(), Severity::Unknown, "{sync} {health}");
+        }
     }
 }

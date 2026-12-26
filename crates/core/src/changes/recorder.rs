@@ -3,6 +3,7 @@
 //! read ([`ChangeRecorder::wanted_applications`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ops::Bound;
 
 use kd_api::changes::CHANGES_MAX_NAMES;
 use kd_api::resources::argo;
@@ -189,6 +190,8 @@ pub struct ChangeRecorder {
     last_version: HashMap<ObjectKey, u64>,
     /// The Applications to read, with the reads that failed.
     wanted: BTreeMap<String, u8>,
+    /// The last Application asked for: the next reading goes on after it.
+    asked: Option<String>,
     settled_at: Option<UnixMillis>,
     pruned_at: Option<UnixMillis>,
 }
@@ -226,6 +229,7 @@ impl ChangeRecorder {
             blind: HashMap::new(),
             last_version: HashMap::new(),
             wanted: BTreeMap::new(),
+            asked: None,
             settled_at: None,
             pruned_at: None,
         };
@@ -849,13 +853,22 @@ impl ChangeRecorder {
 
     /// The Applications to read now, at most [`MAX_APPLICATIONS_READ`]: the host reads each
     /// once and gives the answer to [`ChangeRecorder::note_application`]. The others wait
-    /// for the next reading.
-    pub fn wanted_applications(&self) -> Vec<ObjectKey> {
-        self.wanted
-            .keys()
-            .take(MAX_APPLICATIONS_READ)
-            .map(|id| application_key(id))
-            .collect()
+    /// for the next reading, which goes on after the last one asked for: an Application stays
+    /// wanted as long as its sync runs, and it must not hold the place of another.
+    pub fn wanted_applications(&mut self) -> Vec<ObjectKey> {
+        let after = match self.asked.take() {
+            Some(asked) => Bound::Excluded(asked),
+            None => Bound::Unbounded,
+        };
+        let next: Vec<String> = self
+            .wanted
+            .range((after, Bound::Unbounded))
+            .chain(&self.wanted)
+            .map(|(id, _)| id.clone())
+            .take(MAX_APPLICATIONS_READ.min(self.wanted.len()))
+            .collect();
+        self.asked = next.last().cloned();
+        next.iter().map(|id| application_key(id)).collect()
     }
 
     /// What the read of an Application gave; `None` when it failed.

@@ -165,6 +165,11 @@ impl Locale {
         self == Locale::Fr
     }
 
+    /// Whether a noun keeps its capital inside a sentence.
+    pub fn keeps_noun_capitals(self) -> bool {
+        self == Locale::De
+    }
+
     /// Whether "Ouvrir le {kind}" elides its article before a vowel ("Ouvrir
     /// l'ExternalSecret", [`crate::Catalog::open_kind`]).
     pub fn elides_before_vowel(self) -> bool {

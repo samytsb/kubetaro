@@ -133,6 +133,26 @@ fn its_applications_come_the_worst_first_with_a_key() {
     assert_eq!(read.policy.as_deref(), Some("create-update"));
 }
 
+/// Argo CD writes `Unknown` when it cannot read the repository of an Application.
+#[test]
+fn an_application_nobody_can_judge_comes_before_the_healthy_ones() {
+    let read = read(&set(json!({
+        "conditions": fine(),
+        "resources": [
+            made("shop-a", "Synced", "Healthy"),
+            made("shop-b", "Unknown", "Healthy"),
+            made("shop-c", "Synced", "Unknown"),
+            made("shop-d", "Synced", "Progressing"),
+        ],
+    })));
+    let names: Vec<&str> = read
+        .applications
+        .iter()
+        .map(|application| application.name.as_str())
+        .collect();
+    assert_eq!(names, ["shop-d", "shop-b", "shop-c", "shop-a"]);
+}
+
 fn rolling(status: Value) -> Value {
     let mut set = set(status);
     set["spec"]["strategy"] = json!({"type": "RollingSync", "rollingSync": {"steps": [

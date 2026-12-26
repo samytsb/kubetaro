@@ -1858,8 +1858,9 @@ stale); a merged issue whose cause was fixed first resolves while its dependants
 fail. The Deployments reading (every 2 minutes) lags the Pods: read before a group of
 failing Pods of a Deployment went, it echoes them and makes no issue (the group
 resolves as itself, with its own length); read since, while the group may come back,
-it keeps the row of the group (its id, its title). Kept by the host since local
-midnight or the start of the app, whichever is later, never stored. The order:
+it keeps the row of the group (its id, its title). A reading that becomes refused (403)
+takes its issues away without "résolu": nobody can tell whether they cleared. Kept by the
+host since local midnight or the start of the app, whichever is later, never stored. The order:
 severity, most affected, oldest, then id. The list recomputes only when what it reads
 changed (a reading counts when its value or its refusal changed, not its time).
 
@@ -2063,11 +2064,11 @@ a Secret, or who started a sync. A journal of 0.4.0 is read as it is.
 **J7. What is sent.** Nothing for the page itself: opening it, its tabs, its period and its
 filters read the journal. The versions come from the Pods the app watches, their number from the
 reading of the Deployments it already makes. One request is new: one GET of an Argo CD Application
-when its reading shows that its sync or its revision changed, at most 10 at each reading
-(`docs/network.md`). So two syncs are not seen: the one of the same revision when the Application
-was never seen OutOfSync, which is also the one of any Application with several sources, whose
-revision that reading does not give; and one that failed without changing the sync nor the
-revision.
+when its reading shows that its sync or its revision changed, at most 10 at each reading, each in
+its turn (`docs/network.md`). So two syncs are not seen: the one of the same revision when the
+Application was never seen OutOfSync, which is also the one of any Application with several
+sources, whose revision that reading does not give; and one that failed without changing the sync
+nor the revision.
 
 ## O1 to O10: the overview, its header and the frame
 
@@ -3354,6 +3355,9 @@ peut entrer", for the Service it is about.
 - A list refused (403) or cut (more than 500 policies in a namespace) leaves its half "Pas sûr",
   unless a rule already refuses, and "Réponse incomplète" names the right that misses, with the
   `kubectl auth can-i` to copy.
+- An end whose Pods the app was refused, or does not follow, is not known: "api n'a pas pu être lu",
+  never "Aucun Pod derrière api" nor "0 Pod", for a workload that has a template too. A right that
+  misses is named the same way.
 - The app counts the policies of other kinds without reading them: AdminNetworkPolicy and its
   successors, those of Calico, of Antrea, of Istio, of Amazon, of Google and of OVN. When there are
   some for an end, "Réponse incomplète" says how many, and the sentence ends with ", mais d'autres
@@ -3548,10 +3552,11 @@ le message".
   assistant: they can hold a password. An address loses its user name and its password.
 
 **G14. The Applications it made.** The tab "Applications" and the 5 first in the Overview: sync,
-health, message, the ones to look at first. A click or Enter opens the Application. They come from
-`status.resources` of the ApplicationSet: the app sends nothing for them. Argo CD writes it since its
-version 2.12: before, the app says so rather than "none". 1 000 at most, then how many more; only
-the rows in view are drawn.
+health, message, the ones to look at first: each goes as in the list of Applications, and one that
+Argo CD cannot compare or judge comes before the healthy ones. A click or Enter opens the
+Application. They come from `status.resources` of the ApplicationSet: the app sends nothing for
+them. Argo CD writes it since its version 2.12: before, the app says so rather than "none". 1 000
+at most, then how many more; only the rows in view are drawn.
 
 **G15. A progressive sync.** The Applications are grouped by step, with the labels of each step and
 how many it takes at a time. One line says which step waits for which, and the names that are not
