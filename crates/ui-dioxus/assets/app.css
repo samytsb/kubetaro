@@ -952,7 +952,7 @@ button:disabled { cursor: default; }
 .rel .rlink, .rel .rname { flex: 0 0 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 540; }
 .rel.two { flex-wrap: wrap; height: auto; padding: 6px 0; row-gap: 2px; }
 .rel.two .rst { flex: 1 0 100%; margin-left: 0; justify-content: flex-end; }
-.rel .rlink { color: var(--text); text-decoration: underline 1px color-mix(in srgb, var(--text) 32%, transparent); text-underline-offset: 4px; }
+.rel .rlink { margin-bottom: -2px; padding-bottom: 2px; color: var(--text); text-decoration: underline 1px color-mix(in srgb, var(--text) 32%, transparent); text-underline-offset: 3px; }
 .rel .rlink:hover { text-decoration-color: currentColor; }
 .rel .rname { color: var(--text-2); }
 .rel .rst { margin-left: auto; flex: 0 1000 auto; min-width: 0; justify-content: flex-end; }

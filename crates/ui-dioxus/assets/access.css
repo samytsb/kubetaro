@@ -76,8 +76,8 @@
 .rgt-row .rgt-by { display: flex; align-items: center; gap: 5px; }
 .rgt-row .rgt-by .k { flex: none; }
 .rgt-link {
-  min-width: 0; padding: 0; border: 0; background: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; color: var(--text);
-  text-align: left; text-decoration: underline 1px color-mix(in srgb, var(--text) 32%, transparent); text-underline-offset: 4px; cursor: pointer;
+  min-width: 0; padding: 0 2px 2px 0; border: 0; background: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; color: var(--text);
+  text-align: left; text-decoration: underline 1px color-mix(in srgb, var(--text) 32%, transparent); text-underline-offset: 3px; cursor: pointer;
 }
 .rgt-link:hover { text-decoration-color: currentColor; }
 .rgt-gone { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-3); }
