@@ -1898,6 +1898,39 @@
     "Argo CD kept no source with version {revision} of {kind} {namespace}/{name}: nothing was sent",
     "Argo CD kept no source with this version: nothing was sent"
   ],
+  "code.write.rollout_aborted.action": [
+    "Retry it: its steps begin again"
+  ],
+  "code.write.rollout_aborted.message": [
+    "{kind} {namespace}/{name} is aborted: nothing was sent",
+    "The Rollout is aborted: nothing was sent"
+  ],
+  "code.write.rollout_held.action": [
+    "Promote it by one step first: this removes the pause"
+  ],
+  "code.write.rollout_held.message": [
+    "spec.paused holds {kind} {namespace}/{name}: nothing was sent",
+    "spec.paused holds the Rollout: nothing was sent"
+  ],
+  "code.write.rollout_idle.message": [
+    "{kind} {namespace}/{name} has no new version in progress: nothing was sent",
+    "No new version in progress: nothing was sent"
+  ],
+  "code.write.rollout_no_pods.message": [
+    "{kind} {namespace}/{name} asks for no Pod: nothing was sent",
+    "No Pod to restart: nothing was sent"
+  ],
+  "code.write.rollout_no_step.action": [
+    "It goes on as soon as its Pods are ready"
+  ],
+  "code.write.rollout_no_step.message": [
+    "{kind} {namespace}/{name} is not paused and has no next step: nothing was sent",
+    "Not paused and no next step: nothing was sent"
+  ],
+  "code.write.rollout_not_aborted.message": [
+    "{kind} {namespace}/{name} is not aborted: nothing was sent",
+    "The Rollout is not aborted: nothing was sent"
+  ],
   "code.write.rollout_paused.action": [
     "Resume it first: kubectl rollout resume deployment/{name}",
     "Resume it first with kubectl rollout resume"
@@ -1905,6 +1938,13 @@
   "code.write.rollout_paused.message": [
     "The rollout of {kind} {namespace}/{name} is paused: nothing was sent",
     "The rollout is paused: nothing was sent"
+  ],
+  "code.write.rollout_undone.action": [
+    "Remove paused from the manifest in Git"
+  ],
+  "code.write.rollout_undone.message": [
+    "The manifest of {kind} {namespace}/{name} asks for the pause and Argo CD would put it back (Application {application}): nothing was sent",
+    "Argo CD would put the pause of the manifest back: nothing was sent"
   ],
   "code.write.sync_running.action": [
     "Wait until it is done, then try again"

@@ -1898,6 +1898,39 @@
     "Argo CD n'a gardé aucune source avec la version {revision} de {kind} {namespace}/{name} : rien n'a été envoyé",
     "Argo CD n'a gardé aucune source avec cette version : rien n'a été envoyé"
   ],
+  "code.write.rollout_aborted.action": [
+    "Réessayez-le : ses étapes reprennent au début"
+  ],
+  "code.write.rollout_aborted.message": [
+    "{kind} {namespace}/{name} est abandonné : rien n'a été envoyé",
+    "Le Rollout est abandonné : rien n'a été envoyé"
+  ],
+  "code.write.rollout_held.action": [
+    "Promouvez-le d'abord d'une étape : cela retire la pause"
+  ],
+  "code.write.rollout_held.message": [
+    "spec.paused retient {kind} {namespace}/{name} : rien n'a été envoyé",
+    "spec.paused retient le Rollout : rien n'a été envoyé"
+  ],
+  "code.write.rollout_idle.message": [
+    "{kind} {namespace}/{name} n'a aucune nouvelle version en cours : rien n'a été envoyé",
+    "Aucune nouvelle version en cours : rien n'a été envoyé"
+  ],
+  "code.write.rollout_no_pods.message": [
+    "{kind} {namespace}/{name} ne demande aucun Pod : rien n'a été envoyé",
+    "Aucun Pod à redémarrer : rien n'a été envoyé"
+  ],
+  "code.write.rollout_no_step.action": [
+    "Il avance dès que ses Pods sont prêts"
+  ],
+  "code.write.rollout_no_step.message": [
+    "{kind} {namespace}/{name} n'est pas en pause et n'a pas d'étape suivante : rien n'a été envoyé",
+    "Pas de pause ni d'étape suivante : rien n'a été envoyé"
+  ],
+  "code.write.rollout_not_aborted.message": [
+    "{kind} {namespace}/{name} n'est pas abandonné : rien n'a été envoyé",
+    "Le Rollout n'est pas abandonné : rien n'a été envoyé"
+  ],
   "code.write.rollout_paused.action": [
     "Relancez-le d'abord : kubectl rollout resume deployment/{name}",
     "Relancez-le d'abord avec kubectl rollout resume"
@@ -1905,6 +1938,13 @@
   "code.write.rollout_paused.message": [
     "Le déploiement de {kind} {namespace}/{name} est en pause : rien n'a été envoyé",
     "Le déploiement est en pause : rien n'a été envoyé"
+  ],
+  "code.write.rollout_undone.action": [
+    "Retirez paused du manifeste dans Git"
+  ],
+  "code.write.rollout_undone.message": [
+    "Le manifeste de {kind} {namespace}/{name} demande la pause et Argo CD la remettrait (Application {application}) : rien n'a été envoyé",
+    "Argo CD remettrait la pause du manifeste : rien n'a été envoyé"
   ],
   "code.write.sync_running.action": [
     "Attendez qu'elle se termine, puis réessayez"

@@ -12,6 +12,8 @@
 
 pub mod access;
 pub mod application;
+pub mod application_set;
+pub mod argo_rollout;
 pub mod assistant;
 pub mod catalog;
 pub mod chain;

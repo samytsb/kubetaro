@@ -162,16 +162,17 @@ impl DetailTab {
 }
 
 /// The workloads whose Pods are read together: `(group, plural)`.
-const LOG_WORKLOADS: [(&str, &str); 5] = [
+const LOG_WORKLOADS: [(&str, &str); 6] = [
     ("apps", "deployments"),
     ("apps", "statefulsets"),
     ("apps", "daemonsets"),
     ("apps", "replicasets"),
     ("batch", "jobs"),
+    ("argoproj.io", "rollouts"),
 ];
 
 /// Whether the logs of an object of `kind` are those of its Pods: a Deployment, a
-/// StatefulSet, a DaemonSet, a ReplicaSet or a Job.
+/// StatefulSet, a DaemonSet, a ReplicaSet, a Job or a Rollout.
 pub fn reads_pod_logs(kind: Kind) -> bool {
     LOG_WORKLOADS.iter().any(|(group, plural)| {
         kind == Kind::Resource(crate::resources::ResourceId::of(group, plural))

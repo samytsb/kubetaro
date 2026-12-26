@@ -151,18 +151,21 @@ const NODE_STATUS_COLUMNS: &[StatusColumn] = &[
         column_type: ColumnType::String,
         path: &["allocatable", "pods"],
         priority: 1,
+        cell: None,
     },
     StatusColumn {
         name: allocatable::CPU,
         column_type: ColumnType::String,
         path: &["allocatable", "cpu"],
         priority: 1,
+        cell: None,
     },
     StatusColumn {
         name: allocatable::MEMORY,
         column_type: ColumnType::String,
         path: &["allocatable", "memory"],
         priority: 1,
+        cell: None,
     },
 ];
 

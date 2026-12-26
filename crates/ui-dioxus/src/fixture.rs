@@ -1976,6 +1976,8 @@ pub fn resource_detail(
             pods: None,
             release: None,
             application: None,
+            rollout: None,
+            application_set: None,
         }),
         events: Vec::new(),
         tabs: DetailTab::for_kind(key.kind),

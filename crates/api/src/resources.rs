@@ -524,6 +524,14 @@ pub struct ResourceSummary {
     /// kind (and before it is read).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub application: Option<Box<crate::application::ApplicationDepth>>,
+    /// A Rollout of Argo Rollouts: where its new version stands; `None` for any other kind
+    /// (and before it is read).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rollout: Option<Box<crate::argo_rollout::RolloutDepth>>,
+    /// An ApplicationSet of Argo CD: the Applications it made, and why not more; `None` for
+    /// any other kind (and before it is read).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub application_set: Option<Box<crate::application_set::ApplicationSetDepth>>,
 }
 
 // ------------------------------------------------------------------ Argo CD

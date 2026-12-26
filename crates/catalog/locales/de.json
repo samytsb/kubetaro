@@ -1898,6 +1898,39 @@
     "Argo CD hat zu Version {revision} von {kind} {namespace}/{name} keine Quelle gespeichert: Es wurde nichts gesendet",
     "Argo CD hat zu dieser Version keine Quelle gespeichert: Es wurde nichts gesendet"
   ],
+  "code.write.rollout_aborted.action": [
+    "Wiederholen Sie es: Seine Schritte beginnen von vorn"
+  ],
+  "code.write.rollout_aborted.message": [
+    "{kind} {namespace}/{name} ist abgebrochen: Nichts wurde gesendet",
+    "Das Rollout ist abgebrochen: Nichts wurde gesendet"
+  ],
+  "code.write.rollout_held.action": [
+    "Geben Sie zuerst einen Schritt frei: Das hebt die Pause auf"
+  ],
+  "code.write.rollout_held.message": [
+    "spec.paused hält {kind} {namespace}/{name} an: Nichts wurde gesendet",
+    "spec.paused hält das Rollout an: Nichts wurde gesendet"
+  ],
+  "code.write.rollout_idle.message": [
+    "Für {kind} {namespace}/{name} läuft keine neue Version: Nichts wurde gesendet",
+    "Keine neue Version läuft: Nichts wurde gesendet"
+  ],
+  "code.write.rollout_no_pods.message": [
+    "{kind} {namespace}/{name} verlangt keinen Pod: Nichts wurde gesendet",
+    "Kein Pod neu zu starten: Nichts wurde gesendet"
+  ],
+  "code.write.rollout_no_step.action": [
+    "Es geht weiter, sobald seine Pods bereit sind"
+  ],
+  "code.write.rollout_no_step.message": [
+    "{kind} {namespace}/{name} ist nicht pausiert und hat keinen nächsten Schritt: Nichts wurde gesendet",
+    "Nicht pausiert und kein nächster Schritt: Nichts wurde gesendet"
+  ],
+  "code.write.rollout_not_aborted.message": [
+    "{kind} {namespace}/{name} ist nicht abgebrochen: Nichts wurde gesendet",
+    "Das Rollout ist nicht abgebrochen: Nichts wurde gesendet"
+  ],
   "code.write.rollout_paused.action": [
     "Setzen Sie es zuerst fort: kubectl rollout resume deployment/{name}",
     "Setzen Sie es zuerst mit kubectl rollout resume fort"
@@ -1905,6 +1938,13 @@
   "code.write.rollout_paused.message": [
     "Das Rollout von {kind} {namespace}/{name} ist pausiert: Es wurde nichts gesendet",
     "Das Rollout ist pausiert: Es wurde nichts gesendet"
+  ],
+  "code.write.rollout_undone.action": [
+    "Entfernen Sie paused aus dem Manifest in Git"
+  ],
+  "code.write.rollout_undone.message": [
+    "Das Manifest von {kind} {namespace}/{name} verlangt die Pause und Argo CD würde sie wieder setzen (Application {application}): Nichts wurde gesendet",
+    "Argo CD würde die Pause des Manifests wieder setzen: Nichts wurde gesendet"
   ],
   "code.write.sync_running.action": [
     "Warten Sie, bis sie beendet ist, und versuchen Sie es erneut"

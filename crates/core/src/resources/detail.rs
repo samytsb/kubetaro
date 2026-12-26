@@ -25,6 +25,8 @@ use kd_api::text::display_safe;
 use kd_api::{Freshness, Kind, ObjectKey, UnixMillis};
 use serde_json::Value;
 
+use crate::application_set::is_application_set;
+use crate::argo_rollout::is_rollout;
 use crate::kinds::{RelationContext, enricher_for};
 use crate::model::meta::is_allowed_annotation;
 use crate::model::time::parse_rfc3339_millis;
@@ -102,6 +104,8 @@ pub fn resource_detail_view(
                 pods: workload_pods(None),
                 release: None,
                 application: None,
+                rollout: None,
+                application_set: None,
             };
             (
                 DetailPresence::Present,
@@ -149,6 +153,14 @@ pub fn resource_detail_view(
                     .map(Box::new),
                 application: is_application(key.kind).then(|| {
                     Box::new(crate::application::depth(
+                        object,
+                        &|group, kind, ns, name| context.served_key(group, kind, ns, name),
+                    ))
+                }),
+                rollout: is_rollout(key.kind)
+                    .then(|| Box::new(crate::argo_rollout::depth(object, context.state, key))),
+                application_set: is_application_set(key.kind).then(|| {
+                    Box::new(crate::application_set::depth(
                         object,
                         &|group, kind, ns, name| context.served_key(group, kind, ns, name),
                     ))

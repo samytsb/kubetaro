@@ -3,7 +3,8 @@
 //!
 //! - [`pods_of`] finds them by owner: a StatefulSet, a DaemonSet, a ReplicaSet or a Job
 //!   is the direct owner of its Pods, and a Deployment owns the ReplicaSet whose name is
-//!   its own followed by the `pod-template-hash` of the Pod.
+//!   its own followed by the `pod-template-hash` of the Pod. A Rollout of Argo Rollouts
+//!   does the same with `rollouts-pod-template-hash`.
 //! - [`summary`] is what the Logs tab shows of them (the choosers).
 //! - [`sources`] is what the log session of the host needs of each: whether the
 //!   container started, whether it has a previous run.
@@ -15,6 +16,7 @@ use kd_api::detail::{ContainerRole, WorkloadContainer, WorkloadPod, WorkloadPods
 use kd_api::{Kind, ObjectKey};
 use serde_json::Value;
 
+use crate::argo_rollout::{is_rollout, rollout_of};
 use crate::model::pod::{ContainerState, ContainerStatus};
 use crate::model::uid::Uid;
 use crate::model::{Pod, State};
@@ -64,6 +66,9 @@ pub fn pods_of<'s>(state: &'s State, key: &ObjectKey) -> Vec<&'s Pod> {
             pod.meta.owner_references.iter().any(|owner| {
                 owner.kind.as_str() == owner_kind
                     && match owner_kind {
+                        "ReplicaSet" if is_rollout(key.kind) => {
+                            rollout_of(owner.name.as_str(), pod) == Some(key.name.as_str())
+                        }
                         "ReplicaSet" if key.kind != kind_of("replicasets") => {
                             crate::issues::deployment_of(owner.name.as_str(), pod)
                                 == Some(key.name.as_str())
@@ -78,8 +83,12 @@ pub fn pods_of<'s>(state: &'s State, key: &ObjectKey) -> Vec<&'s Pod> {
     pods
 }
 
-/// The kind that owns the Pods of a workload of `kind`: a ReplicaSet for a Deployment.
+/// The kind that owns the Pods of a workload of `kind`: a ReplicaSet for a Deployment and
+/// for a Rollout.
 fn owner_kind(kind: Kind) -> Option<&'static str> {
+    if is_rollout(kind) {
+        return Some("ReplicaSet");
+    }
     [
         ("deployments", "ReplicaSet"),
         ("replicasets", "ReplicaSet"),

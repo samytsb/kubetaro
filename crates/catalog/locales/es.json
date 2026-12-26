@@ -1898,6 +1898,39 @@
     "Argo CD no guardó ningún origen con la versión {revision} de {kind} {namespace}/{name}: no se envió nada",
     "Argo CD no guardó ningún origen con esta versión: no se envió nada"
   ],
+  "code.write.rollout_aborted.action": [
+    "Reinténtelo: sus pasos vuelven a empezar"
+  ],
+  "code.write.rollout_aborted.message": [
+    "{kind} {namespace}/{name} está abortado: no se ha enviado nada",
+    "El Rollout está abortado: no se ha enviado nada"
+  ],
+  "code.write.rollout_held.action": [
+    "Promuévalo primero un paso: así se quita la pausa"
+  ],
+  "code.write.rollout_held.message": [
+    "spec.paused retiene {kind} {namespace}/{name}: no se ha enviado nada",
+    "spec.paused retiene el Rollout: no se ha enviado nada"
+  ],
+  "code.write.rollout_idle.message": [
+    "{kind} {namespace}/{name} no tiene ninguna versión nueva en curso: no se ha enviado nada",
+    "Ninguna versión nueva en curso: no se ha enviado nada"
+  ],
+  "code.write.rollout_no_pods.message": [
+    "{kind} {namespace}/{name} no pide ningún Pod: no se ha enviado nada",
+    "Ningún Pod que reiniciar: no se ha enviado nada"
+  ],
+  "code.write.rollout_no_step.action": [
+    "Avanza en cuanto sus Pods están listos"
+  ],
+  "code.write.rollout_no_step.message": [
+    "{kind} {namespace}/{name} no está en pausa ni tiene un paso siguiente: no se ha enviado nada",
+    "Sin pausa ni paso siguiente: no se ha enviado nada"
+  ],
+  "code.write.rollout_not_aborted.message": [
+    "{kind} {namespace}/{name} no está abortado: no se ha enviado nada",
+    "El Rollout no está abortado: no se ha enviado nada"
+  ],
   "code.write.rollout_paused.action": [
     "Reanúdalo primero: kubectl rollout resume deployment/{name}",
     "Reanúdalo primero con kubectl rollout resume"
@@ -1905,6 +1938,13 @@
   "code.write.rollout_paused.message": [
     "El despliegue de {kind} {namespace}/{name} está en pausa: no se envió nada",
     "El despliegue está en pausa: no se envió nada"
+  ],
+  "code.write.rollout_undone.action": [
+    "Quite paused del manifiesto en Git"
+  ],
+  "code.write.rollout_undone.message": [
+    "El manifiesto de {kind} {namespace}/{name} pide la pausa y Argo CD la volvería a poner (Application {application}): no se ha enviado nada",
+    "Argo CD volvería a poner la pausa del manifiesto: no se ha enviado nada"
   ],
   "code.write.sync_running.action": [
     "Espera a que termine y vuelve a intentarlo"

@@ -54,12 +54,14 @@ pub(crate) const CERTIFICATE_STATUS_COLUMNS: &[StatusColumn] = &[
         column_type: ColumnType::Date,
         path: &["notAfter"],
         priority: 0,
+        cell: None,
     },
     StatusColumn {
         name: columns::RENEWS,
         column_type: ColumnType::Date,
         path: &["renewalTime"],
         priority: 1,
+        cell: None,
     },
 ];
 
