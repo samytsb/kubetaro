@@ -27,6 +27,14 @@ WAIT = 20.0
 SETTLE = 0.6
 # The roles whose text is what somebody typed, beside their name.
 FIELDS = ("entry", "text", "password text", "terminal")
+# What goes over the page and takes its keys.
+OVER = ("dialog", "alert", "menu")
+# The buttons that close what is open and do nothing else, in the languages of the app. Whole names:
+# "Abandonner la mise à jour" is an order, and it is given to the cluster.
+WAYS_OUT = (
+    "Annuler", "Fermer", "Abandonner", "Cancel", "Close", "Discard", "Abbrechen", "Schließen", "Verwerfen",
+    "Cancelar", "Cerrar", "Fechar", "Descartar",
+)
 
 
 class Failed(Exception):
@@ -413,12 +421,10 @@ class Window:
     def entry(self, page, timeout=WAIT):
         """The entry of a page in the sidebar. It may have a count after its name, and it may be in a
         group that is folded: its caption is opened then."""
-        named = re.compile(rf"^{re.escape(page)}( [\d\s]+| ?: .+)?$")
-
         def look():
             nodes = self.nodes()
             for node in nodes:
-                if node.role == "link" and named.search(node.name) and node.shown():
+                if node.role == "link" and self._names(node, page) and node.shown():
                     return node
             bar = self._sidebar(nodes)
             for node in bar.all() if bar is not None else ():
@@ -428,6 +434,10 @@ class Window:
             return None
 
         return self.wait_for(f"no entry {page!r} in the sidebar", look, timeout)
+
+    @staticmethod
+    def _names(link, page):
+        return re.search(rf"^{re.escape(page)}( [\d\s]+| ?: .+)?$", link.name) is not None
 
     def object(self):
         """The name of the object that is open, or nothing."""
@@ -441,21 +451,63 @@ class Window:
         time.sleep(0.5)
         self.key("Return")
 
+    def focused(self):
+        """The element that has the keys, or None when it is the page itself: then no shortcut works."""
+        return self._focus(self.nodes())
+
+    @staticmethod
+    def _focus(nodes):
+        # The page and what holds it say that they have the keys, whatever has them inside.
+        held = [node for node in nodes if "focused" in node.states and node.role not in ("scroll pane", "document web")]
+        return held[-1] if held else None
+
+    @staticmethod
+    def _over(nodes):
+        """What is open over the page, the last one on top. A closed list of choices is a menu without a place."""
+        return [node for node in nodes if node.role in OVER and node.shown()]
+
+    @staticmethod
+    def _detail(nodes):
+        """The part of the page that shows the open object, or None."""
+        around = next((node for node in nodes if node.id == "detail-name"), None)
+        while around is not None and around.role != "landmark":
+            around = around.parent
+        return around
+
     def clear(self):
-        """Back to a page with nothing over it: no popup, no menu, no text that was not kept."""
-        self.key("Escape")
-        for _ in range(8):
-            over = [node for node in self.nodes()
-                    if node.role in ("dialog", "alert", "menu", "list box") and node.shown()]
-            if not over:
+        """Back to a page with nothing over it, whatever a step left: no popup, no menu, no form, no
+        text that was not kept. One thing at a time, since each answer may ask the next question."""
+        clicked = escaped = False
+        for _ in range(12):
+            nodes = self.nodes()
+            over, way = self._over(nodes), self._way_out(nodes)
+            if not (over or way) and escaped:
                 return
-            # The last one is on top. A question about a text that would be lost: it is lost.
-            leave = [node for word in ("Abandonner", "Fermer", "Annuler") for node in over[-1].all()
-                     if node.role == "push button" and node.name.startswith(word) and "disabled" not in node.states]
-            if leave:
-                self.click(leave[0])
-            else:
-                self.key("Escape")
+            # What is about to be clicked may close by itself: the next turn looks again.
+            with contextlib.suppress(Failed, GLib.Error):
+                if way:
+                    self.click(way)
+                elif not (over or clicked or self._focus(nodes)) and self._sidebar(nodes):
+                    clicked = True
+                    self.click(self._entry_shown(nodes))
+                else:
+                    escaped = True
+                    self.key("Escape")
+        raise Failed(f"still over the page: {', '.join(f'{node.role} {node.name!r}' for node in over) or way}")
+
+    def _way_out(self, nodes):
+        """The button that closes the popup on top, or without a popup the editor of the open object.
+        It goes before Escape, which answers "Abandonner les modifications ?" by staying."""
+        over = self._over(nodes)
+        around = over[-1] if over else self._detail(nodes)
+        return next((node for node in (around.all() if around else ())
+                     if node.role == "push button" and node.name in WAYS_OUT and "disabled" not in node.states), None)
+
+    def _entry_shown(self, nodes):
+        """The entry of the page shown, or the first one: a few pages have none."""
+        links = [node for node in self._sidebar(nodes).all() if node.role == "link" and node.shown()]
+        title = next((node.name for node in nodes if node.role == "heading" and node.shown()), "")
+        return next((link for link in links if self._names(link, title)), links[0])
 
     # --- what is kept ----------------------------------------------------------------------
 
