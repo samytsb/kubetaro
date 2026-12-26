@@ -131,6 +131,7 @@ use crate::live::{
 
 pub use self::object::WatchedObject;
 pub use self::scheduler::{ListPermit, ListPriority, ListScheduler};
+pub(crate) use self::watcher::MIN_HEALTHY_WATCH;
 
 /// `timeoutSeconds` of each watch request.
 pub const WATCH_TIMEOUT_SECONDS: u32 = 120;

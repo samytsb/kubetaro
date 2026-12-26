@@ -65,7 +65,7 @@ use super::{MIN_PAGE_SIZE, WatchConfig};
 /// A watch request that ended this soon without sending a line counts as a failure for
 /// the backoff (a server or proxy that closes every watch at once), not as a healthy
 /// end of `timeoutSeconds`.
-const MIN_HEALTHY_WATCH: Duration = Duration::from_secs(10);
+pub(crate) const MIN_HEALTHY_WATCH: Duration = Duration::from_secs(10);
 
 /// The internal state machine driving the watcher (kube-runtime's `State`).
 enum State {

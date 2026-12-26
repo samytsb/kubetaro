@@ -1,14 +1,22 @@
 //! Table parsing (with and without columnDefinitions), the 406 fallback, sort and the
 //! browser.
 
-use kd_api::resources::{CellValue, ColumnType, KindMode, KindViewCell, ResourceId};
+use std::sync::Arc;
+use std::time::Duration;
+
+use kd_api::resources::{CellValue, ColumnType, KindMode, KindStatus, KindViewCell, ResourceId};
 use kd_api::rows::Severity;
 use kd_api::search::SearchQuery;
 use kd_api::view::{NamespaceFilter, SortColumn, SortDirection, SortSpec, TableId};
-use kd_api::{Command, CommandMessage, Generation, Kind};
+use kd_api::{Code, Command, CommandMessage, Generation, Kind};
+use tokio::sync::Notify;
+use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::time::Instant;
 
 use super::*;
 use crate::kinds::{KindRef, resource_kind};
+use crate::live::TransportError;
+use crate::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 use crate::table::TableRow;
 
 const DEPLOYMENTS_TABLE: &str = r#"{
@@ -630,10 +638,7 @@ fn certificates_read_their_expiry_from_status() {
 /// server.
 #[tokio::test(start_paused = true)]
 async fn a_hidden_built_in_kind_is_listed_then_watched_as_a_table() {
-    use std::sync::Arc;
-
     use crate::live::ApiTransport;
-    use crate::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 
     let columns_of = |names: &[&str]| -> Vec<serde_json::Value> {
         names
@@ -778,6 +783,161 @@ async fn a_hidden_built_in_kind_is_listed_then_watched_as_a_table() {
         );
         assert!(server.unmatched().is_empty(), "{plural}");
     }
+}
+
+/// The collection of the Deployments of every namespace.
+const DEPLOYMENTS: &str = "/apis/apps/v1/deployments";
+
+/// The table loop of the Deployments over `server`, whose list holds one row: what it says,
+/// and its "Refresh".
+fn follow_deployments(server: &FakeApiServer) -> (UnboundedReceiver<KindFeed>, Arc<Notify>) {
+    server.always(
+        RouteMatch::get(DEPLOYMENTS).query("limit", "500"),
+        FakeResponse::json(
+            200,
+            r#"{"kind": "Table", "metadata": {"resourceVersion": "100"},
+                "columnDefinitions": [{"name": "Name", "type": "string", "format": "name"}],
+                "rows": [{"cells": ["web"],
+                          "object": {"metadata": {"name": "web", "namespace": "shop"}}}]}"#,
+        ),
+    );
+    let (sender, feeds) = tokio::sync::mpsc::unbounded_channel();
+    let refresh = Arc::new(Notify::new());
+    tokio::spawn(run_table(
+        Arc::new(server.clone()),
+        deployments(),
+        None,
+        move |feed| {
+            let _ = sender.send(feed);
+        },
+        Arc::clone(&refresh),
+    ));
+    (feeds, refresh)
+}
+
+/// The next status the loop says, `None` when it says none for a minute.
+async fn next_status(feeds: &mut UnboundedReceiver<KindFeed>) -> Option<KindStatus> {
+    let status = async {
+        loop {
+            if let KindFeed::Status(status) = feeds.recv().await.expect("the loop runs") {
+                return status;
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(60), status)
+        .await
+        .ok()
+}
+
+/// The watch requests of the Deployments.
+fn watches(server: &FakeApiServer) -> usize {
+    server
+        .requests_to(DEPLOYMENTS)
+        .iter()
+        .filter(|request| request.query_value("watch").is_some())
+        .count()
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_failure_of_a_watch_goes_when_the_next_one_opens() {
+    let server = FakeApiServer::new();
+    let watch = RouteMatch::get(DEPLOYMENTS).query("watch", "true");
+    server.on(
+        watch.clone(),
+        FakeResponse::watch().then_fail(TransportError::BodyInterrupted),
+    );
+    server.on(
+        watch.clone(),
+        FakeResponse::kube_status(503, "ServiceUnavailable", "starting"),
+    );
+    server.always(watch, FakeResponse::watch().then_hang());
+    let (mut feeds, _refresh) = follow_deployments(&server);
+    let failed = Some(KindStatus::Failed {
+        code: Code::WatchError,
+    });
+    assert_eq!(next_status(&mut feeds).await, failed);
+    assert_eq!(next_status(&mut feeds).await, failed);
+    assert_eq!(next_status(&mut feeds).await, Some(KindStatus::Ok));
+    assert_eq!(next_status(&mut feeds).await, None, "said once");
+    assert_eq!(watches(&server), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn refresh_does_not_wait_for_the_next_try_of_a_failed_watch() {
+    let server = FakeApiServer::new();
+    server.always(
+        RouteMatch::get(DEPLOYMENTS).query("watch", "true"),
+        FakeResponse::kube_status(503, "ServiceUnavailable", "starting"),
+    );
+    let (mut feeds, refresh) = follow_deployments(&server);
+    // The sixth failure waits for 30 s.
+    for _ in 0..6 {
+        assert!(matches!(
+            next_status(&mut feeds).await,
+            Some(KindStatus::Failed { .. })
+        ));
+    }
+    let asked = Instant::now();
+    refresh.notify_one();
+    while feeds.recv().await.expect("the loop runs") != KindFeed::ListStarted {}
+    assert!(
+        asked.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        asked.elapsed()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_watch_that_worked_and_broke_is_tried_again_at_once() {
+    let server = FakeApiServer::new();
+    server.always(
+        RouteMatch::get(DEPLOYMENTS).query("watch", "true"),
+        FakeResponse::watch()
+            .event(
+                "BOOKMARK",
+                r#"{"kind":"Table","metadata":{"resourceVersion":"101"}}"#,
+            )
+            .then_fail(TransportError::BodyInterrupted),
+    );
+    let (mut feeds, _refresh) = follow_deployments(&server);
+    let started = Instant::now();
+    let mut failures = 0;
+    while failures < 6 {
+        let status = next_status(&mut feeds).await.expect("a status");
+        failures += usize::from(status != KindStatus::Ok);
+    }
+    // One second before each try: the wait does not grow from one break to the next.
+    assert!(
+        started.elapsed() <= Duration::from_secs(6),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_server_that_closes_each_watch_at_once_is_asked_less_and_less() {
+    let server = FakeApiServer::new();
+    server.always(
+        RouteMatch::get(DEPLOYMENTS).query("watch", "true"),
+        FakeResponse::watch().delay(Duration::from_millis(100)),
+    );
+    let (mut feeds, _refresh) = follow_deployments(&server);
+    // Nothing failed: the server answers, and the rows are those of the list.
+    assert_eq!(next_status(&mut feeds).await, None);
+    let sent = watches(&server);
+    assert!((3..=8).contains(&sent), "{sent} watches in a minute");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_quiet_watch_that_ends_in_its_time_resumes_at_once() {
+    let server = FakeApiServer::new();
+    server.always(
+        RouteMatch::get(DEPLOYMENTS).query("watch", "true"),
+        FakeResponse::watch().chunk_after(Duration::from_secs(300), ""),
+    );
+    let (_feeds, _refresh) = follow_deployments(&server);
+    tokio::time::sleep(Duration::from_millis(600_500)).await;
+    assert_eq!(watches(&server), 3);
 }
 
 /// The volumes of the claims fill their rows, whatever comes first, sort them the fullest
