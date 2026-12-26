@@ -43,6 +43,7 @@ pub mod rows;
 pub mod search;
 pub mod secret_values;
 pub mod sizing;
+pub mod talk;
 pub mod text;
 pub mod time;
 pub mod upgrade;

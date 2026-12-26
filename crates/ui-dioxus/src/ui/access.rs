@@ -655,7 +655,7 @@ fn answer(view: &View, page: &Page, about: &str) -> Element {
 }
 
 /// Why the answer is not whole, each reason with the command that checks it.
-fn gaps(view: &View, gaps: &[GapText]) -> Element {
+pub(super) fn gaps(view: &View, gaps: &[GapText]) -> Element {
     if gaps.is_empty() {
         return rsx! {};
     }
@@ -707,7 +707,7 @@ fn gaps(view: &View, gaps: &[GapText]) -> Element {
 }
 
 /// The parts of a text, each in its tone.
-fn parts(parts: &[Part]) -> Element {
+pub(super) fn parts(parts: &[Part]) -> Element {
     let drawn = parts.iter().enumerate().map(|(index, part)| {
         let text = &part.text;
         match part.tone {

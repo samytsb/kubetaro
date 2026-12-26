@@ -1825,16 +1825,18 @@ fn related_part(view: &View, detail: &DetailView) -> Element {
     let catalog = view.catalog();
     let (lines, more) = related_lines(view, detail);
     let states = related_states(view, &lines);
-    let body = if lines.is_empty() {
-        let text = catalog.text(dkeys::RELATED_NONE);
-        rsx! {
-            p { class: "muted", "{text}" }
-        }
+    // Who may talk to it closes the list (rule E10).
+    let network = super::talk::related_kind(view, &detail.key);
+    let none = lines.is_empty().then(|| catalog.text(dkeys::RELATED_NONE));
+    let body = if lines.is_empty() && network.is_none() {
+        rsx! {}
     } else {
         let more = (more > 0).then(|| catalog.text_count(dkeys::RELATED_MORE, more, &[]));
         let kind_width = lines
             .iter()
-            .map(|line| crate::table::cell_width(&line.kind) + 1.0)
+            .map(|line| line.kind.as_str())
+            .chain(network.as_deref())
+            .map(|kind| crate::table::cell_width(kind) + 1.0)
             .fold(0.0, f64::max)
             .min(RELATED_KIND_MAX)
             .ceil();
@@ -1851,8 +1853,17 @@ fn related_part(view: &View, detail: &DetailView) -> Element {
                 if let Some(more) = more {
                     p { class: "rel-more", "{more}" }
                 }
+                if let Some(network) = network {
+                    {super::talk::related_link(view, &detail.key, &network, kind_width)}
+                }
             }
         }
+    };
+    let body = rsx! {
+        if let Some(none) = none {
+            p { class: "muted", "{none}" }
+        }
+        {body}
     };
     section(catalog.text(dkeys::RELATED), None, body)
 }
@@ -2283,7 +2294,9 @@ mod tests {
             fixture::detail_ui(fixture::detail_pod(), DetailTab::Overview),
         );
         let html = dioxus_ssr::render(&dom);
-        assert_eq!(html.matches("class=\"rel\"").count(), 6, "{html}");
+        assert_eq!(html.matches("class=\"rel\"").count(), 7, "{html}");
+        let last = html.rsplit("class=\"rel\"").next().expect("a last line");
+        assert!(last.contains(">Qui peut lui parler<"), "it closes the list");
         assert!(html.contains(">api-config<"));
         assert!(html.contains(">ServiceAccount<"));
 
@@ -2304,7 +2317,7 @@ mod tests {
             }
         });
         let html = change(&mut dom, |data| data.detail = Some(Box::new(more)), |_| {});
-        assert_eq!(html.matches("class=\"rel\"").count(), 6);
+        assert_eq!(html.matches("class=\"rel\"").count(), 7);
         assert!(html.contains(">tls-client<"));
         assert!(html.contains(">api-5c8d7f9b4<"));
         assert!(!html.contains(">api-7d9f8c6b5<"));
@@ -2319,7 +2332,11 @@ mod tests {
             detail.metadata.owner = None;
         });
         let html = change(&mut dom, |data| data.detail = Some(Box::new(bare)), |_| {});
-        assert_eq!(html.matches("class=\"rel\"").count(), 0);
+        assert_eq!(
+            html.matches("class=\"rel\"").count(),
+            1,
+            "who may talk to it"
+        );
         assert!(
             html.contains("Aucun objet lié connu"),
             "the empty related section says so"

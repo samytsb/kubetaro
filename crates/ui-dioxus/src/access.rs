@@ -638,7 +638,7 @@ fn capital(text: &str) -> String {
 }
 
 /// "a, b and c"; the names in `tone`.
-fn list_of(catalog: &Catalog, names: &[String], tone: Tone) -> Vec<Part> {
+pub(crate) fn list_of(catalog: &Catalog, names: &[String], tone: Tone) -> Vec<Part> {
     let Some((last, before)) = names.split_last() else {
         return Vec::new();
     };

@@ -1,0 +1,93 @@
+/* The page "Who can talk to whom" (E1 to E12 of docs/behaviour.md): the answer in one sentence,
+   the way between the two ends with a gate at each one, then the rules of each side. The
+   sentence, the filter row and what is missing are drawn as on the page "Access rights"
+   (`rgt-`, access.css). */
+.center.tlk {
+  --tlk-cols: 17px minmax(0, 1.7fr) 128px minmax(0, 1.15fr) minmax(0, 0.8fr);
+  display: block; padding: 0 0 var(--space-6); overflow-x: hidden; overflow-y: auto; container-type: inline-size; scroll-padding-top: var(--fbar-h);
+}
+.center.tlk > .fbar { position: sticky; top: 0; z-index: 2; height: auto; min-height: var(--fbar-h); padding-top: 8px; padding-bottom: 8px; flex-wrap: wrap; box-sizing: border-box; background: var(--app); }
+.tlk-swap { flex: none; width: 28px; height: 28px; margin: 0 -2px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--r-radius-control); background: transparent; color: var(--text-2); cursor: pointer; }
+.tlk-swap:hover { background: var(--hover-wash); color: var(--text); }
+.tlk .rgt-top .mono { font-family: var(--mono); font-size: 0.95em; font-weight: 500; font-stretch: 100%; color: var(--text); }
+
+/* ---------- The way: the two ends, and a gate for each half ---------- */
+.tlk-way { margin: 18px 18px 0; display: grid; grid-template-columns: minmax(150px, 252px) minmax(0, 1fr) minmax(0, 1fr) minmax(150px, 252px); align-items: start; }
+.tlk-end { min-width: 0; height: 58px; box-sizing: border-box; padding: 0 14px; display: grid; grid-template-columns: 17px minmax(0, 1fr); column-gap: 11px; align-items: center; border-radius: var(--r-radius-table); background: var(--r-slab-wash-2); }
+.tlk-end .icon { color: var(--text-2); }
+.tlk-end b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 590; font-stretch: 95%; line-height: 19px; color: var(--text); }
+.tlk-end small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-stretch: 91%; line-height: 16px; color: var(--text-3); }
+.tlk-gate { position: relative; min-width: 0; padding: 0 12px; text-align: center; }
+.tlk-gate::before, .tlk-gate::after { content: ""; position: absolute; top: 29px; height: 0; border-top: 1.5px solid var(--text-3); }
+.tlk-gate::before { left: 0; right: calc(50% + 17px); }
+.tlk-gate::after { left: calc(50% + 17px); right: 0; }
+.tlk-gate.shut::after { border-top-style: dashed; opacity: 0.6; }
+.tlk-gate.ask::before, .tlk-gate.ask::after { border-top-style: dashed; }
+.tlk-mark { width: 24px; height: 24px; margin: 17px auto 0; display: flex; align-items: center; justify-content: center; border-radius: 50%; box-sizing: border-box; border: 1.5px solid var(--text-2); color: var(--text); }
+.tlk-gate.shut .tlk-mark { border-color: var(--r-cause); background: var(--r-cause); color: #fff; }
+.tlk-gate.ask .tlk-mark { border-style: dashed; border-color: var(--warning-text); color: var(--warning-text); }
+.tlk-gate b { display: block; margin-top: 7px; font-size: 13px; font-weight: 560; font-stretch: 95%; line-height: 18px; color: var(--text); }
+.tlk-gate.shut b { color: var(--critical-text); }
+.tlk-gate.ask b { color: var(--warning-text); }
+.tlk-gate small { display: block; font-size: 12px; font-stretch: 91%; line-height: 16px; color: var(--text-3); text-wrap: balance; overflow-wrap: anywhere; }
+
+/* ---------- The rules ---------- */
+.tlk-sec { display: flex; align-items: baseline; gap: 10px; margin: 26px 18px 5px; padding: 0 0 7px; border-bottom: var(--border) solid var(--line); font-size: 13.5px; font-weight: 560; font-stretch: 95%; color: var(--text); }
+.tlk-sec span { min-width: 0; font-size: 12.5px; font-weight: 440; font-stretch: 91%; color: var(--text-3); overflow-wrap: anywhere; }
+.tlk-row { position: relative; min-height: 34px; margin: 0 6px; padding: 0 12px; border-radius: var(--r-radius-row); display: grid; align-items: center; column-gap: 14px; grid-template-columns: var(--tlk-cols); font-size: 12.5px; font-stretch: 89%; color: var(--text-2); white-space: nowrap; cursor: pointer; }
+.tlk-row::after { content: ""; position: absolute; left: 43px; right: 12px; bottom: 0; height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.tlk-row:hover { background: var(--hover-wash); }
+.tlk-row.on { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
+.tlk-row.on::after, .tlk-row:has(+ .tlk-row.on)::after, .tlk-row:not(:has(+ .tlk-row))::after { display: none; }
+.tlk-row.wait { pointer-events: none; }
+.tlk-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tlk-row .ic { display: flex; overflow: visible; color: var(--text-3); }
+.tlk-row .who span, .tlk-row .fate span { white-space: pre; }
+.tlk-row b { font-weight: 540; color: var(--text); }
+.tlk-row .mono { font-family: var(--mono); font-size: 0.93em; font-weight: 500; font-stretch: 100%; color: var(--text); }
+.tlk-row .muted { color: var(--text-3); }
+.tlk-row .ports { font-family: var(--mono); font-size: 11.6px; font-stretch: 100%; }
+.tlk-row .ports.all { font-family: inherit; font-size: inherit; font-stretch: inherit; }
+.tlk-row .fate.miss b { color: var(--critical-text); }
+.tlk-row .fate.quiet { color: var(--text-3); }
+.tlk-row .fate.ask { color: var(--warning-text); }
+.tlk-row .by { display: flex; align-items: center; gap: 5px; }
+.tlk-more.open .chev-r { transform: rotate(90deg); }
+.tlk-line { display: flex; align-items: center; gap: 13px; margin: 0; padding: 7px 18px 0 21px; font-size: 12.5px; font-stretch: 91%; color: var(--text-2); }
+.tlk-line i { flex: none; width: 7px; height: 7px; margin: 0 2px; border-radius: 50%; background: var(--r-mark-good); }
+.tlk-line.ask i { background: var(--warning-text); }
+.tlk-line.grey i { background: var(--text-3); }
+.tlk-box + .tlk-line { margin-top: 10px; }
+
+/* What the rule asks for, beside what the other end has. */
+.tlk-cmp { margin: 4px 18px 10px 49px; max-width: 760px; border-radius: var(--r-radius-table); background: var(--r-slab-wash); padding: 6px 14px 8px; }
+.tlk-cmp table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12.5px; font-stretch: 91%; color: var(--text-2); }
+.tlk-cmp th { height: 26px; padding: 0 12px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-size: 12px; font-weight: 440; font-stretch: 89%; color: var(--text-3); }
+.tlk-cmp td { height: 27px; padding: 0 12px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tlk-cmp tbody tr > * { border-top: var(--border) solid var(--r-slab-line-soft); }
+.tlk-cmp tbody th { font-size: 12.5px; font-stretch: 91%; }
+.tlk-cmp tr > :first-child { width: 128px; }
+.tlk-cmp tr > :last-child { width: 34px; padding: 0; text-align: right; }
+.tlk-cmp code { font-family: var(--mono); font-size: 0.93em; font-weight: 500; font-stretch: 100%; color: var(--text); }
+.tlk-cmp td .icon { vertical-align: -3px; color: var(--text-3); }
+.tlk-cmp tr.no code, .tlk-cmp tr.no .said, .tlk-cmp tr.no td .icon { color: var(--critical-text); }
+.tlk-cmp tr.no td:nth-child(2) code { color: var(--text); }
+.tlk-cmp tr.ask .said, .tlk-cmp tr.ask td .icon { color: var(--warning-text); }
+.tlk-cmp p { margin: 6px 0 2px; font-size: 12.5px; font-stretch: 91%; line-height: 1.45; color: var(--text-2); overflow-wrap: anywhere; }
+
+/* ---------- What to know ---------- */
+.tlk-box { margin: 14px 18px 0; padding: 10px 14px; border-radius: var(--r-radius-table); background: var(--warning-wash); font-size: 12.5px; font-stretch: 91%; line-height: 1.5; color: var(--text-2); overflow-wrap: anywhere; }
+.tlk-box b { margin-right: 6px; font-weight: 540; color: var(--warning-text); }
+/* That nothing is sent is the first thing to know of them. */
+.tlk .rgt-limits p:first-child { color: var(--text-2); }
+
+/* A narrow window: the two ends keep their name, the rules the room of their ports. */
+@container (max-width: 860px) {
+  .tlk-row { --tlk-cols: 17px minmax(0, 1.6fr) 104px minmax(0, 1.1fr) minmax(0, 0.9fr); column-gap: 10px; }
+  .tlk-way { grid-template-columns: minmax(118px, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(118px, 1fr); }
+}
+
+/* The links that lead here: at the end of the "Related" of a detail, and of the line of the
+   "Why?" of a Service that names its policies. */
+.rel .tlk-its { flex: 0 1 auto; font-weight: 540; }
+.why-note .tlk-why { display: inline; margin-left: 6px; overflow: visible; font-stretch: inherit; }

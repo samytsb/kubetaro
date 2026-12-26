@@ -82,6 +82,7 @@ use super::rollout_io::RolloutTasks;
 use super::secret_values_io::{self, SecretValuesTasks};
 use super::setup::{self, Startup, Target, failure_code, failure_of};
 use super::sizing_io::SizingTasks;
+use super::talk_io::TalkTasks;
 use super::upgrade_io::UpgradeTasks;
 use super::usage_history_io::UsageHistoryTasks;
 use super::watches::{EsoApi, WatchSet, discover_eso};
@@ -208,6 +209,7 @@ struct Io {
     usage_history: UsageHistoryTasks,
     /// The read of the roles and the bindings.
     access: AccessTasks,
+    talk: TalkTasks,
     /// The readings of what the workloads used.
     sizing: SizingTasks,
     /// The reads of the page of the upgrade.
@@ -246,6 +248,7 @@ impl Io {
         let reach = ReachTasks::new(context.inputs.clone());
         let usage_history = UsageHistoryTasks::new(context.inputs.clone());
         let access = AccessTasks::new(context.inputs.clone());
+        let talk = TalkTasks::new(context.inputs.clone());
         let sizing = SizingTasks::new(context.inputs.clone());
         let upgrade = UpgradeTasks::new(context.inputs.clone());
         let applications = ApplicationReads::new(context.inputs.clone());
@@ -287,6 +290,7 @@ impl Io {
             reach,
             usage_history,
             access,
+            talk,
             sizing,
             upgrade,
             applications,
@@ -714,6 +718,7 @@ impl Io {
         self.reach.cancel();
         self.usage_history.cancel();
         self.access.cancel();
+        self.talk.cancel();
         self.sizing.cancel();
         self.upgrade.cancel();
         self.applications.cancel();
@@ -768,6 +773,9 @@ impl Io {
                     }
                     Some(IoCommand::Access(task)) => {
                         self.access.execute(task, self.cluster_session.as_ref());
+                    }
+                    Some(IoCommand::Talk(task)) => {
+                        self.talk.execute(task, self.cluster_session.as_ref());
                     }
                     Some(IoCommand::Sizing(task)) => {
                         self.sizing.execute(task, self.cluster_session.as_ref());

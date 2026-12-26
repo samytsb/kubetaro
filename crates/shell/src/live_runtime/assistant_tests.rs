@@ -517,6 +517,8 @@ fn no_assistant_code_names_the_past_of_the_usage() {
             "WorkloadSizing",
             "kd_core::upgrade",
             "UpgradeReport",
+            "kd_core::talk",
+            "TalkReport",
         ] {
             assert!(!source.contains(needle), "{file} names {needle}");
         }
