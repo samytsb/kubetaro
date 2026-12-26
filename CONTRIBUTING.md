@@ -98,10 +98,13 @@ cargo build --release --locked
 CI also scans the whole git history for secrets with gitleaks, using the allowlist in
 [.gitleaks.toml](.gitleaks.toml).
 
-The tests never reach a real cluster. The kind integration tests (`kind_*` in kd-core and
-kd-shell) are opt-in: without `KD_IT_KIND=1` they are skipped and pass. With it, they run
-against the local `kd-it` kind cluster of [tests/kind/it.sh](tests/kind/it.sh) only. CI does
-not run them.
+These commands never reach a cluster. The integration tests on a real one (`kind_*` in kd-core
+and kd-shell) are opt-in: without `KD_IT_KIND=1` they are skipped and pass. With it, they run
+against the throwaway `kd-it` cluster of [tests/kind/it.sh](tests/kind/it.sh) only. The workflow
+[real-cluster.yml](.github/workflows/real-cluster.yml) runs them on GitHub, on Linux, when a
+branch named `real-cluster/<something>` is pushed: it makes the cluster, installs Helm, Argo CD,
+External Secrets, cert-manager, metrics-server and Prometheus in it, one per job, and removes it.
+[tests/kind/README.md](tests/kind/README.md) says what they cover and what they do not.
 
 The workspace lints in [Cargo.toml](Cargo.toml) apply to every root member; they deny
 `unsafe` code. `crates/ui-dioxus` repeats the same lints in its own `Cargo.toml`. One
@@ -111,10 +114,11 @@ The workspace lints in [Cargo.toml](Cargo.toml) apply to every root member; they
 
 These hold for code, tests, scripts and examples alike:
 
-- **Treat every Kubernetes context as production.** Tests never contact a real cluster: the core
-  is tested on fixtures, in-process fake API servers and the local kind cluster that
-  [tests/kind/it.sh](tests/kind/it.sh) creates. A script that talks to a cluster passes an
-  explicit `--context=` for a cluster it created, and refuses to run otherwise.
+- **Treat every Kubernetes context as production.** Tests never contact a cluster that
+  serves someone: they use fixtures, in-process fake API servers and the throwaway kind cluster
+  that [tests/kind/it.sh](tests/kind/it.sh) creates, on the runner of a CI job or by hand. A
+  script that talks to a cluster passes an explicit `--context=` for a cluster it created, and
+  refuses to run otherwise.
 - **Never log, persist or commit a Secret value,** a token, a client key or a kubeconfig. Secret
   objects are listed, watched and opened as metadata only; their values are read only by
   `kd_core::secret_values` ("Show values", the YAML tab) and go only to the UI, never to the
