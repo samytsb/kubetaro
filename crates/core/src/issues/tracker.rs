@@ -112,10 +112,11 @@ impl IssueTiming {
     }
 }
 
-/// When an issue was first seen, and in how many recomputes.
+/// When an issue was first seen, the earliest start it had, and in how many recomputes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Seen {
     first: UnixMillis,
+    since: Option<UnixMillis>,
     computes: u32,
 }
 
@@ -475,7 +476,8 @@ impl IssueTracker {
     }
 
     /// Counts the recomputes each issue (and each merged member) was seen in, and gives
-    /// the issues the cluster gives no time for the time they were first seen.
+    /// the issues the cluster gives no time for the time they were first seen. A crash loop
+    /// keeps the earliest start it had: the cluster dates it again at each exit.
     fn note_seen(&mut self, issues: &mut [Issue], now: UnixMillis) {
         let mut present: HashSet<IssueId> = HashSet::new();
         for issue in issues.iter_mut() {
@@ -483,14 +485,21 @@ impl IssueTracker {
                 if present.insert(id.clone()) {
                     let seen = self.seen.entry(id.clone()).or_insert(Seen {
                         first: now,
+                        since: None,
                         computes: 0,
                     });
                     seen.computes = seen.computes.saturating_add(1);
                 }
             }
+            let Some(seen) = self.seen.get_mut(&issue.id) else {
+                continue;
+            };
             if issue.since.is_none() {
-                issue.since = self.seen.get(&issue.id).map(|seen| seen.first);
+                issue.since = Some(seen.first);
                 issue.since_observed = true;
+            } else if issue.reason == IssueReason::CrashLoopBackOff {
+                seen.since = [seen.since, issue.since].into_iter().flatten().min();
+                issue.since = seen.since;
             }
         }
         // An issue that is gone keeps its first-seen time while it may come back.

@@ -1847,9 +1847,10 @@ image pull, CreateContainerConfigError and the other start errors, OOMKilled and
 Error, Evicted, Unschedulable; a ReplicaSet named `<deployment>-<hash>` whose Pods
 carry that `pod-template-hash` is folded into its Deployment; a Pod without owner and a
 static Pod, owned by its Node, are each their own group; a container running again
-between two back-offs, not ready, whose last run failed less than 15 minutes ago, is
-still in its crash loop (the kubelet starts it again up to 5 minutes after its exit
-and forgets the back-off only after 10 minutes of running); a failed Pod of a Job that
+between two back-offs, not ready, or one that just ended in error again, whose run before
+failed less than 15 minutes ago, is still in its crash loop (the kubelet starts it again up
+to 5 minutes after its exit and forgets the back-off only after 10 minutes of running): one
+problem, with one title and the earliest start it had; a failed Pod of a Job that
 a later Pod of the same Job completed is not failing); ExternalSecrets failing or late,
 SecretStores and ClusterSecretStores
 not ready; Deployments with unavailable replicas, Nodes NotReady and pending claims
