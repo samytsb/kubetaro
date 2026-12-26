@@ -418,3 +418,16 @@ fn every_language_draws_the_two_tabs() {
         }
     }
 }
+
+/// Rule G4, in "Pourquoi ?" too: only the host knows whether a resource is in this cluster.
+#[test]
+fn the_why_opens_a_resource_of_this_cluster_only() {
+    let why = |name: &str, depth: ApplicationDepth| {
+        page(name, argo::fixture(depth), on(DetailTab::Why, |_| ()))
+    };
+    let here = why("application-why", depth());
+    assert!(here.contains("Ouvrir le Deployment"));
+    let elsewhere = why("application-why-elsewhere", depth_elsewhere());
+    assert!(elsewhere.contains("shop/shop-api"), "its cause is named");
+    assert!(!elsewhere.contains("Ouvrir le Deployment"));
+}

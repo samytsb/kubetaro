@@ -629,6 +629,7 @@ fn Screen(
                     // No key leaves the terminal: the window has its own.
                     onkeydown: move |event: KeyboardEvent| {
                         event.stop_propagation();
+                        field.with_mut(Field::key);
                         let input = KeyInput::from_dioxus(&event.key(), event.code(), event.modifiers());
                         let key = TerminalKey {
                             digit: input.digit,

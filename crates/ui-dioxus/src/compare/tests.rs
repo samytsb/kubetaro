@@ -876,6 +876,16 @@ fn an_image_shows_what_differs_of_it() {
         own(&digest, "shop/api:1", false),
         told("shop/api@sha256:abababababab…", "@sha256:abababababab…")
     );
+    // The same content in two registries: only the place differs.
+    let digest = format!("@sha256:{}", "ab".repeat(32));
+    let moved = |whole: bool| {
+        let (eu, us) = (
+            format!("eu.r.io/api{digest}"),
+            format!("us.r.io/api{digest}"),
+        );
+        own(&eu, &us, whole).1
+    };
+    assert_eq!([moved(false), moved(true)], ["eu.r.io/api"; 2]);
 }
 
 #[test]

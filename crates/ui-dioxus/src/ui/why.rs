@@ -219,24 +219,17 @@ pub fn model(view: &View) -> Option<(Surface, WhyState)> {
         },
         Source::Argo(key) => {
             let kind_view = &view.frame.kind_view;
-            let kinds = &view.frame.kinds;
-            let kind_of = |word: &str| {
-                kinds
-                    .kinds
-                    .iter()
-                    .find(|kind| kind.name == word)
-                    .map(|kind| kind.kind)
-            };
+            let summary = summary_of(view, &key);
             argo_chain(
                 catalog,
                 ArgoInput {
                     key: &key,
-                    fields: summary_of(view, &key).map(|summary| summary.fields.as_slice()),
+                    fields: summary.map(|summary| summary.fields.as_slice()),
+                    depth: summary.and_then(|summary| summary.application.as_deref()),
                     row_sync: row_text(kind_view, &key, argo_columns::SYNC),
                     row_health: row_text(kind_view, &key, argo_columns::HEALTH),
                 },
                 view.ui.why.expanded_for(&key),
-                &kind_of,
                 context,
                 now,
             )
@@ -1628,24 +1621,16 @@ fn full_why(view: &View, issue: &kd_api::issues::Issue) -> WhyState {
     let summary = summary_of(view, &key);
     let fields = summary.map(|summary| summary.fields.as_slice());
     if matches!(key.kind, Kind::Resource(id) if id == argo::applications()) {
-        let kinds = &view.frame.kinds;
-        let kind_of = |word: &str| {
-            kinds
-                .kinds
-                .iter()
-                .find(|kind| kind.name == word)
-                .map(|kind| kind.kind)
-        };
         return argo_chain(
             catalog,
             ArgoInput {
                 key: &key,
                 fields,
+                depth: summary.and_then(|summary| summary.application.as_deref()),
                 row_sync: issue.facts.sync.as_deref(),
                 row_health: issue.facts.health.as_deref(),
             },
             view.ui.why.expanded_for(&key),
-            &kind_of,
             context,
             now,
         );

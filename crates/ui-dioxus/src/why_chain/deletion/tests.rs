@@ -198,6 +198,57 @@ fn a_refused_step_says_the_right_with_its_namespace() {
     );
 }
 
+/// The objects of the kind it defines are in any namespace: it has none itself.
+#[test]
+fn the_objects_of_a_definition_are_asked_for_in_every_namespace() {
+    let forbidden = |resource: &str| ChainRead::Forbidden {
+        verb: "list".to_string(),
+        resource: resource.to_string(),
+    };
+    let mut deletion = silent();
+    let kind = Kind::Resource(kd_api::resources::ResourceId::of(
+        "apiextensions.k8s.io",
+        "customresourcedefinitions",
+    ));
+    deletion.object = ObjectKey::cluster(kind, "widgets.example.com");
+    deletion.kind_name = "CustomResourceDefinition".to_string();
+    deletion.resource = "customresourcedefinitions.apiextensions.k8s.io".to_string();
+    deletion.unread = vec![forbidden("widgets.example.com"), forbidden("nodes")];
+    let notes = notes(&draw(deletion));
+    assert!(
+        notes[0].contains("kubectl auth can-i list widgets.example.com --all-namespaces"),
+        "{notes:?}"
+    );
+    assert!(
+        notes[1].contains("kubectl auth can-i list nodes"),
+        "{notes:?}"
+    );
+    assert!(!notes[1].contains("--"), "{notes:?}");
+}
+
+/// "remain" holds the name of this Namespace: only the name is in mono.
+#[test]
+fn a_name_inside_a_word_of_the_title_is_no_name() {
+    let mut deletion = namespace_left();
+    deletion.object.name = "main".to_string();
+    let key = deletion.object.clone();
+    let state = read(deletion);
+    let input = DeletionInput {
+        key: &key,
+        state: &state,
+    };
+    let catalog = Catalog::english_utc();
+    let WhyState::Shown(chain) = deletion_chain(&catalog, input, false, false, None, NOW) else {
+        panic!("a chain");
+    };
+    assert_eq!(title(&chain), "4 objects remain in main");
+    let headline = &chain.header.headline;
+    let mono = headline.iter().filter(|segment| segment.mono);
+    assert_eq!(mono.count(), 1, "{headline:?}");
+    let last = headline.last().expect("the name");
+    assert!(last.mono && last.text == "main", "{headline:?}");
+}
+
 #[test]
 fn before_and_after_the_reading() {
     let key = claim_held().object;

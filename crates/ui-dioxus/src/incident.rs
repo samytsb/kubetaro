@@ -587,14 +587,58 @@ fn hide(text: &str, server: Option<&str>) -> (String, u32) {
     let mut text = text.to_string();
     let mut count = 0;
     for address in server.map(addresses).unwrap_or_default() {
-        let found = text.matches(address).count();
-        if found > 0 {
-            text = text.replace(address, "[REDACTED]");
-            count += u32::try_from(found).unwrap_or(u32::MAX);
-        }
+        let found;
+        (text, found) = hide_address(&text, address);
+        count += found;
     }
     let hidden = kd_shell::incident::hide(&text);
     (hidden.text, count + hidden.count)
+}
+
+/// `text` without `address`, and how many times it was there. Inside a longer name it is not the
+/// one of the server: `10.0.0.1` in `10.0.0.15`.
+fn hide_address(text: &str, address: &str) -> (String, u32) {
+    let (mut kept, mut count) = (String::with_capacity(text.len()), 0);
+    // What is written in `kept` already, and where to look for the next one.
+    let (mut written, mut from) = (0, 0);
+    while let Some(found) = text[from..].find(address) {
+        let (start, end) = (from + found, from + found + address.len());
+        if ends_in_a_name(&text[..start]) || text[end..].starts_with(char::is_alphanumeric) {
+            // The next one can start inside this one.
+            from = start + text[start..].chars().next().map_or(1, char::len_utf8);
+            continue;
+        }
+        kept.push_str(&text[written..start]);
+        kept.push_str("[REDACTED]");
+        count += 1;
+        (written, from) = (end, end);
+    }
+    kept.push_str(&text[written..]);
+    (kept, count)
+}
+
+/// Whether `before` ends with a letter or a digit of a name, and not of an escape: `\n`,
+/// `\u003c`, `%2F`, a colour of a terminal.
+fn ends_in_a_name(before: &str) -> bool {
+    let mark = before.trim_end_matches(char::is_alphanumeric);
+    let word = &before[mark.len()..];
+    let hex = |digits: &str, count| {
+        digits.len() == count && digits.bytes().all(|digit| digit.is_ascii_hexdigit())
+    };
+    let escape = match mark.chars().next_back() {
+        Some('\\') => {
+            word.chars().count() == 1
+                || word.strip_prefix('u').is_some_and(|code| hex(code, 4))
+                || word.strip_prefix('x').is_some_and(|code| hex(code, 2))
+        }
+        // `%252F`: encoded twice.
+        Some('%') => hex(word.trim_start_matches("25"), 2) || word == "25",
+        Some('[' | ';') => word
+            .strip_suffix('m')
+            .is_some_and(|colour| colour.bytes().all(|digit| digit.is_ascii_digit())),
+        _ => false,
+    };
+    !word.is_empty() && !escape
 }
 
 /// What names the server in a text: its host with its port, then its host alone, unless it

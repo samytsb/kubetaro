@@ -488,7 +488,8 @@ pub fn keep_editing(ui: &mut UiState) -> Vec<Effect> {
 /// change held is returned to run. `None` when no change is held.
 pub fn discard(ui: &mut UiState) -> Option<(Leave, Vec<Effect>)> {
     let table = ui.active_table();
-    let leave = held_mut(ui)?.take()?;
+    let mut leave = held_mut(ui)?.take()?;
+    leave.next.keep_host_facts(ui);
     let detail = ui.detail.as_mut()?;
     detail.release.change = None;
     let edit = detail.edit.take();

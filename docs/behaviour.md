@@ -1184,7 +1184,8 @@ namespace and name only (S1/ENG-24).
 shows) lists "Tous les namespaces" and the namespaces the token offers (V3); picking
 one sets that namespace alone for every list, as the token does. On a screen without
 the namespace token (the dashboard, the port-forwards, a detail, a kind without
-namespaces) the palette says "Pas de filtre de namespace sur cet écran".
+namespaces, "Ce qui a changé" around a failure (J5), the rights of an account (Q4)) the
+palette says "Pas de filtre de namespace sur cet écran".
 
 **K4. History.** The places reached by navigation (a screen shown from the sidebar,
 the palette or the G keys, the drawer of an object opened) are kept, the last 20; ⌘[
@@ -1721,14 +1722,15 @@ with the search: "3 / 9" counts the matches among the lines shown. A line: its t
 `--text-3` (Horodatage), its level word coloured (error red, warning amber, info
 `--text-3`), its text; every match highlighted, the line of the current match washed
 with a 2 px accent bar. Rows are 22 px (`--log-line-h`): off "Retour à la ligne" one
-row per line and the pane scrolls sideways; on, long lines wrap like a terminal, at the
+row per line and the pane scrolls sideways (a new line leaves it there); on, long lines wrap like a terminal, at the
 last character that fits (spaces included), so that the rows of each line follow from
 its own width: its columns are read once when it arrives, and a hidden probe row
 measures the width of the text column and the advance of a character (mono, CJK,
 emoji) when it changes. The top of every line is known: `n`/`N`, `⇧E` and a level
 click put the match a third down the view whatever the lines before it, scrolling
 never jumps, and the line read stays in place when the width, "Horodatage" or "Retour
-à la ligne" changes. Scrolling up stops following and shows "12 nouvelles lignes · reprendre
+à la ligne" changes, when a full buffer drops its oldest lines and when those of another
+Pod come above it. Scrolling up stops following and shows "12 nouvelles lignes · reprendre
 End" at the bottom right, counting only the lines the level filter shows; End or a click
 follows again. A previous run read to its end shows the pill only for lines that came in
 after the scroll.
@@ -2680,7 +2682,8 @@ one. Its popup has no box.
 
 **H9. While `helm` runs.** The page of the change closes. A band over the Overview says what
 runs and for how long; both actions of that release are off until it ends, and those of the
-other releases are not. The user may leave: a toast says how it ended. A failure or a stop
+other releases are not. The user may leave: a toast says how it ended (one at a time: of the
+changes that end together, a failure before a success). A failure or a stop
 stays over the Overview until "Fermer", with what `helm` said, and "Revenir à la révision
 14…" when Helm wrote the revision that failed.
 
@@ -3409,9 +3412,10 @@ nothing to fill the column.
 
 **G4. Another cluster.** When the destination is not the cluster the Application is read from,
 one line names it, and no resource opens: an object of the same name here would be another
-one. That cluster is the one named `in-cluster` or whose address is
-`kubernetes.default.svc`. The same cluster under another name, or by its public address, counts
-as another one: only a Secret of Argo CD says they are the same, and the app does not read it.
+one. In "Pourquoi ?" (R9) the button then opens the Application. That cluster is the one named
+`in-cluster` or whose address is `kubernetes.default.svc`. The same cluster under another name,
+or by its public address, counts as another one: only a Secret of Argo CD says they are the
+same, and the app does not read it.
 
 **G5. "Historique".** One row per entry of `status.history`, the newest first: number, revision
 (a commit is cut to 12 characters; "et 1 de plus" for several sources), when, who started it
@@ -4342,7 +4346,8 @@ closing the dialog stops what is being read ([network.md](network.md)).
   of a token stays. The dialog and the last line of the text say how many values were hidden,
   and the dialog says that this is no guarantee: "relisez le texte avant de le coller".
 - *Neither the address of the API server, nor the account, nor a path of this computer.* The
-  address of the context is hidden where a message of the cluster holds it, and the name of a context that
+  address of the context is hidden where a message of the cluster holds it (`10.0.0.1` in `10.0.0.15`
+  is another one, and stays), and the name of a context that
   `oc login` wrote loses its account. The names of the context, of the namespaces and of the
   objects do get in, and the dialog says so.
 - *A text of the cluster stays a text*: it is in code or escaped, without control nor bidi

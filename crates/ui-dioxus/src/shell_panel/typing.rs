@@ -321,6 +321,12 @@ impl Field {
         }
     }
 
+    /// A key is pressed: what the field gets from it is typed. A paste that wrote nothing (a
+    /// picture in the clipboard) is over.
+    pub fn key(&mut self) {
+        self.pasted = false;
+    }
+
     /// The next change of the field is a paste.
     pub fn paste(&mut self) {
         self.pasted = true;

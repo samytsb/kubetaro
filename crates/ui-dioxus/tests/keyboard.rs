@@ -11,12 +11,15 @@ use kd_api::rows::{ExternalSecretRow, PodRow};
 use kd_api::view::{TableId, TableSnapshot};
 use kd_api::{Command, Kind, ObjectKey};
 use kd_shell::settings::SidebarPref;
+use kd_ui_dioxus::access::{AccessTab, set_tab};
 use kd_ui_dioxus::chain::{ChainFocus, CopyFormat};
+use kd_ui_dioxus::changes::open_around;
 use kd_ui_dioxus::fixture;
 use kd_ui_dioxus::frame;
 use kd_ui_dioxus::keys::{
     Effect, FocusTarget, KeyContext, KeyInput, KeyName, KeyOutcome, NavTable, chain_click,
-    drawer_double_click, handle_key, note_row_click, open_detail, open_picker, request_chain,
+    drawer_double_click, go_to, handle_key, note_row_click, open_detail, open_picker,
+    request_chain,
 };
 use kd_ui_dioxus::picker::RowKey;
 use kd_ui_dioxus::state::{CLICK_GUARD, Clock, Region, Screen, SidebarStop, UiState};
@@ -358,6 +361,31 @@ fn the_sidebar_cursor_walks_the_tree_with_j_k_and_opens_with_enter() {
     press(&mut ui, &view, KeyInput::char("j"));
     press(&mut ui, &view, key(KeyName::Enter));
     assert_eq!(ui.screen, Screen::Overview);
+}
+
+/// Enter on an entry does what a click on it does: the whole page of what changed again
+/// from the one around a failure (J5), and the first tab of the access rights (Q1).
+#[test]
+fn enter_in_the_sidebar_shows_the_page_as_a_click_on_its_entry_does() {
+    let view = view();
+    let mut ui = UiState::default();
+    open_around(&mut ui, fixture::changes::api_failure());
+    press(&mut ui, &view, KeyInput::command_digit(1));
+    assert_eq!(ui.sidebar_cursor, Screen::Changes);
+    let outcome = press(&mut ui, &view, key(KeyName::Enter));
+    assert_eq!(ui.screen, Screen::Changes);
+    assert_eq!(ui.changes.focus, None);
+    assert_eq!(outcome.effects, [Effect::Focus(FocusTarget::Table)]);
+
+    let mut ui = UiState::default();
+    go_to(&mut ui, Screen::Access);
+    set_tab(&mut ui, AccessTab::Account);
+    press(&mut ui, &view, KeyInput::command_digit(1));
+    assert_eq!(ui.sidebar_cursor, Screen::Access);
+    press(&mut ui, &view, key(KeyName::Enter));
+    assert_eq!(ui.screen, Screen::Access);
+    assert_eq!(ui.access.tab, AccessTab::Who);
+    assert_eq!(ui.focus, Region::Table);
 }
 
 /// The page of the port-forwards ("Network" → "Redirections de port"): j/k walk its

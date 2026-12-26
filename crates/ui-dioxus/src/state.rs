@@ -1176,6 +1176,20 @@ impl UiState {
         }
     }
 
+    /// Takes from `current` what comes from the host, the system or a watch, whatever the user
+    /// does: a state kept aside would bring back what it was. A new field they write goes here.
+    pub fn keep_host_facts(&mut self, current: &UiState) {
+        self.changes_told.clone_from(&current.changes_told);
+        self.new_version = current.new_version;
+        self.window = current.window;
+        self.light.system = current.light.system;
+        self.debug_image.clone_from(&current.debug_image);
+        // A panel folded to show another screen stays folded.
+        let tall = self.shells.tall;
+        self.shells.clone_from(&current.shells);
+        self.shells.tall &= tall;
+    }
+
     /// Shows `screen` with its own chain, and the issue pane closed.
     ///
     /// The host keeps one chain at a time (the last one asked for), so a chain that comes

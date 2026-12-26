@@ -475,6 +475,18 @@ pub fn shows_namespace_token(screen: Screen, covered: bool, namespaced: Option<b
     }
 }
 
+/// Whether the page `ui` shows has its namespace token, for the pages that have it in one of
+/// their states only (the `namespaced` of [`shows_namespace_token`]); `None` for the others.
+pub fn token_of_page(ui: &UiState) -> Option<bool> {
+    match ui.screen {
+        // Around a failure, the page of what changed has its token instead.
+        Screen::Changes => Some(ui.changes.focus.is_none()),
+        // The rights of an account are shown wherever they hold.
+        Screen::Access => Some(ui.access.tab == crate::access::AccessTab::Who),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
