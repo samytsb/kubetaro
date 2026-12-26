@@ -20,8 +20,8 @@ was tried.
   sends the following to `<base URL>/chat/completions`:
   - the question and the conversation of this context;
   - what the assistant read: lists the app holds, objects as YAML without Secret data,
-    literal env values, the parameters of Argo CD sources and generators or the values of an
-    analysis, events, log lines, the "Why?"
+    literal env values, the parameters of Argo CD sources and generators, the values of an
+    analysis or the settings of a KEDA trigger, events, log lines, the "Why?"
     chain and the issues.
 
   "Save and test" in its settings sends one short request without cluster data. Secret

@@ -4028,7 +4028,9 @@ sends one short request without cluster data, C2). A question sends to
 `<base URL>/chat/completions` the question, the conversation of this context so far and
 what the assistant read for it: lists the app already holds, objects as YAML (a Secret is
 its metadata and key names only; managed fields, most annotations, literal env values and
-the parameters of the sources of an Argo CD Application, G5, are removed), events, log lines, the "Why?" chain and the issues. Before anything leaves,
+the parameters of the sources of an Argo CD Application, G5, what an analysis is given and
+measures, G10, what the generators of an ApplicationSet give, G13, and the settings of the
+triggers of KEDA, A6, are removed), events, log lines, the "Why?" chain and the issues. Before anything leaves,
 text that looks like a token, a password, a private key or a credential in a URL is
 replaced with `[REDACTED]` (a heuristic: a credential that does not look like one can
 pass); a question that lost values says "N valeurs masquées avant l'envoi" under it, a

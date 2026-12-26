@@ -56,9 +56,7 @@ impl Hidden {
 
     fn add(&mut self, value: &str) {
         let value = value.trim();
-        let digits = value.bytes().all(|byte| byte.is_ascii_digit());
-        let setting = digits && value.len() <= MAX_SETTING_DIGITS;
-        if value.len() >= MIN_CHARS && !setting && !matches!(value, "true" | "false") {
+        if value.len() >= MIN_CHARS && !is_setting(value) {
             self.0.push(value.to_string());
         }
     }
@@ -99,6 +97,38 @@ impl Hidden {
             at: None,
         }
     }
+}
+
+/// Whether `value` is a plain setting of a trigger: a threshold, a port, a switch.
+fn is_setting(value: &str) -> bool {
+    let digits = value.bytes().all(|byte| byte.is_ascii_digit());
+    (digits && value.len() <= MAX_SETTING_DIGITS) || matches!(value, "true" | "false")
+}
+
+/// Replaces in `object` what somebody typed in the metadata of a trigger of KEDA with
+/// `[REDACTED]`, but for the plain settings; their names stay. Returns the values hidden.
+pub fn hide_trigger_values(object: &mut Value) -> u32 {
+    let mut hidden = 0u32;
+    let triggers = object
+        .pointer_mut("/spec/triggers")
+        .and_then(Value::as_array_mut);
+    for trigger in triggers.into_iter().flatten() {
+        let Some(metadata) = trigger.get_mut("metadata").and_then(Value::as_object_mut) else {
+            continue;
+        };
+        for value in metadata.values_mut() {
+            let typed = match &*value {
+                Value::String(text) => !is_setting(text.trim()),
+                Value::Array(_) | Value::Object(_) => true,
+                _ => false,
+            };
+            if typed {
+                *value = Value::String(REDACTED.to_string());
+                hidden = hidden.saturating_add(1);
+            }
+        }
+    }
+    hidden
 }
 
 /// Where an Event says when it was last seen, the newest way first.

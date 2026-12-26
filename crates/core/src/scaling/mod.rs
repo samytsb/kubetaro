@@ -33,5 +33,6 @@ mod keda;
 mod read;
 mod says;
 
+pub use self::clean::hide_trigger_values;
 pub use self::explain::{WaitingPod, explain, waiting_mark, waiting_pod};
 pub use self::read::{ReadOutcome, RoomFacts, ScalingFacts, read, read_room};

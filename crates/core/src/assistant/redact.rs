@@ -19,6 +19,7 @@ use crate::application::hide_source_settings;
 use crate::application_set::hide_set_values;
 use crate::argo_rollout::hide_analysis_values;
 use crate::auth::sanitize::{OpaqueRule, REDACTED, StderrScanner};
+use crate::scaling::hide_trigger_values;
 
 /// What every redaction marker starts with (`[REDACTED]`, `[REDACTED PEM BLOCK]`).
 const MARKER: &str = "[REDACTED";
@@ -211,11 +212,13 @@ fn seal_within(text: &str, cap: ResultCap, max_chars: usize) -> Sealed {
 /// the literal `value` of every item of every `env` array (Pods and every pod template;
 /// `valueFrom` stays), the settings of every source of Argo CD (the Helm values of an
 /// Application, in its history too), the arguments and the measures of the analyses of Argo
-/// Rollouts, and what the generators of an ApplicationSet give. Returns the values hidden.
+/// Rollouts, what the generators of an ApplicationSet give, and what the triggers of KEDA are
+/// set with. Returns the values hidden.
 pub fn hide_typed_values(object: &mut Value) -> u32 {
     let settings = hide_source_settings(object)
         .saturating_add(hide_analysis_values(object))
-        .saturating_add(hide_set_values(object));
+        .saturating_add(hide_set_values(object))
+        .saturating_add(hide_trigger_values(object));
     settings.saturating_add(hide_env_values(object))
 }
 
@@ -418,5 +421,26 @@ mod tests {
         ]}});
         assert_eq!(hide_typed_values(&mut set), 1);
         assert!(!format!("{run}{set}").contains("s3cret"));
+    }
+
+    /// A trigger of KEDA can hold a whole connection string; a threshold says nothing.
+    #[test]
+    fn the_settings_of_a_trigger_are_hidden_but_its_numbers() {
+        let mut scaled = serde_json::json!({"spec": {"triggers": [{
+            "type": "rabbitmq",
+            "metadata": {
+                "host": "queue.internal/s3cret",
+                "value": "20",
+                "activationValue": 5,
+                "excludeUnacknowledged": "true",
+            },
+            "authenticationRef": {"name": "queue-auth"},
+        }]}});
+        assert_eq!(hide_typed_values(&mut scaled), 1);
+        let text = scaled.to_string();
+        assert!(!text.contains("s3cret"), "{text}");
+        for kept in ["rabbitmq", "host", "20", "5", "true", "queue-auth"] {
+            assert!(text.contains(kept), "{kept}: {text}");
+        }
     }
 }
