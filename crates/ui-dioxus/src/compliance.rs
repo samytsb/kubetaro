@@ -25,7 +25,7 @@ use kd_api::compliance::{
 };
 use kd_api::detail::DetailTab;
 use kd_api::resources::{KindList, ResourceId};
-use kd_api::scans::{RuleObject, RuleOutcome, RuleScan, RuleSource};
+use kd_api::scans::{RuleObject, RuleOutcome, RuleScan, RuleSource, ScanTools};
 use kd_api::view::TableId;
 use kd_api::{Command, Kind, ObjectKey, UnixMillis};
 use kd_catalog::Catalog;
@@ -1301,13 +1301,14 @@ pub fn open_rule(ui: &mut UiState, id: &str, key: ObjectKey) -> Vec<Effect> {
     crate::drawer::open_object(ui, None, key, DetailTab::Overview)
 }
 
-/// Opens an object the row `id` names: a workload on what the rules say of it. ⌘[ comes back.
+/// Opens an object the row `id` names: a workload on what the rules say of it, where a tool
+/// writes it. ⌘[ comes back.
 pub fn open_object(ui: &mut UiState, id: &str, key: ObjectKey, kinds: &KindList) -> Vec<Effect> {
     if ui.detail.is_none() {
         ui.compliance.selected = Some(id.to_string());
     }
     let list = crate::palette::list_screen(&key, kinds);
-    let tab = if DetailTab::has_scans(key.kind) {
+    let tab = if DetailTab::has_scans(key.kind) && ScanTools::of(kinds).any() {
         DetailTab::Scans
     } else {
         DetailTab::Overview

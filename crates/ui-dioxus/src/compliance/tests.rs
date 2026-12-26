@@ -2,8 +2,8 @@
 
 use kd_api::ObjectKey;
 use kd_api::compliance::{
-    ComplianceGap, ExceptionFor, ExceptionPlace, KYVERNO_GROUP, MAX_REASON_CHARS, ModeFixed,
-    PolicyFamily, PolicyMode, PolicyOrder, PolicyTool, PolicyUnknown,
+    ComplianceGap, ComplianceTools, ExceptionFor, ExceptionPlace, KYVERNO_GROUP, MAX_REASON_CHARS,
+    ModeFixed, PolicyFamily, PolicyMode, PolicyOrder, PolicyTool, PolicyUnknown,
 };
 use kd_api::upgrade::GapWhy;
 use kd_api::view::NamespaceFilter;
@@ -303,6 +303,32 @@ fn the_keys_move_unfold_and_open() {
             ..
         }]
     ));
+}
+
+/// X1: with none of the scanners a workload has no tab for them, and nothing would ever fill it.
+#[test]
+fn a_workload_opens_on_its_scans_only_where_a_tool_writes_them() {
+    let front = crate::fixture::scans::key("Deployment", "web", "front");
+    let tab = |tools: ComplianceTools| {
+        let mut ui = UiState::default();
+        open_object(&mut ui, "row", front.clone(), &compliance_kinds(tools));
+        ui.detail.expect("the detail").tab
+    };
+    let gatekeeper = ComplianceTools {
+        gatekeeper: true,
+        ..ComplianceTools::default()
+    };
+    assert_eq!(tab(gatekeeper), DetailTab::Overview);
+    let reports = ComplianceTools {
+        reports: true,
+        ..gatekeeper
+    };
+    assert_eq!(tab(reports), DetailTab::Scans);
+    let trivy = ComplianceTools {
+        checks: true,
+        ..gatekeeper
+    };
+    assert_eq!(tab(trivy), DetailTab::Scans);
 }
 
 #[test]
