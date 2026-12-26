@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, select};
 use kd_api::codes::param;
-use kd_api::connection::{AccessLimit, AccessLimitReason, ConnectionEvent, ConnectionState};
+use kd_api::connection::{AccessLimit, ConnectionEvent, ConnectionState};
 use kd_api::detail::LogTarget;
 use kd_api::protected::ProtectedAction;
 use kd_api::view::TableId;
@@ -25,6 +25,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use super::eviction::PartitionClaim;
 use super::store_check::StoreCheck;
+use super::watches::LimitSort;
 use super::{
     ConnectionUpdate, EngineInput, Interest, IoCommand, STREAM_NEWS_IN_FLIGHT, StreamNews,
 };
@@ -1483,7 +1484,8 @@ impl EngineLoop {
             }
             ConnectionUpdate::Limit(limit) => {
                 let same = |known: &AccessLimit| {
-                    known.kind == limit.kind && same_reason(&known.reason, &limit.reason)
+                    known.kind == limit.kind
+                        && LimitSort::of(&known.reason) == LimitSort::of(&limit.reason)
                 };
                 if self.connection.limits.contains(&limit) {
                     return;
@@ -1492,8 +1494,10 @@ impl EngineLoop {
                 self.connection.limits.push(limit.clone());
                 Some(ConnectionEvent::AccessLimited { limit })
             }
-            ConnectionUpdate::Unlimited(kind) => {
-                self.connection.limits.retain(|known| known.kind != kind);
+            ConnectionUpdate::Unlimited(kind, sort) => {
+                self.connection
+                    .limits
+                    .retain(|known| known.kind != kind || LimitSort::of(&known.reason) != sort);
                 None
             }
             ConnectionUpdate::ServerVersion(version) => {
@@ -1748,24 +1752,6 @@ fn table_index(table: TableId) -> u8 {
     }
 }
 
-/// Whether two limit reasons are of the same sort (the newer one replaces the older).
-/// A kind is either read in fewer namespaces or not at all: `Rights` and `Unreadable`
-/// replace each other (a kind refused in every fallback namespace becomes unreadable);
-/// the namespace cap is a sort of its own.
-fn same_reason(left: &AccessLimitReason, right: &AccessLimitReason) -> bool {
-    let is_rights = |reason: &AccessLimitReason| {
-        matches!(
-            reason,
-            AccessLimitReason::Rights { .. } | AccessLimitReason::Unreadable { .. }
-        )
-    };
-    match (is_rights(left), is_rights(right)) {
-        (true, true) => true,
-        (false, false) => std::mem::discriminant(left) == std::mem::discriminant(right),
-        _ => false,
-    }
-}
-
 /// What decides whether a running group may go on, and whether a lost port-forward may run
 /// again. No action of a group runs kubectl, and a forward that ran found it.
 fn group_gate(connection: &ConnectionStatus, connected: bool) -> Gate<'_> {
@@ -1818,7 +1804,7 @@ impl WakeDetector {
 #[cfg(test)]
 mod tests {
     use crossbeam_channel::unbounded;
-    use kd_api::connection::{ConnectionFailure, IdentityStatus};
+    use kd_api::connection::{AccessLimitReason, ConnectionFailure, IdentityStatus};
     use kd_api::detail::DetailPresence;
     use kd_api::group::{GroupAction, GroupEnd, GroupReport};
     use kd_api::resources::ResourceId;

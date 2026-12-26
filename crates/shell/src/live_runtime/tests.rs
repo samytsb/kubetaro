@@ -2073,6 +2073,78 @@ fn the_warning_events_of_the_fallback_outlive_a_relist_of_the_eso_events() {
     host.shutdown().expect("host stops");
 }
 
+/// The line of the namespace cap goes with the namespace that was too many; the one of the
+/// rights of the same kind stays.
+#[test]
+fn the_cap_line_goes_once_every_namespace_fits_again() {
+    // Its Pod refusals would be counted by the tests of the refusal logs.
+    let _turn = capture_turn();
+    let fixture = Fixture::new();
+    let server = fake_server("dev", false);
+    serve_events(&server, &[]);
+    server.always(RouteMatch::get("/api/v1/pods"), refused("pods"));
+    serve(
+        &server,
+        "/api/v1/namespaces/payments/pods",
+        "PodList",
+        "v1",
+        &[fallback_pod("payments", "api-0", 1)],
+    );
+    for plural in ["secrets", "configmaps"] {
+        serve(
+            &server,
+            &format!("/api/v1/namespaces/payments/{plural}"),
+            "PartialObjectMetadataList",
+            "meta.k8s.io/v1",
+            &[],
+        );
+    }
+    let mut config = fixture.config(None);
+    config.settings.namespace_cap = 1;
+    let host = start_live(config, &server);
+    approve_plugin(&host);
+    let select = |key: Option<ObjectKey>| {
+        host.commands()
+            .send(
+                generation_of(&host.pods().load()),
+                Command::Select {
+                    table: kd_api::TableId::Pods,
+                    key,
+                },
+            )
+            .expect("command sent");
+    };
+    // Whether a kind has a rights line, and a cap line.
+    let lines = |status: &HostStatus, kind: Kind| {
+        let limits = limits_of(status, kind);
+        let cap = |limit: &kd_api::connection::AccessLimit| {
+            matches!(
+                limit.reason,
+                kd_api::connection::AccessLimitReason::NamespaceCap { .. }
+            )
+        };
+        (
+            limits.iter().any(|limit| !cap(limit)),
+            limits.iter().any(cap),
+        )
+    };
+    wait_live(&host, |status| lines(status, Kind::Pod) == (true, false));
+
+    // `payments`, the namespace of the context, then the one of the selected Pod.
+    select(Some(ObjectKey::namespaced(Kind::Pod, "web", "front-0")));
+    let capped = host.wait_for(STEP, |status| {
+        lines(status, Kind::Pod) == (true, true) && lines(status, Kind::Secret) == (false, true)
+    });
+    assert!(capped, "{:?}", host.connection().limits);
+
+    select(None);
+    let fits = host.wait_for(STEP, |status| {
+        lines(status, Kind::Pod) == (true, false) && lines(status, Kind::Secret) == (false, false)
+    });
+    assert!(fits, "{:?}", host.connection().limits);
+    host.shutdown().expect("host stops");
+}
+
 /// The Secrets of a namespace that leaves the namespaces of interest (the selected Pod
 /// moved) are forgotten by the engine with their watch: never counted or shown as
 /// current, never "possibly stale".

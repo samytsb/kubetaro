@@ -313,9 +313,10 @@ pub(crate) enum ConnectionUpdate {
     /// A limit of one kind (also sent as an event); it replaces an earlier limit of
     /// the same kind and reason.
     Limit(AccessLimit),
-    /// The limits of one kind are withdrawn: it is read cluster-wide again (status
-    /// only; the UI reads the limits from the status).
-    Unlimited(kd_api::Kind),
+    /// The limit of this sort of one kind is withdrawn: the kind is read cluster-wide
+    /// again, or its namespaces fit under the cap (status only; the UI reads the limits
+    /// from the status).
+    Unlimited(kd_api::Kind, watches::LimitSort),
     /// The server version.
     ServerVersion(String),
     /// The External Secrets API found by discovery.

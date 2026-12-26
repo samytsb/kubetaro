@@ -428,11 +428,11 @@ Secrets): "Vue limitée à N namespaces (droits)" with the refusal, the `kubectl
 can-i` command in mono, "Copier la commande" and "à demander à un admin"; "N namespaces
 sur M (plafond)" with "Choisir…", which opens the namespace popover of the list (V3):
 the namespaces picked there are watched first, right after the context's default
-namespace; or an unreadable kind with its refusal and
-"non lisible : droits insuffisants". A refused cluster-wide watch is tried again every
-30 to 60 s (after a lost connection, first a few times within about 15 s: a restarting
-API server refuses for a moment). Once it lists, the line goes and the kind is read
-cluster-wide again; while it is still refused, nothing on screen changes.
+namespace, and the line goes once every namespace fits under the cap; or an unreadable
+kind with its refusal and "non lisible : droits insuffisants". A refused cluster-wide
+watch is tried again every 30 to 60 s (after a lost connection, first a few times within
+about 15 s: a restarting API server refuses for a moment). Once it lists, the line goes and
+the kind is read cluster-wide again; while it is still refused, nothing on screen changes.
 
 **L7. Text.** Every word of L1 to L6 comes from kd-catalog. Every string from the
 cluster or a plugin (context, server, user, plugin, URL, device code, stderr, command,
