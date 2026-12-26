@@ -461,7 +461,7 @@ pub fn key(ui: &mut UiState, input: &KeyInput, kinds: &KindList) -> KeyOutcome {
                     DetailTab::Overview,
                 ));
             }
-            let Some(to) = moved(input, at, rows.len(), tabs.resources_at) else {
+            let Some(to) = moved(input, at, rows.len(), tabs.resources_at, ROW) else {
                 return KeyOutcome::ignored();
             };
             tabs.resource = rows.get(to).map(|(named, _)| named.clone());
@@ -486,7 +486,7 @@ pub fn key(ui: &mut UiState, input: &KeyInput, kinds: &KindList) -> KeyOutcome {
                 };
                 return KeyOutcome::handled(vec![effect]);
             }
-            let Some(to) = moved(input, Some(at), rows.len(), tabs.versions_at) else {
+            let Some(to) = moved(input, Some(at), rows.len(), tabs.versions_at, ROW) else {
                 return KeyOutcome::ignored();
             };
             tabs.version = rows.get(to).map(|(id, _)| *id);
@@ -497,7 +497,7 @@ pub fn key(ui: &mut UiState, input: &KeyInput, kinds: &KindList) -> KeyOutcome {
                 .iter()
                 .position(|name| Some(name) == tabs.run.as_ref())
                 .unwrap_or(0);
-            let Some(to) = moved(input, Some(at), names.len(), tabs.runs_at) else {
+            let Some(to) = moved(input, Some(at), names.len(), tabs.runs_at, RUN_ROW) else {
                 return KeyOutcome::ignored();
             };
             tabs.run = names.get(to).cloned();
@@ -520,7 +520,7 @@ pub fn key(ui: &mut UiState, input: &KeyInput, kinds: &KindList) -> KeyOutcome {
                     DetailTab::Overview,
                 ));
             }
-            let Some(to) = moved(input, Some(at), rows.len(), tabs.made_at) else {
+            let Some(to) = moved(input, Some(at), rows.len(), tabs.made_at, ROW) else {
                 return KeyOutcome::ignored();
             };
             let Some((place, name, _)) = rows.get(to) else {
@@ -547,10 +547,16 @@ fn filter_key(tabs: &mut ArgoTabs, input: &KeyInput) -> KeyOutcome {
     KeyOutcome::handled(vec![Effect::Focus(FocusTarget::Detail)])
 }
 
-/// Where a key moves the cursor from the row `at` of `count` rows (from nowhere, to the
-/// first one). `None`: not a key that moves it.
-fn moved(input: &KeyInput, at: Option<usize>, count: usize, area: Scrolled) -> Option<usize> {
-    let page = ((area.height / ROW) as usize).saturating_sub(1).max(1);
+/// Where a key moves the cursor from the row `at` of `count` rows of `height` pixels (from
+/// nowhere, to the first one). `None`: not a key that moves it.
+fn moved(
+    input: &KeyInput,
+    at: Option<usize>,
+    count: usize,
+    area: Scrolled,
+    height: f64,
+) -> Option<usize> {
+    let page = ((area.height / height) as usize).saturating_sub(1).max(1);
     let from = at.unwrap_or(0);
     let to = if input.is_char("j") || input.is(&KeyName::ArrowDown) {
         at.map_or(0, |at| at.saturating_add(1))

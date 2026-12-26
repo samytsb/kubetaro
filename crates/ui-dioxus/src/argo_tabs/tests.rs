@@ -308,6 +308,20 @@ fn the_keys_choose_an_analysis_and_enter_does_nothing() {
     assert_eq!(tabs_of(&ui).run.as_deref(), Some("b"));
 }
 
+/// An analysis is higher than the rows of the other lists: a page has fewer of them.
+#[test]
+fn a_page_of_analyses_skips_none() {
+    let names: Vec<String> = (0..30).map(|run| run.to_string()).collect();
+    let rollout = crate::fixture::argo_rollout::rollout();
+    let mut ui = list(rollout, DetailTab::Analyses, Drawn::Runs(names));
+    measured(&mut ui, List::Runs, 10.0 * RUN_ROW);
+    press(&mut ui, KeyName::PageDown);
+    assert_eq!(tabs_of(&ui).run.as_deref(), Some("9"), "the last one shown");
+    press(&mut ui, KeyName::PageDown);
+    press(&mut ui, KeyName::PageUp);
+    assert_eq!(tabs_of(&ui).run.as_deref(), Some("9"));
+}
+
 #[test]
 fn the_keys_skip_the_titles_of_the_steps_and_open_an_application() {
     let detail =
