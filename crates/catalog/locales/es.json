@@ -4024,7 +4024,7 @@
   "palette.namespace_placeholder": "Filtrar los namespaces…",
   "palette.no_namespace": "Esta pantalla no tiene filtro de namespace",
   "palette.no_result": "Nada coincide con «{query}»",
-  "palette.placeholder": "Buscar objetos, pantallas y acciones…",
+  "palette.placeholder": "Objetos, vistas, acciones…",
   "palette.protected": "protegida · pide una confirmación",
   "palette.switch_context": "Cambiar de contexto…",
   "palette.switch_namespace": "Cambiar de namespace…",

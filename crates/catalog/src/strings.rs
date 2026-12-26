@@ -980,8 +980,7 @@ pub mod keys {
     /// locale ([`crate::Catalog::percent`]).
     pub const FORMAT_PERCENT: &str = "format.percent";
     // ---- command palette (⌘K) ----
-    /// "Rechercher des objets, des écrans et des actions…": the placeholder of the
-    /// palette field.
+    /// "Objets, écrans, actions…": the placeholder of the palette field.
     pub const PALETTE_PLACEHOLDER: &str = "palette.placeholder";
     /// "Filtrer les namespaces…": the placeholder of the palette in namespace mode.
     pub const PALETTE_NAMESPACE_PLACEHOLDER: &str = "palette.namespace_placeholder";
