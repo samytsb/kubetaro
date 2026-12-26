@@ -762,8 +762,9 @@ button:disabled { cursor: default; }
 .ometa .ns { height: 24px; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; cursor: pointer; text-decoration: underline 1px color-mix(in srgb, var(--text) 32%, transparent); text-underline-offset: 4px; }
 .ometa .ns:hover { text-decoration-color: currentColor; }
 /* A status beside a word: a hexagon, filled when it fails, hollow while it waits; good is a
-   small dot. */
-.ometa .pbadge { height: 24px; padding: 0; gap: 7px; border-radius: 0; background: none; font-size: inherit; font-weight: 540; }
+   small dot. On the top of its line, not on the foot of its mark: the line is as high with
+   each of them. */
+.ometa .pbadge { vertical-align: top; height: 24px; padding: 0; gap: 7px; border-radius: 0; background: none; font-size: inherit; font-weight: 540; }
 .ometa .pbadge.bad, .ometa .pbadge.warn { background: none; }
 .ometa .pbadge i { width: 9px; height: 10px; border-radius: 0; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
 .ometa .pbadge.bad i { background: var(--critical-text); }
