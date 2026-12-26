@@ -3946,6 +3946,9 @@ not have the same mode, who manages it, and its YAML. An object opens its worklo
 - The page has no word of CEL or of Rego: they are in the YAML.
 - What an engine says goes through the care of every message of the cluster (R1, X2). The credential
   of a registry that a rule names is a name, never its content.
+- The conditions of a rule of Kyverno that must hold together (`match.all`) are never said to cover
+  more than they do: the page gives their kinds and their namespaces, and says that other conditions
+  narrow them. An exception written that way is said by its YAML.
 - Kyverno takes exceptions only when it was started for it (`--enablePolicyException`), and
   sometimes in one namespace only (`--exceptionNamespace`). An exception it does not take is said to
   do nothing.

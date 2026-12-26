@@ -452,6 +452,37 @@ fn an_exception_is_for_its_workload_and_no_other() {
 }
 
 #[test]
+fn the_entries_of_all_hold_together() {
+    let of = |matched: Value, excluded: Value| {
+        let mut policy = cluster_policy("labels", "Audit");
+        policy["spec"]["rules"] = json!([{"name": "team", "match": matched,
+            "exclude": excluded, "validate": {"message": "the label team is missing"}}]);
+        read(&policy).targets
+    };
+    let pods = json!({"resources": {"kinds": ["Pod"]}});
+    let shop = json!({"resources": {"namespaces": ["shop"]}});
+    let both = of(json!({"all": [pods, shop]}), Value::Null);
+    assert_eq!(both.kinds, ["Pod"]);
+    assert_eq!(both.namespaces, ["shop"], "not everywhere");
+    assert!(both.narrowed);
+    let either = of(json!({"any": [pods, shop]}), Value::Null);
+    assert_eq!(either.namespaces, Vec::<String>::new());
+    let alone = json!({"resources": {"kinds": ["Pod"], "namespaces": ["shop"]}});
+    let one = of(json!({"all": [alone]}), Value::Null);
+    assert_eq!(one.namespaces, ["shop"]);
+    assert!(!one.narrowed);
+
+    // Only what this account makes in the namespace is left out, not the namespace.
+    let account = json!({"subjects": [{"kind": "User", "name": "jo"}]});
+    let some = of(json!({"any": [pods]}), json!({"all": [shop, account]}));
+    assert_eq!(some.excluded, Vec::<String>::new());
+    assert!(some.narrowed);
+    let whole = of(json!({"any": [pods]}), json!({"all": [shop]}));
+    assert_eq!(whole.excluded, ["shop"]);
+    assert!(!whole.narrowed);
+}
+
+#[test]
 fn an_exception_somebody_else_wrote_is_said_only_when_it_is_understood() {
     let new = |spec: Value| covers_of_conditions(&json!({"spec": spec}));
     assert_eq!(new(json!({})), ExceptionCovers::Everything);
@@ -484,6 +515,14 @@ fn an_exception_somebody_else_wrote_is_said_only_when_it_is_understood() {
     assert_eq!(rules, [(Some("shop"), "labels"), (None, "host")]);
     let labels = old(json!({"any": [{"resources": {"selector": {"matchLabels": {"a": "b"}}}}]}));
     assert_eq!(labels.covers, ExceptionCovers::Written);
+    // The entries of `all` hold together: it is not every Pod.
+    let pods = json!({"resources": {"kinds": ["Pod"]}});
+    let delta = json!({"resources": {"namespaces": ["delta"]}});
+    let both = old(json!({"all": [pods, delta]}));
+    assert_eq!(both.covers, ExceptionCovers::Written);
+    let one = old(json!({"all": [delta]}));
+    let namespaces = vec!["delta".to_string()];
+    assert_eq!(one.covers, ExceptionCovers::Namespaces { namespaces });
 }
 
 #[test]
