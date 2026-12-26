@@ -293,6 +293,17 @@ fn while_something_is_wrong_the_way_is_read_again_every_30_seconds() {
 }
 
 #[test]
+fn a_clock_set_back_does_not_hold_the_next_read() {
+    let mut desk = Desk::new(&[false, false]);
+    assert_eq!(desk.run(NOW), 1);
+    said(&mut desk.host);
+    let before = NOW - 3_600_000;
+    desk.state = state(&[false]);
+    assert_eq!(desk.run(before), 1);
+    assert_eq!(said(&mut desk.host), ["not ready", "not ready"]);
+}
+
+#[test]
 fn the_pods_change_what_is_said_at_once_and_the_way_is_read_again_a_moment_later() {
     let mut desk = Desk::new(&[false, false]);
     desk.run(NOW);

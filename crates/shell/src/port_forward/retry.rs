@@ -86,7 +86,8 @@ impl Outage {
         }
     }
 
-    /// Nothing may run for now (the app is not connected): `elapsed` does not count.
+    /// Nothing may run for now (the app is not connected), or the clock was set back: `elapsed`
+    /// does not count.
     pub(super) fn hold(&mut self, elapsed: i64) {
         self.next_at += elapsed;
         self.ends_at += elapsed;

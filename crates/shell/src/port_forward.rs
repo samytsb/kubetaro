@@ -40,6 +40,7 @@ use kd_api::port_forward::{
 };
 use kd_api::resources::ResourceKind;
 use kd_api::text::display_safe;
+use kd_api::time::has_come;
 use kd_api::{Code, Command, Event, EventMessage, Generation, ObjectKey, Params, UnixMillis};
 use kd_core::model::{State, Uid};
 use kd_core::port_forward::{
@@ -245,7 +246,7 @@ impl Held {
         let (Some(pods), Some(active_at)) = (&self.pods, self.active_at) else {
             return false;
         };
-        if now < self.look_at {
+        if !has_come(self.look_at, now, LOOK_EVERY_MS) {
             return false;
         }
         self.look_at = now + LOOK_EVERY_MS;
@@ -684,6 +685,13 @@ impl PortForwardHost {
             let Some(held) = self.held.get_mut(&row.id) else {
                 continue;
             };
+            // The clock was set back: what is counted from it goes back too.
+            if elapsed < 0 {
+                held.active_at = held.active_at.map(|at| at + elapsed);
+                if let Some(outage) = &mut held.outage {
+                    outage.hold(elapsed);
+                }
+            }
             if let ForwardState::Reconnecting {
                 code,
                 params,
@@ -705,7 +713,7 @@ impl PortForwardHost {
                     );
                     row.state = held.given_up(reason, now);
                 } else if !gate.connected || gate.identity.user().is_none() {
-                    outage.hold(elapsed);
+                    outage.hold(elapsed.max(0));
                 } else if outage.is_over(now) {
                     let reason = Reason {
                         code: *code,

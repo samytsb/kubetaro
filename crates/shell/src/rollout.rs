@@ -16,6 +16,7 @@ use std::collections::VecDeque;
 
 use kd_api::protected::is_deployment;
 use kd_api::rollout::{RolloutHistory, RolloutState};
+use kd_api::time::has_come;
 use kd_api::{Code, Event, EventMessage, Generation, ObjectKey, Params, UnixMillis};
 use kd_core::confirmed::WriteObject;
 use kd_core::resources::KindFeed;
@@ -134,7 +135,10 @@ impl RolloutHost {
         kinds: &KindHost,
     ) -> Option<RolloutTask> {
         let open = self.open.as_mut().filter(|open| {
-            connected && open.dirty && open.reading.is_none() && now >= open.not_before
+            connected
+                && open.dirty
+                && open.reading.is_none()
+                && has_come(open.not_before, now, READ_INTERVAL_MS)
         })?;
         // Before discovery answered, the built-in kinds hold the Deployments.
         let kind = kinds.kind_of_key(&open.key)?;

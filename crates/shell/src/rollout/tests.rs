@@ -156,6 +156,16 @@ fn a_confirmed_action_reads_them_again_once_the_controller_had_time() {
 }
 
 #[test]
+fn a_clock_set_back_does_not_hold_the_next_read() {
+    let kinds = kinds();
+    let mut host = RolloutHost::new();
+    host.navigated(Some(&key("deployments", "api")));
+    answer_of(&mut host, NOW, &kinds);
+    host.kind_feed(&upsert("api"));
+    answer_of(&mut host, NOW - 3_600_000, &kinds);
+}
+
+#[test]
 fn leaving_the_deployment_cancels_its_read_and_drops_its_answer() {
     let kinds = kinds();
     let mut host = RolloutHost::new();

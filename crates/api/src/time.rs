@@ -16,6 +16,13 @@ pub fn is_due(last: Option<UnixMillis>, now: UnixMillis, interval: DurationMilli
     last.is_none_or(|last| now < last || now - last >= interval)
 }
 
+/// Whether the time `at`, set at most `longest` ahead, has come at `now`. Further ahead than that,
+/// the clock was set back: it has come too, for it would otherwise wait until the clock is there
+/// again.
+pub fn has_come(at: UnixMillis, now: UnixMillis, longest: DurationMillis) -> bool {
+    now >= at || at - now > longest
+}
+
 /// A duration in milliseconds as kubectl writes it (`HumanDuration` of k8s.io/apimachinery):
 /// `45s`, `5m30s`, `5m`, `3h20m`, `12h`, `5d3h`, `120d`, `2y30d`. Two seconds or more under zero
 /// give `<invalid>`.
@@ -82,6 +89,16 @@ mod tests {
         assert!(!is_due(Some(HOUR), HOUR + MINUTE - 1, MINUTE));
         assert!(is_due(Some(HOUR), HOUR + MINUTE, MINUTE));
         assert!(is_due(Some(HOUR), HOUR - 1, MINUTE));
+    }
+
+    #[test]
+    fn a_clock_set_back_waits_for_nothing() {
+        let at = HOUR + MINUTE;
+        assert!(!has_come(at, HOUR, MINUTE));
+        assert!(!has_come(at, at - 1, MINUTE));
+        assert!(has_come(at, at, MINUTE));
+        assert!(has_come(at, HOUR - 1, MINUTE));
+        assert!(has_come(0, HOUR, MINUTE));
     }
 
     #[test]

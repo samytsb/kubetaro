@@ -28,6 +28,7 @@ use std::path::{Path, PathBuf};
 use kd_api::port_forward::{
     ForwardKind, MAX_PINNED_FORWARDS, MAX_RECENT_FORWARDS, PortForward, SavedForward, SavedTarget,
 };
+use kd_api::time::has_come;
 use kd_api::view::is_namespace_name;
 use kd_api::{Freshness, Kind, ObjectKey, UnixMillis};
 use kd_core::model::State;
@@ -168,7 +169,7 @@ impl SavedForwards {
     /// Looks for the Pods of the list among the watched ones, at most once every
     /// [`LOOK_EVERY_MS`]. A list of Pods that is not live says nothing.
     pub(crate) fn look(&mut self, state: &State, now: UnixMillis) {
-        if now < self.look_at {
+        if !has_come(self.look_at, now, LOOK_EVERY_MS) {
             return;
         }
         self.look_at = now + LOOK_EVERY_MS;
