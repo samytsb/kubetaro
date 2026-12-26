@@ -415,8 +415,8 @@ pub enum Effect {
     /// Scroll the row (or group header) with this key into view, at the nearest edge below
     /// the filter row: on the Issues screen ([`crate::issues::stop_key`]), on the page of what
     /// changed, on the one of the access rights ([`crate::access::stops`]), on the right-sizing
-    /// page ([`crate::sizing::stops`]) and on the one before an upgrade
-    /// ([`crate::upgrade::stops`]).
+    /// page ([`crate::sizing::stops`]), on the one of who can talk to whom
+    /// ([`crate::talk::stops`]) and on the one before an upgrade ([`crate::upgrade::stops`]).
     RevealIssue(String),
     /// Copy the YAML of the unfolded row of the page "Right-sizing", once it is there.
     CopySizing,
@@ -807,6 +807,7 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
         Region::Table if ui.screen == Screen::Changes => crate::changes::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::Access => crate::access::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::Sizing => crate::sizing::list_key(ui, input),
+        Region::Table if ui.screen == Screen::Talk => crate::talk::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::Upgrade => crate::upgrade::list_key(ui, input, cx),
         Region::Table if ui.screen == Screen::PortForwards => {
             crate::port_forward::page_key(&mut ui.port_forward, input)
@@ -902,6 +903,7 @@ pub fn shortcuts_locked(ui: &UiState, cx: &KeyContext<'_>) -> bool {
         || ui.language_menu.open
         || ui.namespace_menu.is_some()
         || ui.access.menu.is_some()
+        || ui.talk.menu.is_some()
         || ui.columns.menu.is_some()
         || ui.more_menu
         || ui.pane.menu
@@ -1013,6 +1015,10 @@ pub fn go_back(ui: &mut UiState) -> Vec<Effect> {
     // Back to what the page of the access rights asked.
     if let Some(left) = target.access {
         ui.access = left.restored();
+    }
+    // Back to what the page "Who can talk to whom" asked.
+    if let Some(left) = target.talk {
+        ui.talk = left.restored();
     }
     match target.detail {
         Some(key) => {
@@ -1177,6 +1183,13 @@ fn sidebar_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOu
         crate::access::set_tab(ui, tab);
         return KeyOutcome::handled(Vec::new());
     }
+    if ui.screen == Screen::Talk
+        && ui.detail.is_none()
+        && let Some(tab) = crate::talk::tab_key(input)
+    {
+        crate::talk::set_tab(ui, tab);
+        return KeyOutcome::handled(Vec::new());
+    }
     if ui.screen == Screen::Sizing
         && ui.detail.is_none()
         && let Some(tab) = crate::sizing::tab_key(input)
@@ -1328,6 +1341,7 @@ pub fn object_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<ObjectKey> {
                     | Screen::Changes
                     | Screen::Access
                     | Screen::Sizing
+                    | Screen::Talk
                     | Screen::Upgrade
                     | Screen::PortForwards
             ) =>
@@ -1362,6 +1376,7 @@ fn rows_shown(ui: &UiState) -> bool {
                 | Screen::Changes
                 | Screen::Access
                 | Screen::Sizing
+                | Screen::Talk
                 | Screen::Upgrade
                 | Screen::PortForwards
         )
@@ -1396,6 +1411,7 @@ fn row_menu_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<crate::row_menu:
         | Screen::Changes
         | Screen::Access
         | Screen::Sizing
+        | Screen::Talk
         | Screen::Upgrade
         | Screen::PortForwards => return None,
         Screen::Issues => {
@@ -1435,6 +1451,7 @@ fn exec_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<ObjectKey> {
                     | Screen::Changes
                     | Screen::Access
                     | Screen::Sizing
+                    | Screen::Talk
                     | Screen::Upgrade
                     | Screen::PortForwards
             ) =>

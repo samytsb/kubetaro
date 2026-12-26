@@ -390,9 +390,12 @@ pub(crate) fn screen_count(view: &View, screen: Screen) -> Option<Count> {
             })
         }
         Screen::Kind(id) => kind_count(view, id),
-        Screen::Overview | Screen::Changes | Screen::Access | Screen::Sizing | Screen::Upgrade => {
-            None
-        }
+        Screen::Overview
+        | Screen::Changes
+        | Screen::Access
+        | Screen::Sizing
+        | Screen::Talk
+        | Screen::Upgrade => None,
     }
 }
 
@@ -595,6 +598,7 @@ pub(crate) fn entry_label(view: &View, entry: &Entry<'_>) -> String {
         (Screen::Changes, _) => catalog.text(kd_catalog::changes::keys::TITLE),
         (Screen::Access, _) => catalog.text(kd_catalog::rights::keys::TITLE),
         (Screen::Sizing, _) => catalog.text(kd_catalog::sizing::keys::TITLE),
+        (Screen::Talk, _) => catalog.text(kd_catalog::talk::keys::TITLE),
         (Screen::Upgrade, _) => catalog.text(kd_catalog::upgrade::keys::TITLE),
         (Screen::Pods, _) => catalog.text(keys::NAV_PODS),
         (Screen::PortForwards, _) => catalog.text(keys::PORT_FORWARD_SECTION),
@@ -612,6 +616,7 @@ fn entry_key(screen: Screen) -> String {
         Screen::Changes => "changes".to_string(),
         Screen::Access => "access-rights".to_string(),
         Screen::Sizing => "sizing".to_string(),
+        Screen::Talk => "who-can-talk".to_string(),
         Screen::Upgrade => "upgrade".to_string(),
         Screen::Pods => "pods".to_string(),
         Screen::ExternalSecrets => "eso".to_string(),

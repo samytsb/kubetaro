@@ -1825,7 +1825,9 @@ fn related_part(view: &View, detail: &DetailView) -> Element {
     let catalog = view.catalog();
     let (lines, more) = related_lines(view, detail);
     let states = related_states(view, &lines);
-    let body = if lines.is_empty() {
+    // Who may talk to it closes the list (rule E10).
+    let network = super::talk::related_kind(view, &detail.key);
+    let body = if lines.is_empty() && network.is_none() {
         let text = catalog.text(dkeys::RELATED_NONE);
         rsx! {
             p { class: "muted", "{text}" }
@@ -1834,7 +1836,9 @@ fn related_part(view: &View, detail: &DetailView) -> Element {
         let more = (more > 0).then(|| catalog.text_count(dkeys::RELATED_MORE, more, &[]));
         let kind_width = lines
             .iter()
-            .map(|line| crate::table::cell_width(&line.kind) + 1.0)
+            .map(|line| line.kind.as_str())
+            .chain(network.as_deref())
+            .map(|kind| crate::table::cell_width(kind) + 1.0)
             .fold(0.0, f64::max)
             .min(RELATED_KIND_MAX)
             .ceil();
@@ -1850,6 +1854,9 @@ fn related_part(view: &View, detail: &DetailView) -> Element {
                 {rows.into_iter()}
                 if let Some(more) = more {
                     p { class: "rel-more", "{more}" }
+                }
+                if let Some(network) = network {
+                    {super::talk::related_link(view, &detail.key, &network, kind_width)}
                 }
             }
         }

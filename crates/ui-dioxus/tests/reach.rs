@@ -307,6 +307,7 @@ fn a_workload_at_0_and_a_refused_step() {
         &[
             "rien ne bloque dans ce qui a pu être lu",
             "À vérifier : une NetworkPolicy limite ce qui entre dans ces Pods (deny-all)",
+            "Voir qui peut entrer",
             "kubectl auth can-i list endpointslices.discovery.k8s.io --namespace shop",
         ],
     );

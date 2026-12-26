@@ -1083,6 +1083,12 @@ pub struct HostData {
     /// What that page asked last, with its context generation
     /// ([`crate::sizing::subscription`]).
     pub sizing_sent: Option<(u64, crate::sizing::Asked)>,
+    /// The last answer of the page "Who can talk to whom" (`TalkUpdated`), kept once the page is
+    /// closed: coming back shows it at once.
+    pub talk: Option<Box<kd_api::talk::TalkReport>>,
+    /// The question of that page in force, with its context generation
+    /// ([`crate::talk::subscription`]).
+    pub talk_sent: Option<(u64, kd_api::talk::TalkQuery)>,
     /// The last answer of the page "Before an upgrade" (`UpgradeUpdated`), kept once the page is
     /// closed: coming back shows it at once.
     pub upgrade: Option<Box<kd_api::upgrade::UpgradeReport>>,
@@ -1117,6 +1123,7 @@ impl HostData {
             Event::ChangesUpdated { changes } => self.changes = Some(changes),
             Event::AccessUpdated { report } => self.access = Some(report),
             Event::SizingUpdated { report } => self.sizing = Some(report),
+            Event::TalkUpdated { report } => self.talk = Some(report),
             Event::UpgradeUpdated { report } => self.upgrade = Some(report),
             Event::Resync { .. } => self.resyncs += 1,
             Event::ChainUpdated { chain } => self.chain = Some(chain),

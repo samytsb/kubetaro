@@ -24,6 +24,8 @@ pub enum FrameIcon {
     Rights,
     /// What the workloads ask for and use: a ruler.
     Sizing,
+    /// Who can talk to whom: one arrow each way.
+    Talk,
     /// Nodes.
     Nodes,
     /// Namespaces.
@@ -125,6 +127,7 @@ impl FrameIcon {
             Screen::Changes => FrameIcon::Changes,
             Screen::Access => FrameIcon::Rights,
             Screen::Sizing => FrameIcon::Sizing,
+            Screen::Talk => FrameIcon::Talk,
             Screen::Upgrade => FrameIcon::Upgrade,
             Screen::Pods => FrameIcon::Pods,
             Screen::ExternalSecrets => FrameIcon::ExternalSecrets,
@@ -219,6 +222,7 @@ impl FrameIcon {
                 "M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z",
                 "m14.5 12.5 2-2M11.5 9.5l2-2M8.5 6.5l2-2M17.5 15.5l2-2",
             ],
+            FrameIcon::Talk => &["m16 3 4 4-4 4", "M20 7H4", "m8 21-4-4 4-4", "M4 17h16"],
             FrameIcon::Changes => &[
                 "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8",
                 "M3 3v5h5",
@@ -428,6 +432,7 @@ mod tests {
             Overview,
             Issues,
             Changes,
+            Talk,
             Nodes,
             Namespaces,
             Events,

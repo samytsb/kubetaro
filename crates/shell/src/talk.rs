@@ -1,4 +1,4 @@
-//! The host side of the page "Who can talk to whom" ([`kd_api::talk`], E1 to E14): when the
+//! The host side of the page "Who can talk to whom" ([`kd_api::talk`], E1 to E12): when the
 //! policies are read, and what the page is told. Private: it uses kd-core.
 //!
 //! The live host owns one [`TalkHost`] on its engine thread. Nothing is read until the page
