@@ -121,10 +121,10 @@ trap 'rm -rf "$WORK"' EXIT
 case "$1" in
   argo-cd) install_argo_cd ;;
   external-secrets-2)
-    install_external_secrets "$EXTERNAL_SECRETS_2_VERSION" "$EXTERNAL_SECRETS_2_SHA256"
+    install_external_secrets "$ESO_2_VERSION" "$ESO_2_SHA256"
     ;;
   external-secrets-3)
-    install_external_secrets "$EXTERNAL_SECRETS_3_VERSION" "$EXTERNAL_SECRETS_3_SHA256"
+    install_external_secrets "$ESO_3_VERSION" "$ESO_3_SHA256"
     ;;
   cert-manager) install_cert_manager ;;
   metrics) install_metrics ;;

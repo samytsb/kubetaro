@@ -1,0 +1,6 @@
+# Findings of the secret scan that are no secret, by their exact fingerprint
+# (<commit>:<file>:<rule>:<line>). The rules and the wider exceptions are in .gitleaks.toml.
+
+# Public SHA-256 of two release files, in variables that had "SECRETS" in their name.
+25b922db7880bd1649e2ea684b68d353ff1a54b3:tests/kind/tools.env:generic-api-key:27
+25b922db7880bd1649e2ea684b68d353ff1a54b3:tests/kind/tools.env:generic-api-key:29
