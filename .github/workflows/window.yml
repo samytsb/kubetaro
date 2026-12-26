@@ -1,0 +1,124 @@
+# The real window of the app, on a real cluster: somebody clicks, types and looks, and it is a
+# script (tests/window/README.md). As real-cluster.yml, it runs on a branch named
+# real-cluster/<something> or by hand, on throwaway clusters of kind.
+#
+# There is no secret here. The pictures are public: they show the cluster of the runner only.
+name: The window
+
+on:
+  push:
+    branches: ["real-cluster/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: window-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build the app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The app is the same as long as its sources are: a scenario that changes builds nothing.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: app
+        with:
+          path: window/kd-dioxus
+          key: window-app-${{ hashFiles('crates/**') }}
+      - name: Install the system libraries (WebKitGTK 4.1, GTK 3, libxdo, OpenSSL)
+        if: steps.app.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev \
+            libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Build
+        if: steps.app.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          (cd crates/ui-dioxus && cargo build --release --locked)
+          mkdir -p window
+          install -m 755 crates/ui-dioxus/target/release/kd-dioxus window/kd-dioxus
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: window-app
+          path: window/kd-dioxus
+          if-no-files-found: error
+          retention-days: 1
+
+  play:
+    name: ${{ matrix.name }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Every page
+            fixtures: true
+            tools: image metrics
+            scenarios: pages
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: window-app
+          path: window
+      - name: Install a screen, its bus for the screen readers and the libraries of the app
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            libwebkit2gtk-4.1-0 libgtk-3-0t64 libxdo3 xvfb openbox xdotool x11-utils imagemagick \
+            dbus at-spi2-core libglib2.0-bin python3-gi gir1.2-atspi-2.0 > /dev/null
+      - name: Install kind, kubectl and helm (pinned)
+        run: |
+          tests/kind/ci-tools.sh "$RUNNER_TEMP/bin" 4
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Create the cluster
+        run: |
+          . tests/kind/versions.env
+          docker pull --quiet "$KIND_NODE_IMAGE"
+          tests/kind/it.sh up
+      - name: Load the fixtures
+        if: matrix.fixtures
+        run: tests/kind/it.sh load
+      - name: Install the tools (pinned)
+        env:
+          KD_IT_PULL: "1"
+          TOOLS: ${{ matrix.tools }}
+        run: for tool in $TOOLS; do tests/kind/tools.sh "$tool"; done
+      - name: Play
+        timeout-minutes: 25
+        env:
+          SCENARIOS: ${{ matrix.scenarios }}
+        run: |
+          chmod +x window/kd-dioxus
+          read -ra scenarios <<< "$SCENARIOS"
+          tests/window/run.sh "$PWD/window/kd-dioxus" "$PWD/window/out" \
+            "$PWD/private/kd-it.kubeconfig" kind-kd-it "${scenarios[@]}"
+      - name: What happened
+        if: always()
+        run: cat window/out/report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: window-${{ strategy.job-index }}
+          path: window/out
+          retention-days: 7
+      - name: Remove the cluster
+        if: always()
+        run: tests/kind/it.sh down
