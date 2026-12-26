@@ -209,7 +209,8 @@ pub(crate) async fn pages<T, U>(
         let mut next = String::new();
         for _ in 0..MAX_PAGES {
             let path = format!("{path}?limit={PAGE_OBJECTS}{query}{next}");
-            let body = get(transport, &path, form.accept(), form.takes()).await?;
+            let (accept, type_ok) = (form.accept(), form.takes());
+            let body = get(transport, &path, accept, type_ok, MAX_PAGE_BYTES).await?;
             let (items, token) = read(&body).ok_or(GapWhy::Failed)?;
             kept.extend(items.into_iter().filter_map(&mut keep));
             match token {
@@ -224,12 +225,28 @@ pub(crate) async fn pages<T, U>(
         .unwrap_or(Err(GapWhy::Timeout))
 }
 
+/// What `read` makes of the whole object at `path`, within `limit` bytes and the time of a list.
+pub(crate) async fn one<T>(
+    transport: &dyn ApiTransport,
+    path: &str,
+    limit: usize,
+    read: impl Fn(&[u8]) -> Option<T>,
+) -> Result<T, GapWhy> {
+    let (accept, type_ok) = (Form::Whole.accept(), Form::Whole.takes());
+    let body = get(transport, path, accept, type_ok, limit);
+    let body = tokio::time::timeout(LIST_DEADLINE, body)
+        .await
+        .unwrap_or(Err(GapWhy::Timeout))?;
+    read(&body).ok_or(GapWhy::Failed)
+}
+
 /// The body of one GET.
 async fn get(
     transport: &dyn ApiTransport,
     path: &str,
     accept: &'static str,
     type_ok: fn(&str) -> bool,
+    limit: usize,
 ) -> Result<Bytes, GapWhy> {
     let request = http::Request::get(path)
         .header(header::ACCEPT, HeaderValue::from_static(accept))
@@ -254,7 +271,7 @@ async fn get(
     }
     response
         .into_body()
-        .collect_limited(MAX_PAGE_BYTES)
+        .collect_limited(limit)
         .await
         .map_err(below)
 }
@@ -329,7 +346,13 @@ struct GroupVersion {
 
 async fn served(transport: &dyn ApiTransport) -> Result<Served, GapWhy> {
     // Either form of the discovery.
-    let read = get(transport, "/apis", DISCOVERY_ACCEPT, |_| true);
+    let read = get(
+        transport,
+        "/apis",
+        DISCOVERY_ACCEPT,
+        |_| true,
+        MAX_PAGE_BYTES,
+    );
     let body = tokio::time::timeout(LIST_DEADLINE, read)
         .await
         .unwrap_or(Err(GapWhy::Timeout))?;

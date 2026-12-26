@@ -42,6 +42,7 @@ pub mod reach;
 pub mod resources;
 pub mod rollout;
 pub mod rows;
+pub mod scans;
 pub mod search;
 pub mod secret_values;
 pub mod sizing;
