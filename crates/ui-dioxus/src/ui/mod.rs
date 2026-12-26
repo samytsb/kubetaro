@@ -191,6 +191,8 @@ pub struct Handles {
     pub detail: Signal<Option<Rc<MountedData>>>,
     /// The scrolled area of the log lines.
     pub log_scroll: Signal<Option<Rc<MountedData>>>,
+    /// How far they are scrolled sideways ("Wrap" off).
+    pub log_left: CopyValue<f64>,
     /// The search field of the logs.
     pub log_search: Signal<Option<Rc<MountedData>>>,
     /// The scrolled rows of the Files tab.
@@ -313,6 +315,7 @@ impl Handles {
             chain_items: CopyValue::new(HashMap::new()),
             detail: Signal::new(None),
             log_scroll: Signal::new(None),
+            log_left: CopyValue::new(0.0),
             log_search: Signal::new(None),
             files_scroll: Signal::new(None),
             files_path: Signal::new(None),
@@ -1670,13 +1673,25 @@ pub fn scroll_logs_to(handles: Handles, top: f64) {
     scroll_to(handles.log_scroll, top);
 }
 
+/// Scrolls the log lines to `top` for lines that came in: they stay where the user scrolled
+/// them sideways.
+fn scroll_logs_down_to(handles: Handles, top: f64) {
+    let left = *handles.log_left.peek();
+    scroll_at(handles.log_scroll, left, top);
+}
+
 /// Scrolls an area to `top`, at once.
 fn scroll_to(area: Signal<Option<Rc<MountedData>>>, top: f64) {
+    scroll_at(area, 0.0, top);
+}
+
+/// Scrolls an area to `left` and `top`, at once.
+fn scroll_at(area: Signal<Option<Rc<MountedData>>>, left: f64, top: f64) {
     if let Some(scroller) = area.peek().clone() {
         spawn(async move {
             // The element may be gone by now; the scroll is best effort.
             let _ = scroller
-                .scroll(PixelsVector2D::new(0.0, top), ScrollBehavior::Instant)
+                .scroll(PixelsVector2D::new(left, top), ScrollBehavior::Instant)
                 .await;
         });
     }
@@ -2657,7 +2672,7 @@ impl Pump {
             self.state.set(next);
         }
         if let Some(top) = top.filter(|_| shown) {
-            scroll_logs_to(self.handles, top);
+            scroll_logs_down_to(self.handles, top);
         }
     }
 
@@ -2900,7 +2915,7 @@ fn follow_new_lines(ui: &UiState, data: &HostData, handles: Handles) {
         let count = data.logs.read().shown_count();
         crate::logs::bottom_scroll_top(count, detail.logs.viewport_height, crate::logs::LINE_HEIGHT)
     };
-    scroll_logs_to(handles, bottom);
+    scroll_logs_down_to(handles, bottom);
 }
 
 /// Starts the task that wakes the UI when the engine has news.
@@ -3049,4 +3064,58 @@ pub fn focus_table(ui: &mut UiState) -> Vec<Effect> {
         return Vec::new();
     }
     crate::keys::focus_region(ui, Region::Table)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::future::Future;
+    use std::pin::{Pin, pin};
+    use std::task::{Context, Waker};
+
+    use dioxus::html::{MountedResult, RenderedElementBacking};
+
+    use super::*;
+
+    /// Where an area was scrolled to.
+    type Scrolls = Rc<RefCell<Vec<(f64, f64)>>>;
+
+    struct Area(Scrolls);
+
+    impl RenderedElementBacking for Area {
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+
+        fn scroll(
+            &self,
+            to: PixelsVector2D,
+            _behavior: ScrollBehavior,
+        ) -> Pin<Box<dyn Future<Output = MountedResult<()>>>> {
+            self.0.borrow_mut().push((to.x, to.y));
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    /// The pane of the logs, scrolled sideways: a line comes in, then a key moves it.
+    fn moves() -> Element {
+        let scrolls = use_context::<Scrolls>();
+        use_hook(|| {
+            let mut handles = Handles::new();
+            let area = MountedData::new(Area(scrolls));
+            handles.log_scroll.set(Some(Rc::new(area)));
+            handles.log_left.set(120.0);
+            scroll_logs_down_to(handles, 44.0);
+            scroll_logs_to(handles, 66.0);
+        });
+        rsx! {}
+    }
+
+    #[test]
+    fn a_new_log_line_leaves_the_pane_where_it_is_sideways() {
+        let scrolls = Scrolls::default();
+        let mut dom = VirtualDom::new(moves).with_root_context(scrolls.clone());
+        dom.rebuild_in_place();
+        let _ = pin!(dom.wait_for_work()).poll(&mut Context::from_waker(Waker::noop()));
+        assert_eq!(*scrolls.borrow(), [(120.0, 44.0), (0.0, 66.0)]);
+    }
 }

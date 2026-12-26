@@ -1707,7 +1707,7 @@ with the search: "3 / 9" counts the matches among the lines shown. A line: its t
 `--text-3` (Horodatage), its level word coloured (error red, warning amber, info
 `--text-3`), its text; every match highlighted, the line of the current match washed
 with a 2 px accent bar. Rows are 22 px (`--log-line-h`): off "Retour à la ligne" one
-row per line and the pane scrolls sideways; on, long lines wrap like a terminal, at the
+row per line and the pane scrolls sideways (a new line leaves it there); on, long lines wrap like a terminal, at the
 last character that fits (spaces included), so that the rows of each line follow from
 its own width: its columns are read once when it arrives, and a hidden probe row
 measures the width of the text column and the advance of a character (mono, CJK,

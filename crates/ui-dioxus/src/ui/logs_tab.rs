@@ -1274,6 +1274,7 @@ fn lines_area(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
     let top_spacer = window.top_spacer();
     let bottom_spacer = window.bottom_spacer();
     let mut scroll_handle = view.handles.log_scroll;
+    let mut left_handle = view.handles.log_left;
     let scroll_view = view.clone();
     let wheel_view = view.clone();
     let resize_view = view.clone();
@@ -1304,6 +1305,7 @@ fn lines_area(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
                 onmounted: move |event| {
                     let element = event.data();
                     scroll_handle.set(Some(element.clone()));
+                    left_handle.set(0.0);
                     // A tab shown again starts where it was (at the end while following).
                     spawn(async move {
                         let _ = element
@@ -1312,6 +1314,7 @@ fn lines_area(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
                     });
                 },
                 onscroll: move |event| {
+                    left_handle.set(event.scroll_left());
                     let top = event.scroll_top();
                     let client = f64::from(event.client_height());
                     let height = f64::from(event.scroll_height());
