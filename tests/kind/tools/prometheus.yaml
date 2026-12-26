@@ -1,11 +1,15 @@
-# A plain Prometheus for the tests of the usage: the two cAdvisor metrics of the kubelet,
-# read every 10 s, over a week that was written before it starts.
+# A plain Prometheus for the tests of the usage: the two cAdvisor metrics of the kubelet and
+# what it measures of the volumes, read every 10 s, over a week that was written before it
+# starts.
 #
 # The week: a real cluster of a test is a few minutes old, and the right-sizing asks for five
 # days. `past` writes one sample every two minutes for two Pods that never existed, named as
 # the ones of the Deployments of `kind_metrics.rs` (which say what comes of it):
 #   kd-it-usage/tight  190 thousandths of a core, 300 MiB
 #   kd-it-usage/roomy   20 thousandths of a core, 100 MiB
+# and the bytes used on the volume of the claim `data` of `kind_volumes.rs`, which exists: 1 MiB
+# more each hour, up to the 60 MiB that the kubelet measures then:
+#   kd-it-volumes/data
 # and `blocks` makes the storage of Prometheus from them.
 apiVersion: v1
 kind: Namespace
@@ -67,6 +71,19 @@ data:
           - source_labels: [__name__]
             regex: container_cpu_usage_seconds_total|container_memory_working_set_bytes
             action: keep
+      - job_name: kubelet
+        scheme: https
+        metrics_path: /metrics
+        authorization:
+          credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        tls_config:
+          insecure_skip_verify: true
+        kubernetes_sd_configs:
+          - role: node
+        metric_relabel_configs:
+          - source_labels: [__name__]
+            regex: kubelet_volume_stats_.*
+            action: keep
   past.sh: |
     set -eu
     # From seven days and one hour ago to ten minutes ago.
@@ -85,6 +102,12 @@ data:
         for (at = start; at <= end; at += 120)
           printf "container_cpu_usage_seconds_total%s %.3f %d\n", labels(name, pod), (at - start) * cores, at
       }
+      function volume(claim, mib,    at, used) {
+        for (at = start; at <= end; at += 120) {
+          used = mib - (end - at) / 3600
+          printf "kubelet_volume_stats_used_bytes{namespace=\"kd-it-volumes\",persistentvolumeclaim=\"%s\"} %d %d\n", claim, (used > 4 ? used : 4) * 1048576, at
+        }
+      }
       BEGIN {
         print "# TYPE container_memory_working_set_bytes gauge"
         memory("tight", "tight-5d4f7c8b9d-x2x4z", 300)
@@ -92,6 +115,8 @@ data:
         print "# TYPE container_cpu_usage_seconds counter"
         cpu("tight", "tight-5d4f7c8b9d-x2x4z", 0.19)
         cpu("roomy", "roomy-6c5b8d9f7c-k7m2p", 0.02)
+        print "# TYPE kubelet_volume_stats_used_bytes gauge"
+        volume("data", 59.8)
         print "# EOF"
       }' > /data/past.txt
 ---

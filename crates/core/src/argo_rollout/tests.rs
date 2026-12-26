@@ -522,6 +522,41 @@ fn an_analysis_has_its_metrics_the_failed_ones_first_and_no_value() {
 }
 
 #[test]
+fn a_metric_that_only_watches_says_why_and_not_only_that_it_is_over_its_limit() {
+    // Argo Rollouts writes its own count over the reason, for a dry run only.
+    let mut run = analysis();
+    run["status"]["metricResults"] = json!([
+        {"name": "success-rate", "phase": "Error", "dryRun": true,
+            "message": "Metric assessed Error due to consecutiveErrors (1) > consecutiveErrorLimit (0)",
+            "measurements": [{"phase": "Error", "message": "dial tcp: refused"}]},
+        {"name": "latency", "phase": "Failed", "dryRun": true,
+            "message": "Metric assessed Failed due to failed (1) > failureLimit (0)",
+            "measurements": [{"phase": "Error", "message": "dial tcp: refused"},
+                {"phase": "Failed", "value": "s3cret"}]},
+    ]);
+    let rollout = canary();
+    let run = runs::analysis_run(&run, &rollout, &Place::of(&rollout)).expect("a run");
+    let said = |name: &str| {
+        let mut metrics = run.metrics.iter();
+        let metric = metrics.find(|metric| metric.name == name).expect("it");
+        metric.message.as_deref()
+    };
+    assert_eq!(said("success-rate"), Some("dial tcp: refused"));
+    // The last measurement gives no reason: the count is all there is to say.
+    assert_eq!(
+        said("latency"),
+        Some("Metric assessed Failed due to failed (1) > failureLimit (0)")
+    );
+}
+
+#[test]
+fn the_annotations_it_reads_are_kept_when_an_object_is_read() {
+    for name in [super::REVISION, super::WORKLOAD_GENERATION] {
+        assert!(crate::model::meta::is_allowed_annotation(name), "{name}");
+    }
+}
+
+#[test]
 fn the_assistant_reads_no_value_of_an_analysis() {
     let mut run = analysis();
     assert_eq!(hide_analysis_values(&mut run), 6, "{run}");

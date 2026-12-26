@@ -83,7 +83,13 @@ jobs:
           - name: Pods and workloads
             fixtures: true
             for: plain
-            tests: kind_pods kind_workloads
+            tests: kind_pods kind_workloads kind_incident
+          # Two clusters on the runner; the restricted account comes from the fixtures.
+          - name: Two clusters
+            fixtures: true
+            tool: clusters
+            for: clusters
+            tests: kind_clusters
           - name: Helm 3
             helm: 3
             for: helm
@@ -95,7 +101,11 @@ jobs:
           - name: Argo CD
             tool: argo-cd
             for: argo-cd
-            tests: kind_argo
+            tests: kind_argo kind_application_sets
+          - name: Argo Rollouts
+            tool: argo-rollouts
+            for: argo-rollouts
+            tests: kind_rollouts
           - name: External Secrets 2
             tool: external-secrets-2
             for: external-secrets
@@ -111,7 +121,32 @@ jobs:
           - name: metrics-server and Prometheus
             tool: metrics
             for: metrics
-            tests: kind_metrics
+            tests: kind_metrics kind_scaling kind_volumes
+          - name: KEDA
+            tool: keda
+            for: keda
+            tests: kind_keda
+          - name: Trivy Operator
+            tool: trivy
+            for: trivy
+            tests: kind_trivy
+          # The last version that applies the policies of both families, then the next one,
+          # installed over it.
+          - name: Kyverno 1.19
+            tool: kyverno-1.19
+            for: kyverno,kyverno-old
+            tests: kind_kyverno
+            objects: kyverno
+          - name: Kyverno 1.20
+            tool: kyverno-1.20
+            for: kyverno
+            tests: kind_kyverno
+            objects: kyverno
+          - name: Gatekeeper
+            tool: gatekeeper
+            for: gatekeeper
+            tests: kind_gatekeeper
+            objects: gatekeeper
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -163,6 +198,19 @@ jobs:
         run: |
           read -ra tests <<< "$TESTS"
           tests/kind/ci-run.sh "$GITHUB_WORKSPACE/target/kind-tests.txt" "${tests[@]}"
+      # What the engine and the API server answer about a few policies: the models of the
+      # fixtures. The kinds of the engine only, never a Secret (tests/kind/objects.sh).
+      - name: Keep the objects of the engine
+        if: always() && matrix.objects
+        env:
+          OBJECTS: ${{ matrix.objects }}
+        run: tests/kind/objects.sh "$OBJECTS"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && matrix.objects
+        with:
+          name: objects-${{ matrix.tool }}
+          path: private/objects
+          retention-days: 7
       # Names and states only: no describe, no YAML, no Secret, no log of a Pod.
       - name: What the cluster looks like
         if: failure()
@@ -175,9 +223,13 @@ jobs:
           show get nodes -o wide
           show get pods --all-namespaces -o wide
           show get events --all-namespaces --sort-by=.lastTimestamp
-          for kind in applications.argoproj.io externalsecrets.external-secrets.io \
+          for kind in applications.argoproj.io applicationsets.argoproj.io \
+            externalsecrets.external-secrets.io \
             secretstores.external-secrets.io certificates.cert-manager.io \
-            certificaterequests.cert-manager.io; do
+            certificaterequests.cert-manager.io rollouts.argoproj.io analysisruns.argoproj.io \
+            policyreports.wgpolicyk8s.io validatingpolicies.policies.kyverno.io \
+            constrainttemplates.templates.gatekeeper.sh horizontalpodautoscalers.autoscaling \
+            scaledobjects.keda.sh vulnerabilityreports.aquasecurity.github.io; do
             show get "$kind" --all-namespaces
           done
       - name: Remove the cluster

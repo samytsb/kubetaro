@@ -1077,6 +1077,42 @@ async fn a_trigger_that_fails_is_named_and_its_metadata_is_never_shown() {
     }
 }
 
+/// KEDA counts the failures of a trigger only when the ScaledObject has a `fallback`; without
+/// one, only its condition speaks, of all the triggers at once.
+#[tokio::test]
+async fn a_trigger_that_is_alone_is_the_one_that_fails() {
+    let hpa = keda_hpa(
+        &json!({"/status/currentMetrics": [], "/status/conditions": [
+        condition("AbleToScale", "True", "SucceededGetScale", "ok"),
+        condition("ScalingActive", "False", "FailedGetExternalMetric", "unable to get it")]}),
+    );
+    let conditions = json!([
+        condition(
+            "Ready",
+            "False",
+            "TriggerError",
+            "Triggers defined in ScaledObject are not working correctly"
+        ),
+        condition("Active", "False", "ScalerNotActive", "")
+    ]);
+    let alone = scaled(&json!({"/status/conditions": conditions,
+        "/spec/triggers": [{"type": "rabbitmq", "metadata": {}}]}));
+    let scaling = keda_road(&alone, Some(&hpa), &web(&json!({}))).await;
+    assert_eq!(
+        cause(&scaling),
+        &BlockKind::TriggersFail { indexes: vec![0] }
+    );
+    assert!(scaling.blocks[0].certain);
+    assert_eq!(scaling.blocks.len(), 1, "the metric fails because of it");
+    let keda = scaling.keda.as_ref().expect("KEDA");
+    assert_eq!(keda.triggers[0].failures, None, "nobody counted them");
+
+    // One of several: nothing says which.
+    let several = scaled(&json!({"/status/conditions": conditions}));
+    let scaling = keda_road(&several, Some(&hpa), &web(&json!({}))).await;
+    assert_eq!(cause(&scaling), &BlockKind::KedaNotReady);
+}
+
 #[tokio::test]
 async fn nothing_that_was_read_of_a_trigger_is_kept_between_two_reads() {
     let failing = scaled(&json!({"/status/conditions": [

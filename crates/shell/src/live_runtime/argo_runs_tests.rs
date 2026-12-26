@@ -191,6 +191,8 @@ fn the_analyses_are_read_once_and_an_order_is_one_change_of_the_status() {
 
     let depth = open(&host, &mut seen);
     assert_eq!(depth.phase, RolloutPhase::Paused);
+    // Its number is an annotation, which the detail keeps.
+    assert_eq!(depth.revision, Some(3));
     assert!(matches!(
         depth.why,
         Some(Why::StepPause {

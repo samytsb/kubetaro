@@ -285,7 +285,7 @@ async fn read_list(
                         medium: row.count("Error"),
                         ..FlawCounts::default()
                     };
-                    let (kind, name) = (row.text("Kind"), row.text("Name"));
+                    let (kind, name) = (row.text("Kind"), row.about());
                     let about = (!name.is_empty())
                         .then_some((kind, name))
                         .or_else(|| row.meta.owner())

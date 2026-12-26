@@ -50,14 +50,19 @@ pub(super) fn serve_kinds(server: &FakeApiServer) {
     );
 }
 
+/// A table as the API server writes it for a CRD: the name of the object first, then the columns
+/// of the CRD, which can have one called "Name" too.
 fn table(columns: &[&str], rows: &[(Value, Value)]) -> FakeResponse {
-    let columns: Vec<Value> = columns
-        .iter()
+    let columns: Vec<Value> = std::iter::once(&"Name")
+        .chain(columns)
         .map(|name| json!({"name": name, "type": "string"}))
         .collect();
     let rows: Vec<Value> = rows
         .iter()
         .map(|(cells, metadata)| {
+            let mut cells = cells.clone();
+            let cells = cells.as_array_mut().expect("cells");
+            cells.insert(0, metadata["name"].clone());
             json!({"cells": cells, "object":
                 {"kind": "PartialObjectMetadata", "metadata": metadata}})
         })

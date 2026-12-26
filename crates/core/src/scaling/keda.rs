@@ -27,6 +27,8 @@ pub(super) struct KedaFacts {
     pub(super) fallback_replicas: Option<u32>,
     /// Its uid, to read its Events.
     pub(super) uid: String,
+    /// Its condition says that a trigger fails, and it has only one.
+    pub(super) only_one_fails: bool,
 }
 
 impl KedaFacts {
@@ -51,6 +53,7 @@ impl KedaFacts {
             event: None,
             fallback_replicas: None,
             uid: String::new(),
+            only_one_fails: false,
         }
     }
 
@@ -64,12 +67,13 @@ impl KedaFacts {
             .find(|trigger| trigger.index == index)
     }
 
-    /// The places of the triggers that fail.
+    /// The places of the triggers that fail. KEDA counts the failures only where a fallback waits
+    /// for them: without one, its condition tells which only when there is one trigger.
     pub(super) fn failing(&self) -> Vec<u32> {
         self.hop
             .triggers
             .iter()
-            .filter(|trigger| trigger.failures.is_some())
+            .filter(|trigger| self.only_one_fails || trigger.failures.is_some())
             .map(|trigger| trigger.index)
             .collect()
     }
@@ -119,6 +123,10 @@ pub(super) fn facts(key: &ObjectKey, object: &Value, hidden: &Hidden) -> KedaFac
     facts.said = ready
         .filter(|ready| status_of(ready) != Some(true))
         .map(|ready| hidden.said(ready));
+    let reason = ready.and_then(|ready| text(ready, "/reason"));
+    facts.only_one_fails = triggers.len() == 1
+        && facts.hop.ready == Some(false)
+        && reason.as_deref() == Some("TriggerError");
     facts.fallback_replicas = number(object, "/spec/fallback/replicas");
     facts.uid = text(object, "/metadata/uid").unwrap_or_default();
     facts
