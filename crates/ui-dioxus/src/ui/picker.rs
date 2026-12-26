@@ -590,8 +590,9 @@ fn file_line(
     let catalog = view.catalog();
     let source = &view.frame.kubeconfig;
     let shown = display_safe(&source.shown(&file.path)).into_owned();
-    // The folder with its last `/`, then the file name.
-    let (folder, name) = shown.split_at(shown.rfind('/').map_or(0, |at| at + 1));
+    // The folder with its last separator (`\` too on Windows), then the file name.
+    let cut = shown.rfind(std::path::is_separator);
+    let (folder, name) = shown.split_at(cut.map_or(0, |at| at + 1));
     let (state, warning, tip) = match &file.state {
         AddedState::Read { contexts } if contexts.is_empty() => {
             (catalog.text(keys::CONTEXT_FILE_NO_NEW), false, None)
