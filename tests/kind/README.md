@@ -76,6 +76,13 @@ typed in a shell and the content of the files are looked for, plain and in base6
 the state, the files of the app and its logs: none may be there. The page of the clusters has no
 events: its files and its logs are searched, for the names of the clusters too.
 
+## What a test has to know
+
+- The app takes the identity of an object from the list that is open, and follows an open detail
+  through it: a test opens the list (`open_kind`, `wait_row`) before a protected action, or before
+  it waits for a detail to change by itself.
+- An event of the host may come a moment before the state it announces: a test waits for the state.
+
 ## What is not covered
 
 - **The window.** These tests call what the UI calls: no page is drawn, nothing is clicked. The
@@ -100,9 +107,11 @@ events: its files and its logs are searched, for the names of the clusters too.
 - **Kyverno**: the reports of `openreports.io`, which its release keeps off.
 - **What adds nodes**: Karpenter and cluster-autoscaler ask a cloud for machines, and kind has
   none. What the app says when they cannot is only tested on the fake API server.
-- **KEDA**: a trigger that works on a real queue, and what it does to the load.
+- **KEDA**: a trigger that works on a real queue, and what it does to the load. It counts the
+  failures of a trigger only where a `fallback` waits for them: elsewhere, there is no number.
 - **Trivy Operator**: a report of an exposed secret that it writes itself, the reports about the
-  nodes, the accounts and the compliance. The flaws change with its database: the tests say what
+  nodes, the accounts and the compliance; which kind of package a flaw is in, which it only writes
+  when `trivy.additionalVulnerabilityReportFields` asks for it. The flaws change with its database: the tests say what
   must be there, not how many.
 - **Volumes**: the drivers of the clouds (CSI), a raw block device, a volume without an end (NFS,
   EFS), and a growth that is really measured over a day.
