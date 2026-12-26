@@ -159,3 +159,5 @@ pub mod upgrade;
 // Two namespaces side by side, of one cluster or of two: what is on one side only, and what
 // differs.
 pub mod compare;
+// A cluster that is not open, read once: its version, its Nodes and its problems.
+pub mod clusters;
