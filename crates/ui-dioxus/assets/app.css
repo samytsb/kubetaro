@@ -939,8 +939,9 @@ button:disabled { cursor: default; }
 .ev .em .msg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ev .cnt, .ev .age { color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ev .age { text-align: right; }
-/* The Events tab: every message whole, wrapped; the other columns on its first line */
-.evs.all .ev { height: auto; min-height: 32px; padding: 8px 0 7px; align-items: start; line-height: 16px; }
+/* The Events tab: every reason whole, and every message, wrapped; the other columns on its
+   first line */
+.evs.all .ev { grid-template-columns: 16px 200px minmax(0, 1fr) auto 60px; height: auto; min-height: 32px; padding: 8px 0 7px; align-items: start; line-height: 16px; }
 .evs.all .ev .ic { height: 16px; align-items: center; }
 .evs.all .ev .em .msg { white-space: normal; overflow-wrap: anywhere; }
 
