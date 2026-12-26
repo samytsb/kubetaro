@@ -101,7 +101,7 @@ pub struct Section<'a> {
 ///   then the workload kinds;
 /// - "Config", "Storage": their kinds;
 /// - "Access control": the page of the access rights, then its kinds;
-/// - "Network": its kinds, then the port-forwards;
+/// - "Network": who can talk to whom, its kinds, then the port-forwards;
 /// - "Helm": the releases, when the user can list the Secrets they are read from;
 /// - "Custom resources": the CRDs, then the kinds of the CRDs by API group (the
 ///   ExternalSecrets entry opens the External Secrets view, the Applications and
@@ -128,6 +128,7 @@ pub fn tree(kinds: &KindList) -> Vec<Section<'_>> {
                     },
                 ],
                 KindCategory::Access => vec![fixed(Screen::Access)],
+                KindCategory::Network => vec![fixed(Screen::Talk)],
                 _ => Vec::new(),
             };
             let listed = |kind: &&ResourceKind| {
@@ -625,7 +626,11 @@ mod tests {
                 ),
                 (
                     KindCategory::Network,
-                    vec![Screen::Kind(services.id), Screen::PortForwards]
+                    vec![
+                        Screen::Talk,
+                        Screen::Kind(services.id),
+                        Screen::PortForwards
+                    ]
                 ),
                 (KindCategory::Access, vec![Screen::Access]),
                 (
@@ -663,7 +668,10 @@ mod tests {
                     vec![Screen::Overview, Screen::Issues, Screen::Changes]
                 ),
                 (KindCategory::Workloads, vec![Screen::Sizing, Screen::Pods]),
-                (KindCategory::Network, vec![Screen::PortForwards]),
+                (
+                    KindCategory::Network,
+                    vec![Screen::Talk, Screen::PortForwards]
+                ),
                 (KindCategory::Access, vec![Screen::Access]),
             ]
         );
@@ -699,6 +707,7 @@ mod tests {
                 Screen::Sizing.into(),
                 Screen::Pods.into(),
                 SidebarStop::Section(KindCategory::Network),
+                Screen::Talk.into(),
                 Screen::PortForwards.into(),
                 SidebarStop::Section(KindCategory::Access),
                 Screen::Access.into(),

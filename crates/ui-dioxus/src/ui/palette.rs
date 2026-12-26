@@ -199,7 +199,7 @@ fn go_to_items(view: &View) -> Vec<GoToView> {
                 Screen::Issues => (&["G", "I"], true),
                 Screen::Changes => (&["G", "C"], true),
                 // The page before an upgrade is not in the sidebar (see below).
-                Screen::Access | Screen::Sizing | Screen::Upgrade => (&[], false),
+                Screen::Access | Screen::Sizing | Screen::Talk | Screen::Upgrade => (&[], false),
                 Screen::Pods => (&["G", "P"], true),
                 Screen::ExternalSecrets => (&["G", "E"], true),
                 Screen::PortForwards => (&[], forwards),
@@ -412,6 +412,7 @@ fn list_title(view: &View) -> String {
         Screen::Changes => catalog.text(kd_catalog::changes::keys::TITLE),
         Screen::Access => catalog.text(kd_catalog::rights::keys::TITLE),
         Screen::Sizing => catalog.text(kd_catalog::sizing::keys::TITLE),
+        Screen::Talk => catalog.text(kd_catalog::talk::keys::TITLE),
         Screen::Upgrade => catalog.text(kd_catalog::upgrade::keys::TITLE),
         Screen::Overview => catalog.text(ov_keys::NAV),
         Screen::Pods => catalog.text(keys::NAV_PODS),

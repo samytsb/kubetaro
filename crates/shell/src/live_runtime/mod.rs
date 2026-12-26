@@ -47,6 +47,7 @@ mod helm_change_tests;
 mod helm_io;
 mod io;
 mod kinds_io;
+mod talk_io;
 #[cfg(any(all(test, unix), feature = "testkit"))]
 pub(crate) use self::eso_release::serve_eso_release;
 #[cfg(feature = "testkit")]
@@ -121,6 +122,8 @@ mod secret_values_tests;
 mod shell_tests;
 #[cfg(all(test, unix))]
 mod sizing_tests;
+#[cfg(test)]
+mod talk_tests;
 #[cfg(all(test, unix))]
 mod tests;
 #[cfg(all(test, unix))]
@@ -214,6 +217,8 @@ pub(crate) enum EngineInput {
     UsageHistory(crate::usage_history::UsageHistoryInput),
     /// The roles and the bindings of the cluster, as far as they could be read.
     Access(crate::access::AccessInput),
+    /// What was read for the page of who can talk to whom.
+    Talk(crate::talk::TalkInput),
     /// What the workloads used over 7 days, or the workload of the unfolded row.
     Sizing(crate::sizing::SizingInput),
     /// A part of what is read for the page of the upgrade.
@@ -321,6 +326,8 @@ pub(crate) enum IoCommand {
     /// The roles and the bindings to read, or the reading in flight to forget (dropped
     /// outside a session too).
     Access(crate::access::AccessTask),
+    /// Read for the page of who can talk to whom.
+    Talk(crate::talk::TalkTask),
     /// What the workloads used over 7 days to read, or the workload of the unfolded row, or the
     /// readings in flight to forget (dropped outside a session too).
     Sizing(crate::sizing::SizingTask),

@@ -327,6 +327,54 @@ impl Selector {
         self.matches(|key| pod.meta.labels.get(key).map(|value| value.as_str()))
     }
 
+    /// Each term by itself, with the label it reads: all of them match when the selector
+    /// does. An operator this code does not know has no label.
+    pub fn terms(&self) -> Vec<(&str, Selector)> {
+        let labels = self.labels.iter().map(|(key, value)| {
+            let term = Selector {
+                labels: vec![(key.clone(), value.clone())],
+                ..Selector::default()
+            };
+            (key.as_str(), term)
+        });
+        let expressions = self.expressions.iter().map(|requirement| {
+            let key = match requirement {
+                Requirement::In(key, _)
+                | Requirement::NotIn(key, _)
+                | Requirement::Exists(key)
+                | Requirement::DoesNotExist(key) => key.as_str(),
+            };
+            let term = Selector {
+                expressions: vec![requirement.clone()],
+                ..Selector::default()
+            };
+            (key, term)
+        });
+        let unknown = self.unknown.then(|| {
+            let term = Selector {
+                unknown: true,
+                ..Selector::default()
+            };
+            ("", term)
+        });
+        labels.chain(expressions).chain(unknown).collect()
+    }
+
+    /// The one value it asks of the label `key`, when it asks for nothing else.
+    pub fn only_value(&self, key: &str) -> Option<&str> {
+        if self.unknown {
+            return None;
+        }
+        match (self.labels.as_slice(), self.expressions.as_slice()) {
+            ([(label, value)], []) if label == key => Some(value),
+            ([], [Requirement::In(label, values)]) if label == key => match values.as_slice() {
+                [value] => Some(value),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     /// The selector as `kubectl` writes it (`app=web, tier in (a,b), !legacy`); `{}`
     /// when it has no term.
     pub fn display(&self) -> String {
@@ -940,6 +988,49 @@ mod tests {
             "matchExpressions": [{"key": "a", "operator": "Gt", "values": ["1"]}]
         })));
         assert!(!odd.matches(labels(&[("a", "2")])));
+    }
+
+    #[test]
+    fn the_terms_of_a_selector_one_by_one() {
+        let selector = Selector::from_label_selector(Some(&json!({
+            "matchLabels": {"app": "web"},
+            "matchExpressions": [
+                {"key": "tier", "operator": "In", "values": ["front"]},
+                {"key": "x", "operator": "Gt", "values": ["1"]},
+            ]
+        })));
+        let terms: Vec<(&str, String, bool)> = selector
+            .terms()
+            .into_iter()
+            .map(|(key, term)| {
+                let fits = term.matches(labels(&[("app", "web"), ("tier", "back"), ("x", "2")]));
+                (key, term.display(), fits)
+            })
+            .collect();
+        assert_eq!(
+            terms,
+            [
+                ("app", "app=web".to_string(), true),
+                ("tier", "tier in (front)".to_string(), false),
+                ("", "?".to_string(), false),
+            ],
+        );
+
+        let one = |selector: Value| {
+            let selector = Selector::from_label_selector(Some(&selector));
+            selector.only_value("app").map(str::to_string)
+        };
+        let web = Some("web".to_string());
+        assert_eq!(one(json!({"matchLabels": {"app": "web"}})), web);
+        let within = |values: &[&str]| json!({"matchExpressions": [{"key": "app", "operator": "In", "values": values}]});
+        assert_eq!(one(within(&["web"])), web);
+        assert_eq!(one(within(&["web", "api"])), None);
+        assert_eq!(
+            one(json!({"matchLabels": {"app": "web", "tier": "x"}})),
+            None
+        );
+        assert_eq!(one(json!({"matchLabels": {"tier": "web"}})), None);
+        assert_eq!(one(json!({})), None);
     }
 
     #[test]

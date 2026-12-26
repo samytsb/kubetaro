@@ -77,6 +77,9 @@ pub enum Screen {
     /// The page of what the workloads ask for and use ("Dimensionnement"), the first entry of
     /// "Workloads" ([`crate::sizing`]).
     Sizing,
+    /// The page of what the NetworkPolicies let through ("Qui peut parler à qui"), the first
+    /// entry of "Network" ([`crate::talk`]).
+    Talk,
     /// The page "Before an upgrade" ([`crate::upgrade`]). It has no entry of its own: the list
     /// of the Nodes and the palette open it ([`Screen::entry`]).
     Upgrade,
@@ -99,15 +102,16 @@ pub enum Screen {
 
 impl Screen {
     /// The screens whose sidebar entry is there before the discovery, in sidebar order:
-    /// the dashboard and Issues ("Cluster"), right-sizing and Pods ("Workloads"), the port-forwards
-    /// ("Network"), the access rights ("Access control"). The External Secrets view has the entry of its kind, a custom
+    /// the dashboard and Issues ("Cluster"), right-sizing and Pods ("Workloads"), who can talk to
+    /// whom and the port-forwards ("Network"), the access rights ("Access control"). The External Secrets view has the entry of its kind, a custom
     /// resource, once the cluster serves it.
-    pub const ALL: [Screen; 7] = [
+    pub const ALL: [Screen; 8] = [
         Screen::Overview,
         Screen::Issues,
         Screen::Changes,
         Screen::Sizing,
         Screen::Pods,
+        Screen::Talk,
         Screen::PortForwards,
         Screen::Access,
     ];
@@ -130,6 +134,7 @@ impl Screen {
             | Screen::Changes
             | Screen::Access
             | Screen::Sizing
+            | Screen::Talk
             | Screen::Upgrade
             | Screen::Overview
             | Screen::Pods
@@ -147,6 +152,7 @@ impl Screen {
             | Screen::Changes
             | Screen::Access
             | Screen::Sizing
+            | Screen::Talk
             | Screen::Upgrade
             | Screen::Overview
             | Screen::Pods
@@ -180,6 +186,7 @@ impl Screen {
                 | Screen::Changes
                 | Screen::Access
                 | Screen::Sizing
+                | Screen::Talk
                 | Screen::Upgrade
                 | Screen::Overview
                 | Screen::PortForwards
@@ -671,6 +678,8 @@ pub struct Place {
     /// What the page of the access rights asked, when it is that screen: the rights of an
     /// account are one place, the answer they were opened from another one.
     pub access: Option<crate::access::Left>,
+    /// What the page "Who can talk to whom" asked, when it is that screen: as above.
+    pub talk: Option<crate::talk::Left>,
 }
 
 /// "Voir dans la liste" of the palette (⌘↵), waiting for the row of its object in the
@@ -823,6 +832,8 @@ pub struct UiState {
     pub access: crate::access::AccessUi,
     /// The page of what the workloads ask for and use ([`crate::sizing`]).
     pub sizing: crate::sizing::SizingUi,
+    /// The page of what the NetworkPolicies let through ([`crate::talk`]).
+    pub talk: crate::talk::TalkUi,
     /// The page "Before an upgrade" ([`crate::upgrade`]).
     pub upgrade: crate::upgrade::UpgradeUi,
     /// The shortcuts sheet (`?`) is open.
@@ -973,6 +984,7 @@ impl Default for KindsUi {
                 SidebarStop::Screen(Screen::Sizing),
                 SidebarStop::Screen(Screen::Pods),
                 SidebarStop::Section(KindCategory::Network),
+                SidebarStop::Screen(Screen::Talk),
                 SidebarStop::Screen(Screen::PortForwards),
                 SidebarStop::Section(KindCategory::Access),
                 SidebarStop::Screen(Screen::Access),
@@ -1055,6 +1067,7 @@ impl Default for UiState {
             changes: crate::changes::ChangesUi::default(),
             access: crate::access::AccessUi::default(),
             sizing: crate::sizing::SizingUi::default(),
+            talk: crate::talk::TalkUi::default(),
             upgrade: crate::upgrade::UpgradeUi::default(),
             shortcuts_open: false,
             go_pending: None,
@@ -1121,6 +1134,7 @@ impl UiState {
         // belong to the screen they opened on.
         self.namespace_menu = None;
         self.access.menu = None;
+        self.talk.menu = None;
         self.columns.menu = None;
         self.row_menu = None;
         // A group action not asked for yet was about the list that is left.
@@ -1279,6 +1293,7 @@ impl UiState {
         self.changes = self.changes.for_new_context();
         self.access = self.access.for_new_context();
         self.sizing = crate::sizing::SizingUi::default();
+        self.talk = crate::talk::TalkUi::default();
         self.upgrade = crate::upgrade::UpgradeUi::default();
         self.live = LiveUi::default();
         self.protected = crate::protected::ProtectedUi::default();
@@ -1339,6 +1354,7 @@ impl UiState {
             screen: self.screen,
             detail: self.detail.as_ref().map(|detail| detail.key.clone()),
             access: (self.screen == Screen::Access).then(|| crate::access::Left::of(&self.access)),
+            talk: (self.screen == Screen::Talk).then(|| crate::talk::Left::of(&self.talk)),
         }
     }
 

@@ -293,6 +293,20 @@ The app sends these requests for as long as a context is connected, on any scree
     the namespaces picked, the one of the context and the one of the account, 10 at most.
   - It never reads a Secret to say who can. What it read stays in memory: never on disk, in a
     log, in the diagnostic report or for the assistant.
+- **"Who can talk to whom".** Nothing before you pick an end, and nothing is ever sent between
+  the Pods. For the namespaces of the two ends, each read once, it sends:
+  - one LIST of the NetworkPolicies (`limit=500`), one `GET` of the Namespace for its labels, and
+    one `GET` of the end itself when it is a Service, or a workload without a Pod;
+  - when the cluster serves them, one LIST of the CiliumNetworkPolicies of each namespace and one
+    of the CiliumClusterwideNetworkPolicies (`limit=500` each);
+  - when the cluster serves other kinds of policy (AdminNetworkPolicy, those of Calico, Antrea,
+    Istio, Amazon, Google and OVN), one LIST each with `limit=50`, to say how many there are and no
+    more. Those of Istio are asked for in `istio-system` too;
+  - one `GET` of one Pod of each end, for its addresses and to know whether it is on the network of
+    its Node.
+  - What was read answers the next questions for 5 minutes; "Refresh" reads it again. Nothing is
+    watched, and a reading stops when you leave the page. It stays in memory: never on disk, in a
+    log, in the diagnostic report or for the assistant.
 - **"Before an upgrade".** Opening the page sends GETs only, in pages of 500, 40 at most and 60 s
   for each list:
   - `/version`, the discovery (`/apis`), the Nodes, the Pods, the PodDisruptionBudgets, the

@@ -94,6 +94,7 @@ pub mod shortcuts;
 pub mod sidebar;
 pub mod sizing;
 pub mod tables;
+pub mod talk;
 pub mod upgrade;
 pub mod usage;
 pub mod usage_history;
@@ -199,6 +200,8 @@ pub struct Handles {
     pub changes_scroll: CopyValue<f64>,
     /// The answer the page of the access rights showed last, and its scroll offset then.
     pub access_scroll: CopyValue<(String, f64)>,
+    /// The answer the page "Who can talk to whom" showed last, and its scroll offset then.
+    pub talk_scroll: CopyValue<(String, f64)>,
     /// The scroll offset of the page "Right-sizing", kept as the one of the Issues screen.
     pub sizing_scroll: CopyValue<f64>,
     /// The row of that page whose containers were brought into view: once, as it unfolds.
@@ -206,8 +209,8 @@ pub struct Handles {
     /// The tab the page "Before an upgrade" showed last, and its scroll offset then.
     pub upgrade_scroll: CopyValue<(crate::upgrade::UpgradeTab, f64)>,
     /// The filter row that stays over the rows of the page: the one of the Issues screen, of
-    /// what changed, of the access rights, of the right-sizing or of the page "Before an
-    /// upgrade", the last one mounted.
+    /// what changed, of the access rights, of the right-sizing, of the page "Before an
+    /// upgrade" or of "Who can talk to whom", the last one mounted.
     pub filter_row: Signal<Option<Rc<MountedData>>>,
     /// The slab of the Overview: it scrolls when a sentence needs more than its place.
     pub deck: Signal<Option<Rc<MountedData>>>,
@@ -295,6 +298,7 @@ impl Handles {
             issues_scroll: CopyValue::new(0.0),
             changes_scroll: CopyValue::new(0.0),
             access_scroll: CopyValue::new((String::new(), 0.0)),
+            talk_scroll: CopyValue::new((String::new(), 0.0)),
             sizing_scroll: CopyValue::new(0.0),
             sizing_open: CopyValue::new(None),
             upgrade_scroll: CopyValue::new((crate::upgrade::UpgradeTab::All, 0.0)),
@@ -445,6 +449,12 @@ impl View {
             &mut self.host_data.clone(),
             &self.frame,
         );
+        subscribe_talk(
+            &self.app.source,
+            &self.state,
+            &mut self.host_data.clone(),
+            &self.frame,
+        );
         subscribe_sizing(
             &self.app.source,
             &self.state,
@@ -473,13 +483,14 @@ impl View {
 /// the context picker, the dialogs of live mode and of the protected actions (the
 /// container chooser, the scale dialog), the unfolded row of a port-forward, the issue
 /// pane and the drawer themselves, the assistant panel and its settings dialog.
-fn overlays(ui: &UiState) -> [bool; 21] {
+fn overlays(ui: &UiState) -> [bool; 22] {
     [
         ui.palette.open,
         ui.shortcuts_open,
         ui.language_menu.open,
         ui.namespace_menu.is_some(),
         ui.access.menu.is_some(),
+        ui.talk.menu.is_some(),
         ui.columns.menu.is_some(),
         ui.more_menu,
         ui.diagnostic.is_some(),
@@ -749,6 +760,32 @@ pub fn subscribe_access(
         .is_ok()
     {
         data.with_mut(|data| data.access_sent = next);
+    }
+}
+
+/// Asks the host for the answer of the page "Who can talk to whom" while it is open, again when
+/// its question changes, and says when it is left ([`crate::talk::subscription`]).
+pub fn subscribe_talk(
+    source: &Source,
+    state: &Signal<UiState>,
+    data: &mut Signal<HostData>,
+    frame: &Frame,
+) {
+    if frame.no_context() {
+        return;
+    }
+    let wanted = crate::talk::query(&state.peek());
+    let sent =
+        crate::talk::subscription(data.peek().talk_sent.as_ref(), frame.context_gen(), wanted);
+    let Some((command, next)) = sent else {
+        return;
+    };
+    // A stopped host shows in the sidebar foot; the next wake tries again.
+    if source
+        .send(frame.generation_for(TableId::Pods), command)
+        .is_ok()
+    {
+        data.with_mut(|data| data.talk_sent = next);
     }
 }
 
@@ -1212,6 +1249,10 @@ fn reveal_namespace_row(view: &View, index: usize) {
     let ui = view.state.peek().clone();
     if ui.access.menu.is_some() {
         access::reveal_choice(view, index);
+        return;
+    }
+    if ui.talk.menu.is_some() {
+        talk::reveal_choice(view, index);
         return;
     }
     let Some(menu) = ui.namespace_menu.as_ref() else {
@@ -1806,6 +1847,7 @@ fn screen(view: &View) -> Element {
         Screen::Changes => changes::screen(view),
         Screen::Access => access::screen(view),
         Screen::Sizing => sizing::screen(view),
+        Screen::Talk => talk::screen(view),
         Screen::Upgrade => upgrade::screen(view),
         Screen::Overview => overview::overview_screen(view),
         Screen::Pods => tables::pods_screen(view),
@@ -1905,6 +1947,10 @@ fn on_key(view: &View, event: &KeyboardEvent) {
     }
     // So do those of the page of the access rights.
     if access::menu_key(view, event, &input) {
+        return;
+    }
+    // And those of the page "Who can talk to whom".
+    if talk::menu_key(view, event, &input) {
         return;
     }
     // So does the column chooser, and the menu of a row.
@@ -2127,6 +2173,9 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
     if next.screen == Screen::Sizing && next.focus == Region::Table {
         next.sizing.stops = sizing::stops(view);
     }
+    if next.screen == Screen::Talk && next.focus == Region::Table {
+        next.talk.stops = talk::stops(view);
+    }
     if next.screen == Screen::Upgrade && next.focus == Region::Table {
         next.upgrade.shown = upgrade::shown(view);
     }
@@ -2137,6 +2186,7 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
     next.changes.stops = Vec::new();
     next.access.stops = Vec::new();
     next.sizing.stops = Vec::new();
+    next.talk.stops = Vec::new();
     next.upgrade.shown = None;
     if let Some(detail) = next.detail.as_mut() {
         detail.argo.drawn = crate::argo_tabs::Drawn::default();
@@ -2192,6 +2242,12 @@ pub(crate) fn key_down(view: &View, input: &KeyInput) -> bool {
         &view.frame,
     );
     subscribe_access(
+        &view.app.source,
+        &state,
+        &mut view.host_data.clone(),
+        &view.frame,
+    );
+    subscribe_talk(
         &view.app.source,
         &state,
         &mut view.host_data.clone(),
@@ -2319,6 +2375,7 @@ impl Pump {
         subscribe_changes(source, &self.state, &mut self.data, &frame);
         subscribe_access(source, &self.state, &mut self.data, &frame);
         subscribe_sizing(source, &self.state, &mut self.data, &frame);
+        subscribe_talk(source, &self.state, &mut self.data, &frame);
         subscribe_upgrade(source, &self.state, &mut self.data, &frame);
         // (A shell that just opened has it already.)
         if dialog_before && !self.protected_dialog_open() && !self.state.peek().shells.focused {

@@ -25,6 +25,7 @@ fn label_text(view: &View, label: Label) -> String {
                 Screen::Changes => catalog.text(kd_catalog::changes::keys::TITLE),
                 Screen::Access => catalog.text(kd_catalog::rights::keys::TITLE),
                 Screen::Sizing => catalog.text(kd_catalog::sizing::keys::TITLE),
+                Screen::Talk => catalog.text(kd_catalog::talk::keys::TITLE),
                 Screen::Overview => catalog.text(ov_keys::NAV),
                 Screen::ExternalSecrets => catalog.text(keys::NAV_EXTERNAL_SECRETS),
                 _ => catalog.text(keys::NAV_PODS),

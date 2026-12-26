@@ -153,6 +153,7 @@ pub mod sizing;
 pub mod source;
 pub mod state;
 pub mod table;
+pub mod talk;
 pub mod text;
 pub mod ui;
 pub mod upgrade;

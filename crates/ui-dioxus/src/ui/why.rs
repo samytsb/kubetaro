@@ -640,7 +640,12 @@ fn shown_with(
                 {other_leads(view, others, focused)}
             }
             for (index , note) in chain.notes.iter().enumerate() {
-                p { key: "{index}", class: "why-note", "{note.text}" }
+                p { key: "{index}", class: "why-note",
+                    "{note.text}"
+                    if let Some(service) = &note.service {
+                        {super::talk::why_link(view, service)}
+                    }
+                }
             }
             if let Some(facts) = &chain.facts {
                 div { class: "why-sec facts",

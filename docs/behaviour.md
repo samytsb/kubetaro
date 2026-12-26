@@ -9,7 +9,7 @@ Issues screen, J1 to J7 for what changed, O1 to O10 for the overview, its header
 frame, M1 to M18 for the CPU and memory used and asked for, H1 to H9 for the Helm releases, T1 to T12 for
 the shells, F1 to F9 for the files of a container, W1 to W7 for the way of a request (the
 "Pourquoi ?" of a Service, an Ingress and an HTTPRoute), B1 to B9 for an object that does not
-go away, Q1 to Q8 for the access rights, G1 to
+go away, Q1 to Q8 for the access rights, E1 to E12 for who can talk to whom, G1 to
 G7 for what an Argo CD Application deploys and deployed, U1 to U9 for the page before an
 upgrade, C1 to C6 for the cluster assistant, N1 for the newer versions of the app. A change to a
 rule is written here first.
@@ -2812,7 +2812,8 @@ HTTPRoute with neither a backend nor a redirect (a "Cause probable" when no rule
 all that is wrong behind a Service whose weight is 0, since nothing is sent to it. These are not
 problems, and the page says why: a Service without a selector, a headless one, an
 `ExternalName`, and a workload scaled to 0, named as a choice, without red nor dot. A NetworkPolicy that limits
-what comes in to the Pods is a line under the chain, "À vérifier", never a cause. None of this
+what comes in to the Pods is a line under the chain, "À vérifier", never a cause; it ends with
+"Voir qui peut entrer" (E10). None of this
 makes an issue of the Issues screen, and no Service is counted there for having no Pod.
 
 **W5. How it is drawn.** As every chain (R9): the cause first, the start last, each edge named
@@ -3042,6 +3043,121 @@ answer read less than 5 minutes ago is used again. When the Roles or the RoleBin
 cluster are refused, those of the namespaces picked, of the context and of the account are asked
 for, 10 at most. No Secret is read, nothing is written, nothing is kept on this computer, and the
 assistant has nothing of this page.
+
+## E1 to E12: who can talk to whom
+
+**E1. The page.** "Qui peut parler à qui" is the first entry of "Réseau" in the sidebar, and is in
+the palette. It says what the NetworkPolicies let through, in two tabs (`1`, `2`): "Entre deux
+Pods" and "Autour d'un Pod". It changes nothing in the cluster and sends nothing between the Pods.
+- `/` picks an end (the first one that misses, else the one that is talked to), `p` a port, `x`
+  swaps the two ends, `r` reads again. `j` `k` and the arrows move from rule to rule, → unfolds
+  one, ← folds it, Enter opens its policy; ⌘[ comes back to the same rule.
+- A tab where nothing is picked yet starts with the end of the other one.
+- The question asked is not kept from one context to the next: its ends are of the one before.
+
+**E2. The question.** An end is a Pod, a Deployment, a ReplicaSet, a StatefulSet, a DaemonSet, a
+Job, a Service, or an IP address typed by hand. The popover lists the workloads, and the Pods that
+have none: many Pods with the same labels are one answer. A Service comes from its own links (E10).
+- The port is "tous", one of those the second end declares, or one that is typed (`8080`,
+  `53/UDP`). The port of a Service is asked for as its own, and the page says which port of the
+  Pods it leads to, since the policies know that one only.
+- A workload is judged by its newest Pod that stays, or by its template when it has none. The
+  Pods for which the answer is another one are named ("La réponse est autre pour…"), 50 looked at.
+- An address is taken as one outside of the cluster, unless it is the one of the Node of the other
+  end.
+
+**E3. When it reads.** Nothing before a question, nothing while the page is closed, no watch. A
+question reads the policies and the labels of the namespaces of its two ends, and what was read
+answers the next ones for 5 minutes; `r` reads again, and the answer before stays until then. The
+time at the end of the filter row is the one of the reading. The Pods are those the app already
+follows. A new question never shows the answer of the one before.
+
+**E4. The answer.** One sentence, then the way from one end to the other with its two gates: what
+the first may send ("Il peut sortir") and what the second takes in ("Il peut entrer"). Both must
+let the same port through; when each opens another one, "Aucun port n'est ouvert des deux côtés".
+- "Les NetworkPolicies laissent A joindre B", with the ports when they are only some, or "ne
+  laissent pas", or "L'app ne peut pas dire si". The words are always about the policies, never
+  about the network: the page never says that something works, nor that it answers.
+- A gate is a check, a cross, or a "?" in amber for "Pas sûr". The way is dashed past
+  a gate that is closed, and on both sides of one that is not known.
+- One closed half is enough to say no, even when the other one is not known.
+
+**E5. How the NetworkPolicies are read.** As Kubernetes defines them:
+- A Pod that no policy selects for a direction lets everything through in it. As soon as one does,
+  only what a rule of one of its policies says passes. Rules only add up: none takes one away.
+- Without `policyTypes`, a policy is about what comes in, and about what goes out when it has
+  `egress` rules. No rule at all closes the direction; an empty rule (`{}`) opens it to everybody.
+- In one entry of `from` or `to`, `namespaceSelector` and `podSelector` must both fit; two entries
+  are two chances. Without a `namespaceSelector`, only the namespace of the policy counts. An empty
+  selector is all of them.
+- `ipBlock` holds the address without its `except`. Whether it means a Pod is up to the network
+  plugin: "Pas sûr" for one that is in the range.
+- A port is a number, a range with `endPort`, or a name, which is looked for among the ports of
+  the Pod that is reached. Without a port, all of them; without a protocol, TCP. A port the Pod does
+  not declare is open all the same.
+- A Pod always reaches itself, and its Node always reaches it, whatever the rules. The policies of
+  a Pod on the network of its Node are most often not applied: it is "Pas sûr" when they close.
+
+**E6. How those of Cilium are read.** CiliumNetworkPolicy and CiliumClusterwideNetworkPolicy count
+with the NetworkPolicies, when Cilium runs: its DaemonSet is seen, or its kinds are served and no
+other plugin that applies policies is. They look alike and mean other things:
+- A refusal (`ingressDeny`, `egressDeny`) wins over every rule that opens, those of the
+  NetworkPolicies too. Its line begins with "Refuse :".
+- An empty rule lets nobody through. A policy closes only the directions it has rules for, unless
+  `enableDefaultDeny` says otherwise.
+- `fromCIDR` and its like never mean a Pod nor a Node, and with Cilium the `ipBlock` of a
+  NetworkPolicy does not either. The entities (`world`, `cluster`, `host`…) are named as Cilium
+  does. A Pod on the network of its Node is the Node.
+- A rule that looks into the requests (`http`, `kafka`…) lets only some of them through: the
+  answer ends with ", pour certaines requêtes seulement".
+- DNS names, groups of a cloud, groups of addresses and Nodes picked by label are "Pas sûr" for an
+  address, since the app does not read what stands behind them, and never a Pod.
+- What Cilium marked as not valid has no effect: it is named, and not counted.
+- Its settings are not read. The page says that it counts with the default ones.
+
+**E7. Rule by rule.** Under the way, one section a half, the one that closes first. A line says who
+the rule is about, on which ports, what misses in a few words ("tier=web au lieu de front", "autre
+namespace") and its policy, a link to its detail (V4). It unfolds into what the rule asks for
+beside what the other end has, one line per label, namespace, address and port.
+- In order: what refuses, what lets through, what may, then the nearest rules first. The nearest
+  one of a half that is closed is unfolded, and the sentence under the answer says the one thing it
+  misses, when it is only one.
+- A policy without a rule is a line too: "Personne : cette policy n'a pas de règle".
+- What makes two of them differ is said where it is: a rule that names no namespace looks in its
+  own only, a port of the Service that is not the one of the Pod.
+- At most 100 rules a half; the last line says how many are not shown.
+
+**E8. "Autour d'un Pod".** Who may come in and where it may go, one line per rule, with the
+workloads each one lets through now, 3 names at most ("prometheus et 2 autres, 5 Pods"). A rule
+that fits no Pod says so in amber: "aucun Pod n'a ces labels", since a label with a typing error
+looks like this. Then what is always open, and that everything else is closed.
+
+**E9. The DNS.** When no rule lets a Pod reach the DNS of the cluster on port 53, a box says so on
+both tabs: it finds no Service by its name, even those it may reach. The DNS is the Pods with the
+label `k8s-app=kube-dns`. With a cache on each Node, or when its Pods are not seen and some rule
+may open port 53, the page says nothing of it.
+
+**E10. The links.** "Réseau : Qui peut lui parler" is the last of the related objects of a Pod, of
+a workload and of a Service, and opens "Autour d'un Pod" on it. In the "Pourquoi ?" of a Service,
+an Ingress or an HTTPRoute, the line "À vérifier" about a NetworkPolicy (W4) ends with "Voir qui
+peut entrer", for the Service it is about.
+
+**E11. What misses.** What was not read is never read as "there is none".
+- A list refused (403) or cut (more than 500 policies in a namespace) leaves its half "Pas sûr",
+  unless a rule already refuses, and "Réponse incomplète" names the right that misses, with the
+  `kubectl auth can-i` to copy.
+- The app counts the policies of other kinds without reading them: AdminNetworkPolicy and its
+  successors, those of Calico, of Antrea, of Istio, of Amazon, of Google and of OVN. When there are
+  some for an end, "Réponse incomplète" says how many, and the sentence ends with ", mais d'autres
+  règles comptent aussi". One that can only close is not told about a half that is closed.
+- What applies the policies is found among the DaemonSets. Flannel alone does not: a box says that
+  these rules may close nothing. For the plugins of Amazon and of kind it depends on their
+  settings, and for one the app does not know it says so.
+
+**E12. What the page does not do.** It draws no map of the whole cluster, proposes no policy, and
+writes none. It does not know the firewalls outside of the cluster, the security groups of a cloud,
+the rules of a service mesh, nor whether something listens on the port: a way the policies leave
+open can still not answer.
 
 ## G1 to G7: what an Application deploys and deployed
 

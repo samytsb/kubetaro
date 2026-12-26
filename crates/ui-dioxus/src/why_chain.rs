@@ -340,6 +340,8 @@ pub struct WhyNote {
     pub text: String,
     /// The cluster values in it: the copy puts them in code ([`cluster_copy`]).
     pub cluster: Vec<String>,
+    /// The Service whose page "Who can talk to whom" the end of the line opens (rule W4).
+    pub service: Option<ObjectKey>,
 }
 
 impl WhyNote {
@@ -348,6 +350,7 @@ impl WhyNote {
         WhyNote {
             text,
             cluster: Vec::new(),
+            service: None,
         }
     }
 }
@@ -2462,7 +2465,11 @@ fn argo_condition_note(catalog: &Catalog, node: &WhyNode) -> WhyNote {
         }
         None => reports,
     };
-    WhyNote { text, cluster }
+    WhyNote {
+        text,
+        cluster,
+        service: None,
+    }
 }
 
 /// What the statuses of a resource say: "Not in the cluster", "Not healthy"…
@@ -3263,7 +3270,11 @@ pub fn cert_chain(
                 }
                 None => message,
             };
-            WhyNote { text, cluster }
+            WhyNote {
+                text,
+                cluster,
+                service: None,
+            }
         });
     let aside_every = all_lines(&aside_blocks, edge);
     let aside = (!aside_blocks.is_empty() || issuing_note.is_some()).then(|| Aside {

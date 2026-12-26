@@ -47,5 +47,6 @@ pub use self::explain::{explain, needs_workloads, pods_mark};
 pub use self::read::{ReachFacts, ReadOutcome, Refusals, WorkloadFacts, read, read_workloads};
 pub use self::versions::GatewayVersions;
 
-// What the reading of a deletion shares with this one ([`crate::deletion`]).
-pub(crate) use self::read::{Step, count, forbidden, resource_name, text};
+// What the reading of a deletion ([`crate::deletion`]) and the one of who can talk to whom
+// share with this one.
+pub(crate) use self::read::{Reader, Step, count, forbidden, resource_name, spec, text};

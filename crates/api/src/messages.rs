@@ -32,6 +32,7 @@ use crate::rollout::RolloutState;
 use crate::search::ShownWords;
 use crate::secret_values::{HideReason, SecretValue};
 use crate::sizing::SizingReport;
+use crate::talk::{TalkQuery, TalkReport};
 use crate::upgrade::{Minor, UpgradeReport};
 use crate::usage_history::{HistoryState, PrometheusSearch, PrometheusTarget};
 use crate::view::{CheckChange, ListView, NamespaceFilter, SortSpec, TableId};
@@ -462,6 +463,17 @@ pub enum Command {
     RefreshAccess,
     /// The page of the access rights is closed: a reading that runs stops. Never stale.
     LeaveAccess,
+    /// Asks what the network policies let through between two ends, or around one
+    /// ([`crate::talk`]); answered with [`Event::TalkUpdated`]. Replaces the question before.
+    /// The policies of the namespaces of the ends are read when there are none, or old ones.
+    AskTalk {
+        /// The question.
+        query: TalkQuery,
+    },
+    /// Reads the policies again, then answers the last question.
+    RefreshTalk,
+    /// The page is closed: a reading that runs stops. Never stale.
+    LeaveTalk,
     /// Compares what the workloads ask for with what they used over 7 days
     /// ([`crate::sizing`]); answered with [`Event::SizingUpdated`]. Replaces the question
     /// before. Never sent without a Service the user picked.
@@ -1084,6 +1096,12 @@ pub enum Event {
     AccessUpdated {
         /// The question and its answer.
         report: Box<AccessReport>,
+    },
+    /// The answer to [`Command::AskTalk`]: sent at once with what is known, then when what it
+    /// needs is read.
+    TalkUpdated {
+        /// The question and its answer.
+        report: Box<TalkReport>,
     },
     /// What the workloads ask for beside what they used ([`Command::AskSizing`]): sent at once
     /// with what is known, then after each group of namespaces read.
