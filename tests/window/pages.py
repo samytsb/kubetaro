@@ -1,11 +1,12 @@
 """Every page of the app, opened from the sidebar, in both lights."""
 
+import re
+
 
 def entries(window):
-    """The pages of the sidebar, without the count at the end of some."""
+    """The pages of the sidebar. Some have a count after their name: "Pods 25"."""
     links = [node for node in window.nodes() if node.role == "link"]
-    return [link.name.removesuffix(link.children[-1].name).strip() if link.children else link.name
-            for link in links]
+    return [re.sub(r" [\d\s]+$", "", link.name) for link in links]
 
 
 def play(window, _cluster):

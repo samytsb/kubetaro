@@ -118,8 +118,10 @@ def programs():
 
 
 def clipboard():
-    """What was copied last."""
-    return run("xclip", "-o", "-selection", "clipboard", timeout=5)
+    """What was copied last, nothing at the start."""
+    held = subprocess.run(["xclip", "-o", "-selection", "clipboard"],
+                          capture_output=True, text=True, check=False, timeout=5)
+    return held.stdout if held.returncode == 0 else ""
 
 
 STATES = {
@@ -255,7 +257,7 @@ class Window:
         return self.wait_for(f"no row {name!r}", look, timeout)
 
     def heading(self):
-        """The title of the page shown, or of the object that is open."""
+        """The title of the page shown. An object that is open over its list has its own heading, after it."""
         found = [node.name for node in self.nodes() if node.role == "heading" and node.shown()]
         return found[0] if found else ""
 
@@ -352,7 +354,7 @@ class Window:
 
     def type(self, text, pace=90):
         """Types `text`, one key every `pace` ms: 90 is somebody who types well, 25 is a burst."""
-        run("xdotool", "type", "--clearmodifiers", "--delay", str(pace), text)
+        run("xdotool", "type", "--clearmodifiers", "--delay", str(pace), "--", text)
         time.sleep(SETTLE)
 
     def fill(self, name, text, **where):

@@ -66,10 +66,26 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Every page
-            fixtures: true
-            tools: image metrics
-            scenarios: pages
+          - { name: Every page, scenarios: pages, tools: image metrics, fixtures: true }
+          - { name: Objects, scenarios: objects, tools: image metrics }
+          - { name: Several objects at once, scenarios: groups, tools: image metrics }
+          - { name: Pods, scenarios: pods, tools: image metrics }
+          - { name: Lists and keyboard, scenarios: lists, tools: image metrics, fixtures: true }
+          - { name: What explains, scenarios: understand, tools: image metrics, fixtures: true }
+          - { name: Network, scenarios: network, tools: image metrics }
+          - { name: Rights, scenarios: rights, tools: image metrics, fixtures: true }
+          - { name: Capacity, scenarios: capacity, tools: image metrics }
+          - { name: All the clusters, scenarios: clusters, tools: image metrics clusters, fixtures: true }
+          - { name: Before an upgrade, scenarios: upgrade, tools: image metrics }
+          - { name: Kyverno, scenarios: policies_kyverno, tools: image metrics kyverno-1.19 }
+          - { name: Gatekeeper, scenarios: policies_gatekeeper, tools: image metrics gatekeeper }
+          - { name: Trivy Operator, scenarios: scans, tools: image trivy }
+          - { name: Argo CD, scenarios: argo, tools: image argo-cd }
+          - { name: Argo Rollouts, scenarios: rollouts, tools: image argo-rollouts }
+          - { name: External Secrets and cert-manager, scenarios: secrets_certs, tools: image external-secrets-3 cert-manager }
+          - { name: Helm, scenarios: helm, tools: image metrics }
+          - { name: KEDA, scenarios: keda, tools: image keda }
+          - { name: The look, scenarios: looks, tools: image metrics, fixtures: true }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -116,7 +132,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: window-${{ strategy.job-index }}
+          name: window-${{ matrix.scenarios }}
           path: window/out
           retention-days: 7
       - name: Remove the cluster
