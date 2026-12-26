@@ -748,6 +748,46 @@ async fn the_audit_counts_more_violations_than_it_lists() {
 }
 
 #[test]
+fn a_workload_is_said_with_everything_the_audit_has_against_it() {
+    let says = |kind: &str, name: &str, message: &str| {
+        with(violation(kind, "shop", name), json!({"message": message}))
+    };
+    let rule = audited(
+        "requests",
+        6,
+        json!([
+            says("Deployment", "api", "main has no cpu request"),
+            says("Deployment", "api", "main has no memory request"),
+            says("Deployment", "api", "main has no cpu request"),
+            says("Pod", "db-0", "main has no cpu request"),
+            says("Pod", "api-5d8f7c9b6-xk2lp", "main has no cpu request"),
+            says("Pod", "api-5d8f7c9b6-9zq4m", "main has no cpu request"),
+        ]),
+    );
+    let found = Definitions {
+        rules: vec![read(&rule)],
+        ..Definitions::default()
+    };
+    let report = plain(&found, Listed::NotServed, &[]);
+    let said: Vec<(&str, &str)> = report.rules[0]
+        .objects
+        .iter()
+        .map(|own| (own.name.as_str(), own.message.as_str()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (
+                "api",
+                "main has no cpu request · main has no memory request"
+            ),
+            ("db", "main has no cpu request"),
+        ]
+    );
+    assert_eq!(report.rules[0].finding.count(), 6, "its own number");
+}
+
+#[test]
 fn a_rule_in_the_namespace_of_its_engine_is_told() {
     let mut own = cluster_policy("own", "Audit");
     own["kind"] = json!("Policy");

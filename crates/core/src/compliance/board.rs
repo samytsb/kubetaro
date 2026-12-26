@@ -342,8 +342,19 @@ impl ComplianceBoard<'_> {
                     .is_some_and(|own| self.namespaces.contains(own))
         };
         let mut listed = 0;
+        // The audit has one violation for each thing an object lacks.
+        let mut audited: BTreeMap<_, (&Violation, Vec<&str>)> = BTreeMap::new();
         for violation in audit.violations.iter().filter(here) {
             listed += 1;
+            let object = (&violation.namespace, &violation.kind, &violation.name);
+            let (_, said) = audited
+                .entry(object)
+                .or_insert_with(|| (violation, Vec::new()));
+            if !said.contains(&violation.message.as_str()) {
+                said.push(&violation.message);
+            }
+        }
+        for (violation, said) in audited.into_values() {
             let namespace = violation.namespace.as_deref();
             // A Pod that is gone since the audit is still what the audit counted.
             let top = self
@@ -353,7 +364,7 @@ impl ComplianceBoard<'_> {
             let group = violation.group.clone().filter(|_| top.0 == violation.kind);
             let seen = Seen {
                 outcome: RuleOutcome::Fail,
-                message: violation.message.clone(),
+                message: said.join(" · "),
                 group,
             };
             add(objects, (violation.namespace.clone(), top), seen);
