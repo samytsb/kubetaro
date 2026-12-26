@@ -513,9 +513,11 @@ fn old_covers(object: &Value) -> ExceptionCovers {
             return ExceptionCovers::Written;
         };
         let more = [
+            "/resources/name",
             "/resources/selector",
             "/resources/namespaceSelector",
             "/resources/annotations",
+            "/resources/operations",
             "/subjects",
             "/roles",
             "/clusterRoles",

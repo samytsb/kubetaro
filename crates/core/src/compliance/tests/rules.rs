@@ -571,8 +571,14 @@ fn an_exception_somebody_else_wrote_is_said_only_when_it_is_understood() {
         .map(|rule| (rule.namespace.as_deref(), rule.name.as_str()))
         .collect();
     assert_eq!(rules, [(Some("shop"), "labels"), (None, "host")]);
-    let labels = old(json!({"any": [{"resources": {"selector": {"matchLabels": {"a": "b"}}}}]}));
-    assert_eq!(labels.covers, ExceptionCovers::Written);
+    for more in [
+        json!({"selector": {"matchLabels": {"a": "b"}}}),
+        json!({"name": "web-*"}),
+        json!({"operations": ["DELETE"]}),
+    ] {
+        let narrowed = old(json!({"any": [{"resources": more}]}));
+        assert_eq!(narrowed.covers, ExceptionCovers::Written, "{more}");
+    }
     // The entries of `all` hold together: it is not every Pod.
     let pods = json!({"resources": {"kinds": ["Pod"]}});
     let delta = json!({"resources": {"namespaces": ["delta"]}});
