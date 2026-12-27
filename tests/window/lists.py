@@ -808,16 +808,16 @@ def the_custom_resources(window):
         window.click(window.row("secretstores.external-secrets.io"))
         opened(window, "secretstores.external-secrets.io")
         window.click("Ouvrir le tableau des SecretStore", "push button")
-        on_page(window, "SecretStore")
+        on_page(window, "SecretStores")
         window.wait_for("the SecretStores are not there", lambda: sorted(names(window)) == ["source", "vault"])
         window.click(window.row("vault"))
         opened(window, "vault")
 
     with window.step("a kind of the CRDs from its group in the sidebar"):
         # The group is folded until somebody opens it; the step before may have done it.
-        if entry(window, "ClusterSecretStore") is None:
+        if entry(window, "ClusterSecretStores") is None:
             window.click(re.compile(r"^external-secrets\.io"), "push button")
-        window.go("ClusterSecretStore")
+        window.go("ClusterSecretStores")
         shows(window, ["shared"])
 
 

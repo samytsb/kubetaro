@@ -705,8 +705,7 @@ def play(window, cluster):
     with window.step("the sidebar shows every page"):
         # The kinds of an operator are folded at the start.
         window.click("external-secrets.io", role="push button", whole=False)
-        # The app has no word of its own for this kind: its entry has the name Kubernetes gives it.
-        window.wait_for("no entry 'SecretStore'", lambda: window.find(entry("SecretStore"), role="link"))
+        window.wait_for("no entry 'SecretStores'", lambda: window.find(entry("SecretStores"), role="link"))
         pages = sidebar(window)
         assert len(pages) > 45, pages
     for page in pages:
