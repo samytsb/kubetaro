@@ -792,12 +792,12 @@ pub(crate) fn counted(text: &str, number: &str) -> Element {
     }
 }
 
-/// How long an issue has lasted, in words: "2 h 43 min". The short form of the lists stays for
-/// the first minute and for days. Empty without a start.
+/// How long an issue has lasted, in words: "2 h 43 min", and "1 min" from its first second. The
+/// short form of the lists stays for days. Empty without a start.
 pub(crate) fn lasted(page: &Page<'_>, issue: &Issue) -> String {
     let now = page.view.frame.now;
     match issue.since.map(|since| now - since) {
-        Some(lasted @ MINUTE..DAY) => minutes_text(page.view, lasted / MINUTE),
+        Some(lasted) if lasted < DAY => minutes_text(page.view, (lasted / MINUTE).max(1)),
         _ => crate::issues::age(issue, now),
     }
 }

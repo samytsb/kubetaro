@@ -776,6 +776,24 @@ fn an_issue_without_a_start_has_no_fibre() {
     assert!(!html.contains("class=\"fibre") && !html.contains("class=\"lead-disc"));
 }
 
+/// How long is in words from the first second, as it is a minute later.
+#[test]
+fn the_age_of_the_first_minute_is_in_words() {
+    for (seconds, age) in [(20, "1 min"), (90, "1 min"), (180, "3 min")] {
+        let (fleet, mut issues) = fleet::with_issues(6);
+        issues.truncate(1);
+        issues[0].since = Some(fixture::NOW - seconds * 1_000);
+        let html = render(
+            "first-minute",
+            page_of(fleet, issues, OverviewRange::Day),
+            overview_ui(),
+        );
+        let since = text_of(between(&html, "class=\"hero-since", "</p>"));
+        let since = since.replace(NBSP, " ");
+        assert!(since.ends_with(&format!(", {age}")), "{seconds} s: {since}");
+    }
+}
+
 /// `T` shows the numbers of a chart, with the two states the curves leave out.
 #[test]
 fn every_chart_has_its_table() {
