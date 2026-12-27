@@ -436,8 +436,9 @@ fn group_summary(view: &View, kind: &ResourceKind, summary: &ResourceSummary) ->
 
 /// Whether `True` is the bad state of a condition type: the pressure conditions of a
 /// Node (`MemoryPressure`, `DiskPressure`, `PIDPressure`), `NetworkUnavailable`,
-/// `ReplicaFailure` of a Deployment, `Failed` and `FailureTarget` of a Job, `ErrorOccurred` of
-/// an ApplicationSet, `InvalidSpec` of a Rollout.
+/// `ReplicaFailure` of a Deployment, `Failed` and `FailureTarget` of a Job, `ErrorOccurred` and
+/// `InvalidRolloutConfig` of an ApplicationSet, `InvalidSpec` of a Rollout, `ScalingLimited` of
+/// an autoscaler, `Fallback` of KEDA.
 fn true_is_bad(condition_type: &str) -> bool {
     condition_type.ends_with("Pressure")
         || matches!(
@@ -447,7 +448,10 @@ fn true_is_bad(condition_type: &str) -> bool {
                 | "Failed"
                 | "FailureTarget"
                 | "ErrorOccurred"
+                | "InvalidRolloutConfig"
                 | "InvalidSpec"
+                | "ScalingLimited"
+                | "Fallback"
         )
 }
 
@@ -462,14 +466,20 @@ fn condition_tone(condition_type: &str, status: &ConditionState) -> StatusTone {
 }
 
 /// The conditions of `summary` that say where it is, not how it goes: a paused canary is not
-/// "Completed", and nothing is wrong.
+/// "Completed", and nothing is wrong; a Certificate is `Issuing` when its issuance fails too.
 fn calm(summary: &ResourceSummary) -> &'static [&'static str] {
     if summary.rollout.is_some() {
         &["Paused", "Completed", "Healthy"]
     } else if summary.application_set.is_some() {
         &["RolloutProgressing"]
     } else {
-        &[]
+        match summary.kind_name.as_str() {
+            "ScaledObject" | "ScaledJob" => &["Paused", "Active"],
+            "PersistentVolumeClaim" => &["Unused"],
+            "Job" => &["Suspended"],
+            "Certificate" => &["Issuing"],
+            _ => &[],
+        }
     }
 }
 
@@ -556,6 +566,47 @@ mod tests {
             StatusTone::Critical
         );
         assert_eq!(tone("Ready", ConditionState::Unknown), StatusTone::Done);
+    }
+
+    /// These are fine when they are false.
+    #[test]
+    fn a_condition_that_is_false_in_its_good_state_is_no_failure() {
+        for kind in ["Fallback", "InvalidRolloutConfig", "ScalingLimited"] {
+            assert_eq!(
+                condition_tone(kind, &ConditionState::False),
+                StatusTone::Good,
+                "{kind}"
+            );
+            assert_eq!(
+                condition_tone(kind, &ConditionState::True),
+                StatusTone::Critical,
+                "{kind}"
+            );
+        }
+    }
+
+    /// A condition that only says where the object is has no tone, whatever it says.
+    #[test]
+    fn a_condition_that_is_only_a_fact_has_no_tone() {
+        let key = crate::fixture::certificate("web");
+        let detail = crate::fixture::resource_detail(key, Vec::new(), None);
+        let kd_api::detail::DetailSummary::Resource(mut summary) = detail.summary else {
+            panic!("a summary");
+        };
+        for (kind, facts) in [
+            ("ScaledObject", &["Paused", "Active"][..]),
+            ("ScaledJob", &["Paused", "Active"]),
+            ("PersistentVolumeClaim", &["Unused"]),
+            ("Job", &["Suspended"]),
+            ("Certificate", &["Issuing"]),
+        ] {
+            summary.kind_name = kind.to_string();
+            let calm = calm(&summary);
+            for fact in facts {
+                assert!(calm.contains(fact), "{kind} {fact}");
+            }
+            assert!(!calm.contains(&"Ready"), "{kind}");
+        }
     }
 
     fn custom(group: &str, plural: &str, name: &str) -> ResourceKind {

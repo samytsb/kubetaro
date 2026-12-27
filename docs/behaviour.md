@@ -1599,7 +1599,9 @@ a Pod have the same rows;
 "Ressources à regarder" and "Dernières versions" of an Application (G7);
 "Conditions" (the type, a status dot, the reason, the time; the message of a
 condition in its bad state under it, "[redacted]" in place of what looks like a token, as in
-the message of an event; none for a kind that has no conditions, a
+the message of an event; a condition that only says where the object is, not how it goes, has no
+tone and its message in its tooltip: `Paused` and `Active` of KEDA, `Unused` of a claim,
+`Suspended` of a Job, `Issuing` of a Certificate; no section for a kind that has no conditions, a
 ConfigMap, a Secret, a ServiceAccount…); "Versions" for a Deployment (below); "Derniers événements" (the 3 newest, "Tous (n)"
 opens the Events tab; the count column as wide as its widest count in the language
 shown; a message on one line, whole in its tooltip). The Events tab draws every event
