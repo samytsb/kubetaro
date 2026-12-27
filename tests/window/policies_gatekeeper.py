@@ -106,8 +106,7 @@ def reopen(window):
         window.app.wait()
     log = open(window.out / "app-again.txt", "a")  # noqa: SIM115: it lives as long as the app
     window.app = subprocess.Popen(window.app.args, stdout=log, stderr=subprocess.STDOUT)
-    window.wait_open()
-    window.wait_page()
+    window.ready()
 
 
 # --- the scenario -----------------------------------------------------------------------------

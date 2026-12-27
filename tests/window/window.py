@@ -282,12 +282,19 @@ class Window:
         if error is not None and pictured(error) is None:
             with contextlib.suppress(Exception):
                 error.picture, error.window = self.shot(self.doing or "second window"), self
-        self.app.terminate()
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            self.app.wait(10)
+        self.close()
         before = self._beside()
         if before:
             before[-1].front()
+
+    def close(self):
+        self.app.terminate()
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            self.app.wait(10)
+
+    def _running(self):
+        if self.app.poll() is not None:
+            raise Failed(f"the app does not run any more: {self.app.returncode}")
 
     # --- the start ----------------------------------------------------------------------
 
@@ -478,8 +485,7 @@ class Window:
             found = look()
             if found:
                 return found
-            if self.app.poll() is not None:
-                raise Failed(f"the app does not run any more: {self.app.returncode}")
+            self._running()
             if time.time() > began + timeout:
                 raise self._late(f"after {timeout:.0f} s: {what() if callable(what) else what}", began)
             time.sleep(0.4)
@@ -609,7 +615,7 @@ class Window:
     def key(self, *keys):
         """Presses each of `keys`, as xdotool names them: `ctrl+k`, `Return`, `g`, `shift+F10`."""
         for key in keys:
-            run("xdotool", "key", "--clearmodifiers", key)
+            self._keyboard("key", "--clearmodifiers", key)
             time.sleep(0.15)
         time.sleep(SETTLE)
 
@@ -619,15 +625,19 @@ class Window:
         first, *lines = text.split("\n")
         self._type_line(first, pace)
         for line in lines:
-            run("xdotool", "key", "--clearmodifiers", "Return")
+            self._keyboard("key", "--clearmodifiers", "Return")
             time.sleep(pace / 1000)
             self._type_line(line, pace)
         time.sleep(SETTLE)
 
-    @staticmethod
-    def _type_line(line, pace):
+    def _type_line(self, line, pace):
         if line:
-            run("xdotool", "type", "--clearmodifiers", "--delay", str(pace), "--", line)
+            self._keyboard("type", "--clearmodifiers", "--delay", str(pace), "--", line)
+
+    def _keyboard(self, *command):
+        """The keys go to the window in front, whichever it is: an app that is closed gets none."""
+        if self.app.poll() is None:
+            run("xdotool", *command)
 
     def fill(self, name, text, **where):
         """Puts `text` in the field named `name`, in the place of what it holds."""
@@ -831,6 +841,8 @@ class Window:
         self.opened[:] = [window for window in self.opened if window is self or window.app.poll() is None]
         try:
             yield
+            # On a page that is no more, `gone` finds nothing and is content.
+            self._running()
         except Exception as error:  # noqa: BLE001: a step may fail in any way
             failure = error
         seconds, Window.doing = time.time() - started, around

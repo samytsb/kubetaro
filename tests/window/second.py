@@ -97,7 +97,7 @@ def second_app(window, name, title, kubeconfig, context=None, *, says="Connecté
                                lambda: says in other.said(sidebar=True), timeout=60)
             _, problem, _, _ = other.steps[-1]
             if problem:
-                other.app.terminate()
+                other.close()
             yield other
 
 

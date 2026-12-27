@@ -60,7 +60,8 @@ text file per step (what the page said, with the place of each element), and wha
 - an `assert`: its line, then its message, or the values in it when it has none.
 
 The picture and the text of a step are those of its window: `second.step(…)` is about the second one,
-which comes in front for them. A window that is closed by then leaves the last page it said.
+which comes in front for them. A window that is closed by then leaves the last page it said, and the
+step fails.
 
 [run.sh](run.sh) refuses to run elsewhere: it is not made for the screen of a person.
 
