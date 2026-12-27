@@ -1155,7 +1155,7 @@ list: "Services" finds Services), "Contextes" (the contexts whose name or host h
 query, each with its host and "ouvert" on the open one; all of
 them when the query matches "Changer de contexte…"; Enter picks it as the picker does,
 L2), then the actions whose label matches. Before a pick (P2) it lists the contexts
-(all of them with an empty query) and the actions that need no cluster only. Matching is case-insensitive and ranks the whole name, then its start,
+(all of them with an empty query) and the actions that need no cluster only. Matching ignores the case and the accents ("problemes" finds Problèmes) and ranks the whole name, then its start,
 then the start of a word (after `-` `.` `/` `_` or a space), then anywhere, then the
 letters in order with gaps; ties go to the most severe, then by name. An object has
 only the actions of its kind (the model of the action bar, D1), each the one its button

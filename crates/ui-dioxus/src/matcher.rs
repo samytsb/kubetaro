@@ -2,8 +2,8 @@
 //! user typed, on the UI thread, with the chars to highlight.
 //!
 //! Rules:
-//! - case-insensitive: the query is lowercased one char at a time, as the index keys are
-//!   ([`kd_shell::palette::match_key`]), so a key has as many chars as its name;
+//! - without case and without accents: the query is folded one char at a time, as the index
+//!   keys are ([`kd_shell::palette::match_key`]), so a key has as many chars as its name;
 //! - the rank, best first: the whole name ([`Rank::Exact`]), its start
 //!   ([`Rank::Prefix`]), the start of a word after `-` `.` `/` `_` or a space
 //!   ([`Rank::WordStart`]), anywhere ([`Rank::Substring`]), then the query chars in
@@ -51,7 +51,7 @@ pub struct Found {
     pub hit: Hit,
 }
 
-/// The query as the keys are: trimmed, lowercased one char at a time.
+/// The query as the keys are: trimmed, folded one char at a time.
 pub fn normalize(query: &str) -> String {
     match_key(query.trim())
 }
@@ -257,6 +257,24 @@ mod tests {
         assert_eq!(rank("api", ""), None);
         // A word start later in the name wins over an earlier plain substring.
         assert_eq!(rank("adbx-db", "db"), Some(Rank::WordStart));
+    }
+
+    #[test]
+    fn a_label_is_found_without_its_accents_and_its_own_letters_are_marked() {
+        for (label, query, marked) in [
+            ("Problèmes", "problemes", "Problèmes"),
+            ("Problèmes", "PROBLÈME", "Problème"),
+            ("Tous les événements", "evenem", "événem"),
+            ("Übersicht der Größe", "gro", "Grö"),
+        ] {
+            let hit = hit(&normalize(label), &normalize(query)).expect(label);
+            assert_ne!(hit.rank, Rank::Subsequence, "{label}");
+            let lit: Vec<String> = segments(label, &hit.ranges)
+                .into_iter()
+                .filter_map(|(text, lit)| lit.then_some(text))
+                .collect();
+            assert_eq!(lit, [marked], "{label}");
+        }
     }
 
     #[test]
