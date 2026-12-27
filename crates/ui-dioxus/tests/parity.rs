@@ -315,6 +315,8 @@ fn r6_the_chain_panel_strings() {
     assert!(html.contains(
         "<span class=\"open-label\">Ouvrir l&#39;ExternalSecret</span><span class=\"kbd\">↵</span>"
     ));
+    // The name of a longer kind is cut in the pane: the tooltip has the whole of it.
+    assert!(html.contains("title=\"Ouvrir l&#39;ExternalSecret\""));
 
     // S1 from a Pod: 2 siblings hidden, the store opens.
     let fixture = fixture::screen_two_with_chain(fixture::s1_pod_chain());

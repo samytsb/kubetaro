@@ -640,6 +640,8 @@ button:disabled { cursor: default; }
 /* The buttons keep their size; only a long "Open <kind>" ends with an ellipsis, its ↵
    kept. "Copied" floats over the top right of the row, never in it. */
 .why-actions .btn { flex: none; }
+/* In the pane, closer: "Ouvrir l'ExternalSecret" and the longer names of the keys fit whole. */
+.chain.inpane .why-actions .btn { padding: 0 10px; }
 .why-actions .btn.primary { flex: 0 1 auto; min-width: 0; }
 .why-actions .btn .open-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .why-actions .btn .kbd, .why-actions .btn .icon { flex: none; }

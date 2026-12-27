@@ -1351,10 +1351,11 @@ fn actions(view: &View, surface: Surface, chain: &WhyChain) -> Element {
                 button {
                     class: "btn primary",
                     r#type: "button",
+                    title: "{open_label}",
                     "aria-label": "{open_label}",
                     onclick: move |_| open_on_click(&open_view, target.clone()),
                     // A long kind ("MutatingWebhookConfiguration") ends with an ellipsis;
-                    // the ↵ keycap stays.
+                    // the ↵ keycap stays, and the tooltip has the whole name.
                     span { class: "open-label", "{open_label}" }
                     if enter {
                         span { class: "kbd", {view.cap(Stroke::Enter)} }
