@@ -4577,7 +4577,9 @@ track of 32 px, 16 px from the edge; the name starts at 42 px. A
   name (the type of an Event) is as wide as its words, and a message takes the most of the
   room to spare.
 - On a generic list a column that holds only numbers is at the right, its header too,
-  whatever the type the server gives it; so are the dates, those in a colour as well.
+  whatever the type the server gives it; so are the dates, those in a colour as well. A
+  "<none>" among them changes nothing. Without a row, the headers are where the first one puts
+  them.
 - On a generic list the word a row is severe by (the status of a Job, a Node or an
   ApplicationSet, the phase of a Rollout) has the colour of its dot, and is never cut.
 - A column of ages has the room of the longest one from the start, so that no column moves as

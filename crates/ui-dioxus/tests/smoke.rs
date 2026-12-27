@@ -1483,6 +1483,8 @@ fn a_column_of_numbers_is_at_the_right_whatever_its_type() {
             ("Data", ColumnType::String),
             ("Mixed", ColumnType::String),
             ("Unset", ColumnType::String),
+            ("Shares", ColumnType::String),
+            ("Nothing", ColumnType::String),
         ],
         &[
             (
@@ -1493,6 +1495,8 @@ fn a_column_of_numbers_is_at_the_right_whatever_its_type() {
                     CellValue::Integer(12),
                     CellValue::Integer(5),
                     CellValue::Empty,
+                    cell("128"),
+                    cell("<none>"),
                 ],
             ),
             (
@@ -1503,28 +1507,73 @@ fn a_column_of_numbers_is_at_the_right_whatever_its_type() {
                     CellValue::Empty,
                     cell("50%"),
                     CellValue::Empty,
+                    cell("<none>"),
+                    cell("<none>"),
                 ],
             ),
         ],
     );
     let html = render(fixture, certificates_ui(), "list-numbers");
-    let header = |name: &str| {
-        let label = format!("<span class=\"label\" title=\"{name}\">");
-        let before = html.split(&label).next().unwrap_or_default();
-        let class = before.rsplit("class=\"").next().unwrap_or_default();
-        class.split('"').next().unwrap_or_default().to_string()
-    };
     for (name, numeric) in [
         ("Ready", false),
         ("Data", true),
         ("Mixed", false),
         ("Unset", false),
+        ("Shares", true),
+        ("Nothing", false),
     ] {
-        assert_eq!(header(name).contains("num"), numeric, "{name}");
+        assert_eq!(header_is_numeric(&html, name), numeric, "{name}");
     }
     assert!(html.contains("class=\"cell num\" role=\"gridcell\" title=\"12\""));
     assert!(html.contains("class=\"cell\" role=\"gridcell\" title=\"1/1\""));
     assert!(html.contains("class=\"cell\" role=\"gridcell\" title=\"5\""));
+
+    // A name is a name, also when it is made of digits.
+    let columns = [("Type", ColumnType::String), ("Object", ColumnType::String)];
+    let rows: [(&str, &[CellValue]); 1] = [("one", &[cell("Normal"), cell("123")])];
+    let mut fixture = list_of(&columns, &rows);
+    std::sync::Arc::make_mut(&mut fixture.kind_view).columns[1].format = "name".to_string();
+    let html = render(fixture, certificates_ui(), "list-name-digits");
+    assert!(!header_is_numeric(&html, "Object"));
+}
+
+/// Whether the header `name` of the list is at the right, over numbers.
+fn header_is_numeric(html: &str, name: &str) -> bool {
+    let label = format!("<span class=\"label\" title=\"{name}\">");
+    let (before, _) = html.split_once(&label).expect("the header");
+    let class = before.rsplit("class=\"").next().unwrap_or_default();
+    class.split('"').next().unwrap_or_default().contains("num")
+}
+
+/// The first row of a list does not move the headers: the numbers the API server calls text
+/// are known before they come.
+#[test]
+fn the_headers_of_an_empty_list_are_where_its_rows_put_them() {
+    let columns = [
+        ("Name", ColumnType::String),
+        ("Ready", ColumnType::String),
+        ("Up-to-date", ColumnType::String),
+        ("Available", ColumnType::String),
+    ];
+    let rows: [(&str, &[CellValue]); 1] =
+        [("one", &[cell("one"), cell("1/1"), cell("1"), cell("1")])];
+    let deployments = ("apps", "deployments");
+    let (full, ui) = list_of_kind(deployments, &columns, &rows);
+    let (empty, _) = list_of_kind(deployments, &columns, &[]);
+    let (mut hidden, _) = list_of_kind(deployments, &columns, &[]);
+    let view = std::sync::Arc::make_mut(&mut hidden.kind_view);
+    view.table.filter = "zzzz".to_string();
+    view.table.unfiltered_count = 4;
+    for (name, fixture) in [("full", full), ("empty", empty), ("hidden", hidden)] {
+        let html = render(fixture, ui.clone(), &format!("list-headers-{name}"));
+        for (header, numeric) in [("Ready", false), ("Up-to-date", true), ("Available", true)] {
+            assert_eq!(
+                header_is_numeric(&html, header),
+                numeric,
+                "{name}: {header}"
+            );
+        }
+    }
 }
 
 /// An age that gets one letter longer moves no column.

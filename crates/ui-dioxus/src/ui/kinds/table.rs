@@ -542,23 +542,66 @@ fn name_tone(row: &GenericRow) -> Option<StatusTone> {
 
 /// The column at `index`, an integer one when every value it holds is a number: the server
 /// says "string" of many of them (`Data` of the ConfigMaps, `Available` of the Deployments).
-/// A snapshot has more rows than a drawing may walk: its first ones answer for it.
+/// A snapshot has more rows than a drawing may walk: its first ones answer for it. Without a
+/// value to look at, the columns known to hold numbers do ([`holds_numbers`]). A name is one,
+/// also when it is made of digits.
 fn typed(kind_view: &KindView, index: usize, column: &ColumnDef) -> ColumnDef {
     let mut column = column.clone();
-    if !is_numeric(&column) {
+    if !is_numeric(&column) && column.format != "name" {
         let table = &kind_view.table;
         let mut values = table
             .window(0, WATCH_ROW_LIMIT)
             .filter_map(|row| row.cells.get(index))
-            .filter(|cell| **cell != CellValue::Empty)
+            .filter(|cell| !is_unset(cell))
             .peekable();
-        if values.peek().is_some()
-            && values.all(|cell| matches!(cell, CellValue::Integer(_) | CellValue::Number(_)))
-        {
+        let numbers = if values.peek().is_some() {
+            values.all(is_number)
+        } else {
+            holds_numbers(kind_view.kind, &column.name)
+        };
+        if numbers {
             column.column_type = ColumnType::Integer;
         }
     }
     column
+}
+
+/// Whether a cell holds no value: empty, or one of the words the server writes for it.
+fn is_unset(cell: &CellValue) -> bool {
+    match cell {
+        CellValue::Empty => true,
+        CellValue::Text(text) => {
+            matches!(text.as_str(), "<none>" | "<unset>" | "<unknown>" | "N/A")
+        }
+        _ => false,
+    }
+}
+
+fn is_number(cell: &CellValue) -> bool {
+    match cell {
+        CellValue::Integer(_) | CellValue::Number(_) => true,
+        CellValue::Text(text) => text.parse::<i64>().is_ok(),
+        _ => false,
+    }
+}
+
+/// Whether `column` is one of those the API server calls text and fills with numbers: a list
+/// without a row has its headers where the first one puts them.
+fn holds_numbers(kind: Option<ResourceId>, column: &str) -> bool {
+    const NUMBERS: [(&str, &str, &[&str]); 5] = [
+        ("apps", "deployments", &["Up-to-date", "Available"]),
+        ("", "configmaps", &["Data"]),
+        ("", "secrets", &["Data"]),
+        ("", "serviceaccounts", &["Secrets"]),
+        (
+            "autoscaling",
+            "horizontalpodautoscalers",
+            &["MinPods", "MaxPods", "Replicas"],
+        ),
+    ];
+    NUMBERS.iter().any(|(group, plural, columns)| {
+        kind == Some(ResourceId::of(group, plural)) && columns.contains(&column)
+    })
 }
 
 /// Whether a column holds times, shown as ages.
