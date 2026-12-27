@@ -6,8 +6,9 @@
 
 use dioxus::prelude::*;
 use kd_api::clusters::ClusterReading;
-use kd_api::connection::ConnectionState;
+use kd_api::connection::{ConnectionFailure, ConnectionState};
 use kd_api::issues::{IssueList, IssueReason};
+use kd_api::{Code, Params};
 use kd_catalog::{Catalog, Locale};
 use kd_shell::clusters::{ClusterState, ClusterStep};
 use kd_tokens::room::Light;
@@ -270,6 +271,30 @@ fn a_context_that_is_gone_says_so() {
     assert_eq!(ui.clusters.chosen, [OPEN]);
     let left = Ask::Keep(vec![OPEN.to_string()]);
     assert_eq!(effects, [Effect::Clusters(left)]);
+}
+
+/// What happened and what to do are two lines, as in the banner of the cluster that is open.
+#[test]
+fn a_refused_login_says_what_happened_then_what_to_do() {
+    let failure = ConnectionFailure::new(
+        Code::AuthUnauthorized,
+        Params::from([("context".to_string(), "homelab".to_string())]),
+    );
+    let mut ui = clusters_ui();
+    let failed = ClusterState {
+        step: ClusterStep::Failed { at: NOW, failure },
+        ..ClusterState::default()
+    };
+    with(&mut ui, "homelab", failed);
+    let html = page("clusters-refused", &ui);
+    assert!(
+        center(&html).contains(
+            "<p class=\"clu-said\"><b>Le serveur refuse les identifiants (401) sur homelab</b></p>\
+             <p>Se reconnecter, puis réessayer</p>"
+        ),
+        "{}",
+        row(&html, "homelab")
+    );
 }
 
 // ---------------------------------------------------------------- while it reads

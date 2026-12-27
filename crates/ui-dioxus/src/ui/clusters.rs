@@ -497,9 +497,9 @@ fn login(view: &View, command_id: &str, banner: &Banner) -> Element {
     rsx! {
         p { class: "clu-said",
             b { "{banner.title}" }
-            if let Some(detail) = &banner.detail {
-                " {detail}"
-            }
+        }
+        if let Some(detail) = &banner.detail {
+            p { "{detail}" }
         }
         if let Some(code) = &banner.device_code {
             p { class: "device-code",
