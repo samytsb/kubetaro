@@ -10,7 +10,7 @@ import os
 import pathlib
 import re
 
-from capacity import answer, clear, line, open_object, why
+from capacity import FILTER, answer, line, open_object, why
 from cluster import BUSYBOX
 from window import clipboard
 
@@ -99,13 +99,6 @@ OBJECTS = [
 ]
 
 
-def group(window):
-    """The kinds of KEDA are under the name of their group, which starts folded."""
-    clear(window)
-    if not window.find(re.compile(r"^ScaledObject( [\d\s]+)?$"), role="link"):
-        window.click(re.compile(r"^keda\.sh( [\d\s]+)?$"), role="push button")
-
-
 def hidden(text):
     """No password of a trigger is in `text`."""
     shown = [witness for witness in WITNESSES if witness in text]
@@ -135,18 +128,18 @@ def play(window, cluster):
         cluster.wait("KEDA does not take the one that has nothing to do", lambda: ready("idle") == "True")
 
     with window.step("find the ScaledObjects under the name of their group"):
-        group(window)
+        # The group starts folded. After this step it stays open.
+        window.click(re.compile(r"^keda\.sh( [\d\s]+)?$"), role="push button")
         window.go("ScaledObject")
         window.row("silent")
-        names = {row[0] for row in window.rows() if row}
+        names = {row[0] for row in window.rows()}
         assert names == {"silent", "held", "closed", "idle"}, names
 
     with window.step("press w on a ScaledObject whose trigger fails"):
-        group(window)
         window.go("ScaledObject")
-        window.fill(re.compile(r"^Filtrer"), "silent", role="entry")
+        window.fill(FILTER, "silent", role="entry")
         window.wait_for("the list is not filtered",
-                        lambda: [row[0] for row in window.rows() if row] == ["silent"])
+                        lambda: [row[0] for row in window.rows()] == ["silent"])
         # Return leaves the field, `j` takes the row.
         window.key("Return")
         window.key("j")
@@ -164,14 +157,12 @@ def play(window, cluster):
             return next((one["status"] for one in found if one["type"] == "ScalingActive"), None)
         cluster.wait("the autoscaler does not say that it reads no metric",
                      lambda: reads_the_metric() == "False", timeout=120)
-        group(window)
         why(window, "ScaledObject", "silent", "KEDA ne lit plus un déclencheur de silent")
         metric = window.wait_for("no step of the metric",
                                  lambda: next((words for words in road(window) if "Métrique" in words), None))
         assert not metric.startswith("Passé"), metric
 
     with window.step("copy that answer: the password of the trigger is not in it"):
-        group(window)
         why(window, "ScaledObject", "silent", "KEDA ne lit plus un déclencheur de silent")
         window.click("Copier la chaîne", role="push button", whole=False)
         window.see("Copié dans le presse-papiers")
@@ -186,7 +177,6 @@ def play(window, cluster):
 
     with window.step("read a ScaledObject in its fallback"):
         cluster.wait("KEDA does not set the Pods of the fallback", lambda: replicas("held") == 2)
-        group(window)
         why(window, "ScaledObject", "held",
             "(KEDA ne lit plus un déclencheur : held reste à 2 Pods, son nombre de secours"
             "|KEDA est en secours : held reste à 2 Pods)")
@@ -195,20 +185,17 @@ def play(window, cluster):
         window.shot("a fallback")
 
     with window.step("read a ScaledObject that cannot open its queue"):
-        group(window)
         why(window, "ScaledObject", "closed", FAILS.format(name="closed", kind="ScaledObject"))
         window.see("Bloque ici", "rabbitmq")
         hidden(window.said())
 
     with window.step("read a ScaledObject that has nothing to do"):
-        group(window)
         why(window, "ScaledObject", "idle", IDLE.format(name="idle"))
         window.see("Rien ne bloque sur le chemin vérifié. L'app montre ce que dit KEDA, "
                    "elle n'interroge pas ses déclencheurs.", "Aucun travail à faire")
         assert "Bloque ici" not in window.said(), window.said()
 
     with window.step("somebody pauses it, then lets it go: the page that is open follows"):
-        group(window)
         why(window, "ScaledObject", "idle", IDLE.format(name="idle"))
         annotate("scaledobject", "idle", "autoscaling.keda.sh/paused-replicas=1")
         cluster.wait("KEDA does not hold one Pod", lambda: replicas("idle") == 1)
@@ -219,7 +206,6 @@ def play(window, cluster):
         answer(window, IDLE.format(name="idle"), timeout=120)
 
     with window.step("read a ScaledJob whose trigger fails: its road ends at KEDA"):
-        group(window)
         why(window, "ScaledJob", "orders", FAILS.format(name="orders", kind="ScaledJob"))
         window.see("Le chemin", "Bloque ici", "Déclencheurs", "prometheus")
         hidden(window.said())
@@ -230,7 +216,6 @@ def play(window, cluster):
         window.shot("a ScaledJob")
 
     with window.step("somebody pauses the ScaledJob, then lets it go"):
-        group(window)
         open_object(window, "ScaledJob", "orders", "Pourquoi")
         annotate("scaledjob", "orders", "autoscaling.keda.sh/paused=true")
         answer(window, "KEDA est en pause : orders reste comme il est", timeout=120)
@@ -238,27 +223,25 @@ def play(window, cluster):
         answer(window, FAILS.format(name="orders", kind="ScaledJob"), timeout=120)
 
     with window.step("a ScaledJob that is not paused any more: its conditions do not say it as a failure"):
-        group(window)
         open_object(window, "ScaledJob", "orders", "Vue d'ensemble")
         paused = window.wait_for("no condition 'Paused'", lambda: line(window, "Paused non"))
         # The message of a condition is written under it in its bad state, and in its tooltip else.
         assert "is unpaused" not in paused.words(), paused.words()
 
     with window.step("the page follows a trigger that somebody repairs"):
-        group(window)
         why(window, "ScaledObject", "silent", "KEDA ne lit plus un déclencheur de silent")
         cluster.kubectl("-n", NS, "patch", "scaledobject", "silent", "--type=merge",
                         "-p", json.dumps({"spec": {"triggers": [NEW_YEAR]}}))
         answer(window, IDLE.format(name="silent"), timeout=120)
 
     with window.step("no password of a trigger is in the page of an object, the diagnostic report nor a log"):
-        group(window)
         for page, name in (("ScaledObject", "closed"), ("ScaledJob", "orders")):
             open_object(window, page, name)
             window.see(NS)
             hidden(window.said())
         window.click("Plus", role="combo box")
         window.click("Rapport de diagnostic…", role="menu item")
+        window.popup("Rapport de diagnostic")
         window.click("Copier le rapport", role="push button")
         window.see("Copié dans le presse-papiers")
         report = clipboard()
@@ -270,4 +253,4 @@ def play(window, cluster):
         for path in logs:
             hidden(path.read_text(errors="replace"))
         window.click("Fermer", role="push button")
-        window.gone("Rapport de diagnostic")
+        window.closed("Rapport de diagnostic")

@@ -7,15 +7,15 @@ It reads the Pods that the fixtures of tests/kind/it.sh broke, and breaks a few 
 import pathlib
 import re
 import stat
-import subprocess
 
 from cluster import BUSYBOX
-from window import clipboard, flat, says
+from window import clipboard, flat, put_clipboard, says
 
 HERE, APP, GOLDEN, OTHER = "kd-win-understand", "kd-it-app", "kd-it-golden", "kd-it-other"
 WITNESS = "kd-win-witness-understand"
 STORE = "Kubernetes refuse le SecretStore source"
 CHANGES, PROBLEMS, EVENTS, OVERVIEW = "Ce qui a changé", "Problèmes", "Événements", "Vue d'ensemble"
+REPORT = "Rapport d'incident"
 
 # `shop` runs, and the scenario changes it. `api` writes its password in its log, then fails, as in
 # crates/shell/tests/kind_incident.rs. No Node has the room that `too-big` asks for.
@@ -128,28 +128,15 @@ def on_tab(window, name):
     becomes(window, "selected", name, "page tab", whole=False)
 
 
-def tab(window, name):
-    window.click(name, role="page tab", whole=False)
-    on_tab(window, name)
-
-
 def back(window):
     """Ctrl+[: the place before."""
     window.key("ctrl+bracketleft")
 
 
-def copied():
-    """What was copied last, on one line; nothing when nothing was."""
-    try:
-        return flat(clipboard())
-    except subprocess.SubprocessError:
-        return ""
-
-
 def has_copied(window, *texts):
     """Waits until the clipboard holds all of `texts`: the app says "Copié" before it knows."""
     window.wait_for(f"the clipboard does not hold {texts}",
-                    lambda: all(text in copied() for text in texts), timeout=8)
+                    lambda: all(text in flat(clipboard()) for text in texts), timeout=8)
 
 
 def filter_by(window, words):
@@ -160,17 +147,10 @@ def filter_by(window, words):
         window.type(words)
 
 
-def rows(window):
-    """The rows of the table. `window.rows` has the one of the titles too, without a cell."""
-    return [row for row in window.rows() if row]
-
-
 def every_pod(window):
     """The list of the Pods, on its tab "Tous"."""
     window.go("Pods")
-    shown = window.find("Tous", role="page tab")
-    if shown is None or "selected" not in shown.states:
-        tab(window, "Tous")
+    window.tab("Tous")
 
 
 def open_pod(window, words, name):
@@ -245,7 +225,7 @@ def listed(window):
     with window.step("what is watched: a Pod that no Node takes for now (I3)"):
         # Here less than 5 minutes after it was made: it goes to "À surveiller" then.
         window.go(PROBLEMS)
-        tab(window, "En observation")
+        window.tab("En observation")
         waiting = rf"^too-big ne peut pas être planifié.*{HERE}/"
         window.wait_for("too-big is not watched", lambda: items(window, waiting))
         window.key("1")
@@ -338,8 +318,7 @@ def listed(window):
         assert 1 <= len(names) <= 6, names
         window.click(event, role="list item")
         # The list may have moved since it was read.
-        window.wait_for(f"none of {names} is open", lambda: any(
-            node.role == "heading" and node.name in names for node in window.nodes()))
+        window.wait_for(f"none of {names} is open", lambda: window.object() in names)
         on_tab(window, EVENTS)
         window.go(PROBLEMS)
         window.click("Tous les événements", role="push button")
@@ -368,7 +347,7 @@ def changed(window, cluster):
         change(window, version)
         # The Pods of the fixtures that failed are in the tab of the Pods only.
         assert not items(window, "est en échec"), "a failure is in the tab of the versions"
-        tab(window, "Pods")
+        window.tab("Pods")
         change(window, r"crash-loop-back-off est en échec")
         assert not items(window, version), "a version is in the tab of the Pods"
         window.key("3")
@@ -412,9 +391,6 @@ def report(window):
     """The incident report of `api`, which writes its password in its log."""
     downloads = pathlib.Path.home() / "Downloads"
 
-    def dialog():
-        return window.find("Rapport d'incident", role="dialog")
-
     def part(name):
         """The box of a part of the report. The line beside it says what the part holds."""
         return window.find(f"{name} ", role="check box", whole=False)
@@ -429,13 +405,12 @@ def report(window):
         window.go(PROBLEMS)
         problem(window, "api redémarre en boucle", timeout=90)
         window.key("shift+y")
-        window.wait_for("no report", dialog)
+        window.popup(REPORT)
         window.wait_for("the log is not read", lambda: part("Logs") and re.search(r"\d+ ligne", part("Logs").name))
 
     def copy():
         # What an earlier copy left must not pass for this one.
-        subprocess.run(["xclip", "-i", "-selection", "clipboard"], input="nothing", text=True, check=True,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        put_clipboard("")
         window.click("Copier le rapport", role="push button")
         window.see("Copié dans le presse-papiers")
         has_copied(window, "Rapport de Kubetaro")
@@ -461,7 +436,7 @@ def report(window):
         # The home of the run is empty, and the app does not make this folder.
         downloads.mkdir(exist_ok=True)
         # The dialog is still open, unless the step before failed.
-        if not dialog():
+        if not window.dialog(REPORT):
             ask()
         text = copy()
         window.click("Enregistrer en .md", role="push button")
@@ -470,8 +445,8 @@ def report(window):
         saved = files[0].read_text()
         assert flat(saved) == flat(text), f"the file is not what was copied:\n{saved}"
         assert stat.S_IMODE(files[0].stat().st_mode) == 0o600, oct(files[0].stat().st_mode)
-        window.click("Fermer", role="push button", within=dialog())
-        window.wait_for("the report stays", lambda: not dialog())
+        window.press("Fermer", within=window.dialog(REPORT))
+        window.closed(REPORT)
 
     with window.step("the parts, the length and the notes of a report (Y2, Y5, Y8)"):
         ask()
@@ -485,12 +460,12 @@ def report(window):
         window.type("rolled back, team told")
         # Escape leaves the notes first.
         window.key("Escape")
-        assert dialog(), "Escape closed the report from its notes"
+        assert window.dialog(REPORT), "Escape closed the report from its notes"
         text = copy()
         assert "rolled back, team told" in text.split("starting the shop")[0], text
         assert "### Événements" not in text and "### Logs" in text, text
         window.key("Escape")
-        window.wait_for("Escape does not close the report", lambda: not dialog())
+        window.closed(REPORT)
 
 
 def whys(window):
@@ -498,7 +473,7 @@ def whys(window):
     for family, words, name, button, said in FAILURES:
         with window.step(f"why: {family}"):
             open_pod(window, words, name)
-            tab(window, "Pourquoi")
+            window.tab("Pourquoi")
             window.see("Cause racine", *said)
             found = window.find(re.compile("^Ouvrir (le |la |l')"), role="push button")
             if button:
@@ -508,7 +483,7 @@ def whys(window):
 
     with window.step("why: a Pod that no Node has the room for (A5)"):
         open_pod(window, "too-big", "too-big")
-        tab(window, "Pourquoi")
+        window.tab("Pourquoi")
         window.see("too-big attend : aucun Node n'a la place", f"Pod {HERE}/too-big", "Place sur les Nodes",
                    "Pas assez de CPU libre", "L'app ne voit rien qui ajoute des Nodes")
 
@@ -516,7 +491,7 @@ def whys(window):
         every_pod(window)
         filter_by(window, "api-s3")
         window.wait_for("the filter leaves another Pod",
-                        lambda: [row[0] for row in rows(window)] == ["api-s3"])
+                        lambda: [row[0] for row in window.rows()] == ["api-s3"])
         # Return gives the focus to the list.
         window.key("Return")
         window.key("j", "w")
@@ -525,7 +500,7 @@ def whys(window):
         window.see("Le Secret est absent", "Secret kd-it-app/missing-db", "L'objet n'existe pas",
                    "lit la clé password via secretKeyRef", "Conteneur api en CreateContainerConfigError")
         assert window.find(re.compile("^Ouvrir le Secret"), role="push button"), "no button opens the Secret"
-        tab(window, OVERVIEW)
+        window.tab(OVERVIEW)
         # The chain is there now: the overview starts with the cause.
         window.click("Voir la chaîne", role="push button", whole=False)
         on_tab(window, "Pourquoi")
@@ -533,14 +508,11 @@ def whys(window):
         has_copied(window, "Le Secret est absent", "missing-db")
 
     with window.step("why: an ExternalSecret whose store is refused, then the store"):
-        link = re.compile(r"^External Secrets( \d+)?$")
-        if not window.find(link, role="link"):
-            window.click("external-secrets.io", role="push button", whole=False)
         window.go("External Secrets")
-        tab(window, "Tous")
+        window.tab("Tous")
         window.click(window.row("db"))
         opened(window, "db")
-        tab(window, "Pourquoi")
+        window.tab("Pourquoi")
         window.see("Le store est en erreur : ESO ne peut plus lire le provider", "Cause racine",
                    "SecretStore kd-it-app/source", "lit depuis le store")
         window.click("Ouvrir le SecretStore", role="push button", whole=False)
@@ -552,9 +524,9 @@ def events(window):
     with window.step("the events of one Pod in the list of all, then the Pod (V8)"):
         window.go(EVENTS)
         filter_by(window, f"{APP} image-pull")
-        window.wait_for("the list holds something else", lambda: rows(window) and all(
-            APP in row and "pod/image-pull" in row for row in rows(window)))
-        assert any("Warning" in row and "Failed" in row for row in rows(window)), rows(window)
+        window.wait_for("the list holds something else", lambda: window.rows() and all(
+            APP in row and "pod/image-pull" in row for row in window.rows()))
+        assert any("Warning" in row and "Failed" in row for row in window.rows()), window.rows()
         first = next(node for node in window.nodes() if node.role == "table cell" and node.shown())
         window.click(first.parent)
         opened(window, re.compile(r"^image-pull\."))
@@ -564,7 +536,7 @@ def events(window):
 
     with window.step("the events of a Pod: the last three, then all of them (D4)"):
         open_pod(window, APP, "image-pull")
-        tab(window, OVERVIEW)
+        window.tab(OVERVIEW)
         window.see("Derniers événements")
         everything = window.wait_for("no link to all the events",
                                      lambda: window.find(re.compile(r"^Tous \(\d+\)$"), role="push button"))
@@ -581,7 +553,7 @@ def events(window):
     with window.step("the events of a Pod that are no warning are in its tab too (D4)"):
         # The page of the events has them: Scheduled, Pulling, BackOff.
         open_pod(window, APP, "image-pull")
-        tab(window, EVENTS)
+        window.tab(EVENTS)
         window.see("Successfully assigned kd-it-app/image-pull", "Back-off pulling image")
 
     with window.step("the list of the Pods is whole again"):
@@ -612,8 +584,8 @@ def overview(window, cluster):
 
     with window.step("the overview opens the Pods that fail"):
         leads_to(failing, "Pods", "En échec")
-        window.wait_for("the list has no Pod, or one that runs", lambda: rows(window) and not any(
-            "Running" in row for row in rows(window)))
+        window.wait_for("the list has no Pod, or one that runs", lambda: window.rows() and not any(
+            "Running" in row for row in window.rows()))
 
     with window.step("the periods of the overview, with the mouse and the keyboard (O1, O6)"):
         window.go(OVERVIEW)
@@ -710,8 +682,8 @@ def overview(window, cluster):
         titled(window, "Pods")
         there = set(cluster.kubectl("-n", OTHER, "get", "pods", "-o", "jsonpath={.items[*].metadata.name}").split())
         try:
-            tab(window, "Tous")
-            window.wait_for(f"the list is not {there}", lambda: {row[0] for row in rows(window)} == there)
+            window.tab("Tous")
+            window.wait_for(f"the list is not {there}", lambda: {row[0] for row in window.rows()} == there)
         finally:
             # It holds for every list.
             window.click(remove, role="push button")
@@ -749,7 +721,7 @@ def overview(window, cluster):
 def solved(window):
     with window.step("the problem that was repaired is solved today (I3, I5)"):
         window.go(PROBLEMS)
-        tab(window, "Résolus aujourd'hui")
+        window.tab("Résolus aujourd'hui")
         title = "shop ne peut pas télécharger son image"
         # It is solved a minute after its last Pod that failed is gone.
         found = window.wait_for("the problem is not solved", lambda: items(window, f"^{title}"), timeout=120)
@@ -757,6 +729,6 @@ def solved(window):
         window.click(found[0])
         opened(window, title)
         window.see("Résolu · résolu à", f"Deployment {HERE}/shop")
-        tab(window, "Ouverts")
+        window.tab("Ouverts")
         window.wait_for("no open problem", lambda: problems(window))
         assert not items(window, f"^{title}"), "the problem is still open"

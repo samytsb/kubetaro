@@ -24,25 +24,14 @@ NODE = "kd-it-control-plane"
 PROMETHEUS = "kd-it-monitoring/prometheus:9090"
 PREFERENCES = pathlib.Path(os.environ["XDG_CONFIG_HOME"], "kubetaro", "preferences.toml")
 FILTER = re.compile(r"^Filtrer")
+PROTECTED = "Action protégée sur kind-kd-it"
 
 # --- the pages (keda.py and upgrade.py use these too) -------------------------------------------
-
-
-def clear(window):
-    """Nothing is over the page, and no editor holds a draft: a step that failed may have left one.
-    `window.clear()` closes what is over the page, and an editor is in it."""
-    for _ in range(4):
-        there = {node.name for node in window.nodes() if node.role == "push button" and node.shown()}
-        over = [name for name in ("Abandonner", "Annuler", "Fermer") if name in there]
-        if not over:
-            return
-        window.click(over[0], role="push button")
 
 
 def find_row(window, page, name):
     """The row of `name` in the list `page`, in any namespace. The list is filtered: it only draws
     the rows that are in sight."""
-    clear(window)
     window.go(page)
     picked = window.find(re.compile(r"^Retirer le filtre Namespace "), role="push button")
     if picked:
@@ -54,15 +43,9 @@ def find_row(window, page, name):
 def open_object(window, page, name, tab=None):
     """Opens `name` from the list `page`, then one of its tabs."""
     window.click(find_row(window, page, name))
-    window.wait_for(f"the detail of {name!r} is not open", lambda: titled(window, name))
+    window.wait_for(f"the detail of {name!r} is not open", lambda: window.object() == name)
     if tab:
-        # "Pourquoi" comes once the app knows that there is something to say.
-        window.click(tab, role="page tab", whole=False, timeout=60)
-
-
-def titled(window, name):
-    """The object that is open is `name`."""
-    return window.object() == name
+        window.tab(tab)
 
 
 def why(window, page, name, sentence, timeout=90):
@@ -259,7 +242,6 @@ def requests(cluster):
 def sizing(window):
     """"Dimensionnement", narrowed to the namespace of the invented week: the Prometheus measures the
     Pods of the tools too. Every line is folded."""
-    clear(window)
     window.go("Dimensionnement")
     if not window.find(f"Namespace {USAGE}", role="combo box"):
         window.click(re.compile(r"^Namespace "), role="combo box")
@@ -283,14 +265,16 @@ def draft(window):
 
 
 def propose(window):
-    """From the line of `tight` to the popup that asks before the proposed values are written."""
+    """From the line of `tight` to the popup that asks before the proposed values are written. The step
+    before may have left this popup, or the editor under it, which holds a draft."""
+    window.clear()
     sizing(window)
     unfold(window, "tight")
     window.click("Éditer…", role="push button")
     window.wait_for("the editor does not hold the proposed values",
                     lambda: "384Mi" in draft(window) and "200m" in draft(window), 60)
     window.click("Vérifier…", role="push button")
-    window.see("Modifier Deployment tight", timeout=60)
+    window.popup(PROTECTED, "Modifier Deployment tight", timeout=60)
 
 
 def play(window, cluster):
@@ -317,10 +301,9 @@ def play(window, cluster):
     growth(window, cluster)
 
     with window.step("turn the Prometheus off again"):
-        clear(window)
         window.go("Dimensionnement")
         window.click("Prometheus", role="push button")
-        window.see("Historique Prometheus")
+        window.popup("Historique Prometheus")
         window.click("Désactiver", role="push button")
         window.see("Il faut le Prometheus du cluster")
         window.wait_for("the choice is still written", lambda: PROMETHEUS not in kept())
@@ -365,25 +348,23 @@ def usage(window, cluster):
 def setting(window, cluster):
     """M6 to M10, M19: what the pages say without a Prometheus, and how one is picked."""
     with window.step("without a Prometheus, the volumes say who knows"):
-        clear(window)
         window.go("PersistentVolumeClaims")
         window.see("Occupation des volumes :", "choisir un Prometheus…")
         open_object(window, "PersistentVolumeClaims", "data")
         window.see("Seul un Prometheus sait à quel point ce volume est plein :")
 
     with window.step("without a Prometheus, the right-sizing asks for one; a Service written wrong is refused"):
-        clear(window)
         window.go("Dimensionnement")
         window.see("Il faut le Prometheus du cluster", "Il faut une semaine de mesures")
         window.click("Choisir le Prometheus…", role="push button")
-        window.see("Historique Prometheus")
+        window.popup("Historique Prometheus")
         window.wait_for("it is not found", lambda: window.find(PROMETHEUS, role="radio button"))
         window.fill("Service", "prometheus", role="entry")
         window.click("Utiliser", role="push button")
         window.see("À écrire comme monitoring/prometheus-operated:9090")
         window.shot("the setting refuses a Service")
         window.key("Escape")
-        window.gone("Historique Prometheus")
+        window.closed("Historique Prometheus")
         window.see("Il faut le Prometheus du cluster")
         assert "monitoring/prometheus" not in kept(), kept()
 
@@ -391,7 +372,6 @@ def setting(window, cluster):
         cluster.wait("no measure of the volume of `data`", lambda: measured(cluster), timeout=240)
 
     with window.step("pick the Prometheus that the app found"):
-        clear(window)
         window.go("Dimensionnement")
         window.click("Choisir le Prometheus…", role="push button")
         window.click(PROMETHEUS, role="radio button")
@@ -460,14 +440,12 @@ def right_sizing(window, cluster):
     with window.step("edit from the proposal: Escape in the popup writes nothing"):
         propose(window)
         window.key("Escape")
-        window.gone("Modifier Deployment tight")
+        window.closed(PROTECTED)
         assert requests(cluster)["requests"] == {"cpu": "100m", "memory": "64Mi"}, requests(cluster)
 
     with window.step("edit from the proposal: Apply writes it"):
         propose(window)
-        # The button takes no press in the first half second.
-        time.sleep(0.8)
-        window.click("Appliquer", role="push button")
+        window.press("Appliquer")
         window.see("Modification appliquée : Deployment tight")
         wanted = {"requests": {"cpu": "200m", "memory": "384Mi"}, "limits": {"memory": "512Mi"}}
         cluster.wait("the proposal is not written", lambda: requests(cluster) == wanted)
@@ -517,13 +495,12 @@ def week(window):
         window.wait_for("the first reading is not marked", lambda: reading.search(window.said()))
         window.key("Escape")
         window.wait_for("the mark stays", lambda: not reading.search(window.said()))
-        assert titled(window, "tight"), "Escape left the detail too"
+        assert window.object() == "tight", "Escape left the detail too"
 
 
 def volumes(window):
     """M19 to M25."""
     with window.step("see how full the volumes are, and sort by it"):
-        clear(window)
         window.go("PersistentVolumeClaims")
         # Without a filter: the three claims of the cluster.
         window.click(FILTER, role="entry")
@@ -535,12 +512,12 @@ def volumes(window):
         cell(window, "data", r"^Plein dans [2-6] heures environ, au rythme des dernières 24 h$")
         cell(window, "a-folder", r"^Non mesuré : son stockage ne donne pas ce chiffre")
         cell(window, "waiting", r"^Non mesuré : ce claim n'a pas encore de volume$")
-        names = [row[0] for row in window.rows() if row]
+        names = [row[0] for row in window.rows()]
         assert names[0] != "data", f"nothing for the sort to move: {names}"
         window.click(next(node for node in window.nodes() if node.role == "column header"
                           and "Occupation" in [part.name for part in node.all()]))
         window.wait_for("the fullest is not the first", lambda: [
-            row[0] for row in window.rows() if row][0] == "data")
+            row[0] for row in window.rows()][:1] == ["data"])
 
     with window.step("open a volume that is nearly full: its amounts, its curve, its table"):
         open_object(window, "PersistentVolumeClaims", "data")
@@ -564,7 +541,6 @@ def volumes(window):
         window.see("Non mesuré : ce claim n'a pas encore de volume", timeout=60)
 
     with window.step("find the volume in the problems"):
-        clear(window)
         window.go("Problèmes")
         window.see("data est plein à 94 %", timeout=60)
 

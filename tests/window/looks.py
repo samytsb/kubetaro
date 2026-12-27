@@ -19,7 +19,7 @@ import time
 from unittest import mock
 
 from cluster import BUSYBOX
-from window import FIELDS, Failed, flat, open_app, run
+from window import FIELDS, Failed, flat, open_app, put_clipboard, run
 
 NS = "kd-win-looks"
 NODE = "kd-it-control-plane"
@@ -278,16 +278,11 @@ def title(page):
     return lambda nodes: [node.name for node in nodes if node.role == "heading" and node.shown()][:1] == [page]
 
 
-def named(name):
-    """The detail of `name` is open. A name cut to its place is whole in the tooltip."""
-    return lambda nodes: any(node.role == "heading" and name in (node.name, node.tip) for node in nodes)
-
-
 def says(*texts):
     return lambda nodes: all(any(text in node.name or text in node.value for node in nodes) for text in texts)
 
 
-def tab(name, *texts):
+def on_tab(name, *texts):
     """The tab `name` is the one shown, and it says `texts`."""
     return lambda nodes: says(*texts)(nodes) and any(
         node.role == "page tab" and node.name.startswith(name) and "selected" in node.states for node in nodes)
@@ -316,9 +311,7 @@ def rest():
 
 def picture(window, name):
     """A picture alone. `shot` also reads the whole page, for half a second: here there are 100 of them."""
-    window.pictures += 1
-    stem = f"{window.pictures:03d}-{re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')[:80]}"
-    run("import", "-window", "root", str(window.out / f"{stem}.png"))
+    run("import", "-window", "root", str(window.out / f"{window._stem(name)}.png"))
 
 
 class Look:
@@ -363,44 +356,37 @@ class Look:
 # --- the ways to a page ----------------------------------------------------------------------
 
 
-def entry(page):
-    """An entry of the sidebar, whatever it counts."""
-    return re.compile(rf"^{re.escape(page)}( \d+)*$")
-
-
 def open_page(window, page, language="fr"):
-    window.click(entry(page), role="link")
+    window.go(page)
     return settled(window, page, title(page), language)
 
 
 def detail(window, page, name):
     """The detail of `name`, from its row in `page` (from the palette without a page), if it is not open."""
     assert name, "the scenario has no Pod to open"
-    if named(name)(window.nodes()):
+    if window.object() == name:
         return
     if page:
-        open_page(window, page)
-        window.click(next(cell for cell in window.row(name).children if name in (cell.name, cell.tip)))
+        window.open_object(page, name)
     else:
         window.palette(name)
-    window.wait_for(f"the detail of {name!r} does not open", lambda: named(name)(window.nodes()))
+        window.wait_for(f"the detail of {name!r} does not open", lambda: window.object() == name)
+
+
+def from_menu(window, page, name, action):
+    """An action from the menu at the end of the row of `name`."""
+    open_page(window, page)
+    window.click(f"Actions sur {name}", role="combo box")
+    window.click(action)
 
 
 def typing(window):
     """A field has the focus: the keys that follow are text, not shortcuts."""
-    window.wait_for("no text field has the focus", lambda: any(
-        node.role in FIELDS and "focused" in node.states for node in window.nodes()))
+    window.wait_for("no text field has the focus", lambda: (at := window.focused()) and at.role in FIELDS)
 
 
-def paste(window, text):
-    """A manifest is pasted, not typed. xclip stays behind to give the text: nothing waits for it."""
-    subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, check=True,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    window.key("ctrl+v")
-
-
-def popup(window, *texts):
-    """What opened says `texts`, and is ready for its picture."""
+def ready(window, *texts):
+    """What opened says `texts`, and is ready for its picture: nothing in it is still being read."""
     settled(window, texts[0], says(*texts))
     rest()
 
@@ -411,97 +397,91 @@ def popup(window, *texts):
 def from_a_row(window, popups, mode):
     for what, page, name, action, texts in popups:
         with window.step(f"the popup of {what}, {mode}"):
-            open_page(window, page)
-            window.click(f"Actions sur {name}", role="combo box")
-            window.click(action)
-            popup(window, *texts)
+            from_menu(window, page, name, action)
+            ready(window, *texts)
         window.key("Escape")
 
 
 def popups_of_writes(window):
     """The popups that something comes before: a number, checked rows, a text."""
     with window.step("the popup of a scale"):
-        open_page(window, "Deployments")
-        window.click("Actions sur web", role="combo box")
-        window.click("Mettre à l'échelle…")
+        from_menu(window, "Deployments", "web", "Mettre à l'échelle…")
         window.fill("Réplicas", "5", role="entry")
         rest()
         picture(window, "the dialog of the replicas")
-        window.click("Continuer…", role="push button")
-        popup(window, "Mettre à l'échelle Deployment web", "Identité")
+        window.press("Continuer…")
+        ready(window, "Mettre à l'échelle Deployment web", "Identité")
     window.key("Escape")
     with window.step("the popup of a delete of two Deployments"):
         open_page(window, "Deployments")
         for name in ("web", "worker"):
             window.click(f"Sélectionner {name}", role="check box")
-        popup(window, "Tout désélectionner")
+        ready(window, "Tout désélectionner")
         picture(window, "two rows are checked")
-        window.click("Supprimer…", role="push button")
-        popup(window, "Supprimer 2 Deployments")
+        window.press("Supprimer…")
+        ready(window, "Supprimer 2 Deployments")
     # The popup, then the checked rows.
     window.key("Escape", "Escape")
     with window.step("the editor opened from a row has the keys"):
-        open_page(window, "ConfigMaps")
-        window.click("Actions sur colours", role="combo box")
-        window.click("Éditer")
+        from_menu(window, "ConfigMaps", "colours", "Éditer")
         typing(window)
     with window.step("the popup of an edit"):
         # A click in the field: the step before says when the keys go elsewhere. The tab has the same name.
-        window.click(window.wait_for("no editor", lambda: next(
-            (node for node in window.nodes() if node.name == "YAML" and node.role in FIELDS), None)))
+        window.click("YAML", role=FIELDS)
         # YAML takes its fields in any order: a new first line needs no place to be found in the text.
         window.key("ctrl+Home")
-        window.type("immutable: true")
-        window.key("Return")
-        window.click("Vérifier…", role="push button")
-        popup(window, "Modifier ConfigMap colours", "Identité")
+        window.type("immutable: true\n")
+        window.press("Vérifier…")
+        ready(window, "Modifier ConfigMap colours", "Identité")
     window.key("Escape")
     with window.step("a draft is only lost after a question"):
-        window.click(entry("Vue d'ensemble"), role="link")
-        popup(window, "Abandonner les modifications ?")
+        window.click(window.entry("Vue d'ensemble"))
+        ready(window, "Abandonner les modifications ?")
         picture(window, "the question before a draft is lost")
-        window.click("Abandonner", role="push button")
+        window.press("Abandonner")
         settled(window, "Vue d'ensemble", title("Vue d'ensemble"))
     with window.step("the popup of a creation from YAML"):
         window.click("Plus", role="combo box")
         window.click("Créer depuis un YAML…")
         typing(window)
-        paste(window, PASTED)
+        # A manifest is pasted, not typed.
+        put_clipboard(PASTED)
+        window.key("ctrl+v")
         rest()
         picture(window, "the manifests to create")
-        window.click("Vérifier…", role="push button")
-        popup(window, "Créer 2 objets")
+        window.press("Vérifier…")
+        ready(window, "Créer 2 objets")
     with window.step("the manifests are only lost after a question"):
         # Back to the text, then out of it.
         window.key("Escape")
         window.gone("Créer 2 objets")
         window.key("Escape")
-        popup(window, "Abandonner ce texte ?")
+        ready(window, "Abandonner ce texte ?")
         picture(window, "the question before the manifests are lost")
-        window.click("Abandonner", role="push button")
+        window.press("Abandonner")
         window.gone("Manifestes à créer", "Abandonner ce texte ?")
 
 
 def popups_of_pods(window, pod):
     with window.step("the popup of a shell"):
         detail(window, None, pod)
-        window.click("Shell", role="push button", whole=False)
-        popup(window, "Conteneur de debug…")
+        window.press("Shell", whole=False)
+        ready(window, "Conteneur de debug…")
         picture(window, "the containers a shell can open in")
         # The first one is chosen already.
         window.key("Return")
-        popup(window, "dans le conteneur main", "Identité")
+        ready(window, "dans le conteneur main", "Identité")
     window.key("Escape")
     with window.step("the popup of a debug container"):
         detail(window, None, pod)
-        window.click("Shell", role="push button", whole=False)
-        window.click("Conteneur de debug…", role="push button", whole=False)
-        popup(window, "Ajouter un conteneur de debug à côté de main", "Identité")
+        window.press("Shell", whole=False)
+        window.press("Conteneur de debug…", whole=False)
+        ready(window, "Ajouter un conteneur de debug à côté de main", "Identité")
     window.key("Escape")
     with window.step("the popup of a delete, over the detail of a Pod"):
         detail(window, None, pod)
-        window.click("Supprimer…", role="push button", whole=False)
-        popup(window, f"Supprimer Pod {pod}", "Identité")
+        window.press("Supprimer…", whole=False)
+        ready(window, f"Supprimer Pod {pod}", "Identité")
     window.key("Escape")
     # They have been leaving for more than two minutes by now (B2): the app offers a way out.
     for what, name, action, text in (
@@ -510,15 +490,15 @@ def popups_of_pods(window, pod):
     ):
         with window.step(f"the popup of {what}"):
             detail(window, None, name)
-            window.click("Pourquoi", role="page tab", whole=False)
-            popup(window, action)
+            window.tab("Pourquoi")
+            ready(window, action)
             picture(window, f"why {name} does not go away")
-            window.click(action, role="push button")
-            popup(window, text, "Identité")
+            window.press(action)
+            ready(window, text, "Identité")
         window.key("Escape")
 
 
-def held(cluster, pod):
+def in_the_cluster(cluster, pod):
     """What the popups are about, as the cluster has it: all but the status and the number of each write."""
     objects = [
         ("deployment", "web", NS), ("deployment", "worker", NS), ("service", "front", NS),
@@ -551,27 +531,27 @@ def overlays(window, label):
         settled(window, "Vue d'ensemble", title("Vue d'ensemble"))
         window.key("ctrl+k")
         # The titles of its groups have no element of their own: these are an answer and the foot.
-        popup(window, "Changer de contexte…", "Tous les raccourcis")
+        ready(window, "Changer de contexte…", "Tous les raccourcis")
         picture(window, f"the palette, {label}")
         window.type("web")
         # The foot says so only when an object is one of the answers.
-        popup(window, "voir dans la liste")
+        ready(window, "voir dans la liste")
     window.key("Escape")
     with window.step(f"the shortcuts, {label}"):
         window.key("question")
-        popup(window, "Raccourcis clavier")
+        ready(window, "Raccourcis clavier")
     window.key("Escape")
     with window.step(f"the picker of the clusters, {label}"):
         window.key("ctrl+o")
-        popup(window, "Ouvrir un cluster", "kind-kd-it")
+        ready(window, "Ouvrir un cluster", "kind-kd-it")
     window.key("Escape")
     with window.step(f"the settings of the assistant, {label}"):
         window.key("ctrl+j")
-        popup(window, "L'assistant est désactivé")
+        ready(window, "L'assistant est désactivé")
         picture(window, f"the panel of the assistant, {label}")
         # Its settings are only looked at: a key is never typed here.
-        window.click("Configurer…", role="push button")
-        popup(window, "Réglages de l'assistant", "Clé d'API")
+        window.press("Configurer…")
+        ready(window, "Réglages de l'assistant", "Clé d'API")
     # The dialog, then the panel.
     window.key("Escape", "Escape")
 
@@ -584,7 +564,7 @@ def speak(window, language):
     window.click(re.compile("^(Langue|Language|Sprache|Idioma)$"), role="combo box")
     window.click(LANGUAGES[language])
     issues = WORDS[language]["issues.title"]
-    window.wait_for(f"the sidebar does not say {issues!r}", lambda: window.find(entry(issues), role="link"))
+    window.wait_for(f"the sidebar does not say {issues!r}", lambda: window.find(issues, role="link", whole=False))
 
 
 def pages_in(window, language):
@@ -622,17 +602,17 @@ def at_this_size(window, label, pod):
             rest()
     with window.step(f"a Pod, {label}"):
         detail(window, None, pod)
-        fits(window, settled(window, pod, tab("Vue d'ensemble")))
+        fits(window, settled(window, pod, on_tab("Vue d'ensemble")))
         rest()
     with window.step(f"a Pod says what it asks for, {label}"):
         # M1: that is in the Pod, and needs no second reading of metrics-server. So it is there with the
         # first number, in an app that just started as well.
-        nodes = settled(window, "the chart of the CPU", tab("Vue d'ensemble", "CPU : Utilisé"))
+        nodes = settled(window, "the chart of the CPU", on_tab("Vue d'ensemble", "CPU : Utilisé"))
         assert says("Demandé : 10m")(nodes), "the chart of the CPU does not say the 10m the Pod asks for"
     with window.step(f"the popup of a delete, {label}"):
         detail(window, None, pod)
         window.key("ctrl+BackSpace")
-        popup(window, f"Supprimer Pod {pod}", "Identité")
+        ready(window, f"Supprimer Pod {pod}", "Identité")
     window.key("Escape")
     overlays(window, label)
 
@@ -657,14 +637,11 @@ def wide(window):
             started.append(subprocess.Popen(["openbox"], **quiet))
             second = open_app(program, window.out / "wide", *arguments)
             started.append(second.app)
-            second.out, second.steps, second.pictures = window.out, window.steps, window.pictures
-            try:
-                second.see("Pods en échec", timeout=60)
-                yield second
-            finally:
-                # The next picture of `window` must not take the name of one of these.
-                window.pictures = second.pictures
+            second.out, second.steps = window.out, window.steps
+            second.see("Pods en échec", timeout=60)
+            yield second
         finally:
+            # Not `with open_app(…)`: on its way out it looks for the first window, which is not on this screen.
             for one in reversed(started):
                 one.terminate()
 
@@ -706,23 +683,23 @@ def play(window, cluster):
         # The kinds of an operator are folded at the start.
         window.click("external-secrets.io", role="push button", whole=False)
         # The app has no word of its own for this kind: its entry has the name Kubernetes gives it.
-        window.wait_for("no entry 'SecretStore'", lambda: window.find(entry("SecretStore"), role="link"))
+        window.entry("SecretStore")
         pages = sidebar(window)
         assert len(pages) > 45, pages
     for page in pages:
         with look.both(page, title(page)):
-            window.click(entry(page), role="link")
+            window.go(page)
 
     pod, before = "", {}
     with window.step("the Pods of the second version run"):
         cluster.ready("deployment", "web", NS)
         pod = cluster.kubectl("-n", NS, "get", "pods", "-l", "app=web,version=two", "-o", "name").split()[0]
         pod = pod.removeprefix("pod/")
-        before = held(cluster, pod)
+        before = in_the_cluster(cluster, pod)
     # Before anything reads them: the arrows that pass over the tab only offer to do it, a click reads (F2).
-    with look.both("a Pod, its files before they are read", tab("Fichiers", "Lire les fichiers")):
+    with look.both("a Pod, its files before they are read", on_tab("Fichiers", "Lire les fichiers")):
         detail(window, None, pod)
-        window.click("Logs", role="page tab")
+        window.tab("Logs")
         window.key("Right")
     overview, events, yaml = ("Vue d'ensemble",), ("Événements",), ("YAML", "apiVersion")
     logs, files = ("Logs", "/health"), ("Fichiers", "Propriétaire", "etc")
@@ -735,9 +712,9 @@ def play(window, cluster):
         ("a Secret", "Secrets", "login", (overview, events, yaml)),
     ):
         for shown, *texts in tabs:
-            with look.both(f"{kind}, {shown}", tab(shown, *texts)):
+            with look.both(f"{kind}, {shown}", on_tab(shown, *texts)):
                 detail(window, page, name)
-                window.click(shown, role="page tab", whole=False)
+                window.tab(shown)
 
     with window.step("the light mode, for the popups"):
         look.be("light")
@@ -778,6 +755,6 @@ def play(window, cluster):
             at_this_size(second, "1920 x 930", pod)
     with window.step("no popup did anything to the cluster"):
         assert before, "what the cluster had before was not read"
-        after = held(cluster, pod)
+        after = in_the_cluster(cluster, pod)
         changed = [what for what, was in before.items() if after[what] != was]
         assert not changed, changed

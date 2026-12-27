@@ -21,6 +21,8 @@ from cluster import BUSYBOX, KIND
 from window import FIELDS, Failed, clipboard
 
 CHART = KIND / "charts" / "web"
+# The title of the popup of any action.
+PROTECTED = "Action protégée sur kind-kd-it"
 # Two releases, each in its namespace: `web` for what goes well, `shop` for what does not.
 SPACES = {"web": "kd-win-helm", "shop": "kd-win-helm-fails"}
 FIRST, SECOND = "first-witness", "second-witness"
@@ -127,17 +129,6 @@ def panel_gives(folder):
 # --- what somebody does ---------------------------------------------------------------------
 
 
-def releases(window):
-    """The list of the releases. A step that failed may have left an editor: it asks before it goes."""
-    window.click(window.entry("Releases"))
-    leave = window.wait_for(
-        "the release stays open over the list",
-        lambda: window.find("Abandonner", role="push button") or not window.object())
-    if leave is not True:
-        window.click(leave)
-    window.go("Releases")
-
-
 def says(window, name, text, timeout=60):
     """The row of `name` says `text`. The list follows the Secrets of Helm."""
     window.wait_for(
@@ -147,15 +138,17 @@ def says(window, name, text, timeout=60):
 
 
 def open_release(window, release):
-    releases(window)
-    window.click(window.row(release))
-    window.wait_for("the release is not open", lambda: window.find(release, role="heading"))
+    # The step before may have left what it prepared: the page of the release would ask before it goes.
+    leave = window.find("Annuler", role="push button")
+    if leave:
+        window.click(leave)
+    window.open_object("Releases", release)
     window.see("Historique")
 
 
 def content(window, part):
     """One of the four parts of the content, whose name may end with a count."""
-    window.click(re.compile(rf"^{part}\s*\d*$"))
+    window.click(part, role="radio button", whole=False)
 
 
 def show_values(window):
@@ -177,10 +170,7 @@ def open_deployment(window):
 
 def editor(window):
     """The field of the values. The title over it has the same name."""
-    for node in window.nodes():
-        if node.id == "helm-values" or (node.role in FIELDS and node.name == "Valeurs"):
-            return node
-    return None
+    return window.find("Valeurs", role=FIELDS)
 
 
 def is_off(window, name):
@@ -189,18 +179,11 @@ def is_off(window, name):
     return button is not None and "disabled" in button.states
 
 
-def press(window, name):
-    """Presses a button once it can be: helm is looked for, or two revisions are compared."""
-    def look():
-        button = window.find(name, role="push button")
-        return button if button and "disabled" not in button.states else None
-    window.click(window.wait_for(f"the button {name!r} cannot be pressed", look, 60))
-
-
 def prepare(window, release):
     """Opens the page that prepares an upgrade."""
     open_release(window, release)
-    press(window, "Mettre à jour…")
+    # helm is looked for when a release opens.
+    window.press("Mettre à jour…", timeout=60)
     window.see("Préparer la révision", "Rien n'est envoyé au cluster avant votre confirmation.")
     window.wait_for("the values are not there", lambda: editor(window))
 
@@ -222,22 +205,21 @@ def write(window, cluster, release, **values):
 
 
 def simulate(window):
-    press(window, "Voir ce qui change")
+    window.press("Voir ce qui change", timeout=60)
     window.see("Ce qui change avec la révision", "Calculé par helm sans rien modifier dans le cluster.",
                timeout=60)
 
 
-def popup(window, action, title):
-    """Opens the popup of an action. Its button ignores the first 500 ms (L8)."""
-    press(window, action)
-    window.see(title)
-    time.sleep(0.7)
+def ask(window, action, *facts):
+    """Opens the popup of an action, which says `facts`. Two revisions may still be compared before."""
+    window.press(action, timeout=60)
+    window.popup(PROTECTED, *facts)
 
 
 def upgrade(window, release):
     """The change that is on the page, confirmed."""
-    popup(window, "Mettre à jour…", f"Mettre à jour la release {release}")
-    window.click("Mettre à jour", role="push button")
+    ask(window, "Mettre à jour…", f"Mettre à jour la release {release}")
+    window.press("Mettre à jour")
 
 
 def play(window, cluster):
@@ -245,12 +227,12 @@ def play(window, cluster):
 
     with window.step("no release yet"):
         # The app has just opened: it is still asking the cluster what it serves.
-        window.wait_for("no Releases in the sidebar", lambda: window.find("Releases", role="link"), 60)
-        releases(window)
+        window.entry("Releases", timeout=60)
+        window.go("Releases")
         window.see("Aucune release Helm")
 
     with window.step("install two releases with helm: their rows come by themselves"):
-        releases(window)
+        window.go("Releases")
         install(cluster, "web")
         install(cluster, "shop")
         for release, namespace in SPACES.items():
@@ -274,7 +256,7 @@ def play(window, cluster):
         assert window.find(never) is None, "in its detail"
         for tab in ("Événements", "YAML"):
             assert window.find(tab, role="page tab", whole=False) is None, tab
-        releases(window)
+        window.go("Releases")
         window.click("Actions sur web")
         window.wait_for("the menu of the row", lambda: window.find("Mettre à jour…", whole=False))
         assert window.find(never) is None, "in the menu of its row"
@@ -321,7 +303,7 @@ def play(window, cluster):
 
     with window.step("a release with one revision has nowhere to go back to"):
         open_release(window, "web")
-        press(window, "Revenir en arrière…")
+        window.press("Revenir en arrière…", timeout=60)
         window.see("Cette release n'a aucune révision plus ancienne vers laquelle revenir.")
         window.click("Annuler", role="push button")
         window.see("Historique")
@@ -350,7 +332,7 @@ def play(window, cluster):
         window.click("Continuer l'édition", role="push button", whole=False)
         window.gone(question)
         assert "greeting: two" in editor(window).value, "what was typed is lost"
-        window.click(re.compile(r"^Pods( [\d\s]+)?$"), role="link")
+        window.click(window.entry("Pods"))
         window.see(question)
         window.click("Abandonner", role="push button", whole=False)
         window.wait_for("the Pods are not there", lambda: window.heading() == "Pods")
@@ -359,14 +341,13 @@ def play(window, cluster):
         before = history(cluster, "web")
         prepare(window, "web")
         window.click(editor(window))
-        # The values end with a line break: this is an empty line. `type` cannot write one.
+        # The values end with a line break: this is an empty line.
         window.key("ctrl+End")
-        window.type("---")
-        window.key("Return")
-        window.type("greeting: three")
+        window.type("---\ngreeting: three")
+        # What a field holds is read on one line: the space before "---" and the one after it are line breaks.
         window.wait_for("the second document is not on lines of its own",
-                        lambda: "\n---\ngreeting: three" in editor(window).value)
-        press(window, "Voir ce qui change")
+                        lambda: editor(window).value.endswith(" --- greeting: three"))
+        window.press("Voir ce qui change", timeout=60)
         window.see("Les valeurs contiennent un second document YAML, ligne")
         assert history(cluster, "web") == before
 
@@ -374,7 +355,7 @@ def play(window, cluster):
         prepare(window, "web")
         window.click("Une adresse", whole=False)
         window.fill("Adresse", "https://user:witness@charts.kd-it.invalid", role="entry", whole=False)
-        press(window, "Voir ce qui change")
+        window.press("Voir ce qui change", timeout=60)
         window.see("Cette adresse contient un mot de passe")
 
     with window.step("see what new values change, before anything is sent"):
@@ -389,11 +370,13 @@ def play(window, cluster):
         said = window.said()
         assert FIRST not in said and SECOND not in said, "a password is on the page"
         window.shot("what an upgrade changes")
+        first = window.find(re.compile(" modifié$"), role="push button")
         window.click("Modifier", role="push button")
         window.wait_for("the editor did not come back", lambda: editor(window))
         assert "greeting: two" in editor(window).value, "what was typed is lost"
         assert history(cluster, "web") == before, "the simulation wrote a revision"
         assert greeting(cluster, "web") == "one"
+        assert "expanded" in first.states, "the first object that changes is folded (H7)"
 
     with window.step("upgrade with new values: cancelled, then confirmed"):
         before = history(cluster, "web")
@@ -402,17 +385,16 @@ def play(window, cluster):
         prepare(window, "web")
         write(window, cluster, "web", greeting="two", password=SECOND, replicas=2, hook="ok")
         simulate(window)
-        popup(window, "Mettre à jour…", title)
-        window.see(f"Révision {old} → {new}", "kd-it-web 1.0.0", "3 modifiés",
-                   "Mettre à jour la release avec helm", "Avant, le chart lance : Job web-before.")
+        ask(window, "Mettre à jour…", title, f"Révision {old} → {new}", "kd-it-web 1.0.0", "3 modifiés",
+            "Mettre à jour la release avec helm", "Avant, le chart lance : Job web-before.")
         box = window.find(f"Revenir à la révision {old} si la mise à jour échoue", role="check box")
         assert box and "checked" not in box.states, "the box of the way back"
         window.shot("the popup of an upgrade")
         window.key("Escape")
-        window.gone(title)
-        popup(window, "Mettre à jour…", title)
-        window.click("Annuler", role="push button")
-        window.gone(title)
+        window.closed(PROTECTED)
+        ask(window, "Mettre à jour…", title)
+        window.press("Annuler")
+        window.closed(PROTECTED)
         time.sleep(1)
         assert history(cluster, "web") == before, "a cancelled upgrade was sent"
         upgrade(window, "web")
@@ -481,28 +463,26 @@ def play(window, cluster):
         before = history(cluster, "web")
         latest = before[-1][0]
         title = "Revenir à la révision 1 de la release web"
-        releases(window)
+        window.go("Releases")
         window.click("Actions sur web")
         window.click("Revenir en arrière…", whole=False)
         window.see("Vers quelle révision ?", f"sous le numéro {latest + 1}")
         current = window.find(f"Révision {latest}, deployed")
         assert current and "disabled" in current.states, "the revision in place can be chosen"
         window.click("Révision 1, superseded")
-        window.wait_for("the two revisions are not compared", lambda: (
-            window.find("Revenir à la révision 1…", role="push button")
-            and not is_off(window, "Revenir à la révision 1…")), 60)
-        window.see("ConfigMap", "greeting", "valeur masquée")
+        # Two revisions are compared first.
+        window.see("ConfigMap", "greeting", "valeur masquée", timeout=60)
         said = window.said()
         assert FIRST not in said and SECOND not in said, "a password is on the page"
         window.shot("what a roll back changes")
-        popup(window, "Revenir à la révision 1…", title)
-        window.see(f"Révision {latest} → {latest + 1}", "Revenir à la révision 1 de la release avec helm")
+        ask(window, "Revenir à la révision 1…", title, f"Révision {latest} → {latest + 1}",
+            "Revenir à la révision 1 de la release avec helm")
         window.key("Escape")
-        window.gone(title)
+        window.closed(PROTECTED)
         time.sleep(1)
         assert history(cluster, "web") == before, "a cancelled roll back was sent"
-        popup(window, "Revenir à la révision 1…", title)
-        window.click("Revenir en arrière", role="push button")
+        ask(window, "Revenir à la révision 1…", title)
+        window.press("Revenir en arrière")
         window.see(f"web est revenue à la révision 1, sous le numéro {latest + 1}", timeout=90)
         becomes(cluster, "web", (latest + 1, "deployed"))
         assert greeting(cluster, "web") == "one"
@@ -519,7 +499,7 @@ def play(window, cluster):
         window.shot("an upgrade that failed")
         becomes(cluster, "shop", (old, "deployed"), (old + 1, "failed"))
         assert greeting(cluster, "shop") == "one"
-        releases(window)
+        window.go("Releases")
         says(window, "shop", "failed")
         open_release(window, "shop")
         window.see(failed)
@@ -531,10 +511,10 @@ def play(window, cluster):
         latest = revisions[-1][0]
         worked = [number for number, status in revisions if status in ("deployed", "superseded")][-1]
         open_release(window, "shop")
-        press(window, "Revenir en arrière…")
+        window.press("Revenir en arrière…", timeout=60)
         window.see(f"Revenir à la révision {worked}", "Vers quelle révision ?")
-        popup(window, f"Revenir à la révision {worked}…", f"Revenir à la révision {worked} de la release shop")
-        window.click("Revenir en arrière", role="push button")
+        ask(window, f"Revenir à la révision {worked}…", f"Revenir à la révision {worked} de la release shop")
+        window.press("Revenir en arrière")
         window.see(f"shop est revenue à la révision {worked}, sous le numéro {latest + 1}", timeout=90)
         becomes(cluster, "shop", (latest + 1, "deployed"))
 
@@ -543,16 +523,14 @@ def play(window, cluster):
         prepare(window, "shop")
         write(window, cluster, "shop", greeting="two", hook="fail")
         simulate(window)
-        popup(window, "Mettre à jour…", "Mettre à jour la release shop")
+        ask(window, "Mettre à jour…", "Mettre à jour la release shop")
         box = f"Revenir à la révision {old} si la mise à jour échoue"
         window.click(box, role="check box")
         def ticked():
             found = window.find(box, role="check box")
             return found and "checked" in found.states
         window.wait_for("the box is not ticked", ticked)
-        # The popup is made again with the other choice: its button waits again.
-        time.sleep(0.7)
-        window.click("Mettre à jour", role="push button")
+        window.press("Mettre à jour")
         window.see(f"La mise à jour vers la révision {old + 1} a échoué",
                    f"helm a remis la révision {old}.", timeout=150)
         becomes(cluster, "shop", (old + 1, "failed"), (old + 2, "deployed"))
@@ -587,11 +565,17 @@ def play(window, cluster):
         window.click("Fermer", role="push button")
 
     with window.step("uninstall a release with helm: its row goes"):
-        releases(window)
-        window.row("shop")
+        # Its row is the current one after this: no row moves, and none leaves, before R.
+        open_release(window, "shop")
+        window.go("Releases")
         helm(cluster, "shop", "uninstall", "shop")
+        window.wait_for("the row of a release that is gone can still be checked",
+                        lambda: window.find("Sélectionner shop", role="check box") is None, 60)
+        gone = window.row("shop")
+        window.key("shift+r")
         window.wait_for("the release is still in the list",
-                        lambda: "shop" not in [cell for row in window.rows() for cell in row], timeout=60)
+                        lambda: "shop" not in [cell for row in window.rows() for cell in row])
         window.row("web")
+        assert gone.name == "supprimé", "nothing but a line through its words said that it was gone"
 
     shutil.rmtree(folder, ignore_errors=True)

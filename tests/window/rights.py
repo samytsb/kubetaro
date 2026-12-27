@@ -2,20 +2,17 @@
 
 The rights of the scenario are in `kd-win-rights`. The small account is the one of the fixtures
 (`kd-it-restricted.kubeconfig`): it reads the Pods and the ExternalSecrets of `kd-it-app`, and
-nothing else. `clusters.py` takes its helpers here.
+nothing else. `clusters.py` takes some of its helpers here.
 """
 
-import contextlib
 import os
 import pathlib
 import re
-import subprocess
 import tempfile
-import time
 from unittest import mock
 
 from cluster import BUSYBOX, Cluster
-from window import FIELDS, Failed, clipboard, open_app
+from window import FIELDS, Failed, clipboard, open_app, put_clipboard
 
 NAMESPACE = "kd-win-rights"
 PAGE = "Droits d'accès"
@@ -28,17 +25,14 @@ SMALL = "system:serviceaccount:kd-it-app:kd-it-reader"
 SMALL_NAMESPACE = "kd-it-app"
 POD = "running"
 
-# The button of an action, and "Ses droits", ignore the mouse for 500 ms after what they are on opened.
-GUARD = 0.7
-
 
 # --- the helpers ----------------------------------------------------------------------------
 
 
 def second_app(window, name, *arguments, programs=None):
     """The app once more, over the first window, with folders of its own: one app runs for one
-    folder of settings. Its steps go in the report of the first. `programs`: a folder of programs
-    that come before the ones of the system."""
+    folder of settings. Its steps and its pictures go in the report of the first. `programs`: a
+    folder of programs that come before the ones of the system."""
     own = pathlib.Path(tempfile.mkdtemp(prefix=f"kd-win-{name}-"))
     told = {f"XDG_{folder}_HOME": str(own / folder.lower()) for folder in ("CONFIG", "DATA", "STATE", "CACHE")}
     if programs:
@@ -46,16 +40,14 @@ def second_app(window, name, *arguments, programs=None):
     with mock.patch.dict(os.environ, told):
         other = open_app(window.app.args[0], window.out / name, *arguments,
                          "--lang", "fr", "--window-bounds", "0,0,1440,900")
-    # The numbers of the pictures of the two windows must not meet.
-    other.out, other.steps, other.pictures = window.out, window.steps, 500
+    other.out, other.steps = window.out, window.steps
     return other
 
 
-def close_app(other, window):
-    other.app.terminate()
-    with contextlib.suppress(subprocess.TimeoutExpired):
-        other.app.wait(10)
-    window.front()
+def is_now(window, state, name, **where):
+    """The element `name` (see `find`) is there, and is "selected", "pressed", "expanded" or "focused"."""
+    node = window.find(name, **where)
+    return node is not None and state in node.states
 
 
 def tipped(window, tip, role="push button"):
@@ -98,39 +90,12 @@ def every_namespace(window):
     window.wait_for("a namespace is still picked", lambda: window.find("Namespace tous", role="combo box"))
 
 
-def dialog(window, title):
-    """The popup named `title`, or None: its title is a heading right inside it."""
-    heading = window.find(title, role="heading")
-    return heading.parent if heading else None
-
-
-def popup(window, title, *facts):
-    """The popup `title`, once it says each of `facts` and its buttons answer (L8)."""
-    shown = window.wait_for(f"no popup {title!r}", lambda: dialog(window, title))
-    window.see(*facts)
-    time.sleep(GUARD)
-    return shown
-
-
-def no_popup(window, title):
-    window.wait_for(f"the popup {title!r} stays open", lambda: dialog(window, title) is None)
-
-
-def open_object(window, page, name):
-    """The page of an object, from its row in the list (V4)."""
-    window.go(page)
-    window.click(window.row(name))
-    window.wait_for(f"the page of {name} does not open", lambda: window.find(name, role="heading"))
-    time.sleep(GUARD)
-
-
 # --- the page ---------------------------------------------------------------------------------
 
 
 def selected(window, tab):
-    window.wait_for(f"the tab {tab!r} is not the one shown", lambda: any(
-        node.name.startswith(tab) and node.role == "page tab" and "selected" in node.states
-        for node in window.nodes()))
+    window.wait_for(f"the tab {tab!r} is not the one shown",
+                    lambda: is_now(window, "selected", tab, role="page tab", whole=False))
 
 
 def line(window, name):
@@ -154,16 +119,9 @@ def service_accounts(window, count):
         re.compile(rf"^ServiceAccounts ?{count}$"), role="heading"))
 
 
-def is_open(window, fold):
-    button = window.find(fold, role="push button")
-    return button is not None and "expanded" in button.states
-
-
 def pressed(window, question):
-    def look():
-        button = window.find(question, role="toggle button")
-        return button is not None and "pressed" in button.states
-    window.wait_for(f"{question!r} is not the question", look)
+    window.wait_for(f"{question!r} is not the question",
+                    lambda: is_now(window, "pressed", question, role="toggle button"))
 
 
 def ask(window, question):
@@ -346,12 +304,15 @@ def questions(window, cluster):
         ask(window, "Lire les Secrets")
         window.go(PAGE)
         last = re.compile(r"^Comptes de Kubernetes, \d+")
+
+        def unfolded():
+            return is_now(window, "expanded", last, role="push button")
         window.wait_for("no line of the accounts of Kubernetes", lambda: window.find(last, role="push button"))
-        assert not is_open(window, last), "it is unfolded at first"
+        assert not unfolded(), "it is unfolded at first"
         window.key("End", "Right")
-        window.wait_for("the line does not unfold", lambda: is_open(window, last))
+        window.wait_for("the line does not unfold", unfolded)
         window.key("Left")
-        window.wait_for("the line does not fold", lambda: not is_open(window, last))
+        window.wait_for("the line does not fold", lambda: not unfolded())
 
 
 # --- one account --------------------------------------------------------------------------------
@@ -392,7 +353,7 @@ def accounts(window, cluster):
 
     with window.step("see your own rights"):
         window.go(PAGE)
-        window.click(ACCOUNT, role="page tab", whole=False)
+        window.tab(ACCOUNT)
         window.key("slash")
         window.type("Vous")
         window.click(starts("Vous kubernetes-admin"), role="list item")
@@ -407,11 +368,11 @@ def raw_rules(window, cluster):
     with window.step("open the role that gives a right: its rules, then its YAML"):
         ask(window, "Lire les Secrets")
         window.click(tipped(window, "Role read-secrets"))
-        window.wait_for("the role does not open", lambda: window.find("read-secrets", role="heading"))
+        window.wait_for("the role does not open", lambda: window.object() == "read-secrets")
         window.see("Règles")
         window.wait_for("the rule is not in the table",
                         lambda: any("secrets" in row and "get, list" in row for row in window.rows()))
-        window.click("YAML", role="page tab", whole=False)
+        window.tab("YAML")
         window.see("apiGroups:", "rules:", NAMESPACE)
         # Escape goes back to the list of its kind, on its row (V4), then the history to the answer (K4).
         window.key("Escape")
@@ -425,7 +386,7 @@ def raw_rules(window, cluster):
     with window.step("open the binding that gives a right: who it names"):
         ask(window, "Lire les Secrets")
         window.click("people-read", role="push button")
-        window.wait_for("the binding does not open", lambda: window.find("people-read", role="heading"))
+        window.wait_for("the binding does not open", lambda: window.object() == "people-read")
         window.see("Sujets")
         window.wait_for("marie is not among those it names", lambda: any("marie" in row for row in window.rows()))
         # Nobody saw the list of the bindings: one step back in the history is the answer (Q1, K4).
@@ -435,16 +396,16 @@ def raw_rules(window, cluster):
         there(window, "marie")
 
     with window.step("the rights of the ServiceAccount of a Pod, from the page of the Pod"):
-        open_object(window, "Pods", "web")
+        window.open_object("Pods", "web")
         window.click(tipped(window, "Ce que le ServiceAccount robot peut faire"))
         window.wait_for("the page of the rights does not open", lambda: window.heading() == PAGE)
         token(window, f"ServiceAccount {NAMESPACE} / robot")
         window.see(f"Dans {NAMESPACE}, robot peut lire les Secrets")
         window.key("ctrl+bracketleft")
-        window.wait_for("the page of the Pod does not come back", lambda: window.find("web", role="heading"))
+        window.wait_for("the page of the Pod does not come back", lambda: window.object() == "web")
 
     with window.step("the rights of a ServiceAccount, from its own page"):
-        open_object(window, "ServiceAccounts", "runner")
+        window.open_object("ServiceAccounts", "runner")
         window.click(tipped(window, "Ce que le ServiceAccount runner peut faire"))
         window.wait_for("the page of the rights does not open", lambda: window.heading() == PAGE)
         token(window, f"ServiceAccount {NAMESPACE} / runner")
@@ -463,11 +424,11 @@ def raw_rules(window, cluster):
     with window.step("the lists of the roles and of the bindings"):
         window.go("Roles")
         window.row("read-secrets")
-        names = {row[0] for row in window.rows() if row}
+        names = {row[0] for row in window.rows()}
         assert {"read-secrets", "one-secret", "run-pods", "clean-pods"} <= names, names
         window.go("RoleBindings")
         window.wait_for("the row of lost does not say its role", lambda: "gone" in " ".join(
-            next((row for row in window.rows() if row and row[0] == "lost"), [])))
+            next((row for row in window.rows() if row[0] == "lost"), [])))
 
 
 # --- the same app, with an account that may do little ------------------------------------------------
@@ -496,12 +457,13 @@ def what_it_sees(small, reader):
     with small.step("a small account: only the Pods it may read, why, and the command to check it"):
         small.go("Pods")
         small.row(POD, timeout=60)
-        seen = {(row[1], row[0]) for row in small.rows() if len(row) > 1}
+        seen = {(namespace, name) for name, namespace, *_ in small.rows()}
         assert {namespace for namespace, _ in seen} == {SMALL_NAMESPACE}, seen
         there_are = reader.kubectl("get", "pods", "-n", SMALL_NAMESPACE, "-o", "name").split()
         assert len(seen) == len(there_are), (seen, there_are)
         small.see("Vue limitée à 1 namespace (droits)", "Accès refusé (403) : list, watch pods sur tout le cluster",
                   "à demander à un admin")
+        put_clipboard("")
         small.click("Copier la commande", role="push button")
         command = clipboard().strip()
         assert command == "kubectl auth can-i list pods --all-namespaces --context=kind-kd-it", command
@@ -514,14 +476,14 @@ def what_it_sees(small, reader):
             small.click(re.compile(r"^external-secrets\.io( [\d\s]+)?$"), role="push button")
         small.go("External Secrets")
         small.wait_for("no ExternalSecret of its namespace", lambda: any(
-            len(row) > 1 and SMALL_NAMESPACE in row for row in small.rows()))
+            SMALL_NAMESPACE in row for row in small.rows()))
         small.see("Vue limitée à 1 namespace (droits)", "non lisible : droits insuffisants")
 
     for page, plural in REFUSED.items():
         with small.step(f"a small account: {page} is refused, and says so"):
             small.go(page)
             small.see(f"Vue limitée : list refusé sur {plural}", f"kubectl auth can-i list {plural}")
-            assert not any(small.rows()), small.rows()
+            assert not small.rows(), small.rows()
 
     with small.step("a small account: a list in the namespace it knows is refused too, with its own command"):
         small.go("Deployments")
@@ -585,57 +547,51 @@ def what_it_tries(small, cluster):
 
     with small.step("a small account: the logs of a Pod are refused"):
         refused("get", "--subresource", "log")
-        open_object(small, "Pods", POD)
-        small.click("Logs", role="page tab", whole=False)
+        small.open_object("Pods", POD, "Logs")
         small.see("Accès refusé (403)", "pods/log")
 
     with small.step("a small account: a shell is refused, and the app says which right is missing"):
         refused("create", "--subresource", "exec")
-        open_object(small, "Pods", POD)
+        small.open_object("Pods", POD)
         small.click("Shell", role="push button", whole=False)
         # The container first, even when there is one only, then the popup (T1).
-        title = small.wait_for("no list of the containers", lambda: small.find(
-            f"Shell {SMALL_NAMESPACE}/{POD}", role="heading"))
-        small.click("app", role="list item", within=title.parent)
-        shown = popup(small, PROTECTED, "Ouvrir un shell", "dans le conteneur app", f"{SMALL_NAMESPACE}/{POD}", SMALL)
-        small.click("Ouvrir le shell", role="push button", within=shown)
-        no_popup(small, PROTECTED)
+        small.click("app", role="list item", within=small.popup(f"Shell {SMALL_NAMESPACE}/{POD}"))
+        shown = small.popup(PROTECTED, "Ouvrir un shell", "dans le conteneur app", f"{SMALL_NAMESPACE}/{POD}", SMALL)
+        small.press("Ouvrir le shell", within=shown)
+        small.closed(PROTECTED)
         small.see("Ce compte ne peut pas ouvrir de shell ici depuis l'app (403)", "pods/exec")
+        small.shot("a shell that the cluster refuses")
         small.click(re.compile(f"^Fermer {POD}"), role="push button")
         small.gone("Ce compte ne peut pas ouvrir de shell")
 
     with small.step("a small account: a change of the YAML is refused, and nothing is written"):
         refused("patch")
-        open_object(small, "Pods", POD)
+        small.open_object("Pods", POD)
         small.key("ctrl+e")
-        small.wait_for("the editor does not have the keys", lambda: any(
-            node.name == "YAML" and node.role in FIELDS and "focused" in node.states for node in small.nodes()))
+        small.wait_for("the editor does not have the keys", lambda: is_now(small, "focused", "YAML", role=FIELDS))
         small.key("ctrl+Home")
-        small.type("witness: here")
-        # A line break in `type` is lost: the key is pressed.
-        small.key("Return")
-        small.click("Vérifier…", role="push button")
+        small.type("witness: here\n")
+        small.press("Vérifier…")
         small.see(f"Modification de Pod {SMALL_NAMESPACE}/{POD} refusée (403)",
                   "Vérifier les droits avec kubectl auth can-i patch")
-        assert dialog(small, PROTECTED) is None, "the popup opens for a change that is refused"
+        assert small.dialog(PROTECTED) is None, "the popup opens for a change that is refused"
+        small.shot("a change that the cluster refuses")
         small.click("Annuler", role="push button")
-        small.wait_for("the editor stays open", lambda: not any(
-            node.name == "YAML" and node.role in FIELDS for node in small.nodes()))
+        small.wait_for("the editor stays open", lambda: small.find("YAML", role=FIELDS) is None)
         assert state() == before, "the Pod changed"
 
     with small.step("a small account: delete a Pod, cancel, then confirm: the cluster refuses"):
+        def ask_to_delete():
+            small.click(small.row(POD), button=3)
+            small.click("Supprimer…", role="menu item", whole=False)
+            return small.popup(PROTECTED, f"Supprimer Pod {POD}", SMALL_NAMESPACE, SMALL)
+
         refused("delete")
         small.go("Pods")
-        small.click(small.row(POD), button=3)
-        small.click("Supprimer…", role="menu item", whole=False)
-        shown = popup(small, PROTECTED, f"Supprimer Pod {POD}", SMALL_NAMESPACE, SMALL)
-        small.click("Annuler", role="push button", within=shown)
-        no_popup(small, PROTECTED)
+        small.press("Annuler", within=ask_to_delete())
+        small.closed(PROTECTED)
         assert f"Suppression de Pod {SMALL_NAMESPACE}/{POD} refusée" not in small.said(), "Annuler asked the cluster"
-        small.click(small.row(POD), button=3)
-        small.click("Supprimer…", role="menu item", whole=False)
-        shown = popup(small, PROTECTED, f"Supprimer Pod {POD}")
-        small.click("Supprimer", role="push button", within=shown)
+        small.press("Supprimer", within=ask_to_delete())
         small.see(f"Suppression de Pod {SMALL_NAMESPACE}/{POD} refusée (403)", "kubectl auth can-i delete pods")
         small.shot("a delete that the cluster refuses")
         small.row(POD)
@@ -655,12 +611,9 @@ def play(window, cluster):
 
     restricted = str(pathlib.Path(cluster.kubeconfig).parent / "kd-it-restricted.kubeconfig")
     small = None
-    try:
-        with window.step("open the app with an account that may do little"):
-            small = second_app(window, "small-account", "--kubeconfig", restricted, "--context", cluster.context)
-        if small:
+    with window.step("open the app with an account that may do little"):
+        small = second_app(window, "small-account", "--kubeconfig", restricted, "--context", cluster.context)
+    if small:
+        with small:
             what_it_sees(small, Cluster(restricted, cluster.context))
             what_it_tries(small, cluster)
-    finally:
-        if small:
-            close_app(small, window)

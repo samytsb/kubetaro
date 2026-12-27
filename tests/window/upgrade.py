@@ -23,7 +23,7 @@ import threading
 import time
 from unittest import mock
 
-from capacity import claim, clear, deployment, kept, tab_named, titled
+from capacity import claim, deployment, kept, tab_named
 from cluster import BUSYBOX
 from window import clipboard, flat, open_app
 
@@ -155,7 +155,6 @@ def opened(window):
 def page(window, tab="Tout", again=False):
     """Opens the page from the list of the Nodes, on one of its tabs. `again`: the cluster is read
     again; an answer holds for five minutes."""
-    clear(window)
     window.go("Nodes")
     window.click(TITLE, role="push button")
     opened(window)
@@ -261,7 +260,6 @@ def before_an_upgrade(window, cluster):
             shows(window, "^" + re.escape(text))
 
     with window.step("open it from the palette"):
-        clear(window)
         window.go("Pods")
         window.palette("Avant une mise")
         opened(window)
@@ -316,7 +314,7 @@ def before_an_upgrade(window, cluster):
         if window.find("Lire les manifestes", role="push button"):
             window.click("Lire les manifestes", role="push button")
         window.click(listed(window, "old-policy", "La révision 1 la nomme", timeout=60))
-        window.wait_for("the release is not open", lambda: titled(window, "old-policy"))
+        window.wait_for("the release is not open", lambda: window.object() == "old-policy")
         window.key("ctrl+bracketleft")
         opened(window)
 
@@ -356,9 +354,9 @@ def before_an_upgrade(window, cluster):
     with window.step("open a budget from its line, and come back to the same tab"):
         page(window, "Drain")
         window.click(listed(window, "never", "n'autorise jamais d'en arrêter un"))
-        window.wait_for("the budget is not open", lambda: titled(window, "never"))
+        window.wait_for("the budget is not open", lambda: window.object() == "never")
         window.key("ctrl+bracketleft")
-        window.wait_for("the budget is still open", lambda: not titled(window, "never"))
+        window.wait_for("the budget is still open", lambda: window.object() != "never")
         # The step with the release asks that one press is enough: this one is about the tab.
         if window.heading() != TITLE:
             window.key("ctrl+bracketleft")
@@ -416,16 +414,14 @@ def before_an_upgrade(window, cluster):
 
 
 def diagnostic_report(window, cluster):
-    def shown():
-        return next((node for node in window.nodes() if node.id == "diagnostic-report"), None)
+    title = "Rapport de diagnostic"
 
     with window.step("read the diagnostic report, then copy it: it names nothing of the cluster"):
-        clear(window)
         window.go("Pods")
         window.click(menu(window, "Rapport de diagnostic…"))
-        window.see("À joindre à un signalement de problème.", "[last panic]")
+        window.popup(title, "À joindre à un signalement de problème.", "[last panic]")
         window.shot("the diagnostic report")
-        read = shown().words()
+        read = next(node for node in window.nodes() if node.id == "diagnostic-report").words()
         window.click("Copier le rapport", role="push button")
         window.see("Copié dans le presse-papiers")
         copied = clipboard()
@@ -436,27 +432,26 @@ def diagnostic_report(window, cluster):
             assert text in copied, f"{text!r} is not in {copied}"
         for name in (cluster.context, "kubernetes-admin", "127.0.0.1", "kd-win", NODE):
             assert name not in copied, f"{name!r} is in the report"
+        window.click("Fermer", role="push button")
+        window.closed(title)
 
     with window.step("open the report from the palette, and close it with Escape"):
-        clear(window)
         window.go("Pods")
-        window.palette("Rapport de diagnostic")
-        window.wait_for("the report is not open", shown)
+        window.palette(title)
+        window.popup(title)
         window.key("Escape")
-        window.wait_for("the report is still open", lambda: not shown())
+        window.closed(title)
 
 
 def assistant(window):
     """Not set up. A key is never typed, and a question is never sent."""
-    off = "L'assistant est désactivé"
-
-    def settings():
-        return window.find("Réglages de l'assistant", role="heading")
+    off, settings = "L'assistant est désactivé", "Réglages de l'assistant"
 
     def closed():
-        """The page of the Pods, with neither the panel nor its settings."""
-        clear(window)
+        """The page of the Pods, without the panel: `window.clear` may leave it after a step that failed."""
         window.go("Pods")
+        if window.find(off, role="heading"):
+            window.click("Fermer", role="push button")
         window.gone(off)
 
     def saved():
@@ -482,10 +477,10 @@ def assistant(window):
         window.key("ctrl+j")
         window.see(off)
         window.key("Return")
-        window.wait_for("the settings are not open", settings)
+        window.popup(settings)
         # Escape closes the settings, then the panel.
         window.key("Escape")
-        window.wait_for("the settings are still open", lambda: not settings())
+        window.closed(settings)
         window.see(off)
         window.key("Escape")
         window.gone(off)
@@ -496,12 +491,12 @@ def assistant(window):
     def open_settings():
         closed()
         window.click(menu(window, "Réglages de l'assistant…"))
-        window.wait_for("the settings are not open", settings)
+        window.popup(settings)
 
     def dropped():
         """"Annuler" closes the settings, nothing of them is kept, and the assistant is still off."""
         window.click("Annuler", role="push button")
-        window.wait_for("the settings are still open", lambda: not settings())
+        window.closed(settings)
         assert not saved(), saved()
         window.key("ctrl+j")
         window.see(off)
@@ -514,7 +509,7 @@ def assistant(window):
         for address in ("http://assistant.invalid/v1", "https://reader@assistant.invalid/v1"):
             window.fill("URL de base", address, role="entry")
             window.click("Enregistrer", role="push button")
-            assert settings(), f"the settings closed with {address}"
+            assert window.dialog(settings), f"the settings closed with {address}"
             assert not saved(), saved()
         window.shot("the settings of the assistant refuse")
         dropped()
@@ -537,7 +532,7 @@ def assistant(window):
         window.fill("URL de base", "https://assistant.invalid/v1", role="entry")
         window.fill("Modèle", "witness-model", role="entry")
         window.click("Enregistrer et tester", role="push button")
-        assert settings(), "the settings closed without a key"
+        assert window.dialog(settings), "the settings closed without a key"
         # A test that is on its way, then its result, have a line of their own there.
         assert not window.find(re.compile(r"\S"), role="status bar"), "a test was sent"
         dropped()
@@ -628,7 +623,7 @@ def older_cluster(cluster):
 
 
 @contextlib.contextmanager
-def second_window(window, name, config, pictures, saved=""):
+def second_window(window, name, config, saved=""):
     """The app a second time, with folders of its own, its settings `saved`, and a proxy that refuses
     everything. Its steps go in the report of the first. Gives the window, what it asked the proxy
     for, and its settings."""
@@ -643,18 +638,14 @@ def second_window(window, name, config, pictures, saved=""):
             settings.parent.mkdir(mode=0o700, parents=True)
             settings.write_text(saved)
         with mock.patch.dict(os.environ, told):
-            other = open_app(window.app.args[0], window.out / name, "--kubeconfig", config, "--context", "older",
-                             "--lang", "fr", "--window-bounds", "0,0,1440,900")
-        # The numbers of the pictures of the windows must not meet.
-        other.out, other.steps, other.pictures = window.out, window.steps, pictures
+            second = open_app(window.app.args[0], window.out / name, "--kubeconfig", config, "--context", "older",
+                              "--lang", "fr", "--window-bounds", "0,0,1440,900")
+        second.out, second.steps = window.out, window.steps
         try:
-            yield other, door.asked, lambda: settings.read_text() if settings.exists() else ""
+            with second as other:
+                yield other, door.asked, lambda: settings.read_text() if settings.exists() else ""
         finally:
-            other.app.terminate()
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                other.app.wait(20)
             door.shutdown()
-            window.front()
 
 
 GITHUB = "CONNECT github.com:443"
@@ -691,7 +682,6 @@ def older(other, asked, settings):
             picked(other, *offered, target=target)
 
     with other.step("ask for the newer versions of the app without a network: one request, and no message"):
-        clear(other)
         other.go("Pods")
         assert not asked, f"something left before anybody asked: {asked}"
         assert "[new_version]" not in settings().splitlines(), settings()
@@ -710,7 +700,6 @@ def older(other, asked, settings):
         other.wait_for("the menu is still open", lambda: not other.find(SWITCH))
 
     with other.step("turn it off, then on again the same day: nothing more is asked"):
-        clear(other)
         other.go("Pods")
         for on in (False, True):
             other.click(menu(other, SWITCH))
@@ -754,10 +743,10 @@ def play(window, cluster):
 
     with window.step("the same app on an older cluster, without a network"):
         with older_cluster(cluster) as config:
-            with second_window(window, "older", config, 500) as (other, asked, settings):
+            with second_window(window, "older", config) as (other, asked, settings):
                 older(other, asked, settings)
             two_days = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=2)
             old = two_days.strftime("%Y-%m-%dT%H:%M:%SZ")
             saved = f'[new_version]\non = true\nchecked = "{old}"\nlatest = "9.9.9"\n'
-            with second_window(window, "newer", config, 600, saved) as (other, asked, settings):
+            with second_window(window, "newer", config, saved) as (other, asked, settings):
                 told_before(other, asked, settings, old)
