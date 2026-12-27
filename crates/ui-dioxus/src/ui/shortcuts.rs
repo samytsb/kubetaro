@@ -156,6 +156,7 @@ pub fn render(view: &View) -> Element {
         .collect();
     let scrim_view = view.clone();
     let mut handle = view.handles.sheet;
+    let handles = view.handles;
     rsx! {
         div {
             class: "modal-scrim",
@@ -171,9 +172,7 @@ pub fn render(view: &View) -> Element {
             onmounted: move |event| {
                 let element = event.data();
                 handle.set(Some(element.clone()));
-                spawn(async move {
-                    let _ = element.set_focus(true).await;
-                });
+                super::take_focus(handles, element);
             },
             div { class: "sheet-h",
                 {icons::keyboard(18)}

@@ -227,6 +227,7 @@ fn editor(view: &View, create: &CreateUi) -> Element {
     let input_view = view.clone();
     let cancel_view = view.clone();
     let check_view = view.clone();
+    let handles = view.handles;
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
@@ -259,7 +260,7 @@ fn editor(view: &View, create: &CreateUi) -> Element {
                         "autocorrect": "off",
                         readonly: checking,
                         value: "{draft}",
-                        onmounted: move |event| focus_on_mount(&event),
+                        onmounted: move |event| focus_on_mount(handles, &event),
                         oninput: move |event: FormEvent| {
                             let value = event.value();
                             input_view
@@ -469,6 +470,7 @@ fn leave_dialog(view: &View) -> Element {
     let keep = catalog.text(words::EDIT_LEAVE_KEEP);
     let discard_view = view.clone();
     let keep_view = view.clone();
+    let handles = view.handles;
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
@@ -488,7 +490,7 @@ fn leave_dialog(view: &View) -> Element {
                 button {
                     class: "btn primary",
                     r#type: "button",
-                    onmounted: move |event| focus_on_mount(&event),
+                    onmounted: move |event| focus_on_mount(handles, &event),
                     onclick: move |_| {
                         cancel(&keep_view);
                     },
@@ -686,7 +688,7 @@ fn buttons(
                 "aria-describedby": if sending { Some(STOP_NOTE_ID) } else { None },
                 onmounted: move |event| {
                     remember_popup_button(handles, ConfirmButton::Cancel, event.data());
-                    focus_on_mount(&event);
+                    focus_on_mount(handles, &event);
                 },
                 onfocus: move |_| popup_focused(state, ConfirmButton::Cancel),
                 onblur: move |_| popup_blurred(state, ConfirmButton::Cancel),

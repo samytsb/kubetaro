@@ -291,6 +291,7 @@ fn except_dialog(view: &View, form: &ExceptDialog) -> Element {
     let enter_view = view.clone();
     let submit_view = view.clone();
     let cancel_view = view.clone();
+    let handles = view.handles;
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
@@ -315,7 +316,7 @@ fn except_dialog(view: &View, form: &ExceptDialog) -> Element {
                         value: "{form.reason}",
                         onmounted: move |event| {
                             if focused {
-                                focus_on_mount(&event);
+                                focus_on_mount(handles, &event);
                             }
                         },
                         oninput: move |event| {
@@ -420,6 +421,7 @@ fn target_fields(view: &View, form: &ExceptDialog) -> Element {
         }
     });
     let type_view = view.clone();
+    let handles = view.handles;
     rsx! {
         div { class: "pf-fields rul-fields",
             div { class: "pf-field",
@@ -434,7 +436,7 @@ fn target_fields(view: &View, form: &ExceptDialog) -> Element {
                     value: "{form.namespace}",
                     onmounted: move |event| {
                         if !fixed {
-                            focus_on_mount(&event);
+                            focus_on_mount(handles, &event);
                         }
                     },
                     oninput: move |event| {
@@ -547,6 +549,7 @@ fn new_dialog(view: &View, form: &NewRule) -> Element {
     let open_view = view.clone();
     let enter_view = view.clone();
     let cancel_view = view.clone();
+    let handles = view.handles;
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
@@ -561,7 +564,7 @@ fn new_dialog(view: &View, form: &NewRule) -> Element {
                 role: "radiogroup",
                 "aria-label": "{from}",
                 tabindex: "0",
-                onmounted: move |event| focus_on_mount(&event),
+                onmounted: move |event| focus_on_mount(handles, &event),
                 onkeydown: move |event| {
                     if enters(&event) {
                         event.prevent_default();

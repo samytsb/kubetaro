@@ -206,6 +206,7 @@ fn confirm_switch(view: &View, name: &str) -> Element {
     let cancel_view = view.clone();
     let open_view = view.clone();
     let target = name.to_string();
+    let handles = view.handles;
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
@@ -255,10 +256,7 @@ fn confirm_switch(view: &View, name: &str) -> Element {
                     class: "btn primary",
                     r#type: "button",
                     onmounted: move |event| {
-                        let element = event.data();
-                        spawn(async move {
-                            let _ = element.set_focus(true).await;
-                        });
+                        super::take_focus(handles, event.data());
                     },
                     onclick: move |_| open_context(&open_view, &target),
                     "{open}"

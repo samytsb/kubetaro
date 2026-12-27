@@ -312,6 +312,7 @@ fn language_menu(view: &View, label: &str) -> Element {
     let active = format!("{LANGUAGE_MENU_ID}-{}", LANGUAGES[cursor].code());
     let current = view.ui.language;
     let outside_view = view.clone();
+    let handles = view.handles;
     rsx! {
         div {
             class: "menu-catcher",
@@ -326,10 +327,7 @@ fn language_menu(view: &View, label: &str) -> Element {
             "aria-label": "{label}",
             "aria-activedescendant": "{active}",
             onmounted: move |event| {
-                let element = event.data();
-                spawn(async move {
-                    let _ = element.set_focus(true).await;
-                });
+                super::take_focus(handles, event.data());
             },
             for (index , locale) in LANGUAGES.into_iter().enumerate() {
                 li {

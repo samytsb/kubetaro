@@ -406,12 +406,10 @@ pub(super) fn remember_popup_button(
     buttons.write().insert(button, element);
 }
 
-/// Gives the DOM focus to an element as it comes on screen (best effort).
-pub(super) fn focus_on_mount(event: &MountedEvent) {
-    let element = event.data();
-    spawn(async move {
-        let _ = element.set_focus(true).await;
-    });
+/// Gives the DOM focus to an element as it comes on screen, over what the menu that opened it
+/// gives it back to ([`super::take_focus`]).
+pub(super) fn focus_on_mount(handles: Handles, event: &MountedEvent) {
+    super::take_focus(handles, event.data());
 }
 
 /// Gives the DOM focus to a button of the popup (best effort).
@@ -1035,9 +1033,7 @@ fn popup_buttons(view: &View, id: u64, buttons: &PopupButtons) -> Element {
                 onmounted: move |event| {
                     let element = event.data();
                     remember_popup_button(handles, ConfirmButton::Cancel, element.clone());
-                    spawn(async move {
-                        let _ = element.set_focus(true).await;
-                    });
+                    super::take_focus(handles, element);
                 },
                 onfocus: move |_| popup_focused(state, ConfirmButton::Cancel),
                 onblur: move |_| popup_blurred(state, ConfirmButton::Cancel),
@@ -1290,6 +1286,7 @@ pub(super) fn replicas_field(
     let label = view.catalog().text(keys::SCALE_REPLICAS);
     let max_length = MAX_REPLICAS.to_string().len().to_string();
     let view = view.clone();
+    let handles = view.handles;
     rsx! {
         div { class: "pf-fields",
             div { class: "pf-field",
@@ -1303,7 +1300,7 @@ pub(super) fn replicas_field(
                     autocomplete: "off",
                     value: "{value}",
                     "aria-describedby": SCALE_BOUNDS_ID,
-                    onmounted: move |event| focus_on_mount(&event),
+                    onmounted: move |event| focus_on_mount(handles, &event),
                     oninput: move |event| {
                         let text = event.value();
                         view.update(move |ui| {
@@ -1540,6 +1537,7 @@ fn chooser_dialog(view: &View, chooser: &ContainerChooser) -> Element {
 /// One container of the chooser; the selected one takes the focus.
 fn chooser_row(view: &View, index: usize, name: String, selected: bool, debug: bool) -> Element {
     let click_view = view.clone();
+    let handles = view.handles;
     rsx! {
         li { key: "{index}", class: "dbg-row",
             button {
@@ -1550,10 +1548,7 @@ fn chooser_row(view: &View, index: usize, name: String, selected: bool, debug: b
                 "aria-selected": if selected { "true" } else { "false" },
                 onmounted: move |event| {
                     if selected {
-                        let element = event.data();
-                        spawn(async move {
-                            let _ = element.set_focus(true).await;
-                        });
+                        focus_on_mount(handles, &event);
                     }
                 },
                 onclick: move |_| choose(&click_view, index),

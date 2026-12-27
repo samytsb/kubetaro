@@ -356,6 +356,7 @@ fn notes_field(view: &View, report: &IncidentUi) -> Element {
 fn text(view: &View, page: &Page) -> Element {
     let label = view.catalog().text(keys::PREVIEW);
     let mut handle = view.handles.incident_text;
+    let handles = view.handles;
     rsx! {
         pre {
             id: TEXT_ELEMENT,
@@ -366,9 +367,7 @@ fn text(view: &View, page: &Page) -> Element {
             onmounted: move |event| {
                 let element = event.data();
                 handle.set(Some(element.clone()));
-                spawn(async move {
-                    let _ = element.set_focus(true).await;
-                });
+                super::take_focus(handles, element);
             },
             for (index , piece) in pieces(&page.written.text) {
                 if index > 0 {

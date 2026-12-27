@@ -260,6 +260,7 @@ pub fn dialog(view: &View) -> Element {
     let local_request = request.clone();
     let cancel_view = view.clone();
     let start_view = view.clone();
+    let handles = view.handles;
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
@@ -304,10 +305,7 @@ pub fn dialog(view: &View) -> Element {
                         autocomplete: "off",
                         value: "{remote_value}",
                         onmounted: move |event| {
-                            let element = event.data();
-                            spawn(async move {
-                                let _ = element.set_focus(true).await;
-                            });
+                            super::take_focus(handles, event.data());
                         },
                         oninput: move |event| {
                             let text = event.value();

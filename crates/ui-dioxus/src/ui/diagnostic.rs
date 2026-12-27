@@ -91,6 +91,7 @@ pub fn render(view: &View) -> Element {
     let text = report.text.clone();
     let close_view = view.clone();
     let copy_view = view.clone();
+    let handles = view.handles;
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
@@ -120,10 +121,7 @@ pub fn render(view: &View) -> Element {
                     class: "btn primary",
                     r#type: "button",
                     onmounted: move |event| {
-                        let element = event.data();
-                        spawn(async move {
-                            let _ = element.set_focus(true).await;
-                        });
+                        super::take_focus(handles, event.data());
                     },
                     onclick: move |_| copy(&copy_view),
                     {icons::copy(14)}

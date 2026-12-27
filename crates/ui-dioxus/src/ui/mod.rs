@@ -3309,6 +3309,33 @@ mod tests {
         rsx! {}
     }
 
+    /// A menu closes and gives the focus back to the list, and the field of what it opened
+    /// comes on screen.
+    fn opens() -> Element {
+        let focused = use_context::<Rc<RefCell<Vec<&'static str>>>>();
+        use_hook(|| {
+            let mut handles = Handles::new();
+            let element = |name| MountedData::new(Focusable(name, focused.clone()));
+            handles.app.set(Some(Rc::new(element("window"))));
+            handles.table.set(Some(Rc::new(element("list"))));
+            focus(handles, FocusTarget::Table);
+            let field = dioxus::prelude::Event::new(Rc::new(element("field")), false);
+            protected::focus_on_mount(handles, &field);
+        });
+        rsx! {}
+    }
+
+    /// "Créer depuis un YAML…" of the palette: what is typed goes in the field, not to the
+    /// list behind it.
+    #[test]
+    fn a_field_that_opens_has_the_focus_whenever_the_list_answers() {
+        let focused = Rc::new(RefCell::new(Vec::new()));
+        let mut dom = VirtualDom::new(opens).with_root_context(focused.clone());
+        dom.rebuild_in_place();
+        settle(&mut dom);
+        assert_eq!(focused.borrow().last(), Some(&"field"), "{focused:?}");
+    }
+
     #[test]
     fn the_last_one_asked_for_has_the_focus() {
         for (escape, last) in [(false, "editor"), (true, "drawer")] {

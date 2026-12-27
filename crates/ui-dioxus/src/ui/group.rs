@@ -426,7 +426,7 @@ fn ask_buttons(
                 "aria-describedby": if sending { Some(STOP_NOTE_ID) } else { None },
                 onmounted: move |event| {
                     remember_popup_button(handles, ConfirmButton::Cancel, event.data());
-                    focus_on_mount(&event);
+                    focus_on_mount(handles, &event);
                 },
                 onfocus: move |_| popup_focused(state, ConfirmButton::Cancel),
                 onblur: move |_| popup_blurred(state, ConfirmButton::Cancel),
@@ -981,7 +981,7 @@ fn result_dialog(view: &View, confirmation: &GroupConfirmation, report: &GroupRe
                         r#type: "button",
                         onmounted: move |event| {
                             remember_popup_button(handles, ConfirmButton::Cancel, event.data());
-                            focus_on_mount(&event);
+                            focus_on_mount(handles, &event);
                         },
                         onfocus: move |_| popup_focused(state, ConfirmButton::Cancel),
                         onblur: move |_| popup_blurred(state, ConfirmButton::Cancel),

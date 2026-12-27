@@ -335,6 +335,7 @@ pub fn leave_dialog(view: &View, object: &ObjectKey) -> Element {
     let keep_label = catalog.text(keys::EDIT_LEAVE_KEEP);
     let discard_view = view.clone();
     let keep_view = view.clone();
+    let handles = view.handles;
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
@@ -355,10 +356,7 @@ pub fn leave_dialog(view: &View, object: &ObjectKey) -> Element {
                     class: "btn primary",
                     r#type: "button",
                     onmounted: move |event| {
-                        let element = event.data();
-                        spawn(async move {
-                            let _ = element.set_focus(true).await;
-                        });
+                        super::take_focus(handles, event.data());
                     },
                     onclick: move |_| keep_view.update(crate::edit::keep_editing),
                     "{keep_label}"
