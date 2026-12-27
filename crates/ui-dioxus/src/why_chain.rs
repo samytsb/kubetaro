@@ -172,7 +172,8 @@ pub enum NodeIcon {
     Finalizer,
     /// What scales a workload: an autoscaler, an object of KEDA.
     Scaler,
-    /// Anything else (an owner, a resource of an Application).
+    /// Anything else (an owner, a resource of an Application): the icon its kind has in the
+    /// sidebar.
     Other,
 }
 
