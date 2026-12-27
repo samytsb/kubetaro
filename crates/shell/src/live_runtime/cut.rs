@@ -23,7 +23,7 @@ use crate::reach::is_cut;
 const AGAIN_MS: DurationMillis = 30_000;
 
 /// How many times in a row it does. The watches say by then that the network is away; when
-/// they do not, asking once more would not help.
+/// they do not, something else always cuts it: the page says what misses, and waits for the user.
 const TRIES: u8 = 3;
 
 /// The transport of one reading, that notes what the network cut.
@@ -157,6 +157,21 @@ pub(super) enum Page {
     Object,
 }
 
+impl Page {
+    /// The page that waits for `input`.
+    pub(super) fn of(input: &EngineInput) -> Option<Self> {
+        Some(match input {
+            EngineInput::Access(_) => Page::Access,
+            EngineInput::Talk(_) => Page::Talk,
+            EngineInput::Sizing(_) => Page::Sizing,
+            EngineInput::Upgrade(_) => Page::Upgrade,
+            EngineInput::Scans(_) => Page::Scans,
+            EngineInput::Compliance(_) => Page::Compliance,
+            _ => return None,
+        })
+    }
+}
+
 /// The pages the network cut, until it is back or the user asks again.
 #[derive(Debug, Default)]
 pub(super) struct Cuts(BTreeMap<Page, Cut>);
@@ -168,11 +183,19 @@ struct Cut {
 }
 
 impl Cuts {
-    /// The network cut a reading of `page`.
+    /// The network cut a reading of `page`. Its parts, cut one after the other, are one time.
     pub(super) fn note(&mut self, page: Page, now: UnixMillis) {
         let cut = self.0.entry(page).or_default();
+        if cut.times == 0 || cut.has_waited(now) {
+            cut.times = cut.times.saturating_add(1);
+        }
         cut.at = now;
-        cut.times = cut.times.saturating_add(1);
+    }
+
+    /// Whether the reading of `page` that is cut at `now` was the last one it tries by itself.
+    pub(super) fn gives_up(&self, page: Page, now: UnixMillis) -> bool {
+        (self.0.get(&page))
+            .is_some_and(|cut| cut.times > TRIES || (cut.times == TRIES && cut.has_waited(now)))
     }
 
     /// `page` reads at once: the user asks, or it was read.
@@ -187,18 +210,18 @@ impl Cuts {
 
     /// Whether `page` waits before it reads over what it shows.
     pub(super) fn holds_back(&self, page: Page, now: UnixMillis) -> bool {
-        self.0.get(&page).is_some_and(|cut| !cut.is_over(now))
+        self.0.get(&page).is_some_and(|cut| !cut.has_waited(now))
     }
 
-    /// Whether `page` was cut, and may read again.
+    /// Whether `page` was cut, and tries again now.
     pub(super) fn is_over(&self, page: Page, now: UnixMillis) -> bool {
-        self.0.get(&page).is_some_and(|cut| cut.is_over(now))
+        (self.0.get(&page)).is_some_and(|cut| cut.times <= TRIES && cut.has_waited(now))
     }
 }
 
 impl Cut {
-    fn is_over(&self, now: UnixMillis) -> bool {
-        self.times <= TRIES && has_come(self.at.saturating_add(AGAIN_MS), now, AGAIN_MS)
+    fn has_waited(&self, now: UnixMillis) -> bool {
+        has_come(self.at.saturating_add(AGAIN_MS), now, AGAIN_MS)
     }
 }
 
@@ -285,15 +308,25 @@ mod tests {
         assert!(!cuts.holds_back(Page::Access, NOW));
         let mut now = NOW;
         for _ in 0..TRIES {
+            assert!(!cuts.gives_up(Page::Access, now));
+            // Two parts of one reading.
             cuts.note(Page::Access, now);
+            now += 1_000;
+            cuts.note(Page::Access, now);
+            assert!(!cuts.gives_up(Page::Access, now));
             assert!(cuts.holds_back(Page::Access, now + AGAIN_MS - 1));
             assert!(!cuts.holds_back(Page::Talk, now));
             now += AGAIN_MS;
             assert!(!cuts.holds_back(Page::Access, now));
+            assert!(cuts.is_over(Page::Access, now));
         }
-        cuts.note(Page::Access, now);
-        assert!(cuts.holds_back(Page::Access, now + 100 * AGAIN_MS));
+        for _ in 0..2 {
+            assert!(cuts.gives_up(Page::Access, now));
+            cuts.note(Page::Access, now);
+            now += 100 * AGAIN_MS;
+            assert!(!cuts.is_over(Page::Access, now));
+        }
         cuts.forget(Page::Access);
-        assert!(!cuts.holds_back(Page::Access, now));
+        assert!(!cuts.gives_up(Page::Access, now));
     }
 }

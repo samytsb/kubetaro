@@ -1596,21 +1596,32 @@ impl EngineLoop {
 
     /// Applies what the network left of the reading of a page.
     fn apply_cut(&mut self, input: EngineInput, now: UnixMillis) {
-        let (page, waited) = match input {
-            EngineInput::Access(input) => (Page::Access, self.access.cut(input, now)),
+        let Some(page) = Page::of(&input) else {
+            return match input {
+                EngineInput::Rollout(input) => self.rollout.cut(input, now),
+                input => self.apply_input(input, now),
+            };
+        };
+        // The network is there, and it is cut each time: what could be read is told, with why
+        // the rest is not there.
+        if self.reaches_cluster() && self.cuts.gives_up(page, now) {
+            self.cuts.note(page, now);
+            return self.apply_input(input, now);
+        }
+        let waited = match input {
+            EngineInput::Access(input) => self.access.cut(input, now),
             EngineInput::Talk(input) => {
                 let sees = crate::talk::Sees {
                     state: self.engine.state(),
                     kinds: &self.kinds,
                 };
-                (Page::Talk, self.talk.cut(input, sees))
+                self.talk.cut(input, sees)
             }
-            EngineInput::Sizing(input) => (Page::Sizing, self.sizing.cut(input, now)),
-            EngineInput::Upgrade(input) => (Page::Upgrade, self.upgrade.cut(input, now)),
-            EngineInput::Scans(input) => (Page::Scans, self.scans.cut(input, now)),
-            EngineInput::Compliance(input) => (Page::Compliance, self.compliance.cut(input, now)),
-            EngineInput::Rollout(input) => return self.rollout.cut(input, now),
-            input => return self.apply_input(input, now),
+            EngineInput::Sizing(input) => self.sizing.cut(input, now),
+            EngineInput::Upgrade(input) => self.upgrade.cut(input, now),
+            EngineInput::Scans(input) => self.scans.cut(input, now),
+            EngineInput::Compliance(input) => self.compliance.cut(input, now),
+            _ => false,
         };
         if waited {
             self.cuts.note(page, now);
@@ -3427,8 +3438,8 @@ mod tests {
                 events_of(&mut engine_loop, now);
             }
             let mut ids = asked(&mut io);
-            // It tries a few times, then leaves the cluster alone.
-            for _ in 0..4 {
+            // It tries a few times, then says what misses and leaves the cluster alone.
+            for tries_left in (0..4).rev() {
                 let [id] = ids.as_slice() else {
                     panic!("{was_read}: {ids:?}");
                 };
@@ -3436,8 +3447,9 @@ mod tests {
                 cut(&mut engine_loop, *id, now);
                 let told = page_told(&events_of(&mut engine_loop, now));
                 // What a first reading could not say is on the page; it stays too.
-                let shown = *read_at.get_or_insert(now);
-                assert_eq!(told, Some((Some(shown), false)), "{was_read}");
+                let kept = *read_at.get_or_insert(now);
+                let shown = if tries_left == 0 { now } else { kept };
+                assert_eq!(told, Some((Some(shown), false)), "{was_read}: {tries_left}");
                 now += 20_000;
                 events_of(&mut engine_loop, now);
                 assert!(asked(&mut io).is_empty(), "{was_read}: too soon");

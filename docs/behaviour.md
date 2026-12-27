@@ -300,7 +300,9 @@ its "lu à HH:MM", and a refresh waits for the network: they are read again once
 nobody has read yet is asked for, so that the app says why it is empty, and is read again once the
 network is back. It is the same before the app says "Hors ligne", which can take a minute: a
 reading that the network cuts leaves the answer on the screen, with its time, and is tried again
-by itself. What the cluster refuses (403) is said.
+by itself, every 30 s, three times at most. When it is cut each time while the app is still
+connected, what could be read of a page takes the place of what was there, with what misses. What
+the cluster refuses (403) is said.
 One watch that is lost, slow or refused (403) does not make the app offline. It is connected again
 by itself at the first object, list or stream that comes, never because a watch starts or stops
 (another namespace picked, a Pod opened).

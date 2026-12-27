@@ -201,6 +201,9 @@ The app sends these requests for as long as a context is connected, on any scree
   the Deployments labelled `app.kubernetes.io/name=external-secrets`. It is
   cluster-wide, or in the `external-secrets` namespace when that is refused, with
   `limit=20` and labels only. It is skipped when discovery found no ESO API.
+- **What the network cut.** When the network goes while an open page or an open object is being
+  read, the same requests are sent again: every 30 s, three times at most, and once when the
+  network is back.
 
 ## What you start yourself
 
