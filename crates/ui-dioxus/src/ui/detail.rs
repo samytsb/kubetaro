@@ -65,7 +65,7 @@ use kd_catalog::kinds::keys as kind_keys;
 use kd_catalog::{format, keys};
 use kd_tokens::layout;
 
-use super::kinds::condition_tone;
+use super::kinds::{condition_tone, tone_of};
 use super::usage::Subject;
 use super::{View, icons};
 use crate::actions::{ObjectAction, Place};
@@ -1361,7 +1361,7 @@ fn conditions_part(view: &View, list: &[ConditionView]) -> Element {
         .enumerate()
         .map(|(index, condition)| {
             let kind = display_safe(&condition.condition_type).into_owned();
-            let tone = condition_tone(&condition.condition_type, &condition.status);
+            let tone = tone_of(condition);
             let status = catalog.text(kd_api::catalog::condition_state_key(&condition.status));
             let reason = condition
                 .reason

@@ -1653,6 +1653,8 @@ a Pod have the same rows;
 "Ressources à regarder" and "Dernières versions" of an Application (G7);
 "Conditions" (the type, a status dot, the reason, the time; the message of a
 condition in its bad state under it, True (`DisruptionTarget` of a Pod that is evicted) or False,
+red, but `PodResizePending` for the reason `Deferred`, amber: the Node tries the new size again by
+itself, where `Infeasible` never fits,
 and any other in its tooltip, when the app keeps it: not for the good conditions of a Pod, of an
 ExternalSecret or of a store; "[redacted]" in
 place of what looks like a token, as in the message of an event; a condition that only says where the object is, not how it goes, has no

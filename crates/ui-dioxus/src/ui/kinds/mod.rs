@@ -491,6 +491,18 @@ pub(super) fn condition_tone(condition_type: &str, status: &ConditionState) -> S
     }
 }
 
+/// The tone of a condition with its reason: a Node that puts off the new size of a Pod tries again
+/// by itself, and the Pod runs well until then.
+pub(super) fn tone_of(condition: &ConditionView) -> StatusTone {
+    let tone = condition_tone(&condition.condition_type, &condition.status);
+    let is_put_off = condition.condition_type == "PodResizePending"
+        && condition.reason.as_deref() == Some("Deferred");
+    if is_put_off && tone == StatusTone::Critical {
+        return StatusTone::Warning;
+    }
+    tone
+}
+
 /// The conditions of `summary` that say where it is, not how it goes: a paused canary is not
 /// "Completed", and nothing is wrong; a Certificate is `Issuing` when its issuance fails too; an
 /// autoscaler that has nothing to do is `ScalingLimited` by its minimum.
@@ -530,7 +542,7 @@ fn conditions(view: &View, list: &[ConditionView], calm: &[&str]) -> Element {
             let tone = if calm {
                 StatusTone::Done
             } else {
-                condition_tone(&condition.condition_type, &condition.status)
+                tone_of(condition)
             };
             let status = catalog.text(condition_state_key(&condition.status));
             let reason = condition

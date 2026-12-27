@@ -354,7 +354,7 @@ pub enum ConditionState {
 /// Whether `True` is the bad state of a condition type: the pressure conditions of a
 /// Node (`MemoryPressure`, `DiskPressure`, `PIDPressure`), `NetworkUnavailable`,
 /// `DisruptionTarget` of a Pod that is evicted and `PodResizePending` of one whose Node has no
-/// room for its new size, `ReplicaFailure` of a Deployment, `Failed` and `FailureTarget` of a
+/// room for its new size (never, or not yet: its reason says which), `ReplicaFailure` of a Deployment, `Failed` and `FailureTarget` of a
 /// Job, `ErrorOccurred` and `InvalidRolloutConfig` of an ApplicationSet, `InvalidSpec` of a
 /// Rollout, `Fallback` of KEDA.
 pub fn true_is_bad(condition_type: &str) -> bool {
