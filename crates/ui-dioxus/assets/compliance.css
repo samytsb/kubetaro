@@ -4,6 +4,8 @@
 .center.scn.rul { --scn-cols: 128px minmax(0, 1.45fr) minmax(0, 1fr) 118px 84px 92px; }
 .rul .scn-row::after { left: 12px; }
 .rul-mode { display: flex; align-items: center; gap: 8px; color: var(--text-3); }
+/* Without an icon: its word stands under the words of the others. */
+.rul-mode.bare { padding-left: 22px; }
 .rul-mode > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .rul-mode .icon { flex: none; }
 .rul-mode.block { font-weight: 600; color: var(--text); }
@@ -64,6 +66,7 @@
 .rul-lnk:hover { color: var(--text); text-decoration-color: currentColor; }
 .ometa .rul-mode { display: inline-flex; font-weight: 540; color: var(--text); }
 .ometa .rul-mode.off { color: var(--warning-text); }
+.ometa .rul-mode.bare { padding-left: 0; }
 /* "Change the mode": its menu, under its button or under the "⋯". */
 .dact.rul-modes { position: relative; }
 .rul-modes .chev { display: inline-flex; margin-left: 2px; }

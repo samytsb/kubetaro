@@ -496,7 +496,8 @@ fn look_class(look: Look) -> &'static str {
         Look::Block => "rul-mode block",
         Look::Warn => "rul-mode warn",
         Look::Off => "rul-mode off",
-        Look::Observe | Look::Plain => "rul-mode",
+        Look::Observe => "rul-mode",
+        Look::Plain => "rul-mode bare",
     }
 }
 
