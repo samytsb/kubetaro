@@ -30,6 +30,7 @@ use kd_catalog::release_changes::keys as words;
 use super::protected::{change_items, guarded_class, reason_text, send};
 use super::{View, icons};
 use crate::actions::ObjectAction;
+use crate::keys::focus_region;
 use crate::release_changes::{
     Ask, ChangeUi, DraftUi, SourceKind, Wanted, ask, cancel, choose, focused, history, input,
     offers_reload, pick_revision, reload, request, restore, set, start, toggle,
@@ -155,7 +156,7 @@ fn heading(title: String, note: Element) -> Element {
     }
 }
 
-/// A button that only changes the page.
+/// A button that only changes the page, and goes away with what it changes.
 fn small_button(
     view: &View,
     label: String,
@@ -172,7 +173,7 @@ fn small_button(
                 click_view
                     .update(move |ui| {
                         act(ui);
-                        Vec::new()
+                        focus_region(ui, Region::Detail)
                     })
             },
             "{label}"
@@ -230,15 +231,16 @@ fn go_button(view: &View, state: &DetailUi, change: &ChangeUi, label: String) ->
     })
 }
 
-/// The main button of the page; `reason`: why it is disabled.
+/// The main button of the page; `reason`: why it is disabled. `waits`: `helm` runs, the button
+/// is dimmed, does nothing, and keeps the focus.
 fn primary(
     class: &str,
     label: String,
-    disabled: bool,
+    waits: bool,
     reason: Option<String>,
     act: impl Fn() + 'static,
 ) -> Element {
-    let disabled = disabled || reason.is_some();
+    let disabled = reason.is_some();
     let described = reason.as_ref().map(|_| REASON_ID);
     let title = reason.clone();
     rsx! {
@@ -247,8 +249,13 @@ fn primary(
                 class: "{class}",
                 r#type: "button",
                 disabled: disabled,
+                "aria-disabled": if waits { "true" },
                 "aria-describedby": described,
-                onclick: move |_| act(),
+                onclick: move |_| {
+                    if !waits {
+                        act();
+                    }
+                },
                 "{label}"
             }
             if let Some(reason) = reason {
@@ -343,7 +350,8 @@ fn values(
     let input_view = view.clone();
     let focus_view = view.clone();
     let blur_view = view.clone();
-    let mut editor_handle = view.handles.editor;
+    let handles = view.handles;
+    let mut editor_handle = handles.editor;
     let state_signal = view.state;
     rsx! {
         {heading(label.clone(), rsx! {
@@ -359,7 +367,7 @@ fn values(
                             restore_view
                                 .update(|ui| {
                                     restore(ui);
-                                    Vec::new()
+                                    focus_region(ui, Region::Detail)
                                 })
                         },
                         "{restore_label}"
@@ -387,9 +395,7 @@ fn values(
                     let element = event.data();
                     editor_handle.set(Some(element.clone()));
                     if state_signal.peek().focus == Region::Detail {
-                        spawn(async move {
-                            let _ = element.set_focus(true).await;
-                        });
+                        super::take_focus(handles, element);
                     }
                 },
                 onfocus: move |_| field_focus(&focus_view, true),
@@ -557,13 +563,15 @@ fn versions(view: &View, change: &ChangeUi, base: &UpgradeBase, checks: bool) ->
             button {
                 class: "hu-link",
                 r#type: "button",
-                disabled: busy,
+                "aria-disabled": if busy { "true" },
                 onclick: move |_| {
-                    update_view
-                        .update(|ui| {
-                            ask(ui, Ask::Versions { update: true });
-                            Vec::new()
-                        })
+                    if !busy {
+                        update_view
+                            .update(|ui| {
+                                ask(ui, Ask::Versions { update: true });
+                                Vec::new()
+                            });
+                    }
                 },
                 "{update}"
             }
@@ -1207,8 +1215,9 @@ fn problem_block(view: &View, problem: &ChangeProblem, reloads: bool) -> Element
     let reload_button =
         reloads.then(|| small_button(view, view.catalog().text(keys::EDIT_RELOAD), false, reload));
     rsx! {
-        div { id: PROBLEM_ID, class: "edit-problem hu-problem", role: "alert",
-            p { class: "fail-title", "{sentence}" }
+        div { class: "edit-problem hu-problem", role: "alert",
+            // The id is on the sentence: WebKitGTK reads nothing of an element with that role.
+            p { id: PROBLEM_ID, class: "fail-title", "{sentence}" }
             if let Some(said) = said {
                 pre { class: "hu-said selectable", "{said}" }
             }
@@ -1284,12 +1293,16 @@ fn running(view: &View, operation: &ReleaseOperation) -> Element {
         let label = catalog.text(words::RUN_STOP_YES);
         let source = view.app.source.clone();
         let release = operation.release.clone();
+        let stop_view = view.clone();
         rsx! {
             {small_button(view, catalog.text(words::RUN_STOP_NO), false, ask_to_stop(false))}
             button {
                 class: "btn small danger",
                 r#type: "button",
-                onclick: move |_| source.releases().stop(&release),
+                onclick: move |_| {
+                    source.releases().stop(&release);
+                    stop_view.update(|ui| focus_region(ui, Region::Detail));
+                },
                 "{label}"
             }
         }
@@ -1367,6 +1380,7 @@ fn ended(
     });
     let close = catalog.text(keys::ACTION_CLOSE);
     let source = view.app.source.clone();
+    let close_view = view.clone();
     let id = operation.id;
     rsx! {
         div { class: "banner critical inline hu-fail", role: "alert",
@@ -1387,7 +1401,10 @@ fn ended(
                 button {
                     class: "btn small",
                     r#type: "button",
-                    onclick: move |_| source.releases().close(id),
+                    onclick: move |_| {
+                        source.releases().close(id);
+                        close_view.update(|ui| focus_region(ui, Region::Detail));
+                    },
                     "{close}"
                 }
             }

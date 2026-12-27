@@ -31,13 +31,14 @@ use tokio::sync::Notify;
 use super::debug_shell::check_command;
 use super::{View, icons};
 use crate::debug_shell::{next, step_line};
-use crate::keys::{KeyInput, KeyName};
+use crate::keys::{KeyInput, KeyName, named};
 use crate::shell_panel::screen::{
     PROBE_CELLS, ROW_PX, Scroll, Selection, fits, look, notch_pixels, point_at, scrolled,
     wheel_lines,
 };
 use crate::shell_panel::typing::{Field, Press, TerminalKey, press, wheel_bytes};
 use crate::shell_panel::{self as panel, Mark, end_line, tab_name};
+use crate::shortcuts::Stroke;
 use crate::state::UiState;
 use crate::text::{display_safe, middle_truncate};
 
@@ -133,11 +134,15 @@ fn head(view: &View) -> Element {
     } else {
         keys::FOLD
     });
-    let (cap, cap_label) = if shells.focused {
-        (String::from("⇧ esc"), catalog.text(keys::LEAVE))
+    let (stroke, cap_label) = if shells.focused {
+        (Stroke::ShiftEscape, catalog.text(keys::LEAVE))
     } else {
-        (format!("⌘ {}", panel::DIGIT), catalog.text(keys::ENTER))
+        (
+            Stroke::CommandDigit(panel::DIGIT),
+            catalog.text(keys::ENTER),
+        )
     };
+    let cap = view.cap(stroke);
     let chevron = if shells.folded {
         "sh-chev up"
     } else {
@@ -267,7 +272,7 @@ fn tab_element(view: &View, tab: &ShellSummary) -> Element {
 }
 
 /// What the terminal asks the rest of the window for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 enum Ask {
     /// It took the keyboard, or lost it.
     Focused(bool),
@@ -277,6 +282,8 @@ enum Ask {
     Next,
     /// Enter once the program ended.
     Close,
+    /// The selected text goes to the clipboard.
+    Copy(String),
 }
 
 /// The terminal of `shown`, and why it ended.
@@ -304,6 +311,7 @@ fn body(view: &View, shown: &ShellSummary) -> Element {
         Ask::Leave => ask_view.update(panel::leave),
         Ask::Next => ask_view.update(|ui| panel::enter(ui).unwrap_or_default()),
         Ask::Close => close(&ask_view, id),
+        Ask::Copy(text) => super::banner::copy_text(&ask_view, COPY_ELEMENT_ID, &text, |_| {}),
     };
     rsx! {
         div { class: "sh-body",
@@ -395,7 +403,7 @@ fn ending(view: &View, shown: &ShellSummary) -> Element {
                 r#type: "button",
                 onclick: move |_| close(&close_view, id),
                 "{close_label}"
-                span { class: "kbd", "aria-hidden": "true", "↵" }
+                span { class: "kbd", "aria-hidden": "true", {view.cap(Stroke::Enter)} }
             }
         }
     }
@@ -528,11 +536,7 @@ fn Screen(
         let Some((from, to)) = copied else {
             return;
         };
-        if crate::clipboard::COPIES_IN_WEBVIEW {
-            super::banner::copy_element_text(COPY_ELEMENT_ID);
-        } else {
-            let _ = crate::clipboard::copy_text(&copy_from.text(id, from, to));
-        }
+        ask.call(Ask::Copy(copy_from.text(id, from, to)));
     };
     let copy_text = copied
         .filter(|_| crate::clipboard::COPIES_IN_WEBVIEW && !now.dragging)
@@ -559,7 +563,7 @@ fn Screen(
         .unwrap_or(' ');
     let scrolled_up = now.top.is_some_and(|top| top < view.newest);
     let probe = "0".repeat(PROBE_CELLS);
-    let value = field.read().value();
+    let value = field.read().value().to_string();
 
     let (scroll_view, wheel_view) = (view.clone(), view.clone());
     let (word_view, press_view, all_view) = (view.clone(), view.clone(), view.clone());
@@ -635,7 +639,7 @@ fn Screen(
                             digit: input.digit,
                             repeat: event.is_auto_repeating(),
                             composing: event.is_composing(),
-                            ..TerminalKey::new(event.key(), event.modifiers())
+                            ..TerminalKey::new(named(&event.key(), event.code()), event.modifiers())
                         };
                         let act = press(&key, modes, runs);
                         if !matches!(act, Press::Field | Press::System) {
@@ -747,7 +751,7 @@ fn Screen(
                 }
             }
             if let Some(text) = copy_text {
-                pre { id: COPY_ELEMENT_ID, class: "vh selectable", "aria-hidden": "true", "{text}" }
+                pre { id: COPY_ELEMENT_ID, class: "copy-source selectable", "aria-hidden": "true", "{text}" }
             }
             if let Some(corner) = now.held.filter(|_| now.dragging) {
                 {drag_shield(local, drag_shells, id, size, corner)}

@@ -43,10 +43,10 @@ BY_NUMBER = [
     ("Âge", "Tri : âge ↓", ["charlie", "alpha", "echo", "delta", "bravo"]),
 ]
 
-# The keys of the shortcuts sheet (K6), group by group, without the modifiers: each system writes them its own way.
+# The keys of the shortcuts sheet (K6), group by group, as a PC keyboard names them in French.
 SHEET_KEYS = {
-    "Partout": "K O N J 5 G I G C G O G P G E G A [ b ?",
-    "Listes": "j k ↑ ↓ ↵ esc 1 4 / c F10 ≣ x ↑ ↓ A esc R",
+    "Partout": "Ctrl K Ctrl O Ctrl Maj N Ctrl J Ctrl 5 G I G C G O G P G E G A Ctrl [ Tab Maj Tab b ?",
+    "Listes": "j k ↑ ↓ Entrée esc 1 4 / c Maj F10 ≣ x Maj ↑ Maj ↓ Ctrl A esc Maj R",
 }
 # What these keys do, as the sheet says it. The steps of this file press the keys of each line.
 ANYWHERE = [
@@ -139,7 +139,8 @@ def closed(window, menu):
 
 
 def names(window):
-    return [row[0] for row in window.rows()]
+    """The first cell of each row. What an empty list says is a row of one cell, not an object."""
+    return [cells[0] for cells in window.rows() if len(cells) > 1]
 
 
 def shows(window, expected, timeout=15):
@@ -168,7 +169,7 @@ def columns(window):
 def cells(window):
     """Each row by its name: its cells by the name of their column."""
     titles = columns(window)
-    return {row[0]: dict(zip(titles, row)) for row in window.rows()}
+    return {row[0]: dict(zip(titles, row)) for row in window.rows() if len(row) > 1}
 
 
 def rows_that_are(window, state):
@@ -343,13 +344,13 @@ def issues(window):
 
 
 def sheet_group(window, title):
-    """What the sheet says under `title`, up to the next title: the name of each element."""
+    """What the sheet says under `title`, up to the next title: the words of each line."""
     said, inside = [], False
     for node in window.nodes():
         if node.role == "heading":
             inside = node.name == title
-        elif inside:
-            said.append(node.name)
+        elif inside and node.role == "list item":
+            said.append(node.words())
     return said
 
 
@@ -580,7 +581,6 @@ def the_rows(window, cluster):
         window.gone("Pods sélectionnés")
         shows(window, FIRST)
 
-    # Alone in its step: on Linux the page says that it copied, and nothing was.
     with window.step("copy the names of the checked rows"):
         pods(window)
         window.key("Home", "ctrl+a")
@@ -757,7 +757,6 @@ def the_custom_resources(window):
         shows(window, ["db", "api-keys"])
         tab_is(window, "Tous")
 
-    # Alone in its step: on Linux a screen reader has nothing of an empty list, neither its words nor its button.
     with window.step("the button of an empty list clears the text, then the view, and gives the keys back"):
         window.go("External Secrets")
         tidy(window)
@@ -1086,7 +1085,7 @@ def the_sheet(window):
         window.key("question")
         window.see("Raccourcis clavier")
         for title, keys in SHEET_KEYS.items():
-            said = [name for name in sheet_group(window, title) if name in keys.split()]
+            said = [word for line in sheet_group(window, title) for word in line.split() if word in keys.split()]
             assert said == keys.split(), f"the keys of {title} are {said}"
         window.shot("the shortcuts sheet")
         window.key("question")
@@ -1096,7 +1095,6 @@ def the_sheet(window):
         window.key("Escape")
         window.gone("Raccourcis clavier")
 
-    # Alone in its step: on Linux a screen reader gets the keys of the sheet, and not what they do.
     with window.step("the shortcuts sheet says what each key does"):
         window.go("Nodes")
         window.key("question")
@@ -1107,7 +1105,6 @@ def the_sheet(window):
             assert not missing, f"{title} does not say {missing}: {said}"
         window.key("Escape")
 
-    # Alone in its step: today the sheet says "Aller à Pods" twice.
     with window.step("the shortcuts sheet says where G then A goes"):
         window.go("Nodes")
         window.key("question")

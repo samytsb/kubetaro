@@ -44,7 +44,7 @@ def back_to_list(window, name):
 
 
 def act(window, label):
-    """An action of the line of a page. Its name goes on with its key: "Éditer ⌘E"."""
+    """An action of the line of a page. Its name goes on with its key: "Éditer Ctrl+E"."""
     window.click(label, role="push button", whole=False)
 
 

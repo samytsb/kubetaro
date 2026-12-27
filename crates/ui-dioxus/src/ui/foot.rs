@@ -37,9 +37,10 @@ use kd_catalog::keys;
 
 use super::icons::frame::FrameIcon;
 use super::{View, icons};
-use crate::keys::{KeyInput, KeyName};
+use crate::keys::{KeyInput, KeyName, focus_back};
 use crate::language::{LANGUAGES, button_code, choose, close_menu, opens_menu, toggle_menu};
 use crate::live::Indicator;
+use crate::shortcuts::Stroke;
 
 /// The foot.
 pub fn render(view: &View) -> Element {
@@ -95,6 +96,7 @@ fn assistant_entry(view: &View, inert: Option<&'static str>) -> Element {
     } else {
         "nav assistant"
     };
+    let keycap = view.cap(Stroke::Command("J"));
     let click_view = view.clone();
     rsx! {
         div {
@@ -105,7 +107,7 @@ fn assistant_entry(view: &View, inert: Option<&'static str>) -> Element {
             onclick: move |_| click_view.update(crate::assistant::toggle),
             {FrameIcon::Assistant.draw(15)}
             span { class: "nl", "{label}" }
-            span { class: "kbd", "⌘J" }
+            span { class: "kbd", "{keycap}" }
         }
     }
 }
@@ -168,6 +170,7 @@ fn connection(view: &View, inert: Option<&'static str>) -> Element {
     let cancel = move |_| {
         // A stopped host shows in the foot.
         let _ = cancel_view.app.source.answer(ConnectionCommand::Cancel);
+        cancel_view.update(|ui| focus_back(ui));
     };
     let (under, beside) = if in_rail {
         (None, line.cancel)
@@ -310,6 +313,7 @@ fn language_menu(view: &View, label: &str) -> Element {
     let active = format!("{LANGUAGE_MENU_ID}-{}", LANGUAGES[cursor].code());
     let current = view.ui.language;
     let outside_view = view.clone();
+    let handles = view.handles;
     rsx! {
         div {
             class: "menu-catcher",
@@ -324,10 +328,7 @@ fn language_menu(view: &View, label: &str) -> Element {
             "aria-label": "{label}",
             "aria-activedescendant": "{active}",
             onmounted: move |event| {
-                let element = event.data();
-                spawn(async move {
-                    let _ = element.set_focus(true).await;
-                });
+                super::take_focus(handles, event.data());
             },
             for (index , locale) in LANGUAGES.into_iter().enumerate() {
                 li {

@@ -5,7 +5,7 @@ use crate::fixture::upgrade::{
     UPGRADE_NOW, answer, api, calm_report, findings, kinds, manifests_answer, object, refused,
     report, sure, upgrade_ui,
 };
-use crate::keys::handle_key;
+use crate::keys::{FocusTarget, handle_key};
 use crate::state::Region;
 
 fn press_in(ui: &mut UiState, report: &UpgradeReport, key: &KeyInput) -> KeyOutcome {
@@ -507,9 +507,7 @@ fn the_keys_move_unfold_and_open() {
     press(&mut ui, named(KeyName::Enter));
     let detail = ui.detail.as_ref().expect("the detail of the Node");
     assert_eq!(detail.key, object("nodes", "", "worker-1"));
-    // As from every page, the list of the object is between the two: ⌘[ twice comes back to the
-    // page as it was.
-    crate::keys::go_back(&mut ui);
+    // ⌘[ comes back to the page as it was.
     crate::keys::go_back(&mut ui);
     assert_eq!((ui.screen, ui.focus), (Screen::Upgrade, Region::Table));
     assert_eq!(ui.upgrade.unfolded.len(), 1);
@@ -521,8 +519,10 @@ fn the_keys_move_unfold_and_open() {
 #[test]
 fn the_keys_change_the_tab_and_the_target_and_read_and_copy() {
     let mut ui = upgrade_ui();
-    press(&mut ui, KeyInput::char("4"));
+    let picked = press(&mut ui, KeyInput::char("4"));
     assert_eq!(ui.upgrade.tab, UpgradeTab::Drain);
+    // No ring is left on the tab that was clicked before.
+    assert_eq!(picked.effects, [Effect::Focus(FocusTarget::Table)]);
     press(&mut ui, KeyInput::char("6"));
     assert_eq!(ui.upgrade.tab, UpgradeTab::Drain, "five tabs");
     // The digits work from the sidebar too, as on the other pages.
@@ -530,8 +530,9 @@ fn the_keys_change_the_tab_and_the_target_and_read_and_copy() {
     press(&mut ui, KeyInput::char("1"));
     assert_eq!(ui.upgrade.tab, UpgradeTab::All);
     ui.focus = Region::Table;
-    press(&mut ui, KeyInput::char("p"));
+    let picked = press(&mut ui, KeyInput::char("p"));
     assert_eq!(ui.upgrade.target, Some(Minor(33)));
+    assert_eq!(picked.effects, [Effect::Focus(FocusTarget::Table)]);
     let mut last = answer();
     last.target = Minor(34);
     press_in(&mut ui, &report(last), &KeyInput::char("p"));

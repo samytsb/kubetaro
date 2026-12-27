@@ -19,7 +19,8 @@ use kd_catalog::room::keys as room;
 use crate::keys::{Effect, FocusTarget, KeyInput, KeyName, KeyOutcome};
 use crate::state::{Screen, UiState};
 
-/// One key press of the sheet.
+/// One key press of the sheet, or of another keycap. How it is written is in
+/// [`crate::keycaps`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stroke {
     /// A key that produces this text, without modifier (`j`, `/`, `?`, `N`).
@@ -35,6 +36,8 @@ pub enum Stroke {
     CommandDigit(u8),
     /// Enter (`↵`).
     Enter,
+    /// The command key and Enter (`⌘ ↵`): Ctrl outside macOS.
+    CommandEnter,
     /// Tab (`⇥`).
     Tab,
     /// Shift and Tab (`⇧⇥`).
@@ -55,9 +58,12 @@ pub enum Stroke {
     End,
     /// Escape (`esc`).
     Escape,
+    /// Shift and Escape (`⇧ esc`).
+    ShiftEscape,
     /// Backspace (`⌫`).
     Backspace,
-    /// The command key and Backspace (`⌘ ⌫`): Ctrl outside macOS.
+    /// The command key and Backspace (`⌘ ⌫`): outside macOS, Ctrl and the Delete key, which
+    /// does the same (Ctrl and Backspace too).
     CommandBackspace,
     /// Shift and F10 (`⇧ F10`).
     ShiftF10,
@@ -66,37 +72,6 @@ pub enum Stroke {
 }
 
 impl Stroke {
-    /// The keycaps of this press, in order. Key names are symbols, never translated.
-    pub fn caps(self) -> Vec<String> {
-        let upper = |text: &str| text.to_uppercase();
-        match self {
-            // The space bar has no letter: its sign is the one keyboards print.
-            Stroke::Char(" ") => vec!["␣".to_string()],
-            Stroke::Char(text) => vec![text.to_string()],
-            Stroke::Shift(text) => vec!["⇧".to_string(), upper(text)],
-            Stroke::Command(text) => vec!["⌘".to_string(), upper(text)],
-            Stroke::CommandShift(text) => {
-                vec!["⌘".to_string(), "⇧".to_string(), upper(text)]
-            }
-            Stroke::CommandDigit(digit) => vec!["⌘".to_string(), digit.to_string()],
-            Stroke::Enter => vec!["↵".to_string()],
-            Stroke::Tab => vec!["⇥".to_string()],
-            Stroke::ShiftTab => vec!["⇧⇥".to_string()],
-            Stroke::Up => vec!["↑".to_string()],
-            Stroke::Down => vec!["↓".to_string()],
-            Stroke::ShiftUp => vec!["⇧".to_string(), "↑".to_string()],
-            Stroke::ShiftDown => vec!["⇧".to_string(), "↓".to_string()],
-            Stroke::Left => vec!["←".to_string()],
-            Stroke::Right => vec!["→".to_string()],
-            Stroke::End => vec!["End".to_string()],
-            Stroke::Escape => vec!["esc".to_string()],
-            Stroke::Backspace => vec!["⌫".to_string()],
-            Stroke::CommandBackspace => vec!["⌘".to_string(), "⌫".to_string()],
-            Stroke::ShiftF10 => vec!["⇧".to_string(), "F10".to_string()],
-            Stroke::Menu => vec!["≣".to_string()],
-        }
-    }
-
     /// The key input of this press, as a keyboard sends it.
     pub fn input(self) -> KeyInput {
         let char_with = |text: &str, shift: bool, command: bool| KeyInput {
@@ -124,6 +99,10 @@ impl Stroke {
             Stroke::CommandShift(text) => char_with(&text.to_uppercase(), true, true),
             Stroke::CommandDigit(digit) => KeyInput::command_digit(digit),
             Stroke::Enter => named(KeyName::Enter, false),
+            Stroke::CommandEnter => KeyInput {
+                command: true,
+                ..named(KeyName::Enter, false)
+            },
             Stroke::Tab => named(KeyName::Tab, false),
             Stroke::ShiftTab => named(KeyName::Tab, true),
             Stroke::Up => named(KeyName::ArrowUp, false),
@@ -134,6 +113,7 @@ impl Stroke {
             Stroke::Right => named(KeyName::ArrowRight, false),
             Stroke::End => named(KeyName::End, false),
             Stroke::Escape => named(KeyName::Escape, false),
+            Stroke::ShiftEscape => named(KeyName::Escape, true),
             Stroke::Backspace => named(KeyName::Backspace, false),
             Stroke::CommandBackspace => KeyInput {
                 command: true,

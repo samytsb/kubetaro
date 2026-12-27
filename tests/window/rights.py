@@ -483,7 +483,8 @@ def what_it_sees(small, reader):
         with small.step(f"a small account: {page} is refused, and says so"):
             small.go(page)
             small.see(f"Vue limitée : list refusé sur {plural}", f"kubectl auth can-i list {plural}")
-            assert not small.rows(), small.rows()
+            # What an empty list says is a row of one cell.
+            assert not any(len(row) > 1 for row in small.rows()), small.rows()
 
     with small.step("a small account: a list in the namespace it knows is refused too, with its own command"):
         small.go("Deployments")

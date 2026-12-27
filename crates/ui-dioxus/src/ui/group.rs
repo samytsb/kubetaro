@@ -31,6 +31,7 @@ use crate::clipboard;
 use crate::group::{GroupScale, GroupStep, can_stop, kind_of, kind_word, progress, stopping};
 use crate::keys::{Effect, FocusTarget};
 use crate::protected::{ConfirmButton, action_guarded};
+use crate::shortcuts::Stroke;
 use crate::text::display_safe;
 
 /// The id of the hidden text "Copier les noms" copies where the webview copies.
@@ -61,13 +62,13 @@ pub(super) fn count_text(view: &View, kind: Kind, count: usize) -> String {
         .text_count(keys::BAR_COUNT, plural(count), &[("kind", &word)])
 }
 
-/// "Copier les noms": the names, one per line (never a value).
-pub(super) fn copy_names(names: &str) {
-    if clipboard::COPIES_IN_WEBVIEW {
-        super::banner::copy_element_text(NAMES_ELEMENT_ID);
-    } else {
-        let _ = clipboard::copy_text(names);
-    }
+/// "Copier les noms": the names, one per line (never a value), then how many.
+pub(super) fn copy_names(view: &View, names: &str) {
+    let count = names.lines().count();
+    super::banner::copy_text(view, NAMES_ELEMENT_ID, names, move |view| {
+        let mut data = view.host_data;
+        data.with_mut(|data| data.protected.names_copied(count));
+    });
 }
 
 /// The words of an action on the checked rows: the ones of one object, but "Copier les
@@ -166,7 +167,7 @@ pub(super) fn selection_bar(view: &View, table: TableId) -> Element {
                     span { class: "kbd", "esc" }
                 }
                 if let Some(names) = names {
-                    pre { id: NAMES_ELEMENT_ID, class: "vh", "aria-hidden": "true", "{names}" }
+                    pre { id: NAMES_ELEMENT_ID, class: "copy-source selectable", "aria-hidden": "true", "{names}" }
                 }
             }
         }
@@ -214,7 +215,7 @@ fn bar_button(
             {icon}
             span { class: "t", "{text}" }
             if action == ObjectAction::Delete {
-                span { class: "kbd", "⌘⌫" }
+                span { class: "kbd", {view.cap(Stroke::CommandBackspace)} }
             }
             if let Some(reason) = reason {
                 span { id: "{reason_id}", class: "vh", "{reason}" }
@@ -425,7 +426,7 @@ fn ask_buttons(
                 "aria-describedby": if sending { Some(STOP_NOTE_ID) } else { None },
                 onmounted: move |event| {
                     remember_popup_button(handles, ConfirmButton::Cancel, event.data());
-                    focus_on_mount(&event);
+                    focus_on_mount(handles, &event);
                 },
                 onfocus: move |_| popup_focused(state, ConfirmButton::Cancel),
                 onblur: move |_| popup_blurred(state, ConfirmButton::Cancel),
@@ -792,9 +793,10 @@ fn skipped(view: &View, reasons: &[GroupReason]) -> Element {
     rsx! {
         div { class: "write-notes group-skipped", role: "note",
             for (index , line , shown , every) in lines {
-                p { key: "{index}", title: "{every}",
+                // On the names: a title on the line would be its name for a screen reader.
+                p { key: "{index}",
                     "{line} "
-                    code { "{shown}" }
+                    code { title: "{every}", "{shown}" }
                 }
             }
         }
@@ -979,7 +981,7 @@ fn result_dialog(view: &View, confirmation: &GroupConfirmation, report: &GroupRe
                         r#type: "button",
                         onmounted: move |event| {
                             remember_popup_button(handles, ConfirmButton::Cancel, event.data());
-                            focus_on_mount(&event);
+                            focus_on_mount(handles, &event);
                         },
                         onfocus: move |_| popup_focused(state, ConfirmButton::Cancel),
                         onblur: move |_| popup_blurred(state, ConfirmButton::Cancel),

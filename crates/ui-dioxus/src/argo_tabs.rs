@@ -448,7 +448,7 @@ pub fn key(ui: &mut UiState, input: &KeyInput, kinds: &KindList) -> KeyOutcome {
         }
         if let Some(choice @ 0..=1) = crate::lists::digit(input) {
             show_watch(ui, choice == 1);
-            return KeyOutcome::handled(Vec::new());
+            return KeyOutcome::handled(crate::keys::focus_after_pick(ui));
         }
     }
     match tabs.drawn.clone() {

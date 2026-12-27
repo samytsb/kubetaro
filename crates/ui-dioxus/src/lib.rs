@@ -132,6 +132,7 @@ pub mod helm;
 pub mod incident;
 pub mod issues;
 pub mod key_store;
+pub mod keycaps;
 pub mod keys;
 pub mod language;
 pub mod launch;

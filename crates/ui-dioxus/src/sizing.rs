@@ -28,7 +28,7 @@ use kd_catalog::usage::keys as usage_keys;
 use kd_catalog::{Catalog, room};
 
 pub use self::draft::Proposal;
-use crate::keys::{Effect, KeyInput, KeyName, KeyOutcome};
+use crate::keys::{Effect, FocusTarget, KeyInput, KeyName, KeyOutcome};
 use crate::state::{Screen, UiState};
 use crate::text::display_safe;
 
@@ -1244,9 +1244,11 @@ pub fn refresh(ui: &UiState) -> Vec<Effect> {
     send(Command::RefreshSizing)
 }
 
-/// "Read the rest", "Retry".
+/// "Read the rest", "Retry". The page gets the focus: the button goes away with its line.
 pub fn read_more() -> Vec<Effect> {
-    send(Command::ReadMoreSizing)
+    let mut effects = send(Command::ReadMoreSizing);
+    effects.push(Effect::Focus(FocusTarget::Table));
+    effects
 }
 
 /// "Edit…": the editor of `workload` opens over its own list, with the values proposed
@@ -1300,7 +1302,7 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput) -> KeyOutcome {
     }
     if let Some(tab) = tab_key(input) {
         set_tab(ui, tab);
-        return KeyOutcome::handled(Vec::new());
+        return KeyOutcome::handled(crate::keys::focus_after_pick(ui));
     }
     if input.is_char("r") {
         return KeyOutcome::handled(refresh(ui));

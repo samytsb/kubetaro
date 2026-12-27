@@ -196,7 +196,7 @@ fn editor(view: &View, create: &CreateUi) -> Element {
     });
     let reason = block_reason(&view.frame, ActionKind::Edit)
         .map(|(code, params)| reason_text(view, code, &params));
-    let disabled = checking || reason.is_some() || create.is_blank();
+    let disabled = reason.is_some() || create.is_blank();
     let described = reason.as_ref().map(|_| REASON_ID);
     let tooltip = reason.clone();
     let progress = data
@@ -227,6 +227,7 @@ fn editor(view: &View, create: &CreateUi) -> Element {
     let input_view = view.clone();
     let cancel_view = view.clone();
     let check_view = view.clone();
+    let handles = view.handles;
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
@@ -259,7 +260,7 @@ fn editor(view: &View, create: &CreateUi) -> Element {
                         "autocorrect": "off",
                         readonly: checking,
                         value: "{draft}",
-                        onmounted: move |event| focus_on_mount(&event),
+                        onmounted: move |event| focus_on_mount(handles, &event),
                         oninput: move |event: FormEvent| {
                             let value = event.value();
                             input_view
@@ -290,6 +291,8 @@ fn editor(view: &View, create: &CreateUi) -> Element {
                         class: "btn primary",
                         r#type: "button",
                         disabled: disabled,
+                        // Dimmed while it runs, and it keeps the focus.
+                        "aria-disabled": if checking { "true" },
                         "aria-describedby": described,
                         onclick: move |_| check(&check_view),
                         "{check_label}"
@@ -309,8 +312,9 @@ fn problems_block(view: &View, problems: &[CreateProblem]) -> Element {
         .catalog()
         .text_count(keys::REJECTED, plural(problems.len()), &[]);
     rsx! {
-        div { id: PROBLEMS_ID, class: "edit-problem create-problems", role: "alert",
-            p { class: "fail-title", "{head}" }
+        div { class: "edit-problem create-problems", role: "alert",
+            // The id is on the sentence: WebKitGTK reads nothing of an element with that role.
+            p { id: PROBLEMS_ID, class: "fail-title", "{head}" }
             for (index , problem) in problems.iter().enumerate() {
                 {problem_item(view, index, problem)}
             }
@@ -334,8 +338,9 @@ fn report_block(view: &View, report: &CreateReport) -> Element {
         .as_ref()
         .map(|problem| problem_item(view, 0, problem));
     rsx! {
-        div { id: PROBLEMS_ID, class: "edit-problem create-problems", role: "alert",
-            p { class: "fail-title", "{head}" }
+        div { class: "edit-problem create-problems", role: "alert",
+            // The id is on the sentence: WebKitGTK reads nothing of an element with that role.
+            p { id: PROBLEMS_ID, class: "fail-title", "{head}" }
             {stopped}
             if let Some(created) = created {
                 p { "{created}" }
@@ -465,6 +470,7 @@ fn leave_dialog(view: &View) -> Element {
     let keep = catalog.text(words::EDIT_LEAVE_KEEP);
     let discard_view = view.clone();
     let keep_view = view.clone();
+    let handles = view.handles;
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
@@ -484,7 +490,7 @@ fn leave_dialog(view: &View) -> Element {
                 button {
                     class: "btn primary",
                     r#type: "button",
-                    onmounted: move |event| focus_on_mount(&event),
+                    onmounted: move |event| focus_on_mount(handles, &event),
                     onclick: move |_| {
                         cancel(&keep_view);
                     },
@@ -682,7 +688,7 @@ fn buttons(
                 "aria-describedby": if sending { Some(STOP_NOTE_ID) } else { None },
                 onmounted: move |event| {
                     remember_popup_button(handles, ConfirmButton::Cancel, event.data());
-                    focus_on_mount(&event);
+                    focus_on_mount(handles, &event);
                 },
                 onfocus: move |_| popup_focused(state, ConfirmButton::Cancel),
                 onblur: move |_| popup_blurred(state, ConfirmButton::Cancel),

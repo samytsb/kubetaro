@@ -32,7 +32,7 @@ use kd_catalog::Catalog;
 use kd_catalog::compliance::keys;
 use kd_catalog::scans::keys as scan_keys;
 
-use crate::keys::{Effect, KeyContext, KeyInput, KeyName, KeyOutcome};
+use crate::keys::{Effect, FocusTarget, KeyContext, KeyInput, KeyName, KeyOutcome};
 use crate::scans::{GapText, Num, ObjectRow, Words, safe, tool};
 use crate::state::{Screen, UiState};
 
@@ -1397,9 +1397,11 @@ pub fn refresh() -> Vec<Effect> {
     send(Command::RefreshCompliance)
 }
 
-/// Reads the next whole reports.
+/// Reads the next whole reports. The page gets the focus: the button goes away once none is left.
 pub fn read_more() -> Vec<Effect> {
-    send(Command::ReadMoreCompliance)
+    let mut effects = send(Command::ReadMoreCompliance);
+    effects.push(Effect::Focus(FocusTarget::Table));
+    effects
 }
 
 /// The tab of a digit key, by the character it produces or by its place (AZERTY).
@@ -1421,7 +1423,7 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
     }
     if let Some(tab) = tab_key(input) {
         set_tab(ui, tab);
-        return KeyOutcome::handled(Vec::new());
+        return KeyOutcome::handled(crate::keys::focus_after_pick(ui));
     }
     if input.is_char("r") {
         return KeyOutcome::handled(refresh());

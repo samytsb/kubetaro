@@ -20,6 +20,7 @@ use kd_catalog::{Catalog, Locale};
 use kd_shell::settings::PreferencesWriter;
 use kd_shell::{HostChoice, LiveConfig};
 use kd_ui_dioxus::cli::{Launch, Options, USAGE};
+use kd_ui_dioxus::keycaps::Keyboard;
 use kd_ui_dioxus::keys::open_picker;
 use kd_ui_dioxus::launch::launch;
 use kd_ui_dioxus::new_version::VersionNews;
@@ -186,6 +187,7 @@ fn open_window(
         window: WindowSize { width, height },
         screen: Screen::Overview,
         sidebar_cursor: Screen::Overview.into(),
+        keyboard: Keyboard::SYSTEM,
         ..UiState::default()
     };
     if let Some(context) = opened {

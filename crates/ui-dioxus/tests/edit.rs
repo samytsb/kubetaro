@@ -165,14 +165,15 @@ fn the_yaml_tab_edits_in_a_text_field_with_its_line_numbers() {
     assert!(!field.contains("readonly"), "{field}");
     assert!(html.contains("replicas: 3"), "the draft");
 
-    // Under way: "Vérification…", disabled, the field read only.
+    // Under way: "Vérification…", dimmed, the field read only.
     let mut ui = yaml_ui(Some(&draft));
     if let Some(edit) = ui.detail.as_mut().and_then(|detail| detail.edit.as_mut()) {
         edit.checking = Some(0);
     }
     let html = render(with_yaml(live_fixture(pod_detail())), ui);
     let check = button_tag(&html, ">Vérification…</button>");
-    assert!(check.contains("disabled"), "{check}");
+    assert!(check.contains("aria-disabled=\"true\""), "{check}");
+    assert!(!check.contains(" disabled"), "it keeps the focus: {check}");
     let field = &html[html.find("<textarea").expect("the text field")..];
     let field = &field[..field.find('>').unwrap_or(0)];
     assert!(field.contains("readonly"), "{field}");
@@ -214,6 +215,9 @@ fn a_refused_check_shows_why_in_the_editor_and_keeps_the_draft() {
     assert!(html.contains(">Recharger</button>"));
     assert!(html.contains("replicas: 3"), "the draft stays");
     assert!(html.contains("aria-describedby=\"detail-yaml-problem\""));
+    // On the message, not on the alert: WebKitGTK reads nothing of an element with that role.
+    let described = "<p id=\"detail-yaml-problem\" class=\"fail-title\">";
+    assert!(html.contains(&format!("{described}{}", esc(&message))));
 
     // A 403: the `kubectl auth can-i patch` command once, with "Copier la commande".
     let command = format!("kubectl auth can-i patch pods --namespace=payments --context={CONTEXT}");
@@ -271,7 +275,7 @@ fn a_refused_check_shows_why_in_the_editor_and_keeps_the_draft() {
     assert!(html.contains("class=\"edit-problem note\" role=\"status\""));
     let message = catalog().message(Code::EditNoChange, &Params::new(), NOW);
     assert!(message.starts_with("Rien n'a changé"));
-    assert!(html.contains(&format!("<p class=\"fail-title\">{}</p>", esc(&message))));
+    assert!(html.contains(&format!("{described}{}</p>", esc(&message))));
     assert!(!html.contains("edit.no_change"));
 }
 

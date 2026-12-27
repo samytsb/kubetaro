@@ -53,6 +53,7 @@ use super::kinds::Entry;
 use super::{View, icons, picker};
 use crate::keys::{Effect, FocusTarget, close_picker, focus_region, open_picker};
 use crate::picker::default_highlight;
+use crate::shortcuts::Stroke;
 use crate::state::{Region, Screen, SidebarStop};
 use crate::text::display_safe;
 
@@ -213,7 +214,8 @@ fn no_context_switcher(view: &View) -> Element {
 /// keeps focusing the filter of the list shown).
 fn search_row(view: &View, inert: Option<&'static str>) -> Element {
     let label = view.catalog().text(keys::SIDEBAR_SEARCH);
-    let title = rail(view).then(|| format!("{label} (⌘K)"));
+    let keycap = view.cap(Stroke::Command("K"));
+    let title = rail(view).then(|| format!("{label} ({keycap})"));
     let search_view = view.clone();
     rsx! {
         button {
@@ -224,7 +226,7 @@ fn search_row(view: &View, inert: Option<&'static str>) -> Element {
             onclick: move |_| open_palette(&search_view),
             {FrameIcon::Search.draw(14)}
             span { class: "ph", "{label}" }
-            span { class: "kbd", "⌘K" }
+            span { class: "kbd", "{keycap}" }
         }
     }
 }

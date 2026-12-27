@@ -439,6 +439,7 @@ fn enter_opens_the_cluster_on_its_problem() {
     let shown = show_awaited(&mut ui, Some(&list(vec![other.clone(), node.clone()])));
     assert_eq!(shown.as_deref(), Some(node.id.as_str()));
     assert_eq!(ui.issues.selected, Some(node.id.clone()));
+    assert!(ui.issues.reveal, "in view once the list is drawn");
     // Then the user goes where they like.
     kd_ui_dioxus::issues::select(&mut ui, other.id.clone());
     assert!(show_awaited(&mut ui, Some(&list(vec![other, node]))).is_none());
@@ -540,6 +541,10 @@ fn the_first_opening_offers_the_contexts() {
         ],
     );
     assert!(!own.contains("Annuler"), "there is nothing to go back to");
+    // Not the label of the field it stands in.
+    assert!(center(&html).contains("aria-label=\"Tout cocher\""));
+    // The one sign of Enter.
+    assert!(own.contains("⌘↵") && !own.contains('↩'));
     assert!(center(&html).contains("disabled"));
     assert_eq!(center(&html).matches("clu-opt off").count(), 1);
 

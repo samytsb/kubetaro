@@ -915,11 +915,8 @@ fn enter_goes_from_an_account_to_its_role_and_back_again() {
         ))
     );
 
-    // As from every page: the list of the role is between the two.
     go_back(&mut ui);
     assert!(ui.detail.is_none());
-    assert_ne!(ui.screen, Screen::Access);
-    go_back(&mut ui);
     assert_eq!(
         (ui.screen, ui.access.tab, &ui.access.account),
         (Screen::Access, AccessTab::Account, &Some(api))

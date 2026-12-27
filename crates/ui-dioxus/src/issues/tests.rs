@@ -291,8 +291,11 @@ fn moving_folding_and_the_tabs_send_nothing() {
     effects.extend(press(&mut ui, &list, KeyInput::plain(KeyName::ArrowLeft)).effects);
     assert!(ui.issues.folded.contains(&IssueGroup::Critical));
     assert_eq!(ui.issues.header, Some(IssueGroup::Critical));
-    // The tabs: `2` Watching, `3` Resolved today, `1` Open; each highlights its first.
-    effects.extend(press(&mut ui, &list, KeyInput::char("2")).effects);
+    // The tabs: `2` Watching, `3` Resolved today, `1` Open; each highlights its first, and
+    // gives the keyboard to the rows (the ring is not left on the tab that was clicked).
+    let picked = press(&mut ui, &list, KeyInput::char("2")).effects;
+    assert_eq!(picked, [Effect::Focus(FocusTarget::Table)]);
+    effects.extend(picked);
     assert_eq!(ui.issues.tab, IssueTab::Watching);
     assert_eq!(ui.issues.selected, Some(list.watching[0].id.clone()));
     effects.extend(press(&mut ui, &list, KeyInput::char("3")).effects);

@@ -113,7 +113,7 @@ pub use chain_copy::{
 pub use chain_look::{NodeTag, Tone, node_tags, node_tone};
 pub use codes::{CodeText, ParamSpec, code_params, code_text, code_text_for};
 pub use locale::{Locale, PluralForm};
-pub use strings::{ALL_KEYS, KeyHint, PICKER_FILE_FOOTER_HINTS, PICKER_FOOTER_HINTS, keys};
+pub use strings::{ALL_KEYS, keys};
 
 /// The arrow of a sort direction, in the sort chip and the sorted column header.
 pub fn sort_arrow(direction: SortDirection) -> &'static str {
@@ -1622,17 +1622,10 @@ mod tests {
             )),
             "12 contextes dans 3 fichiers kubeconfig."
         );
-        let footer: Vec<String> = PICKER_FOOTER_HINTS
-            .iter()
-            .map(|hint| format!("{} {}", hint.keys.join(" "), catalog.text(hint.label)))
-            .collect();
-        assert_eq!(footer, vec!["↑ ↓ naviguer", "↵ ouvrir"]);
-        // On a line of the files box: move, forget.
-        let files: Vec<String> = PICKER_FILE_FOOTER_HINTS
-            .iter()
-            .map(|hint| format!("{} {}", hint.keys.join(" "), catalog.text(hint.label)))
-            .collect();
-        assert_eq!(files, vec!["↑ ↓ naviguer", "↵ oublier"]);
+        // The footer, then the one of a line of the files box.
+        let hints = [keys::HINT_NAVIGATE, keys::HINT_OPEN, keys::HINT_FORGET];
+        let hints = hints.map(|key| catalog.text(key));
+        assert_eq!(hints, ["naviguer", "ouvrir", "oublier"]);
     }
 
     /// "Last opened" by local calendar day: today, yesterday, 2 to 6 days, then the

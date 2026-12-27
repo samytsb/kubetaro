@@ -14,7 +14,6 @@ use dioxus::prelude::*;
 use kd_catalog::keys;
 
 use super::{View, icons};
-use crate::clipboard;
 use crate::keys::{KeyInput, KeyName};
 use crate::state::DiagnosticUi;
 
@@ -51,20 +50,14 @@ pub fn copy(view: &View) {
     let Some(report) = view.state.peek().diagnostic.clone() else {
         return;
     };
-    let copied = if clipboard::COPIES_IN_WEBVIEW {
-        super::banner::copy_element_text(REPORT_ELEMENT);
-        true
-    } else {
-        clipboard::copy_text(&report.text)
-    };
-    if copied {
+    super::banner::copy_text(view, REPORT_ELEMENT, &report.text, |view| {
         view.update(|ui| {
             if let Some(open) = &mut ui.diagnostic {
                 open.copied = true;
             }
             Vec::new()
         });
-    }
+    });
 }
 
 /// The keys while the preview is open; returns whether it was open (it then owns every
@@ -98,6 +91,7 @@ pub fn render(view: &View) -> Element {
     let text = report.text.clone();
     let close_view = view.clone();
     let copy_view = view.clone();
+    let handles = view.handles;
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
@@ -127,10 +121,7 @@ pub fn render(view: &View) -> Element {
                     class: "btn primary",
                     r#type: "button",
                     onmounted: move |event| {
-                        let element = event.data();
-                        spawn(async move {
-                            let _ = element.set_focus(true).await;
-                        });
+                        super::take_focus(handles, event.data());
                     },
                     onclick: move |_| copy(&copy_view),
                     {icons::copy(14)}

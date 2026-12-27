@@ -323,7 +323,7 @@ fn menu_list(
                 }
                 {delete}
             }
-            span { id: NAME_ELEMENT_ID, class: "vh", "aria-hidden": "true", "{name}" }
+            span { id: NAME_ELEMENT_ID, class: "copy-source selectable", "aria-hidden": "true", "{name}" }
         }
     }
 }
@@ -393,12 +393,8 @@ fn item(
 }
 
 /// "Copier le nom" of the menu of a row: the name of the object (never a value).
-pub(super) fn copy_name(name: &str) {
-    if crate::clipboard::COPIES_IN_WEBVIEW {
-        super::banner::copy_element_text(NAME_ELEMENT_ID);
-    } else {
-        let _ = crate::clipboard::copy_text(name);
-    }
+pub(super) fn copy_name(view: &View, name: &str) {
+    super::banner::copy_text(view, NAME_ELEMENT_ID, name, |_| {});
 }
 
 #[cfg(test)]

@@ -476,6 +476,12 @@ pub fn kinds() -> KindList {
                 true,
             )),
             kind("networking.k8s.io", "ingresses", "Ingress", true),
+            kind(
+                "networking.k8s.io",
+                "networkpolicies",
+                "NetworkPolicy",
+                true,
+            ),
             ResourceKind {
                 kind: Kind::ConfigMap,
                 ..kind("", "configmaps", "ConfigMap", true)

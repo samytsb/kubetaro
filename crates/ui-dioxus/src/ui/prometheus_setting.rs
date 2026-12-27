@@ -117,6 +117,7 @@ pub fn dialog(view: &View) -> Element {
     let off_view = view.clone();
     let cancel_view = view.clone();
     let use_view = view.clone();
+    let handles = view.handles;
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
@@ -151,7 +152,7 @@ pub fn dialog(view: &View) -> Element {
                             "autocorrect": "off",
                             placeholder: "namespace/service:port",
                             value: "{text}",
-                            onmounted: move |event| focus_on_mount(&event),
+                            onmounted: move |event| focus_on_mount(handles, &event),
                             oninput: move |event| {
                                 let text = event.value();
                                 input_view

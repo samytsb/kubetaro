@@ -180,9 +180,22 @@ pub fn open_object(
     tab: DetailTab,
 ) -> Vec<Effect> {
     let list = list.filter(|screen| key.kind != kd_api::Kind::Secret || ui.screen == *screen);
-    let mut effects = show_list_of(ui, list, &key);
-    let table = table_of(&key);
-    effects.extend(crate::keys::open_detail(ui, table, key, tab));
+    one_place(ui, |ui| {
+        let mut effects = show_list_of(ui, list, &key);
+        let table = table_of(&key);
+        effects.extend(crate::keys::open_detail(ui, table, key, tab));
+        effects
+    })
+}
+
+/// Does `open`, which shows a list then an object over it, as one place of the history: the
+/// user did not go to the list, ⌘[ comes back to where they were (K4).
+pub fn one_place(ui: &mut UiState, open: impl FnOnce(&mut UiState) -> Vec<Effect>) -> Vec<Effect> {
+    let before = ui.place();
+    let places = ui.history.clone();
+    let effects = open(ui);
+    ui.history = places;
+    ui.note_navigation(before);
     effects
 }
 
@@ -369,5 +382,77 @@ mod tests {
                 ..
             }
         )));
+    }
+
+    /// An object opened from elsewhere is one place, whatever list shows under it: ⌘[ comes
+    /// back to the page, or to the object, it was opened from (K4). Escape shows the list.
+    #[test]
+    fn an_opening_is_one_place_and_the_way_back_is_one_press() {
+        let deployments = Screen::Kind(ResourceId::of("apps", "deployments"));
+        for page in [Screen::Issues, Screen::Scans, Screen::Overview] {
+            let mut ui = UiState {
+                screen: page,
+                ..UiState::default()
+            };
+            let _ = open_object(
+                &mut ui,
+                Some(deployments),
+                deployment("a"),
+                DetailTab::Overview,
+            );
+            assert_eq!((ui.screen, ui.history.len()), (deployments, 1), "{page:?}");
+            let _ = crate::keys::go_back(&mut ui);
+            assert_eq!(ui.screen, page);
+            assert!(ui.detail.is_none(), "{page:?}");
+            assert!(ui.history.is_empty(), "{page:?}");
+        }
+
+        // From the detail of another kind: that detail, then its list.
+        let releases = Screen::Kind(ResourceId::of("apps", "statefulsets"));
+        let release = ObjectKey::namespaced(
+            Kind::Resource(ResourceId::of("apps", "statefulsets")),
+            "payments",
+            "db",
+        );
+        let mut ui = UiState {
+            screen: releases,
+            ..UiState::default()
+        };
+        let _ = crate::keys::open_detail(
+            &mut ui,
+            TableId::Resources,
+            release.clone(),
+            DetailTab::Overview,
+        );
+        let _ = open_object(
+            &mut ui,
+            Some(deployments),
+            deployment("a"),
+            DetailTab::Overview,
+        );
+        let _ = crate::keys::go_back(&mut ui);
+        assert_eq!(ui.screen, releases);
+        assert_eq!(ui.detail.as_ref().map(|detail| &detail.key), Some(&release));
+        let _ = crate::keys::go_back(&mut ui);
+        assert_eq!(ui.screen, releases);
+        assert!(ui.detail.is_none());
+
+        // The history is full: the opening takes the place of the oldest one, alone.
+        let mut ui = UiState::default();
+        for screen in [Screen::Issues, Screen::Overview]
+            .into_iter()
+            .cycle()
+            .take(40)
+        {
+            let _ = crate::keys::go_to(&mut ui, screen);
+        }
+        let _ = open_object(
+            &mut ui,
+            Some(deployments),
+            deployment("a"),
+            DetailTab::Overview,
+        );
+        let _ = crate::keys::go_back(&mut ui);
+        assert_eq!(ui.screen, Screen::Overview);
     }
 }

@@ -308,17 +308,12 @@ pub fn open(ui: &mut UiState, target: Target) -> Vec<Effect> {
             let mut effects = show(ui, Screen::Issues);
             effects.extend(crate::issues::uncover(ui, namespace.as_deref()));
             crate::issues::select(ui, id);
+            ui.issues.reveal = true;
             effects
         }
         Target::Chain(key) => {
-            let mut effects = show(ui, Screen::ExternalSecrets);
-            effects.extend(crate::drawer::open_object(
-                ui,
-                Some(Screen::ExternalSecrets),
-                key,
-                DetailTab::Why,
-            ));
-            effects
+            let list = Some(Screen::ExternalSecrets);
+            crate::drawer::open_object(ui, list, key, DetailTab::Why)
         }
         Target::Detail(key, tab, list) => crate::drawer::open_object(ui, list, key, tab),
     }
@@ -361,7 +356,7 @@ fn can_pin(mark: &Mark) -> bool {
 pub fn overview_key(ui: &mut UiState, input: &KeyInput) -> KeyOutcome {
     if let Some(range) = range_of(input) {
         set_range(ui, range);
-        return KeyOutcome::handled(Vec::new());
+        return KeyOutcome::handled(crate::keys::focus_after_pick(ui));
     }
     let arrow = |key: KeyName| input.is(&key);
     let order = ui.overview.board.order();
@@ -849,13 +844,19 @@ mod tests {
 
     #[test]
     fn the_range_switches_with_1_2_3_and_forgets_the_pinned_moment() {
+        use crate::keys::FocusTarget;
         let mut ui = overview_ui();
         assert_eq!(ui.overview.range, OverviewRange::Day, "24 h by default");
         ui.overview.cursor = Some(Stop::Lead);
         ui.overview.mark = Some(5);
         ui.marks.pin.moment = Some(5);
         ui.marks.pin.trouble = Some(PodTrouble::CrashLoop);
-        assert!(press(&mut ui, "1").handled);
+        // The keyboard goes back to the page: the ring is not left on the period that was
+        // clicked before.
+        assert_eq!(
+            press(&mut ui, "1").effects,
+            [Effect::Focus(FocusTarget::Table)]
+        );
         assert_eq!(ui.overview.range, OverviewRange::Hour);
         assert_eq!((ui.overview.mark, ui.marks.pin.moment), (None, None));
         assert!(ui.marks.pin.trouble.is_some(), "a status is of every range");
@@ -1137,17 +1138,24 @@ mod tests {
         open(&mut ui, Target::Issue(issue.clone(), None));
         assert_eq!(ui.screen, Screen::Issues);
         assert_eq!(ui.issues.selected, Some(issue));
+        // Its row comes into view; a plain return to the list keeps its scroll.
+        assert!(ui.issues.reveal);
+        open(&mut ui, Target::Screen(Screen::Pods));
+        open(&mut ui, Target::Screen(Screen::Issues));
+        assert!(!ui.issues.reveal);
 
         // Whatever the screen was left on: its tab, its search and the namespaces would hide it.
         let mut ui = overview_ui();
         ui.issues.tab = crate::issues::IssueTab::Resolved;
         ui.issues.search = "spark".to_string();
+        ui.issues.folded.insert(crate::issues::IssueGroup::Critical);
         ui.namespace = NamespaceFilter::one("payments");
         let issue = IssueId("Pod:checkout/api#crash_loop_back_off".to_string());
         let target = Target::Issue(issue.clone(), Some("checkout".to_string()));
         let effects = open(&mut ui, target.clone());
         assert_eq!(ui.issues.tab, crate::issues::IssueTab::Open);
         assert_eq!(ui.issues.search, "");
+        assert!(ui.issues.folded.is_empty(), "its row is drawn");
         assert!(ui.namespace.is_all(), "{:?}", ui.namespace);
         assert_eq!(ui.issues.selected, Some(issue));
         // The choice saved for the context stays.

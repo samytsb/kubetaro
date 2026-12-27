@@ -27,7 +27,7 @@ use kd_catalog::changes::keys;
 
 use crate::issues::{duration, kind_word};
 use crate::keys::{Effect, KeyContext, KeyInput, KeyName, KeyOutcome};
-use crate::state::{Screen, UiState};
+use crate::state::{Region, Screen, UiState};
 use crate::text::display_safe;
 
 /// The tabs, in order: all, then each group (keys `1` to `5`).
@@ -334,6 +334,12 @@ pub fn leave_failure(ui: &mut UiState) {
     ui.changes.selected = None;
 }
 
+/// [`leave_failure`] from its × or from "Voir tout ce qui a changé", which go away with it.
+pub fn show_all(ui: &mut UiState) -> Vec<Effect> {
+    leave_failure(ui);
+    crate::keys::focus_region(ui, Region::Table)
+}
+
 // ---------------------------------------------------------------- the clicks and the keys
 
 /// Shows a tab.
@@ -395,6 +401,7 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
     if let Some(tab) = tab_key(input) {
         if whole {
             set_tab(ui, tab);
+            return KeyOutcome::handled(crate::keys::focus_after_pick(ui));
         }
         return KeyOutcome::handled(Vec::new());
     }
@@ -402,6 +409,7 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
         if whole {
             let next = ui.changes.range.next();
             set_range(ui, next);
+            return KeyOutcome::handled(crate::keys::focus_after_pick(ui));
         }
         return KeyOutcome::handled(Vec::new());
     }

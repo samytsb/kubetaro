@@ -286,7 +286,8 @@ pub(super) fn bar(view: &View, key: &ObjectKey, logs: bool, room: f64, name_widt
         .map(|action| {
             let menu = *action == ObjectAction::PolicyMode;
             let chevron = if menu { MENU_CHEVRON } else { 0.0 };
-            action_width(&label(view, *action), action.keycap()) + chevron
+            let keycap = action.stroke().map(|stroke| view.cap(stroke));
+            action_width(&label(view, *action), keycap.as_deref()) + chevron
         })
         .collect();
     let line_widths: Vec<f64> = on_line.iter().map(|index| widths[*index]).collect();
@@ -387,7 +388,7 @@ pub(super) fn folded_item(
     } else {
         "pmenu-item"
     };
-    let keycap = action.keycap();
+    let keycap = action.stroke().map(|stroke| view.cap(stroke));
     let disabled = reason.is_some();
     let id = reason_id(Surface::Detail, action);
     let described = reason.as_ref().map(|_| id);
@@ -441,7 +442,7 @@ fn button(view: &View, key: &ObjectKey, action: ObjectAction, reason: Option<Str
     } else {
         class.to_string()
     };
-    let keycap = action.keycap();
+    let keycap = action.stroke().map(|stroke| view.cap(stroke));
     let disabled = reason.is_some();
     let id = reason_id(Surface::Detail, action);
     let described = reason.as_ref().map(|_| id);

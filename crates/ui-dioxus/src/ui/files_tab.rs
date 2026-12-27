@@ -18,10 +18,10 @@ use kd_catalog::keys as text;
 use kd_catalog::pod_files::keys;
 
 use super::{View, icons};
-use crate::keys::Effect;
+use crate::keys::{Effect, focus_back, focus_region};
 use crate::logs::line_window;
 use crate::pod_files::{self as tab, Field, FilesUi, NoCopy, ROW, shown_name};
-use crate::state::DetailUi;
+use crate::state::{DetailUi, Region};
 use crate::text::display_safe;
 
 /// The most folders of a path the bar names: the first, then the last ones.
@@ -74,7 +74,7 @@ fn bar(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Element {
                     up_view
                         .update(|ui| {
                             tab::open_parent(ui);
-                            Vec::new()
+                            focus_region(ui, Region::Detail)
                         })
                 },
                 {icons::arrow_up(14)}
@@ -307,7 +307,7 @@ fn tools(view: &View, state: &DetailUi, folder: &Folder) -> Element {
                 get_view
                     .update(|ui| {
                         tab::get_folder(ui);
-                        Vec::new()
+                        focus_region(ui, Region::Detail)
                     })
             },
             {icons::download(14)}
@@ -391,7 +391,7 @@ fn prompt(view: &View) -> Element {
                     ask_view
                         .update(|ui| {
                             tab::ask(ui);
-                            Vec::new()
+                            focus_region(ui, Region::Detail)
                         })
                 },
                 "{label}"
@@ -431,7 +431,7 @@ fn failed(view: &View, files: &FilesUi, end: &FilesEnd) -> Element {
                     again_view
                         .update(|ui| {
                             tab::read_again(ui);
-                            Vec::new()
+                            focus_region(ui, Region::Detail)
                         })
                 },
                 "{label}"
@@ -636,7 +636,7 @@ fn row(
                         get_view
                             .update(move |ui| {
                                 tab::get_row(ui, index);
-                                Vec::new()
+                                focus_region(ui, Region::Detail)
                             })
                     },
                     {icons::download(14)}
@@ -718,7 +718,7 @@ fn strip(view: &View, files: &FilesUi, pod: &ObjectKey) -> Element {
                     close_view
                         .update(|ui| {
                             set_problem(ui, None);
-                            Vec::new()
+                            focus_region(ui, Region::Detail)
                         })
                 },
                 {icons::close(12)}
@@ -734,6 +734,7 @@ fn copy_strip(view: &View, copy: &FileCopy, here: Option<&ObjectKey>) -> Element
     let container = shown_name(&copy.container);
     let named = [("name", name.as_str()), ("container", container.as_str())];
     let place = view.app.source.files();
+    let stop_view = view.clone();
     let pod = (here != Some(&copy.pod)).then(|| shown_name(&copy.pod.name));
     match &copy.state {
         CopyState::Running => {
@@ -792,7 +793,10 @@ fn copy_strip(view: &View, copy: &FileCopy, here: Option<&ObjectKey>) -> Element
                     button {
                         class: "btn small",
                         r#type: "button",
-                        onclick: move |_| place.stop(),
+                        onclick: move |_| {
+                            place.stop();
+                            stop_view.update(|ui| focus_back(ui));
+                        },
                         "{stop}"
                     }
                 }
@@ -846,6 +850,7 @@ fn ended(
         icons::alert_circle(15)
     };
     let files = view.app.source.files();
+    let close_view = view.clone();
     rsx! {
         div { class: "fl-copy{tone}", role: "status",
             {icon}
@@ -871,7 +876,10 @@ fn ended(
                 r#type: "button",
                 title: "{close}",
                 "aria-label": "{close}",
-                onclick: move |_| files.close(),
+                onclick: move |_| {
+                    files.close();
+                    close_view.update(|ui| focus_back(ui));
+                },
                 {icons::close(12)}
             }
         }

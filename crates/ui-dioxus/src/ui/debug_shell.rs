@@ -157,7 +157,10 @@ fn image_field(view: &View, stage: Stage, label: &str) -> Element {
             },
         }
         if let Some(wrong) = wrong {
-            p { class: "verdict", id: NOT_AN_IMAGE_ID, role: "status", "{wrong}" }
+            // The id is on the words: WebKitGTK reads nothing of an element with a role.
+            p { class: "verdict", role: "status",
+                span { id: NOT_AN_IMAGE_ID, "{wrong}" }
+            }
         }
     }
 }

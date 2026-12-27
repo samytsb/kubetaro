@@ -27,6 +27,7 @@ use kd_shell::pod_shell::{DrawnShell, PodShells};
 use kd_tokens::room::Light;
 use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::fixture::{detail_pod, detail_ui, pod_detail, screen_two};
+use kd_ui_dioxus::keycaps::Keyboard;
 use kd_ui_dioxus::keys::{KeyInput, KeyName};
 use kd_ui_dioxus::protected::fixture::{exec_confirmation, live_fixture, popup_open};
 use kd_ui_dioxus::protected::{
@@ -154,6 +155,14 @@ fn the_panel_is_under_the_list_with_a_tab_for_each_shell() {
     assert!(html.contains("cannot reach"));
     // The keyboard is in the terminal: the way out is written.
     assert!(html.contains("sh-screen has-focus") && html.contains("⇧ esc"));
+
+    let mut on_a_pc = ui.clone();
+    on_a_pc.keyboard = Keyboard::Pc;
+    let html = render("shell-pc", page(&shells), on_a_pc.clone());
+    assert!(html.contains("Maj+esc") && !html.contains('⇧'));
+    let _ = leave(&mut on_a_pc);
+    let html = render("shell-pc-away", page(&shells), on_a_pc);
+    assert!(html.contains("Ctrl+5") && !html.contains('⌘'));
 
     let mut night = ui.clone();
     night.light.system = Light::Night;
@@ -468,7 +477,35 @@ fn a_key_typed_in_the_terminal_never_reaches_the_app() {
         stage.first.typed().is_empty(),
         "the other shell hears nothing"
     );
-    assert_eq!(seen(&page.html()), before, "nothing else moved");
+    let after = seen(&page.html()).replace("value=\"sxgp/?bD\"", "value=\"\"");
+    assert_eq!(after, before, "nothing else moved");
+}
+
+/// The field is drawn with what was typed in it, and with the number of changes the program had
+/// read (`assets/fx/typed.js`): another text would take the place of the letters.
+#[test]
+fn the_field_is_drawn_with_the_text_it_holds() {
+    let stage = stage();
+    let mut page = Page::new(stage.fixture, stage.ui);
+    for (text, count) in [("l", 1), ("ls", 2)] {
+        page.char(&text[text.len() - 1..]);
+        let html = page.html();
+        let field = &html[html.find("class=\"sh-field\"").expect("the field")..];
+        let field = &field[..field.find('>').expect("its end")];
+        assert!(field.contains(&format!("value=\"{text}\"")), "{field}");
+        assert!(html.contains(&format!("data-count=\"{count}\"")));
+    }
+}
+
+/// WebKitGTK gives no name to the key of Shift+Tab: its place says what it is.
+#[test]
+fn shift_tab_goes_back_in_the_program_on_every_system() {
+    let mut stage = stage();
+    let mut page = Page::new(stage.fixture, stage.ui);
+    for key in [Key::Tab, Key::Unidentified] {
+        assert!(!page.key(key, KeyCode::Tab, Modifiers::SHIFT));
+    }
+    assert_eq!(stage.shown.typed(), b"\x1b[Z\x1b[Z");
 }
 
 /// A picture in the clipboard: the paste writes nothing, and the key after it is a key.

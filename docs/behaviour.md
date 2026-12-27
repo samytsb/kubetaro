@@ -501,7 +501,7 @@ protected action: it asks for no confirmation.
 Events, every generic kind, cluster-scoped kinds and Namespaces); the owners of the chain
 that are not a listed kind cannot. "Supprimer…" is a button of the action bar of the
 detail drawer (D1), last of the buttons of the object, and the last action of an
-object in the command palette (K2). ⌘⌫ (Ctrl+⌫ outside macOS) asks for the object of
+object in the command palette (K2). ⌘⌫ (Ctrl+Suppr or Ctrl+⌫ outside macOS) asks for the object of
 the drawer when the drawer has the focus, or else for the selected row of a list, or for
 the checked rows when there are two or more and the selected row is one of them (or no row
 is selected, V10); never on Problems or the overview, never in a text field, never while a dialog or a menu is open. Plain ⌫ does
@@ -1111,7 +1111,13 @@ host. The diagnostic report never names an opened file. `settings.toml`
 
 ## K1 to K6: keyboard
 
-**K1. Window keys.** ⌘K opens the command palette and ⌘K or Escape closes it; `?`
+**K1. Window keys.** These rules write the keys as an Apple keyboard prints them. On Linux and
+Windows ⌘ is Ctrl, and the app writes every keycap, tooltip and sentence with the names of a PC
+keyboard, in its language: `Ctrl`, `Maj`, `Entrée`, `Suppr` ("Supprimer…" is Ctrl+Suppr, and
+Ctrl+⌫ does it too), `Retour arrière`, `Tab`. A button has them in one cap ("Ctrl+K"), the
+palette and the sheet have a cap for each key; `esc`, `End`, the arrows and the letters are the
+same everywhere.
+⌘K opens the command palette and ⌘K or Escape closes it; `?`
 opens the shortcuts sheet and Escape or `?` closes it; ⌘O opens the context picker
 (P3), on the current context, as the context switcher does, and closes it again; ⌘⇧N opens the namespace
 popover of the list shown (V3), or the palette on the namespaces elsewhere (K3); `1` to `4` show the saved views of the list shown
@@ -1126,7 +1132,7 @@ clusters" (Z1) (any other
 key ends the sequence and does what it does alone; a modifier pressed alone, the Shift
 of a capital included, does not; after one second, I, C, P, E, O and A are just themselves
 again); ⌘[ goes back one place (K4). ⌘0 shows "Problèmes". ⌘⌫
-(Ctrl+⌫ outside macOS) asks to delete the object of the open detail, or else the
+(Ctrl+Suppr or Ctrl+⌫ outside macOS) asks to delete the object of the open detail, or else the
 selected row of a list, or the checked rows when there are two or more and the selected row
 is one of them (or no row is selected) (never on Problems or the overview, never in a text
 field); it only opens the confirmation popup of L8, and plain ⌫ does nothing. ⌘E (Ctrl+E outside
@@ -1201,7 +1207,8 @@ palette while it is open. The highlight follows its row (its object, its action)
 the index is rebuilt and the results move; when that row is gone, the first row is
 highlighted. Only the highlighted row shows ↵ (after its own keys); a disabled row
 shows none. The other window shortcuts (⌘O, ⌘⇧N, ⌘[, ⌘0 to ⌘9) wait for the palette to
-close; every other command chord edits its field (⌘A, ⌘⌫, ⌘←, ⌘⇧←…). "Tous les
+close; every other command chord edits its field (⌘A, ⌘⌫, ⌘←, ⌘⇧←…). Its footer says the keys
+it has room for: "↑ ↓ naviguer" leaves first. "Tous les
 raccourcis" in its footer opens the sheet (with the mouse: `?` types into the field);
 the sheet, opened from the palette, gives the focus back where the palette was opened. Building the index and typing never send a request,
 never start a watch or a LIST, and never read Secret data: a Secret is in it by kind,
@@ -1217,7 +1224,8 @@ palette says "Pas de filtre de namespace sur cet écran".
 **K4. History.** The places reached by navigation (a screen shown from the sidebar,
 the palette or the G keys, the drawer of an object opened) are kept, the last 20; ⌘[
 goes back to the last one that is not the place shown (a drawer opens again on its "Vue
-d'ensemble" tab, its row selected in its list). Going
+d'ensemble" tab, its row selected in its list). The list that shows under an object opened
+from elsewhere (V4) is not a place: one press comes back to where the object was opened from. Going
 back adds nothing to the history; a context switch forgets it.
 
 **K5. Text fields and locks.** Single-letter keys and `?` never act while the focus is
@@ -1247,7 +1255,8 @@ disabled with the same reason as ⌘⌫; so is its "Redirection de port…", whi
 columns, "Partout", "Listes", "Pourquoi", "Problèmes" and "Ce qui a changé" (its tabs `1` … `5`
 and its next period `p`), "Objet", "Logs", "Fichiers", "Application Argo CD" (the keys of G7) and "Tous mes clusters" (`r`, Z3), and the note that the
 protected actions always ask for a confirmation, even from the keyboard ("Annuler" has
-the focus, and Enter alone never confirms). "Pourquoi"
+the focus, and Enter alone never confirms). Its header says "fermer esc", with the same cap as
+its lines. "Pourquoi"
 says where its keys work (Pods and External Secrets, and the detail of an Application
 or a Certificate: the generic lists have no chain) and tags `y` "une fois affichée" (it copies with the focus in the
 Why tab of the drawer, not in the list); "Objet" has one line per tab,
@@ -1257,6 +1266,7 @@ then), then "Le graphique en tableau `t`" (M4), "Copier la chaîne `y`", "Retour
 confirmation popup of L8), "Éditer ⌘E" and "Supprimer… ⌘⌫" (both protected); "Logs" has
 the search (`/`, `n`, `N`), "Suivre la fin" (End) and "Erreurs seulement" (`⇧E`); "Fichiers"
 has the keys of F4.
+A screen reader reads a line as what it does, then its keys.
 "Partout" has "Assistant ⌘J" after "Changer de namespace ⌘⇧N", then "Écrire dans le terminal
 ⌘5" (T3), and "Replier ou déplier la
 barre latérale `b`". A group "Vue d'ensemble" lists the keys of O6: the period `1` … `3`,
@@ -1315,7 +1325,8 @@ filter text, and counts the rows of every view among those of the namespace and 
 filter text, row by row (`TableSnapshot::view_counts`): no request, no walk of the rows
 at each publish. A view without row keeps its tab ("0") and the list says "Rien dans
 « En attente »". `1` to `4` show the n-th view (not in a text field; a list with fewer
-views takes the key and does nothing). A figure of the dashboard lands on its view: the
+views takes the key and does nothing). A key that picks a view, a tab of a page, a period,
+the version of an upgrade or the level of a log gives the keyboard to the rows: no ring stays on the choice that was clicked before. A figure of the dashboard lands on its view: the
 failing Pods on "En échec", the failing ExternalSecrets on "En échec", the restarts on
 "Redémarrés" sorted by restarts.
 
@@ -1462,7 +1473,9 @@ confirmation popup), "Éditer" opens the detail on its YAML tab in edit mode,
 "Redirection de port…", "Redémarrer…", "Revenir en arrière…", the actions of an operator and "Supprimer…" only ask the host (its
 dialog, its confirmation popup of L8: nothing changes in the cluster before it);
 "Copier le nom" copies the name; "Copier la chaîne" selects the row, shows its chain
-(the Why tab of its detail, the pane of the issue) and copies it once it is there.
+(the Why tab of its detail, the pane of the issue) and copies it once it is there. Everywhere
+in the app, "Copié" and "12 noms copiés" are said once the clipboard has the text; a copy that
+fails says so in a toast.
 Opening the menu does not select the row; the issue pane lying over the issues (under
 1 280 px, I5) closes (it would cover the end of the rows). One menu is
 open at a time in the app: opening it closes the "⋯" menus of the detail and of the
@@ -1515,7 +1528,13 @@ Under a detail the list and its bar are not drawn; the checks stay for the way b
 **Focus.** The keys of the window are read on `.app`: every focus move checks that its
 element is still in the page and falls back on `.app` (never `<body>`); an overlay
 that closes without saying where the focus goes (the palette, the sheet, a menu, a
-detail, a dialog) gives it back to the region of the state. The issue pane docked and
+detail, a dialog, the table of the dashboard) gives it back to the region of the state. When
+two elements ask for the focus, the last one that asked has it. A button dimmed only while
+what it started runs keeps the focus and ignores the clicks (`aria-disabled`, never
+`disabled`: the webview takes the keyboard from a disabled button). A button that
+goes away as it is clicked gives it away first: the × of a token and "Effacer le filtre" to the
+rows, "Envoyer" and "Arrêter" of the assistant to its field, any other (the × of a toast, "En lire
+20 de plus", "Réessayer") to its page. The issue pane docked and
 over the issues is one element whose class changes at the breakpoint: a resize
 across 1 280 px keeps the focus in it (and asks for it again). A list drawn again (back
 from a detail, back from another screen) scrolls back to the offset of its
@@ -1772,7 +1791,8 @@ emoji) when it changes. The top of every line is known: `n`/`N`, `⇧E` and a le
 click put the match a third down the view whatever the lines before it, scrolling
 never jumps, and the line read stays in place when the width, "Horodatage" or "Retour
 à la ligne" changes, when a full buffer drops its oldest lines and when those of another
-Pod come above it. Scrolling up stops following and shows "12 nouvelles lignes · reprendre
+Pod come above it; a view that follows goes back to its end when one of these, the level or the
+height of the view changes. Scrolling up stops following and shows "12 nouvelles lignes · reprendre
 End" at the bottom right, counting only the lines the level filter shows; End or a click
 follows again. A previous run read to its end shows the pill only for lines that came in
 after the scroll.
@@ -2152,7 +2172,8 @@ wrong, and since when. From top to bottom:
   External Secrets on "En échec", the Nodes.
 - "Problèmes", at its right: the first five open issues, in the order and with the numbers of
   the lead chart: title, object, since when and for how long. A click opens the issue as
-  "Pourquoi ?" does. With more than five, "Voir les 40 problèmes" opens the Issues screen.
+  "Pourquoi ?" does. Its row is then in sight in the list, whatever the scroll the list was left
+  at and the groups that were folded. With more than five, "Voir les 40 problèmes" opens the Issues screen.
   When nothing is open, it lists what ended in the period of the chart, the newest first, from
   the history the app keeps: from when to when, how many Pods. A click on one pins that moment
   (O5).
@@ -4269,7 +4290,7 @@ tester" saves, keeps the dialog open and sends one short request to the server (
 cluster data), whose verdict shows under the "Ce qui est envoyé" well ("Le serveur a
 répondu et accepte les outils." or the error with what to do); it needs an open context.
 "Annuler" or Escape closes without saving. The dialog opens on the first empty field; a
-field that fails its check says why under it, in red, and nothing is saved. When the
+field that fails its check says why under it, in red and to a screen reader, and nothing is saved. When the
 system has no safe place for the key, or refuses it, the line under the field says so
 and offers "Garder jusqu'à la fermeture": the key then stays in memory until the app
 quits, the dialog says "Gardée en mémoire jusqu'à la fermeture de Kubetaro", and the next

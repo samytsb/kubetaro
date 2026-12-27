@@ -43,8 +43,9 @@ use kd_catalog::keys;
 use super::banner::{copied_text, copy_command};
 use super::{View, icons};
 use crate::keys::{
-    Effect, FocusTarget, follow_logs, go_to_match, log_scrolled, log_text_measured, log_wheel_up,
-    set_log_level, set_previous_run, show_match, toggle_follow, toggle_wrap,
+    Effect, FocusTarget, focus_back, focus_region, follow_logs, go_to_match, log_area_resized,
+    log_scrolled, log_text_measured, log_wheel_up, set_log_level, set_previous_run, show_match,
+    toggle_follow, toggle_wrap,
 };
 use crate::logs::{
     BOTTOM_TOLERANCE, Level, LevelCounts, LevelFilter, LogBuffer, NavLines, SharedLogs,
@@ -903,7 +904,7 @@ pub fn download_toast(view: &View) -> Element {
                     close_view
                         .update(|ui| {
                             ui.download = None;
-                            Vec::new()
+                            focus_back(ui)
                         })
                 },
                 {icons::close(12)}
@@ -1069,23 +1070,44 @@ fn state_line(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
     let dropped =
         (buffer.dropped > 0).then(|| catalog.text_count(keys::LOGS_DROPPED, buffer.dropped, &[]));
     let class = state_class(&shown);
+    // The text before a note ends with the dot between the two.
+    let dotted = |class: &str, dot: bool| match dot {
+        true => format!("{class} log-dot"),
+        false => class.to_string(),
+    };
+    let count = pods.notes.len();
+    let noted = count > 0;
+    let text_class = dotted(
+        "log-state-text",
+        noted && action.is_none() && code.is_none(),
+    );
+    let action_class = dotted("selectable log-action", noted && code.is_none());
+    let code_class = dotted("mono log-code", noted);
+    let notes = pods
+        .notes
+        .into_iter()
+        .enumerate()
+        .map(|(index, (note, title))| {
+            let class = dotted("log-note", index + 1 < count);
+            rsx! {
+                span { key: "{index}", class: class, title: title, "{note}" }
+            }
+        });
     let resume_view = view.clone();
     rsx! {
         div { class: class, role: "status",
             i {}
-            span { class: "log-state-text", "{text}" }
+            span { class: text_class, "{text}" }
             if let Some(action) = action {
-                span { class: "selectable log-action", "{action}" }
+                span { class: action_class, "{action}" }
             }
             if let Some(command) = command {
                 {can_i(view, command)}
             }
             if let Some(code) = code {
-                span { class: "mono log-code", "{code}" }
+                span { class: code_class, "{code}" }
             }
-            for (index , (note , title)) in pods.notes.into_iter().enumerate() {
-                span { key: "{index}", class: "log-note", title: title, "{note}" }
-            }
+            {notes}
             if let Some(resume) = resume {
                 button {
                     class: "btn small resume",
@@ -1093,12 +1115,14 @@ fn state_line(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
                     onclick: move |_| {
                         resume_view
                             .update(|ui| {
-                                vec![
+                                let mut effects = vec![
                                     Effect::Send {
                                         table: ui.active_table(),
                                         command: Command::ResumeLogs,
                                     },
-                                ]
+                                ];
+                                effects.extend(focus_region(ui, Region::Detail));
+                                effects
                             })
                     },
                     "{resume}"
@@ -1369,13 +1393,7 @@ fn lines_area(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
                     if let Ok(size) = event.get_content_box_size()
                         && size.height > 0.0
                     {
-                        resize_view
-                            .update(move |ui| {
-                                if let Some(detail) = ui.detail.as_mut() {
-                                    detail.logs.viewport_height = size.height;
-                                }
-                                Vec::new()
-                            })
+                        resize_view.update(move |ui| log_area_resized(ui, size.height))
                     }
                 },
                 if let Some(empty) = empty {

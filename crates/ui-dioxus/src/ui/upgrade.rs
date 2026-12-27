@@ -268,7 +268,7 @@ fn copy_button(view: &View) -> Option<Element> {
             span { class: "kbd", "y" }
         }
         if let Some(source) = source {
-            pre { id: MARKDOWN_ID, class: "vh", "aria-hidden": "true", "{source}" }
+            pre { id: MARKDOWN_ID, class: "copy-source selectable", "aria-hidden": "true", "{source}" }
         }
     })
 }
@@ -285,12 +285,9 @@ fn markdown(view: &View) -> Option<String> {
 
 /// Copies the page in Markdown, then says so.
 pub fn copy(view: &View) {
-    if clipboard::COPIES_IN_WEBVIEW {
-        super::banner::copy_element_text(MARKDOWN_ID);
-    } else if !markdown(view).is_some_and(|text| clipboard::copy_text(&text)) {
-        return;
+    if let Some(text) = markdown(view) {
+        super::banner::copy_text(view, MARKDOWN_ID, &text, note_copy);
     }
-    note_copy(view);
 }
 
 /// The page is in the clipboard: its button says so.
@@ -330,8 +327,12 @@ fn read_at(view: &View) -> Element {
                 r#type: "button",
                 title: "{title}",
                 "aria-label": "{label}",
-                disabled: reading,
-                onclick: move |_| click_view.update(|_| crate::upgrade::refresh()),
+                "aria-disabled": if reading { "true" },
+                onclick: move |_| {
+                    if !reading {
+                        click_view.update(|_| crate::upgrade::refresh());
+                    }
+                },
                 {icons::sync(15)}
             }
         }
@@ -694,6 +695,7 @@ fn object(view: &View, object: &Object, on: bool) -> Element {
 /// in Secrets, so nothing reads them before a click.
 fn ask(view: &View, index: usize, ask: &Ask) -> Element {
     let click_view = view.clone();
+    let reading = ask.reading;
     rsx! {
         div { key: "ask-{index}", class: "upg-ask", role: "listitem",
             div {
@@ -703,8 +705,12 @@ fn ask(view: &View, index: usize, ask: &Ask) -> Element {
             button {
                 class: "btn small",
                 r#type: "button",
-                disabled: ask.reading,
-                onclick: move |_| click_view.update(|_| crate::upgrade::read_manifests()),
+                "aria-disabled": if reading { "true" },
+                onclick: move |_| {
+                    if !reading {
+                        click_view.update(|_| crate::upgrade::read_manifests());
+                    }
+                },
                 "{ask.button}"
             }
         }

@@ -343,18 +343,6 @@ fn parity_pass_strings_are_listed_and_counted() {
                 "{locale}: {key} has no text"
             );
         }
-        // Every key hint label exists.
-        for hint in kd_catalog::PICKER_FOOTER_HINTS
-            .iter()
-            .chain(kd_catalog::PICKER_FILE_FOOTER_HINTS.iter())
-        {
-            assert!(
-                strings::lookup(locale, hint.label).is_some(),
-                "{locale}: {}",
-                hint.label
-            );
-            assert!(!hint.keys.is_empty());
-        }
     }
 }
 

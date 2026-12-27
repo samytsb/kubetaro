@@ -169,6 +169,26 @@ fn the_editor_holds_the_whole_values_and_the_versions() {
     assert!(!html.contains("Mettre à jour…"));
 }
 
+/// The button that `helm repo update` dims keeps the focus: disabled, it would leave the page
+/// with no key that works.
+#[test]
+fn the_button_that_reads_the_versions_again_is_dimmed_and_not_disabled() {
+    let html = render("helm-upgrade-versions-again", || {
+        let (fixture, mut ui) = editor(None);
+        if let Some(change) = ui
+            .detail
+            .as_mut()
+            .and_then(|detail| detail.release.change.as_mut())
+        {
+            change.versions.reads = true;
+        }
+        (fixture, ui)
+    });
+    let again = button(&html, "Actualiser");
+    assert!(again.contains("aria-disabled=\"true\""), "{again}");
+    assert!(!again.contains(" disabled"), "{again}");
+}
+
 #[test]
 fn a_chart_with_dependencies_has_to_come_from_elsewhere() {
     let page = || {
@@ -222,7 +242,9 @@ fn a_refused_simulation_keeps_what_was_typed() {
     let html = render("helm-upgrade-checking", || {
         with_helm(page(upgrade(ChangeStep::Checking), type_values))
     });
-    assert!(button(&html, "Simulation par helm…").contains("disabled"));
+    let check = button(&html, "Simulation par helm…");
+    assert!(check.contains("aria-disabled=\"true\""), "{check}");
+    assert!(!check.contains(" disabled"), "it keeps the focus: {check}");
     assert!(html.contains("readonly"));
 }
 

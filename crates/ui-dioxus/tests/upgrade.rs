@@ -13,6 +13,7 @@ use kd_ui_dioxus::fixture::group::nodes;
 use kd_ui_dioxus::fixture::upgrade::{
     answer, calm_report, manifests_answer, refused, report, upgrade_fixture, upgrade_ui,
 };
+use kd_ui_dioxus::keys::{Effect, FocusTarget};
 use kd_ui_dioxus::source::{Fixture, Source};
 use kd_ui_dioxus::state::{Screen, UiState, WindowSize};
 use kd_ui_dioxus::ui::{App, AppContext};
@@ -256,7 +257,14 @@ fn a_tab_shows_its_part_and_the_releases_once_they_were_read() {
     reading.releases.reading = true;
     let html = page("upgrade-reading-releases", &report(reading), &ui);
     assert!(text(center(&html)).contains("Lecture des manifestes…"));
-    assert!(from(center(&html), "upg-ask").contains("disabled"));
+    let ask = from(center(&html), "upg-ask");
+    let button = &ask[ask.find("<button").expect("its button")..];
+    let button = &button[..button.find('>').expect("its end")];
+    assert!(button.contains("aria-disabled=\"true\""), "{button}");
+    assert!(!button.contains(" disabled"), "{button}");
+    // Its line goes away once they are read: the page has the focus before.
+    let effects = kd_ui_dioxus::upgrade::read_manifests();
+    assert_eq!(effects.last(), Some(&Effect::Focus(FocusTarget::Table)));
 }
 
 #[test]

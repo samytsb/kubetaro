@@ -98,7 +98,7 @@ pub fn editor(view: &View, state: &DetailUi, edit: &EditUi, text: &YamlText) -> 
         catalog.text(keys::EDIT_CHECK)
     };
     let reason = block_text(view, &state.key);
-    let disabled = checking || reason.is_some();
+    let disabled = reason.is_some();
     let described = reason.as_ref().map(|_| EDIT_REASON_ID);
     let title = reason.clone();
     let shown = if edit.base.is_some() {
@@ -125,7 +125,8 @@ pub fn editor(view: &View, state: &DetailUi, edit: &EditUi, text: &YamlText) -> 
     let input_view = view.clone();
     let focus_view = view.clone();
     let blur_view = view.clone();
-    let mut editor_handle = view.handles.editor;
+    let handles = view.handles;
+    let mut editor_handle = handles.editor;
     let state_signal = view.state;
     rsx! {
         div { class: "yaml-bar",
@@ -142,6 +143,8 @@ pub fn editor(view: &View, state: &DetailUi, edit: &EditUi, text: &YamlText) -> 
                         class: "btn small primary",
                         r#type: "button",
                         disabled: disabled,
+                        // Dimmed while it runs, and it keeps the focus.
+                        "aria-disabled": if checking { "true" },
                         "aria-describedby": described,
                         onclick: move |_| {
                             let answers = check_view.host_data.peek().protected.answers;
@@ -177,9 +180,7 @@ pub fn editor(view: &View, state: &DetailUi, edit: &EditUi, text: &YamlText) -> 
                     // The field takes the focus when it shows, unless the user went
                     // elsewhere while the YAML was read.
                     if state_signal.peek().focus == Region::Detail {
-                        spawn(async move {
-                            let _ = element.set_focus(true).await;
-                        });
+                        super::take_focus(handles, element);
                     }
                 },
                 onfocus: move |_| {
@@ -253,8 +254,9 @@ fn problem_block(view: &View, problem: &EditProblem) -> Element {
     let reload_view = view.clone();
     let copy_view = view.clone();
     rsx! {
-        div { id: PROBLEM_ID, class: class, role: role,
-            p { class: "fail-title", "{message}" }
+        div { class: class, role: role,
+            // The id is on the sentence: WebKitGTK reads nothing of an element with that role.
+            p { id: PROBLEM_ID, class: "fail-title", "{message}" }
             if let Some(action) = action {
                 p { "{action}" }
             }
@@ -333,6 +335,7 @@ pub fn leave_dialog(view: &View, object: &ObjectKey) -> Element {
     let keep_label = catalog.text(keys::EDIT_LEAVE_KEEP);
     let discard_view = view.clone();
     let keep_view = view.clone();
+    let handles = view.handles;
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
@@ -353,10 +356,7 @@ pub fn leave_dialog(view: &View, object: &ObjectKey) -> Element {
                     class: "btn primary",
                     r#type: "button",
                     onmounted: move |event| {
-                        let element = event.data();
-                        spawn(async move {
-                            let _ = element.set_focus(true).await;
-                        });
+                        super::take_focus(handles, event.data());
                     },
                     onclick: move |_| keep_view.update(crate::edit::keep_editing),
                     "{keep_label}"

@@ -1,6 +1,6 @@
 //! The shortcuts sheet (`?`, Triage frame A5), drawn from the one table of
 //! [`crate::shortcuts::COLUMNS`]: about 860 px wide, centred on the window, on `--pop`
-//! over the scrim. The header (keyboard icon, "Raccourcis clavier", "fermer Échap" on
+//! over the scrim. The header (keyboard icon, "Raccourcis clavier", "fermer esc" on
 //! the right), three columns of titled groups (a group may say where its keys work
 //! under its title; each line: what it does, then its keycaps, "puis" in a sequence,
 //! "ou" between two sets), and the note on the protected actions under them, with the
@@ -31,11 +31,11 @@ fn label_text(view: &View, label: Label) -> String {
 }
 
 /// The keycaps of some strokes, keyed from `start`.
-fn caps(strokes: &[Stroke], start: usize, upper: bool) -> Vec<Element> {
+fn caps(view: &View, strokes: &[Stroke], start: usize, upper: bool) -> Vec<Element> {
     let mut items = Vec::new();
     let mut position = start;
     for stroke in strokes {
-        for cap in stroke.caps() {
+        for cap in view.caps(*stroke) {
             let cap = if upper { cap.to_uppercase() } else { cap };
             items.push(rsx! {
                 span { key: "{position}", class: "kbd", "{cap}" }
@@ -50,38 +50,38 @@ fn caps(strokes: &[Stroke], start: usize, upper: bool) -> Vec<Element> {
 fn keys_element(view: &View, keys: Keys) -> Element {
     let catalog = view.catalog();
     let items: Vec<Element> = match keys {
-        Keys::One(stroke) => caps(&[stroke], 0, false),
-        Keys::Each(strokes) => caps(strokes, 0, false),
+        Keys::One(stroke) => caps(view, &[stroke], 0, false),
+        Keys::Each(strokes) => caps(view, strokes, 0, false),
         Keys::Then(first, second) => {
             let then = catalog.text(keys::SHORTCUTS_THEN);
-            let mut items = caps(&[first], 0, true);
+            let mut items = caps(view, &[first], 0, true);
             let sep = "sep";
             items.push(rsx! {
                 span { key: "{sep}", class: "sep", "{then}" }
             });
-            items.extend(caps(&[second], 10, true));
+            items.extend(caps(view, &[second], 10, true));
             items
         }
         // "1 … 4": the first and the last key of the run.
         Keys::Span(strokes) => {
-            let mut items = caps(&strokes[..strokes.len().min(1)], 0, false);
+            let mut items = caps(view, &strokes[..strokes.len().min(1)], 0, false);
             if let Some(last) = strokes.get(1..).and_then(<[_]>::last) {
                 let sep = "sep";
                 items.push(rsx! {
                     span { key: "{sep}", class: "sep", "…" }
                 });
-                items.extend(caps(&[*last], 10, false));
+                items.extend(caps(view, &[*last], 10, false));
             }
             items
         }
         Keys::Or(first, second) => {
             let or = catalog.text(keys::SHORTCUTS_OR);
-            let mut items = caps(first, 0, false);
+            let mut items = caps(view, first, 0, false);
             let sep = "sep";
             items.push(rsx! {
                 span { key: "{sep}", class: "sep", "{or}" }
             });
-            items.extend(caps(second, 10, false));
+            items.extend(caps(view, second, 10, false));
             items
         }
     };
@@ -100,7 +100,7 @@ fn line(view: &View, shortcut: &Shortcut, position: usize) -> Element {
         shortcut.tag.map(|key| view.catalog().text(key))
     };
     rsx! {
-        div { key: "{position}", class: "sk",
+        div { key: "{position}", class: "sk", role: "listitem",
             span { class: "label",
                 "{label}"
                 if let Some(tag) = tag {
@@ -128,7 +128,7 @@ fn group(view: &View, group: &Group, position: usize) -> Element {
             if let Some(hint) = hint {
                 p { class: "sheet-hint", "{hint}" }
             }
-            {lines.into_iter()}
+            div { role: "list", {lines.into_iter()} }
         }
     }
 }
@@ -138,7 +138,7 @@ pub fn render(view: &View) -> Element {
     let catalog = view.catalog();
     let title = catalog.text(keys::SHORTCUTS_TITLE);
     let close = catalog.text(keys::SHORTCUTS_CLOSE);
-    let escape = catalog.text(keys::KEY_ESCAPE);
+    let escape = view.cap(Stroke::Escape);
     let note = catalog.text(keys::SHORTCUTS_NOTE);
     let columns: Vec<Element> = COLUMNS
         .iter()
@@ -156,6 +156,7 @@ pub fn render(view: &View) -> Element {
         .collect();
     let scrim_view = view.clone();
     let mut handle = view.handles.sheet;
+    let handles = view.handles;
     rsx! {
         div {
             class: "modal-scrim",
@@ -171,9 +172,7 @@ pub fn render(view: &View) -> Element {
             onmounted: move |event| {
                 let element = event.data();
                 handle.set(Some(element.clone()));
-                spawn(async move {
-                    let _ = element.set_focus(true).await;
-                });
+                super::take_focus(handles, element);
             },
             div { class: "sheet-h",
                 {icons::keyboard(18)}
@@ -203,9 +202,8 @@ mod tests {
     use crate::state::UiState;
     use crate::ui::{App, AppContext};
 
-    /// Two sequences that go to two pages do not say the same one.
-    #[test]
-    fn each_sequence_that_goes_to_a_page_names_it() {
+    /// The app with the sheet open, in French.
+    fn sheet() -> String {
         let mut dom = VirtualDom::new(App).with_root_context(AppContext {
             source: Source::fixture(crate::fixture::screen_two()),
             catalog: Catalog::french_utc(),
@@ -217,7 +215,42 @@ mod tests {
             downloads: None,
         });
         dom.rebuild_in_place();
-        let html = dioxus_ssr::render(&dom);
+        dioxus_ssr::render(&dom)
+    }
+
+    /// One item of a list for a screen reader: what the line does, then its keys. A plain
+    /// line of a flex box would give it the keys alone.
+    #[test]
+    fn each_line_says_what_it_does_with_its_keys() {
+        let html = sheet();
+        let columns = &html[html.find("sheet-cols").expect("the columns")..];
+        let columns = &columns[..columns.find("sheet-note").expect("the note")];
+        let lines: Vec<&str> = columns
+            .split("<div class=\"sk\" role=\"listitem\">")
+            .skip(1)
+            .collect();
+        let groups: Vec<&Group> = COLUMNS.iter().flat_map(|groups| groups.iter()).collect();
+        let count: usize = groups.iter().map(|group| group.shortcuts.len()).sum();
+        assert_eq!(lines.len(), count);
+        for line in lines {
+            assert!(line.starts_with("<span class=\"label\">"), "{line}");
+            assert!(line.contains("class=\"kbd\""), "{line}");
+        }
+        assert_eq!(columns.matches("role=\"list\"").count(), groups.len());
+    }
+
+    /// The header and the lines write Escape the same way.
+    #[test]
+    fn one_key_has_one_cap_in_the_whole_sheet() {
+        let html = sheet();
+        assert!(html.contains("fermer<span class=\"kbd\">esc</span>"));
+        assert!(!html.contains("Échap"));
+    }
+
+    /// Two sequences that go to two pages do not say the same one.
+    #[test]
+    fn each_sequence_that_goes_to_a_page_names_it() {
+        let html = sheet();
         let names: Vec<&str> = html
             .split(">Aller à ")
             .skip(1)

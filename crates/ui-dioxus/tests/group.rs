@@ -536,6 +536,10 @@ fn the_popup_writes_every_object_before_anything_is_sent() {
         assert!(popup.contains(&format!(">{}<", &uid[..8])), "its start");
     }
     assert!(!popup.contains("progressbar"));
+    // Every name left out is in the tooltip of the names: on the line, it would be its name
+    // for a screen reader, in the place of the reason.
+    assert!(popup.contains("<p>1 objet ignoré"));
+    assert!(popup.contains("<code title=\"monitoring/prometheus-k8s-1\">"));
     // The other actions: the new count of each object, the Job each CronJob gets.
     let scale = GroupAction::Scale { replicas: 5 };
     let html = render("group-scale", write(deployments(), scale, "Deployment"));

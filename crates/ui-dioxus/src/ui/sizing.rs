@@ -298,8 +298,12 @@ fn read_at(view: &View) -> Element {
                 r#type: "button",
                 title: "{title}",
                 "aria-label": "{label}",
-                disabled: reading,
-                onclick: move |_| click_view.update(|ui| crate::sizing::refresh(ui)),
+                "aria-disabled": if reading { "true" },
+                onclick: move |_| {
+                    if !reading {
+                        click_view.update(|ui| crate::sizing::refresh(ui));
+                    }
+                },
                 {icons::sync(14)}
             }
         }

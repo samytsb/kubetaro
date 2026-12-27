@@ -130,6 +130,7 @@ use crate::live::{
     ContextChoice, ModalKey, approval_to_show, choose_context, context_named, modal, modal_key,
 };
 use crate::logs::Reading;
+use crate::shortcuts::Stroke;
 use crate::source::{Frame, HostData, IssueNarrowing, Source};
 use crate::state::{Region, Screen, UiState, WindowSize};
 use crate::table::{free_height, reveal_scroll_top};
@@ -291,6 +292,9 @@ pub struct Handles {
     pub shell: Signal<Option<Rc<MountedData>>>,
     /// The tabs of that panel, for the arrows.
     pub shell_tabs: CopyValue<HashMap<kd_api::pod_shell::ShellId, Rc<MountedData>>>,
+    /// How many times the focus was asked for: the last one asked has it, whichever answer of
+    /// the page comes last ([`focus`], [`take_focus`]).
+    focus_turn: CopyValue<u64>,
 }
 
 /// Remembers a mounted line of the chain shown that the keyboard can focus.
@@ -358,7 +362,16 @@ impl Handles {
             editor: Signal::new(None),
             shell: Signal::new(None),
             shell_tabs: CopyValue::new(HashMap::new()),
+            focus_turn: CopyValue::new(0),
         }
+    }
+
+    /// Asks for the focus: says, later, whether nobody asked for it since.
+    fn focus_turn(self) -> impl Fn() -> bool {
+        let mut turn = self.focus_turn;
+        turn += 1;
+        let mine = *turn.peek();
+        move || *turn.peek() == mine
     }
 
     fn get(&self, target: FocusTarget) -> Option<Rc<MountedData>> {
@@ -411,6 +424,16 @@ impl View {
     /// The catalog, in the language of this render.
     pub fn catalog(&self) -> &Catalog {
         &self.app.catalog
+    }
+
+    /// The keycap of a press ([`Stroke::cap`]).
+    pub fn cap(&self, stroke: Stroke) -> String {
+        stroke.cap(self.ui.keyboard, self.catalog())
+    }
+
+    /// The keycaps of a press, one for each key ([`Stroke::caps`]).
+    pub fn caps(&self, stroke: Stroke) -> Vec<String> {
+        stroke.caps(self.ui.keyboard, self.catalog())
     }
 
     /// Changes the UI state with `change`, then runs the effects it returns. Whether
@@ -545,8 +568,9 @@ impl View {
 /// incident report,
 /// the context picker, the dialogs of live mode and of the protected actions (the
 /// container chooser, the scale dialog), the unfolded row of a port-forward, the issue
-/// pane and the drawer themselves, the assistant panel and its settings dialog.
-fn overlays(ui: &UiState) -> [bool; 24] {
+/// pane and the drawer themselves, the assistant panel and its settings dialog, the table of
+/// a chart of the Overview, the pinned moment of its slab (its button in the main bar).
+fn overlays(ui: &UiState) -> [bool; 26] {
     [
         ui.palette.open,
         ui.shortcuts_open,
@@ -574,6 +598,8 @@ fn overlays(ui: &UiState) -> [bool; 24] {
         ui.assistant.open,
         ui.assistant.settings.is_some(),
         ui.prometheus_setting.is_some(),
+        ui.marks.table.is_some(),
+        ui.marks.pin.moment.is_some(),
     ]
 }
 
@@ -1229,16 +1255,15 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
                     .detail
                     .as_ref()
                     .is_some_and(|detail| detail.logs.wrap && detail.logs.following());
-                let top = if wrapped_end {
-                    crate::logs::FOLLOW_END_SCROLL
+                if wrapped_end || top == crate::logs::FOLLOW_END_SCROLL {
+                    scroll_logs_down_to(view.handles, crate::logs::FOLLOW_END_SCROLL)
                 } else {
-                    top
-                };
-                scroll_logs_to(view.handles, top)
+                    scroll_logs_to(view.handles, top)
+                }
             }
             Effect::ScrollFiles(top) => scroll_to(view.handles.files_scroll, top),
             Effect::ScrollArgo(top) => scroll_to(view.handles.argo_scroll, top),
-            Effect::CopyYaml => detail::copy_yaml(),
+            Effect::CopyYaml => detail::copy_yaml(view),
             Effect::ReloadYaml(key) => {
                 let mut data = view.host_data;
                 data.with_mut(|data| {
@@ -1354,13 +1379,8 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
             Effect::RevealPickerFile(path) => reveal_picker_file(view, &path),
             Effect::OpenAssistantSettings => assistant_settings::open(view),
             Effect::FollowAssistant => scroll_assistant_to_end(view.handles),
-            Effect::CopyName(name) => row_menu::copy_name(&name),
-            Effect::CopyNames(names) => {
-                group::copy_names(&names);
-                let count = names.lines().count();
-                let mut data = view.host_data;
-                data.with_mut(|data| data.protected.names_copied(count));
-            }
+            Effect::CopyName(name) => row_menu::copy_name(view, &name),
+            Effect::CopyNames(names) => group::copy_names(view, &names),
         }
     }
 }
@@ -1616,30 +1636,47 @@ async fn scroll_below(
 /// gone: a removed element answers its rectangle query with an error or an empty
 /// rectangle (a detached element has no box). The handle is read again after the
 /// check, so that an element mounted by the render that removed the old one gets the
-/// focus. The keys of the window keep working either way: `.app` holds them.
+/// focus. The keys of the window keep working either way: `.app` holds them. When the focus was
+/// asked for again meanwhile, this one gives up.
 pub fn focus(handles: Handles, target: FocusTarget) {
     let element = handles.get(target);
     let app = handles.app.peek().clone();
+    let last = handles.focus_turn();
     spawn(async move {
         if let Some(element) = element
             && in_page(&element).await
         {
-            // Dioxus 0.7.10 reports an error for every `set_focus`: best effort.
-            let _ = element.set_focus(true).await;
+            if last() {
+                // Dioxus 0.7.10 reports an error for every `set_focus`: best effort.
+                let _ = element.set_focus(true).await;
+            }
             return;
         }
         if let Some(element) = handles.get(target)
             && in_page(&element).await
         {
-            let _ = element.set_focus(true).await;
+            if last() {
+                let _ = element.set_focus(true).await;
+            }
             return;
         }
         // The terminal of a shell that just opened: it takes the focus as it is drawn.
         if target == FocusTarget::Shell {
             return;
         }
-        if let Some(app) = app {
+        if let Some(app) = app.filter(|_| last()) {
             let _ = app.set_focus(true).await;
+        }
+    });
+}
+
+/// Gives the DOM focus to a field that just came on screen, unless it is asked for again
+/// meanwhile.
+pub(super) fn take_focus(handles: Handles, element: Rc<MountedData>) {
+    let last = handles.focus_turn();
+    spawn(async move {
+        if last() {
+            let _ = element.set_focus(true).await;
         }
     });
 }
@@ -1683,26 +1720,30 @@ pub fn scroll_logs_to(handles: Handles, top: f64) {
     scroll_to(handles.log_scroll, top);
 }
 
-/// Scrolls the log lines to `top` for lines that came in: they stay where the user scrolled
-/// them sideways.
+/// Scrolls the log lines to `top` for lines that came in, or that changed: they stay where the
+/// user scrolled them sideways.
 fn scroll_logs_down_to(handles: Handles, top: f64) {
     let left = *handles.log_left.peek();
     scroll_at(handles.log_scroll, left, top);
 }
 
-/// Scrolls an area to `top`, at once.
+/// Scrolls an area to `top` ([`scroll_at`]).
 fn scroll_to(area: Signal<Option<Rc<MountedData>>>, top: f64) {
     scroll_at(area, 0.0, top);
 }
 
-/// Scrolls an area to `left` and `top`, at once.
+/// Scrolls an area to `left` and `top`, once what changed with it is drawn: the page would
+/// stop at the end of the rows it has.
 fn scroll_at(area: Signal<Option<Rc<MountedData>>>, left: f64, top: f64) {
     if let Some(scroller) = area.peek().clone() {
-        spawn(async move {
-            // The element may be gone by now; the scroll is best effort.
-            let _ = scroller
-                .scroll(PixelsVector2D::new(left, top), ScrollBehavior::Instant)
-                .await;
+        dioxus::core::queue_effect(move || {
+            // An effect runs in no component.
+            dioxus::core::spawn_forever(async move {
+                // The element may be gone by now; the scroll is best effort.
+                let _ = scroller
+                    .scroll(PixelsVector2D::new(left, top), ScrollBehavior::Instant)
+                    .await;
+            });
         });
     }
 }
@@ -2727,6 +2768,7 @@ impl Pump {
         // Read before the events: the answer of the host closes the dialog as it is
         // folded.
         let dialog_before = self.protected_dialog_open();
+        let refused_before = self.data.peek().protected.unavailable.clone();
         let assistant_news = events
             .iter()
             .any(|event| assistant::is_conversation_event(&event.body));
@@ -2817,8 +2859,16 @@ impl Pump {
         subscribe_upgrade(source, &self.state, &mut self.data, &frame);
         subscribe_compare(source, &mut self.state, &mut self.data, &frame);
         // (A shell that just opened has it already.)
-        if dialog_before && !self.protected_dialog_open() && !self.state.peek().shells.focused {
-            // The host answered the confirmation: the focus goes back to its region.
+        // An action refused before its popup: its button, which was pressed, is disabled with the
+        // reason.
+        let refused = {
+            let data = self.data.peek();
+            let unavailable = &data.protected.unavailable;
+            unavailable.is_some() && *unavailable != refused_before
+        };
+        let answered = dialog_before || (refused && !self.state.peek().palette.open);
+        if answered && !self.protected_dialog_open() && !self.state.peek().shells.focused {
+            // The host answered: the focus goes back to its region.
             let region = self.state.peek().focus;
             focus(self.handles, FocusTarget::of_region(region));
         }
@@ -3106,10 +3156,13 @@ pub fn focus_table(ui: &mut UiState) -> Vec<Effect> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::future::Future;
     use std::pin::{Pin, pin};
-    use std::task::{Context, Waker};
+    use std::task::{Context, Poll, Waker};
 
+    use dioxus::html::geometry::PixelsRect;
+    use dioxus::html::geometry::euclid::{Point2D, Size2D};
     use dioxus::html::{MountedResult, RenderedElementBacking};
 
     use super::*;
@@ -3148,12 +3201,236 @@ mod tests {
         rsx! {}
     }
 
+    /// Lets the page do what it has to, tasks and drawings.
+    fn settle(dom: &mut VirtualDom) {
+        for _ in 0..8 {
+            let _ = pin!(dom.wait_for_work()).poll(&mut Context::from_waker(Waker::noop()));
+            let _ = dom.render_immediate_to_vec();
+        }
+    }
+
     #[test]
     fn a_new_log_line_leaves_the_pane_where_it_is_sideways() {
         let scrolls = Scrolls::default();
         let mut dom = VirtualDom::new(moves).with_root_context(scrolls.clone());
         dom.rebuild_in_place();
-        let _ = pin!(dom.wait_for_work()).poll(&mut Context::from_waker(Waker::noop()));
+        settle(&mut dom);
         assert_eq!(*scrolls.borrow(), [(120.0, 44.0), (0.0, 66.0)]);
+    }
+
+    /// The lines drawn so far, and those an area had when it was scrolled.
+    #[derive(Clone, Default)]
+    struct Drawn(Rc<Cell<usize>>, Rc<Cell<Option<usize>>>);
+
+    impl RenderedElementBacking for Drawn {
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+
+        fn scroll(
+            &self,
+            _to: PixelsVector2D,
+            _behavior: ScrollBehavior,
+        ) -> Pin<Box<dyn Future<Output = MountedResult<()>>>> {
+            self.1.set(Some(self.0.get()));
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    /// Two lines come in, and the pane goes to its end.
+    fn grows() -> Element {
+        let drawn = use_context::<Drawn>();
+        let mut lines = use_signal(|| 3_usize);
+        use_hook(|| {
+            let mut handles = Handles::new();
+            let area = MountedData::new(drawn.clone());
+            handles.log_scroll.set(Some(Rc::new(area)));
+            spawn(async move {
+                lines += 2;
+                scroll_logs_down_to(handles, crate::logs::FOLLOW_END_SCROLL);
+            });
+        });
+        drawn.0.set(lines());
+        rsx! { "{lines}" }
+    }
+
+    /// The end of the logs is where the new lines are: scrolled before they are drawn, the
+    /// pane stays above them until the next one.
+    #[test]
+    fn the_logs_scroll_once_their_new_lines_are_drawn() {
+        let drawn = Drawn::default();
+        let mut dom = VirtualDom::new(grows).with_root_context(drawn.clone());
+        dom.rebuild_in_place();
+        settle(&mut dom);
+        assert_eq!(drawn.1.get(), Some(5));
+    }
+
+    /// An element of the page that says it takes the focus. The page answers where it is one
+    /// turn late, as the webview does.
+    struct Focusable(&'static str, Rc<RefCell<Vec<&'static str>>>);
+
+    impl RenderedElementBacking for Focusable {
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+
+        fn get_client_rect(&self) -> Pin<Box<dyn Future<Output = MountedResult<PixelsRect>>>> {
+            let mut asked = false;
+            Box::pin(std::future::poll_fn(move |cx| {
+                if std::mem::replace(&mut asked, true) {
+                    let size = Size2D::new(100.0, 20.0);
+                    return Poll::Ready(Ok(PixelsRect::new(Point2D::zero(), size)));
+                }
+                cx.waker().wake_by_ref();
+                Poll::Pending
+            }))
+        }
+
+        fn set_focus(&self, _focus: bool) -> Pin<Box<dyn Future<Output = MountedResult<()>>>> {
+            self.1.borrow_mut().push(self.0);
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    /// The drawer is asked for the focus, its editor comes on screen, then Escape is pressed
+    /// in it when the context says so.
+    fn edits() -> Element {
+        let focused = use_context::<Rc<RefCell<Vec<&'static str>>>>();
+        let escape = use_context::<bool>();
+        use_hook(|| {
+            let mut handles = Handles::new();
+            let element = |name| Rc::new(MountedData::new(Focusable(name, focused.clone())));
+            handles.app.set(Some(element("window")));
+            handles.detail.set(Some(element("drawer")));
+            focus(handles, FocusTarget::Detail);
+            take_focus(handles, element("editor"));
+            if escape {
+                focus(handles, FocusTarget::Detail);
+            }
+        });
+        rsx! {}
+    }
+
+    /// A menu closes and gives the focus back to the list, and the field of what it opened
+    /// comes on screen.
+    fn opens() -> Element {
+        let focused = use_context::<Rc<RefCell<Vec<&'static str>>>>();
+        use_hook(|| {
+            let mut handles = Handles::new();
+            let element = |name| MountedData::new(Focusable(name, focused.clone()));
+            handles.app.set(Some(Rc::new(element("window"))));
+            handles.table.set(Some(Rc::new(element("list"))));
+            focus(handles, FocusTarget::Table);
+            let field = dioxus::prelude::Event::new(Rc::new(element("field")), false);
+            protected::focus_on_mount(handles, &field);
+        });
+        rsx! {}
+    }
+
+    /// "Créer depuis un YAML…" of the palette: what is typed goes in the field, not to the
+    /// list behind it.
+    #[test]
+    fn a_field_that_opens_has_the_focus_whenever_the_list_answers() {
+        let focused = Rc::new(RefCell::new(Vec::new()));
+        let mut dom = VirtualDom::new(opens).with_root_context(focused.clone());
+        dom.rebuild_in_place();
+        settle(&mut dom);
+        assert_eq!(focused.borrow().last(), Some(&"field"), "{focused:?}");
+    }
+
+    /// A button that goes away, or that is dimmed, as it is clicked gives the focus away
+    /// first: it would leave the page with it, and no key would work.
+    #[test]
+    fn a_button_that_goes_away_leaves_the_keyboard_to_its_page() {
+        let mut ui = UiState::default();
+        for effects in [
+            crate::scans::read_more(),
+            crate::compliance::read_more(),
+            crate::sizing::read_more(),
+            crate::compare::stop(),
+            crate::actions::stop_forward(&mut ui, 7),
+            crate::changes::show_all(&mut ui),
+        ] {
+            assert_eq!(
+                effects.last(),
+                Some(&Effect::Focus(FocusTarget::Table)),
+                "{effects:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_last_one_asked_for_has_the_focus() {
+        for (escape, last) in [(false, "editor"), (true, "drawer")] {
+            let focused = Rc::new(RefCell::new(Vec::new()));
+            let mut dom = VirtualDom::new(edits)
+                .with_root_context(focused.clone())
+                .with_root_context(escape);
+            dom.rebuild_in_place();
+            settle(&mut dom);
+            assert_eq!(focused.borrow().last(), Some(&last), "{focused:?}");
+        }
+    }
+
+    /// The button that reads a page again is dimmed while it reads, and keeps the focus: a
+    /// button that is disabled gives it to the page, where no key works.
+    #[test]
+    fn the_button_that_reads_a_page_again_is_never_disabled() {
+        use crate::fixture::{access, compare, compliance, scans, sizing, talk, upgrade};
+        let mut who = access::who_report();
+        who.reading = true;
+        let mut talks = talk::allowed();
+        talks.reading = true;
+        let talk_ui = talk::ui_of(&talks);
+        let mut sides = compare::report();
+        sides.reading = true;
+        let mut before = upgrade::report(upgrade::answer());
+        before.reading = true;
+        let (images, rules) = (scans::reading_report(), compliance::reading_report());
+        for (class, fixture, initial) in [
+            (
+                "rgt-again",
+                access::access_fixture(who),
+                access::access_ui(),
+            ),
+            ("rgt-again", talk::talk_fixture(talks), talk_ui),
+            (
+                "cmp-again",
+                compare::compare_fixture(Some(sides)),
+                compare::compare_ui(),
+            ),
+            (
+                "rsz-again",
+                sizing::sizing_fixture(sizing::reading_report()),
+                sizing::sizing_ui(),
+            ),
+            ("scn-again", scans::scans_fixture(images), scans::scans_ui()),
+            (
+                "scn-again",
+                compliance::compliance_fixture(rules),
+                compliance::compliance_ui(),
+            ),
+            (
+                "upg-again",
+                upgrade::upgrade_fixture(Some(before)),
+                upgrade::upgrade_ui(),
+            ),
+        ] {
+            let mut dom = VirtualDom::new(App).with_root_context(AppContext {
+                source: Source::fixture(fixture),
+                catalog: Catalog::french_utc(),
+                preferences: None,
+                initial,
+                downloads: None,
+            });
+            dom.rebuild_in_place();
+            let html = dioxus_ssr::render(&dom);
+            let at = html
+                .find(&format!("class=\"{class}\""))
+                .unwrap_or_else(|| panic!("no {class}"));
+            let tag = &html[at..at + html[at..].find('>').expect("its end")];
+            assert!(tag.contains("aria-disabled=\"true\""), "{tag}");
+            assert!(!tag.contains(" disabled"), "{tag}");
+        }
     }
 }

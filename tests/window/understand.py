@@ -134,7 +134,7 @@ def back(window):
 
 
 def has_copied(window, *texts):
-    """Waits until the clipboard holds all of `texts`: the app says "Copié" before it knows."""
+    """Waits until the clipboard holds all of `texts`."""
     window.wait_for(f"the clipboard does not hold {texts}",
                     lambda: all(text in flat(clipboard()) for text in texts), timeout=8)
 

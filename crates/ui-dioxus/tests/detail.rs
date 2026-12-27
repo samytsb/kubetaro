@@ -13,6 +13,7 @@ use kd_api::resources::ResourceId;
 use kd_api::{Code, Kind, ObjectKey, Params};
 use kd_catalog::Catalog;
 use kd_tokens::room::Light;
+use kd_ui_dioxus::clipboard;
 use kd_ui_dioxus::fixture::fleet::dump_page;
 use kd_ui_dioxus::fixture::{
     self, DETAIL_APP_CONTAINER, DETAIL_BACKOFF_MESSAGE, detail_fixture, detail_pod, detail_ui,
@@ -166,6 +167,9 @@ fn a_small_window_has_one_column_and_cuts_the_name_in_its_middle() {
         shown.starts_with("ingest-") && shown.ends_with("m4q7r"),
         "{shown}"
     );
+    // Where the webview copies, "Copy name" copies the whole one.
+    let source = format!(">{long}</span>");
+    assert_eq!(html.contains(&source), clipboard::COPIES_IN_WEBVIEW);
 }
 
 #[test]
@@ -1462,6 +1466,16 @@ fn the_logs_of_a_workload_name_the_pod_of_each_line_in_time_order() {
     assert!(!html.contains("class=\"log-state"), "no state line");
 }
 
+/// Whether each text of the state line of the logs has the dot that leads to the next one.
+fn dots(html: &str) -> Vec<bool> {
+    let line = &html[html.find("class=\"log-state").expect("the state line")..];
+    let line = &line[..line.find("</div>").expect("its end")];
+    line.split("<span class=\"")
+        .skip(1)
+        .map(|span| span.split('"').next().unwrap_or(span).contains("log-dot"))
+        .collect()
+}
+
 #[test]
 fn the_logs_of_a_workload_say_what_is_not_read_and_what_changed() {
     let page = |name: &str, pods: LogPods, change: fn(&mut UiState)| {
@@ -1483,6 +1497,8 @@ fn the_logs_of_a_workload_say_what_is_not_read_and_what_changed() {
     assert!(html.contains(&esc("1 Pod n'a pas encore démarré")));
     assert!(html.contains("2 nouveaux Pods"));
     assert!(html.contains("1 Pod parti\u{a0}: tj6vn, ses lignes restent"));
+    // A dot after each of them but the last one.
+    assert_eq!(dots(&html), [true, true, true, false]);
     // Two minutes later the rollout is old news; the Pod that waits is not.
     let mut old = rollout;
     if let Some(change) = old.change.as_mut() {
@@ -1490,6 +1506,7 @@ fn the_logs_of_a_workload_say_what_is_not_read_and_what_changed() {
     }
     let html = page("workload-logs-old", old, |_| {});
     assert!(html.contains(&esc("1 Pod n'a pas encore démarré")));
+    assert_eq!(dots(&html), [true, false]);
     assert!(!html.contains("nouveaux Pods"));
     // The limit, in words, and what to do about it.
     let limit = LogPods {

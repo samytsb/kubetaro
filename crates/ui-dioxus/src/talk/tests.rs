@@ -526,6 +526,12 @@ fn enter_opens_the_policy_and_the_way_back_has_its_question() {
     press(&mut ui, &report, named(KeyName::Enter));
     let detail = ui.detail.as_ref().expect("the detail of the policy");
     assert_eq!(detail.key, policy("payments", "api-ingress"));
+    let policies = ResourceId::of("networking.k8s.io", "networkpolicies");
+    assert_eq!(
+        ui.screen,
+        Screen::Kind(policies),
+        "over the list of its kind"
+    );
     ui.talk = TalkUi::default();
     let _ = go_back(&mut ui);
     assert_eq!(ui.screen, Screen::Talk);

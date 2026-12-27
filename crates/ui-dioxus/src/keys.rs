@@ -134,9 +134,12 @@ pub enum KeyName {
     PageUp,
     /// Page down.
     PageDown,
-    /// Backspace (⌫): with the command modifier, "Supprimer…" (⌘⌫, Ctrl+⌫ outside
-    /// macOS); alone it does nothing.
+    /// Backspace (⌫): with the command modifier, "Supprimer…" (⌘⌫); alone, the parent
+    /// folder of the Files tab.
     Backspace,
+    /// The Delete key: with the command modifier, "Supprimer…" too (the Ctrl+Suppr of a PC
+    /// keyboard); alone it does nothing.
+    Delete,
     /// F10: with Shift, the menu of the selected row ([`crate::row_menu`]).
     F10,
     /// The context-menu key: the menu of the selected row ([`crate::row_menu`]).
@@ -202,7 +205,7 @@ impl KeyInput {
     /// Reads a Dioxus keyboard event.
     pub fn from_dioxus(key: &Key, code: Code, modifiers: Modifiers) -> KeyInput {
         KeyInput {
-            key: key_name(key),
+            key: key_name(&named(key, code)),
             digit: physical_digit(code),
             bracket_key: code == Code::BracketLeft,
             shift: modifiers.contains(Modifiers::SHIFT),
@@ -223,6 +226,16 @@ impl KeyInput {
     }
 }
 
+/// The key, `Tab` also when it has no name: on Linux, Shift+Tab is a key of its own
+/// (`ISO_Left_Tab`) that WebKitGTK gives as `Unidentified`, with the place of Tab.
+pub(crate) fn named(key: &Key, code: Code) -> Key {
+    if *key == Key::Unidentified && code == Code::Tab {
+        Key::Tab
+    } else {
+        key.clone()
+    }
+}
+
 fn key_name(key: &Key) -> KeyName {
     match key {
         Key::Character(text) => KeyName::Char(text.clone()),
@@ -238,6 +251,7 @@ fn key_name(key: &Key) -> KeyName {
         Key::PageUp => KeyName::PageUp,
         Key::PageDown => KeyName::PageDown,
         Key::Backspace => KeyName::Backspace,
+        Key::Delete => KeyName::Delete,
         Key::F10 => KeyName::F10,
         Key::ContextMenu => KeyName::ContextMenu,
         Key::Shift
@@ -739,12 +753,12 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
             return KeyOutcome::handled(vec![Effect::Send { table, command }]);
         }
     }
-    // ⌘⌫: "Supprimer…" of the open drawer or the selected row. It only asks
+    // ⌘⌫ (or the Delete key): "Supprimer…" of the open drawer or the selected row. It only asks
     // the host, which answers with its confirmation popup: nothing is deleted before
     // "Supprimer" of that popup ("Annuler" has the focus, so Enter right after ⌘⌫
     // cancels). A text field keeps it (its own editing), a dialog or a menu holds it.
     if input.command
-        && input.key == KeyName::Backspace
+        && matches!(input.key, KeyName::Backspace | KeyName::Delete)
         && !input.shift
         && !input.alt
         && !in_text_field(ui)
@@ -1101,6 +1115,24 @@ pub fn focus_region(ui: &mut UiState, region: Region) -> Vec<Effect> {
         ui.sidebar_cursor = ui.screen.entry().into();
     }
     vec![Effect::Focus(FocusTarget::of_region(region))]
+}
+
+/// After a key that picks a tab, a saved view, a period, a version or a level: the rows have the
+/// keyboard (the detail in their place, or the pane of the problem it was in), so that no ring
+/// stays on the choice that was clicked before.
+pub fn focus_after_pick(ui: &mut UiState) -> Vec<Effect> {
+    let region = if ui.focus == Region::Chain && ui.pane_visible() {
+        Region::Chain
+    } else {
+        Region::Table
+    };
+    focus_region(ui, region)
+}
+
+/// After a click on a button that goes away with what it closes (a toast, a banner, a row): the
+/// region of the state has the keyboard back.
+pub fn focus_back(ui: &UiState) -> Vec<Effect> {
+    vec![Effect::Focus(FocusTarget::of_region(ui.focus))]
 }
 
 /// [`focus_region`] from the keyboard: entering a chain (the issue pane, the Why tab of
@@ -1610,7 +1642,11 @@ fn table_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOutc
     }
     if let Some(index) = crate::lists::digit(input) {
         let views = crate::lists::views(ui.screen, cx.kind_views);
-        return KeyOutcome::handled(crate::lists::set_view_at(ui, table, &views, index));
+        let mut effects = crate::lists::set_view_at(ui, table, &views, index);
+        if index < views.len() {
+            effects.extend(focus_after_pick(ui));
+        }
+        return KeyOutcome::handled(effects);
     }
     // `w`: the "Why?" of the selected row, in the Why tab of its drawer (a Pod, an
     // ExternalSecret, a Service, an Ingress, an HTTPRoute).
@@ -1930,6 +1966,21 @@ pub fn opened_tab(ui: &UiState, target: &ObjectKey) -> DetailTab {
     }
 }
 
+/// "Open <kind> ↵" of a "Why?", Enter and a double click on one of its nodes: the detail of
+/// `key` over the list of its kind (V4), on [`opened_tab`]; the cause of `issue`, the problem
+/// highlighted on "Problèmes", on the tab the list opens it on.
+pub fn open_from_chain(
+    ui: &mut UiState,
+    kinds: &kd_api::resources::KindList,
+    issue: Option<&kd_api::issues::Issue>,
+    key: ObjectKey,
+) -> Vec<Effect> {
+    let own = issue.filter(|issue| issue_chain(ui) && issue.cause.key == key);
+    let tab = own.map_or_else(|| opened_tab(ui, &key), crate::issues::opened_on);
+    let list = crate::palette::list_screen(&key, kinds);
+    crate::drawer::open_object(ui, list, key, tab)
+}
+
 /// Where ← or → goes in a chain that stands from left to right: the first stop of the step
 /// beside. `None` past its ends, on "Autres pistes" and on a rail: there the arrows are
 /// those of the tabs.
@@ -2018,11 +2069,8 @@ pub(crate) fn chain_move_key(
                     .map(|(_, key)| key.clone())
                     .filter(|key| Some(key) != shown);
                 if let Some(key) = object {
-                    let list = crate::palette::list_screen(&key, cx.kinds);
-                    let issue = crate::issues::shown(cx.issues, &ui.issues)
-                        .filter(|issue| issue_chain(ui) && issue.cause.key == key);
-                    let tab = issue.map_or_else(|| opened_tab(ui, &key), crate::issues::opened_on);
-                    effects = crate::drawer::open_object(ui, list, key, tab);
+                    let issue = crate::issues::shown(cx.issues, &ui.issues).cloned();
+                    effects = open_from_chain(ui, cx.kinds, issue.as_ref(), key);
                 }
             }
             _ => {}
@@ -2205,8 +2253,10 @@ fn show_tab(ui: &mut UiState, table: TableId, tab: DetailTab, ask_chain: bool) -
         return Vec::new();
     }
     if detail.tab != tab {
-        // The Why tab and its "Copié" note go away, and the menus close.
+        // The Why tab and its "Copié" note go away, with the one of a command of the tab that
+        // is left, and the menus close.
         ui.chain.copied = None;
+        ui.live.copied = None;
         detail.copied = false;
         detail.menu = false;
         detail.why_menu = false;
@@ -2453,7 +2503,7 @@ fn detail_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOut
             if let Some(range) = crate::usage_history::range_of(ui, input) {
                 crate::usage_history::set_range(ui, range);
             }
-            KeyOutcome::handled(Vec::new())
+            KeyOutcome::handled(focus_after_pick(ui))
         }
         // j/k go to the next and the previous row of the list the detail stands in the
         // place of; the arrows and the page keys scroll. On Issues, the dashboard or the
@@ -2565,6 +2615,7 @@ fn logs_key(ui: &mut UiState, input: &KeyInput, nav: LogsNav<'_>) -> KeyOutcome 
         // the lines now shown, once the buffer follows the new filter.
         let mut effects = toggle_errors_only(ui);
         effects.push(Effect::ShowLogMatch);
+        effects.extend(focus_after_pick(ui));
         return KeyOutcome::handled(effects);
     }
     let bottom = nav.layout().bottom(logs.viewport_height);
@@ -2699,8 +2750,8 @@ pub fn show_match(ui: &mut UiState, nav: LogsNav<'_>) -> Vec<Effect> {
 /// text column, or the advance of a character (mono, CJK, emoji). The lines are laid
 /// out in the geometry measured from now on ([`crate::logs::WrapGeometry`]); a view
 /// that does not follow the end keeps the line a third down the view where it is (a
-/// search match stays where it was shown). Changes under a tenth of a pixel are
-/// ignored.
+/// search match stays where it was shown), one that follows it goes to it. Changes under
+/// a tenth of a pixel are ignored.
 pub fn log_text_measured(
     ui: &mut UiState,
     measure: crate::logs::WrapMeasure,
@@ -2737,15 +2788,27 @@ pub fn log_text_measured(
     keep_the_line_read(logs, &before, buffer)
 }
 
+/// Back to the end of the lines for a view that follows it: the webview keeps its offset when
+/// the lines or the area change, and no new line may come to scroll it. The offset in the state
+/// is the one the webview says next ([`log_scrolled`]).
+fn end_followed(logs: &crate::state::LogsUi) -> Vec<Effect> {
+    if logs.following() {
+        vec![Effect::ScrollLogs(crate::logs::FOLLOW_END_SCROLL)]
+    } else {
+        Vec::new()
+    }
+}
+
 /// After a change of the layout of the lines (from `before`): a view that does not
-/// follow the end keeps the line a third down the view where it is.
+/// follow the end keeps the line a third down the view where it is, one that follows it
+/// goes to it.
 fn keep_the_line_read(
     logs: &mut crate::state::LogsUi,
     before: &crate::logs::RowLayout,
     buffer: &LogBuffer,
 ) -> Vec<Effect> {
     if logs.following() {
-        return Vec::new();
+        return end_followed(logs);
     }
     let after = buffer.row_layout(logs.wrap_geometry());
     let top = after.keeping(before, logs.scroll_top, logs.viewport_height);
@@ -2758,7 +2821,8 @@ fn keep_the_line_read(
 
 /// "Wrap" on or off: the lines are laid out again (in the geometry last measured, then
 /// in the one the webview measures once the rows are drawn). A view that does not
-/// follow the end keeps the line a third down the view where it is.
+/// follow the end keeps the line a third down the view where it is, one that follows it
+/// goes to it.
 pub fn toggle_wrap(ui: &mut UiState, buffer: &LogBuffer) -> Vec<Effect> {
     let Some(logs) = ui.detail.as_mut().map(|detail| &mut detail.logs) else {
         return Vec::new();
@@ -2768,17 +2832,30 @@ pub fn toggle_wrap(ui: &mut UiState, buffer: &LogBuffer) -> Vec<Effect> {
     keep_the_line_read(logs, &before, buffer)
 }
 
+/// The area of the log lines has the height `height`: a view that follows the end goes to it.
+pub fn log_area_resized(ui: &mut UiState, height: f64) -> Vec<Effect> {
+    let Some(logs) = ui.detail.as_mut().map(|detail| &mut detail.logs) else {
+        return Vec::new();
+    };
+    if logs.viewport_height == height {
+        return Vec::new();
+    }
+    logs.viewport_height = height;
+    end_followed(logs)
+}
+
 /// Shows the lines of `level` only (or every line): the search counts and moves among
-/// the lines shown, from its first match.
+/// the lines shown, from its first match. A view that follows the end goes to it.
 pub fn set_log_level(ui: &mut UiState, level: LevelFilter) -> Vec<Effect> {
     let Some(logs) = ui.detail.as_mut().map(|detail| &mut detail.logs) else {
         return Vec::new();
     };
-    if logs.level != level {
-        logs.level = level;
-        logs.search.current = 0;
+    if logs.level == level {
+        return Vec::new();
     }
-    Vec::new()
+    logs.level = level;
+    logs.search.current = 0;
+    end_followed(logs)
 }
 
 /// `⇧E`: the errors only, or every line again.
@@ -2863,5 +2940,74 @@ mod tests {
             Modifiers::SHIFT,
         );
         assert!(shift_r.is_char("R"));
+    }
+
+    /// "Open" on an object of a chain: over the list of its kind, its row selected there (V4),
+    /// and a Secret over the screen shown.
+    #[test]
+    fn a_node_of_a_chain_opens_over_the_list_of_its_kind() {
+        use kd_api::resources::ResourceId;
+        let kinds = crate::fixture::access::kinds();
+        let services = Screen::Kind(ResourceId::of("", "services"));
+        let service = ObjectKey::namespaced(
+            Kind::Resource(ResourceId::of("", "services")),
+            "payments",
+            "late",
+        );
+        // On the "Why?" of a Service, over its list.
+        let on_service = || {
+            let mut ui = UiState {
+                screen: services,
+                ..UiState::default()
+            };
+            let _ = open_detail(&mut ui, TableId::Resources, service.clone(), DetailTab::Why);
+            ui
+        };
+        let shown = |ui: &UiState| {
+            let detail = ui.detail.as_ref().expect("a detail");
+            (ui.screen, detail.key.clone(), detail.tab)
+        };
+
+        let mut ui = on_service();
+        let pod = ObjectKey::namespaced(Kind::Pod, "payments", "late-6476d9f874-gggq6");
+        let effects = open_from_chain(&mut ui, &kinds, None, pod.clone());
+        assert_eq!(shown(&ui), (Screen::Pods, pod.clone(), DetailTab::Why));
+        assert_eq!(
+            ui.show_pending.as_ref().map(|pending| &pending.key),
+            Some(&pod)
+        );
+        assert!(effects.contains(&Effect::Send {
+            table: TableId::Pods,
+            command: Command::OpenDetail { key: pod },
+        }));
+        // One press comes back to the Service.
+        let _ = go_back(&mut ui);
+        assert_eq!(shown(&ui), (services, service.clone(), DetailTab::Overview));
+
+        let mut ui = on_service();
+        let deployments = ResourceId::of("apps", "deployments");
+        let deployment = ObjectKey::namespaced(Kind::Resource(deployments), "payments", "asleep");
+        let _ = open_from_chain(&mut ui, &kinds, None, deployment.clone());
+        assert_eq!(
+            shown(&ui),
+            (Screen::Kind(deployments), deployment, DetailTab::Overview)
+        );
+
+        let mut ui = on_service();
+        let secret = ObjectKey::namespaced(Kind::Secret, "payments", "db-credentials");
+        let _ = open_from_chain(&mut ui, &kinds, None, secret.clone());
+        assert_eq!(shown(&ui), (services, secret, DetailTab::Overview));
+    }
+
+    /// GTK has a key of its own for Shift+Tab, which WebKitGTK gives without a name.
+    #[test]
+    fn shift_tab_is_read_from_the_place_of_its_key() {
+        for key in [Key::Tab, Key::Unidentified] {
+            let input = KeyInput::from_dioxus(&key, Code::Tab, Modifiers::SHIFT);
+            assert_eq!(input.key, KeyName::Tab, "{key:?}");
+            assert!(input.shift);
+        }
+        let other = KeyInput::from_dioxus(&Key::Unidentified, Code::F13, Modifiers::empty());
+        assert_eq!(other.key, KeyName::Other);
     }
 }

@@ -1258,6 +1258,8 @@ pub fn show_awaited(ui: &mut UiState, list: Option<&IssueList>) -> Option<String
     let id = list?.open.iter().find(own)?.id.clone();
     // It waits no more ([`crate::issues::select`]): the user goes where they like.
     crate::issues::select(ui, id.clone());
+    // The list may not be drawn yet.
+    ui.issues.reveal = true;
     Some(id.as_str().to_string())
 }
 

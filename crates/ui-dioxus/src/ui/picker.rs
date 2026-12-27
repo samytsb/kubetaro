@@ -37,15 +37,16 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use kd_api::{Code, Params};
-use kd_catalog::{Catalog, PICKER_FILE_FOOTER_HINTS, PICKER_FOOTER_HINTS, TextSegment, keys};
+use kd_catalog::{Catalog, TextSegment, keys};
 use kd_shell::{AddedKubeconfig, AddedState, AuthKind, ContextEntry};
 
-use super::tables::key_hints;
+use super::tables::{KeyHint, key_hints};
 use super::{View, icons};
 use crate::picker::{
     FileKey, FooterHints, Group, Row, RowKey, cursor, file_cursor, file_keys, footer_hints,
     highlight, highlight_file, pick, row_keys, rows, set_query,
 };
+use crate::shortcuts::Stroke;
 use crate::source::Source;
 use crate::text::{NamePart, display_safe, escaped_name, name_parts};
 
@@ -54,6 +55,12 @@ const LIST_ID: &str = "picker-list";
 
 /// The id of the list of the files box (the field names its highlighted line too).
 const FILES_ID: &str = "picker-files";
+
+/// What the keys of the footer do: on a row of the contexts [`MOVE`] and [`OPEN`], on a line
+/// of the files box [`MOVE`] and [`FORGET`].
+const MOVE: KeyHint = (&[Stroke::Up, Stroke::Down], keys::HINT_NAVIGATE);
+const OPEN: KeyHint = (&[Stroke::Enter], keys::HINT_OPEN);
+const FORGET: KeyHint = (&[Stroke::Enter], keys::HINT_FORGET);
 
 /// The auth label of a context: "exec · aws", "jeton", "certificat client", "oidc · non
 /// pris en charge", "anonyme", "basic-auth · non pris en charge".
@@ -159,6 +166,7 @@ pub fn render(view: &View) -> Element {
     };
     let heading = catalog.text(keys::CONTEXT_HEADING);
     let placeholder = catalog.text(keys::CONTEXT_SEARCH_PLACEHOLDER);
+    let keycap = view.cap(Stroke::Command("O"));
     let list_label = catalog.text(keys::CONTEXT_TITLE);
     let open_file = catalog.text(keys::CONTEXT_OPEN_FILE);
     let query = view.ui.picker.query.clone();
@@ -168,9 +176,9 @@ pub fn render(view: &View) -> Element {
         None => (!shown.is_empty()).then(|| format!("picker-row-{cursor}")),
     };
     let hints = match footer_hints(&view.ui.picker, &row_keys, &files) {
-        FooterHints::Rows => Some(&PICKER_FOOTER_HINTS[..]),
-        FooterHints::Forget => Some(&PICKER_FILE_FOOTER_HINTS[..]),
-        FooterHints::MoveOnly => Some(&PICKER_FILE_FOOTER_HINTS[..1]),
+        FooterHints::Rows => Some(&[MOVE, OPEN][..]),
+        FooterHints::Forget => Some(&[MOVE, FORGET][..]),
+        FooterHints::MoveOnly => Some(&[MOVE][..]),
         FooterHints::Nothing => None,
     };
     let files_box = files_box(view, &files, on_file);
@@ -231,7 +239,7 @@ pub fn render(view: &View) -> Element {
                                     });
                             },
                         }
-                        span { class: "kbd", "⌘O" }
+                        span { class: "kbd", "{keycap}" }
                     }
                     div {
                         id: LIST_ID,

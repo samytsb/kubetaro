@@ -30,11 +30,12 @@ use kd_api::{Command, ObjectKey};
 use kd_catalog::keys;
 
 use super::{Handles, View, icons};
-use crate::keys::{Effect, FocusTarget, KeyInput, KeyName};
+use crate::keys::{Effect, FocusTarget, KeyInput, KeyName, focus_back};
 use crate::port_forward::{
     ForwardFields, fields_for, local_typed, parse_port, ports_to_start, remote_typed,
     start_command, state_class,
 };
+use crate::shortcuts::Stroke;
 use crate::source::{Frame, Source};
 use crate::state::Region;
 use crate::text::display_safe;
@@ -150,15 +151,13 @@ fn edit_fields(
     });
 }
 
-/// Sends `command` from the page, and folds the unfolded row (the focus goes back to
-/// the page).
+/// Sends `command` from the page, and folds the unfolded row. The focus goes back to the page:
+/// the button may go away with its row.
 fn list_action(view: &View, command: Command) {
     send(&view.app.source, &view.frame, command);
     view.update(|ui| {
-        if ui.port_forward.open.take().is_some() {
-            return vec![Effect::Focus(FocusTarget::of_region(ui.focus))];
-        }
-        Vec::new()
+        ui.port_forward.open = None;
+        focus_back(ui)
     });
 }
 
@@ -259,6 +258,7 @@ pub fn dialog(view: &View) -> Element {
     let local_request = request.clone();
     let cancel_view = view.clone();
     let start_view = view.clone();
+    let handles = view.handles;
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
@@ -303,10 +303,7 @@ pub fn dialog(view: &View) -> Element {
                         autocomplete: "off",
                         value: "{remote_value}",
                         onmounted: move |event| {
-                            let element = event.data();
-                            spawn(async move {
-                                let _ = element.set_focus(true).await;
-                            });
+                            super::take_focus(handles, event.data());
                         },
                         oninput: move |event| {
                             let text = event.value();
@@ -467,7 +464,8 @@ pub fn page(view: &View) -> Element {
         })
         .collect();
     let caption = catalog.text(keys::PORT_FORWARD_SECTION);
-    let empty = catalog.text(keys::PORT_FORWARD_EMPTY);
+    let keycap = view.cap(Stroke::Shift("F"));
+    let empty = catalog.text_with(keys::PORT_FORWARD_EMPTY, &[("keys", &keycap)]);
     let nothing = rows.is_empty() && listed.saved.lines.is_empty();
     let saved = super::saved_forwards::section(view, &listed, has_focus);
     let mut handle = view.handles.table;

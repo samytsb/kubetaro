@@ -14,17 +14,22 @@
 
 use std::path::Path;
 
+use dioxus::desktop::DesktopContext;
 use dioxus::prelude::*;
 use kd_api::view::TableId;
 use kd_api::{Code, Params};
 use kd_catalog::keys;
+use tokio::sync::mpsc::unbounded_channel;
 
 use super::View;
+use crate::clipboard;
+use crate::keys::focus_back;
 use crate::live::{
     AccessLine, BANNER_COMMAND_ID, Banner, BannerAction, BannerButton, access_command_id,
     access_kinds, access_lines, banner_command,
 };
 use crate::picker::{default_highlight, first_context_of, open_picker};
+use crate::protected::Toast;
 use crate::source::Source;
 use crate::state::CopiedText;
 
@@ -184,6 +189,7 @@ fn on_banner_action(view: &View, action: BannerAction, command: Option<&str>) {
     // runs, nothing is written (rule L8).
     if let Some(command) = banner_command(action, view.ui.language) {
         let _ = view.app.source.answer(command);
+        view.update(|ui| focus_back(ui));
     }
 }
 
@@ -349,12 +355,32 @@ pub(super) fn copied_text(view: &View, id: &str, text: &str) -> Option<String> {
     (copied.id == id && copied.text == text).then(|| view.catalog().text(keys::TOAST_COPIED))
 }
 
-/// Copies the text of the element `id` (one of this module's own ids: no text from the
-/// cluster goes into the script), then says so next to the button. `text`: what it shows.
+/// Copies the text of the element `id` on every system ([`copy_element`]), then says so next to
+/// the button. `text`: what it shows.
 pub(super) fn copy_command(view: &View, id: &str, text: &str) {
-    // Best effort: a webview that refuses leaves the command selectable on screen.
-    copy_element_text(id);
-    note_copied(view, id, text);
+    let (shown, text) = (id.to_string(), text.to_string());
+    copy_element(view, id, move |view| note_copied(view, &shown, &text));
+}
+
+/// Puts `text` in the clipboard, then does `done`, which says so; a copy that fails says that
+/// instead ([`copied_or_not`]). macOS takes the text from Rust; elsewhere the webview copies
+/// it from the element `id` ([`copy_element`]), which holds it.
+pub(super) fn copy_text(view: &View, id: &str, text: &str, done: impl FnOnce(&View) + 'static) {
+    if clipboard::COPIES_IN_WEBVIEW {
+        copy_element(view, id, done);
+    } else {
+        copied_or_not(view, clipboard::copy_text(text), done);
+    }
+}
+
+/// What follows a copy: `done` once the clipboard has the text, else a toast.
+pub(super) fn copied_or_not(view: &View, copied: bool, done: impl FnOnce(&View)) {
+    if copied {
+        done(view);
+    } else {
+        let mut data = view.host_data;
+        data.with_mut(|data| data.protected.toast(Toast::CopyFailed));
+    }
 }
 
 /// The `text` of the element `id` is in the clipboard: its button says so
@@ -370,26 +396,44 @@ pub(super) fn note_copied(view: &View, id: &str, text: &str) {
     });
 }
 
-/// Copies the text of the element `id` inside the webview: selects its content, then
-/// `execCommand('copy')`. `id` is one of the UI's own fixed ids: only the id goes into
-/// the script, never the text (it may come from the cluster). The element must be
-/// laid out (not `display: none`) and selectable. Best effort: a webview that refuses
-/// copies nothing.
-pub(super) fn copy_element_text(id: &str) {
+/// Copies the text of the element `id` inside the webview, then does `done` once the webview
+/// says that it has it ([`copied_or_not`]): selects its content, then `execCommand('copy')`.
+/// `id` is one of the UI's own fixed ids: only the id goes into the script, never the text (it
+/// may come from the cluster), and only "true" comes back. The element must be laid out (not
+/// `display: none`) and selectable: a copy of nothing would empty the clipboard.
+pub(super) fn copy_element(view: &View, id: &str, done: impl FnOnce(&View) + 'static) {
     let script = format!(
         "(function () {{\
            const element = document.getElementById({id:?});\
-           if (!element) {{ return; }}\
+           if (!element) {{ return false; }}\
            const range = document.createRange();\
            range.selectNodeContents(element);\
            const selection = window.getSelection();\
            selection.removeAllRanges();\
            selection.addRange(range);\
-           try {{ document.execCommand('copy'); }} catch (error) {{}}\
+           let copied = false;\
+           try {{\
+             copied = selection.toString() !== '' && document.execCommand('copy');\
+           }} catch (error) {{}}\
            selection.removeAllRanges();\
+           return copied;\
          }})();"
     );
-    let _ = dioxus::desktop::window().webview.evaluate_script(&script);
+    let (answer, mut answered) = unbounded_channel();
+    // At once: the element may leave the page with the next drawing. A test has no window.
+    if let Some(window) = try_consume_context::<DesktopContext>() {
+        let _ = window
+            .webview
+            .evaluate_script_with_callback(&script, move |said| {
+                let _ = answer.send(said == "true");
+            });
+    }
+    let view = view.clone();
+    // Not of the component that asks: a menu closes as it copies.
+    dioxus::core::spawn_forever(async move {
+        let copied = answered.recv().await == Some(true);
+        copied_or_not(&view, copied, done);
+    });
 }
 
 /// Only `http(s)` links are drawn as links (Dioxus opens them in the system browser).
@@ -422,6 +466,21 @@ mod tests {
             failure: ConnectionFailure::new(Code::AuthPluginNotFound, params),
         };
         fixture
+    }
+
+    /// A window whose banner has the command that signs `profile` in again.
+    fn signed_out(profile: &str) -> AppContext {
+        let mut fixture = crate::fixture::screen_two();
+        let mut failure = ConnectionFailure::new(Code::AuthPluginTimeout, Params::new());
+        failure.relogin_command = Some(format!("aws sso login --profile {profile}"));
+        fixture.status.connection.state = ConnectionState::Failed { failure };
+        AppContext {
+            source: Source::fixture(fixture),
+            catalog: Catalog::french_utc(),
+            preferences: None,
+            initial: UiState::default(),
+            downloads: None,
+        }
     }
 
     /// The page, with plain spaces and apostrophes.
@@ -842,21 +901,8 @@ mod tests {
     /// the clipboard.
     #[test]
     fn another_command_in_the_same_place_is_not_said_copied() {
-        let app = |profile: &str| {
-            let mut fixture = crate::fixture::screen_two();
-            let mut failure = ConnectionFailure::new(Code::AuthPluginTimeout, Params::new());
-            failure.relogin_command = Some(format!("aws sso login --profile {profile}"));
-            fixture.status.connection.state = ConnectionState::Failed { failure };
-            AppContext {
-                source: Source::fixture(fixture),
-                catalog: Catalog::french_utc(),
-                preferences: None,
-                initial: UiState::default(),
-                downloads: None,
-            }
-        };
         let note = ">Copié dans le presse-papiers<";
-        let dev = app("dev");
+        let dev = signed_out("dev");
         let mut dom = VirtualDom::new(App).with_root_context(dev.clone());
         dom.rebuild_in_place();
         assert!(!page(&dom).contains(note));
@@ -869,7 +915,7 @@ mod tests {
         );
         let other = AppContext {
             initial: ui_of(&dom),
-            ..app("qa")
+            ..signed_out("qa")
         };
         let mut dom = VirtualDom::new(App).with_root_context(other);
         dom.rebuild_in_place();
@@ -878,13 +924,62 @@ mod tests {
         assert!(!html.contains(note), "{html}");
     }
 
+    /// Nothing is said to be copied before the clipboard has it: here no webview copies.
+    #[test]
+    fn a_copy_that_failed_says_so() {
+        let app = signed_out("dev");
+        let mut dom = VirtualDom::new(App).with_root_context(app.clone());
+        dom.rebuild_in_place();
+        let _ = act(&mut dom, &app, |view| {
+            copy_command(view, BANNER_COMMAND_ID, "aws sso login --profile dev");
+        });
+        let html = act(&mut dom, &app, |_| {});
+        assert!(!html.contains(">Copié dans le presse-papiers<"), "{html}");
+        assert!(html.contains("Rien n'a été copié"), "{html}");
+    }
+
+    /// The text of an element out of sight that is copied is selectable and keeps its lines: the
+    /// clipboard takes nothing from one that is not.
+    #[test]
+    fn what_the_webview_copies_can_be_selected() {
+        let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui");
+        let mut folders = vec![sources];
+        let mut copied = 0;
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).expect("the sources") {
+                let path = entry.expect("a file").path();
+                if path.is_dir() {
+                    folders.push(path);
+                    continue;
+                }
+                let source = std::fs::read_to_string(&path).expect("a source");
+                for (at, hidden) in source.match_indices("\"aria-hidden\": \"true\",") {
+                    let before = &source[..at];
+                    let open = before.rfind("{ ").max(before.rfind("{\n")).unwrap_or(0);
+                    let element = &source[open..at];
+                    let text = source[at + hidden.len()..].trim_start().starts_with("\"{");
+                    if !text || !element.contains("id: ") {
+                        continue;
+                    }
+                    copied += 1;
+                    assert!(
+                        element.contains("class: \"copy-source selectable\""),
+                        "{}: {element}",
+                        path.display()
+                    );
+                }
+            }
+        }
+        assert!(copied >= 9, "{copied}");
+    }
+
     /// The note of a page copied in Markdown goes away with what changes the page.
     #[test]
     fn what_changes_the_page_clears_the_note_of_its_markdown() {
         use crate::compare::{Pick, cancel, pick, toggle_group, toggle_menu};
         use kd_api::compare::{CompareGroup, Side};
         type Change = fn(&mut UiState);
-        let changes: [(&str, Change); 6] = [
+        let changes: [(&str, Change); 9] = [
             ("another screen", |ui| ui.show_screen(Screen::Scans)),
             ("other namespaces", |ui| {
                 crate::lists::set_namespace(ui, NamespaceFilter::one("shop"));
@@ -901,6 +996,20 @@ mod tests {
             }),
             ("another version", |ui| {
                 crate::upgrade::set_target(ui, kd_api::upgrade::Minor(34));
+            }),
+            ("another tab of the upgrade", |ui| {
+                crate::upgrade::set_tab(ui, crate::upgrade::UpgradeTab::Drain);
+            }),
+            ("another tab of a detail", |ui| {
+                use kd_api::{Kind, ObjectKey, detail::DetailTab};
+                let copied = ui.live.copied.take();
+                let pod = ObjectKey::namespaced(Kind::Pod, "shop", "api-0");
+                crate::keys::open_detail(ui, TableId::Pods, pod, DetailTab::Overview);
+                ui.live.copied = copied;
+                crate::keys::select_tab(ui, TableId::Pods, DetailTab::Events);
+            }),
+            ("another tab of the rights", |ui| {
+                crate::access::set_tab(ui, crate::access::AccessTab::Account);
             }),
         ];
         for (what, change) in changes {

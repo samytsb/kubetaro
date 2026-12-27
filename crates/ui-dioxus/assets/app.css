@@ -653,8 +653,8 @@ button:disabled { cursor: default; }
 }
 .btn .icon { color: var(--text-2); }
 .btn:hover:not(:disabled) { background: var(--r-slab-wash-3); }
-.btn:disabled { color: var(--text-3); background: var(--r-slab-wash); cursor: default; }
-.btn:disabled .icon { color: var(--text-3); }
+.btn:disabled, .btn[aria-disabled="true"], .btn[aria-disabled="true"]:hover { color: var(--text-3); background: var(--r-slab-wash); cursor: default; }
+.btn:disabled .icon, .btn[aria-disabled="true"] .icon { color: var(--text-3); }
 .btn.primary { color: var(--btn-text); background: var(--btn-bg); }
 .btn.primary .icon { color: inherit; }
 .btn.primary:hover:not(:disabled) { background: var(--r-solid-hover); }
@@ -1142,8 +1142,8 @@ p.warns { color: var(--warning-text); }
 .log-state .log-action { color: var(--text); font-family: var(--mono); overflow-wrap: anywhere; }
 .log-state .log-code { color: var(--text-3); font-size: var(--fs-xs); }
 .log-state .log-note { color: var(--text-2); }
-/* The dot between two notes ends the first one: a line never starts with it */
-.log-state span:has(+ .log-note)::after { content: "·"; margin-left: var(--space-3); color: var(--text-3); }
+/* The dot before a note ends the text before it: a line never starts with it */
+.log-state .log-dot::after { content: "·"; margin-left: var(--space-3); color: var(--text-3); }
 .log-state .log-dropped { margin-left: auto; color: var(--text-2); }
 
 /* The lines: --log-line-h rows (the virtual window counts in that unit); off Wrap one

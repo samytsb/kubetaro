@@ -654,6 +654,10 @@ fn an_empty_table_shows_why() {
         "<p class=\"empty-title\">Aucun résultat pour «{NBSP}zzzz{NBSP}»</p><p class=\"empty-note\">"
     )));
     assert!(html.contains(">Effacer le filtre</button>") && !html.contains("ghosts"));
+    // In a row and a cell: a screen reader is given nothing else of a grid.
+    let in_a_cell =
+        "<div role=\"row\"><div role=\"gridcell\"><div class=\"empty\" role=\"status\">";
+    assert!(html.contains(in_a_cell));
     // The count is in the main bar only: the rows shown over the total while the
     // filter hides rows, the whole sentence in its tooltip (the views count the scope).
     assert!(html.contains(&format!(
@@ -3112,6 +3116,39 @@ Pour vérifier :\n```\nkubectl --context=kind-kwok-bench get externalsecret db -
     let html = render_with(fixture, ui, "assistant-settings-de", german(), configured());
     assert!(html.contains(">Assistent-Einstellungen<"));
 
+    // The test runs: its button is dimmed and keeps the focus, or Escape would reach nothing.
+    let (mut fixture, ui) = settings();
+    fixture.data.assistant.tested = None;
+    let html = render_with(
+        fixture,
+        ui,
+        "assistant-settings-test",
+        Catalog::french_utc(),
+        configured(),
+    );
+    let tag = &html[html.find("class=\"btn as-test\"").expect("the button")..];
+    let tag = &tag[..tag.find('>').expect("its end")];
+    assert!(
+        tag.contains("aria-disabled=\"true\"") && !tag.contains(" disabled"),
+        "{tag}"
+    );
+
+    // The key store answers: the buttons that asked it keep the focus too.
+    let (fixture, mut ui) = settings();
+    if let Some(draft) = ui.assistant.settings.as_mut() {
+        draft.busy = true;
+    }
+    let page = "assistant-settings-busy";
+    let html = render_with(fixture, ui, page, Catalog::french_utc(), configured());
+    for label in [">Remplacer<", ">Oublier<"] {
+        let end = html.find(label).expect("the button");
+        let tag = &html[html[..end].rfind("<button").expect("its tag")..end];
+        assert!(
+            tag.contains("aria-disabled=\"true\"") && !tag.contains(" disabled"),
+            "{tag}"
+        );
+    }
+
     // The place of the key is named as each system names it: beside a saved key, then
     // under the field that takes a new one.
     for (page, place, saved, goes_to) in [
@@ -3162,6 +3199,46 @@ Pour vérifier :\n```\nkubectl --context=kind-kwok-bench get externalsecret db -
     assert!(html.contains(">Ce système n&#39;offre aucun endroit sûr où enregistrer la clé"));
     assert!(html.contains(">Garder jusqu&#39;à la fermeture<"));
     assert!(!html.contains("kd-witness-llm-key"));
+
+    // Each field has its help as its description, and says when it is refused.
+    let (fixture, mut ui) = settings();
+    ui.assistant.settings = Some(SettingsDraft {
+        base_url: "llm.example.internal".to_string(),
+        model: "deepseek-chat".to_string(),
+        url_problem: true,
+        key_problem: Some(KeyFieldProblem::Needed),
+        ..SettingsDraft::default()
+    });
+    let html = render_with(
+        fixture,
+        ui,
+        "assistant-refused-fields",
+        Catalog::french_utc(),
+        configured(),
+    );
+    for (field, refused, help) in [
+        ("kd-as-url", true, "Utilisez https"),
+        ("kd-as-model", false, ""),
+        ("kd-as-key", true, "Saisissez la clé d&#39;API."),
+    ] {
+        let at = html.find(&format!("id=\"{field}\"")).expect("the field");
+        let input = &html[at..at + html[at..].find('>').expect("its end")];
+        assert!(
+            input.contains(&format!("aria-invalid=\"{refused}\"")),
+            "{input}"
+        );
+        assert!(
+            input.contains(&format!("aria-describedby=\"{field}-help\"")),
+            "{input}"
+        );
+        let class = if refused { "as-help bad" } else { "as-help" };
+        assert!(
+            html.contains(&format!(
+                "<span class=\"{class}\" role=\"status\"><span id=\"{field}-help\">{help}"
+            )),
+            "{field}"
+        );
+    }
 
     // The key kept in memory: the dialog says so, and the assistant is on though the
     // preferences say that no key is saved.

@@ -356,6 +356,7 @@ pub fn ask(ui: &mut UiState, view: &mut AssistantView, place: &AskPlace) -> Vec<
             language: ui.language.code().to_string(),
         }),
         Effect::FollowAssistant,
+        Effect::Focus(FocusTarget::Composer),
     ]
 }
 
@@ -368,7 +369,10 @@ pub fn stop(view: &mut AssistantView) -> Vec<Effect> {
         return Vec::new();
     }
     view.stopping = true;
-    vec![send(Command::AssistantStop { turn })]
+    vec![
+        send(Command::AssistantStop { turn }),
+        Effect::Focus(FocusTarget::Composer),
+    ]
 }
 
 /// "Nouvelle conversation": the messages go, the host drops its history (and stops a
@@ -925,6 +929,26 @@ mod tests {
                 context: "prod-eu".to_string()
             })
         );
+    }
+
+    /// "Envoyer" and "Arrêter" go away with the state they were for, "Réessayer" is dimmed:
+    /// the field has the keyboard after a click on one of them.
+    #[test]
+    fn the_field_has_the_keyboard_after_a_button_of_the_turn() {
+        let mut ui = UiState::default();
+        let mut view = AssistantView::default();
+        let field = Effect::Focus(FocusTarget::Composer);
+        ui.assistant.draft = "Pourquoi ?".to_string();
+        assert!(ask(&mut ui, &mut view, &AskPlace::default()).contains(&field));
+        assert!(stop(&mut view).contains(&field));
+        view.apply(Event::AssistantTurnEnded {
+            turn: turn(0),
+            end: TurnEnd::Failed {
+                code: Code::AssistantUnauthorized,
+                params: Params::new(),
+            },
+        });
+        assert!(retry(&mut ui, &mut view, 0, &AskPlace::default()).contains(&field));
     }
 
     /// The events of a turn build its messages in order: the text grows by round, a
