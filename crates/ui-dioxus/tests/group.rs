@@ -540,6 +540,9 @@ fn the_popup_writes_every_object_before_anything_is_sent() {
     // for a screen reader, in the place of the reason.
     assert!(popup.contains("<p>1 objet ignoré"));
     assert!(popup.contains("<code title=\"monitoring/prometheus-k8s-1\">"));
+    // The reason ends before the names begin.
+    let said = text_of(popup);
+    assert!(said.contains(" · monitoring/prometheus-k8s-1"), "{said}");
     // The other actions: the new count of each object, the Job each CronJob gets.
     let scale = GroupAction::Scale { replicas: 5 };
     let html = render("group-scale", write(deployments(), scale, "Deployment"));

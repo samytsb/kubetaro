@@ -801,7 +801,7 @@ fn skipped(view: &View, reasons: &[GroupReason]) -> Element {
             for (index , line , shown , every) in lines {
                 // On the names: a title on the line would be its name for a screen reader.
                 p { key: "{index}",
-                    "{line} "
+                    "{line} · "
                     code { title: "{every}", "{shown}" }
                 }
             }
