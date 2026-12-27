@@ -364,7 +364,7 @@ fn source(object: &Value) -> Option<String> {
         text.push_str(&format!(" · {path}"));
     }
     if let Some(target) = text_at(source, &["targetRevision"]) {
-        text.push_str(&format!(" @ {target}"));
+        text.push_str(&format!(" @ {}", short_revision(target)));
     }
     if others > 0 {
         text.push_str(&format!(" (+{others})"));
@@ -372,23 +372,21 @@ fn source(object: &Value) -> Option<String> {
     Some(text)
 }
 
-/// The revision synced: a commit is cut to 12 characters, the revisions of a
-/// multi-source application are joined.
+/// The first 12 characters of a commit (40 hexadecimal digits or more); a branch, a tag or the
+/// version of a chart as it is.
+fn short_revision(revision: &str) -> &str {
+    let is_commit = revision.len() >= 40 && revision.bytes().all(|byte| byte.is_ascii_hexdigit());
+    if is_commit { &revision[..12] } else { revision }
+}
+
+/// The revision synced, those of a multi-source application joined.
 fn revision(object: &Value) -> Option<String> {
-    let short = |revision: &str| {
-        let commit = revision.len() == 40 && revision.bytes().all(|byte| byte.is_ascii_hexdigit());
-        if commit {
-            revision[..12].to_string()
-        } else {
-            revision.to_string()
-        }
-    };
     if let Some(revision) = text_at(object, &["status", "sync", "revision"]) {
-        return Some(short(revision));
+        return Some(short_revision(revision).to_string());
     }
-    let revisions: Vec<String> = array_at(object, &["status", "sync", "revisions"])
+    let revisions: Vec<&str> = array_at(object, &["status", "sync", "revisions"])
         .filter_map(Value::as_str)
-        .map(short)
+        .map(short_revision)
         .collect();
     (!revisions.is_empty()).then(|| revisions.join(", "))
 }
@@ -505,6 +503,34 @@ mod tests {
             ]
         );
         assert!(value(fields::MORE_RESOURCES).is_empty());
+    }
+
+    #[test]
+    fn a_source_that_follows_a_commit_shows_its_start() {
+        let commit = "19af9983186b4c2d8e0f7a61b5c3d9e8f0a1b2c3";
+        let sha256 = format!("{commit}{}", "0".repeat(24));
+        for (target, shown) in [
+            (commit, "19af9983186b"),
+            (sha256.as_str(), "19af9983186b"),
+            ("main", "main"),
+            ("1.42.0", "1.42.0"),
+            // A tag is as long as it wants to be.
+            (
+                "release-2026-12-27-with-a-name-of-forty-characters",
+                "release-2026-12-27-with-a-name-of-forty-characters",
+            ),
+        ] {
+            let object = json!({"spec": {"source": {
+                "repoURL": "https://git.example.com/apps.git", "path": "payments/api",
+                "targetRevision": target,
+            }}});
+            assert_eq!(
+                source(&object),
+                Some(format!(
+                    "https://git.example.com/apps.git · payments/api @ {shown}"
+                ))
+            );
+        }
     }
 
     #[test]
