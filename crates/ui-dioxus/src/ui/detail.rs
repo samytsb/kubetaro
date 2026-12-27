@@ -517,10 +517,13 @@ fn status_badge(view: &View, detail: &DetailView) -> Element {
     }
 }
 
-/// The badge of an object of the generic browser: the statuses of its row when the list
-/// under the detail holds it (the sync and health of an Application, the `Ready` and
-/// the expiry of a Certificate), else its `Ready` condition in its tone.
+/// The badge of an object of the generic browser: the phase of a Rollout, else the statuses of
+/// its row when the list under the detail holds it (the sync and health of an Application, the
+/// `Ready` and the expiry of a Certificate), else its `Ready` condition in its tone.
 fn generic_badge(view: &View, detail: &DetailView, summary: &ResourceSummary) -> Element {
+    if let Some((severity, word)) = super::argo_rollout::status(detail) {
+        return super::badges::badge(super::helm::tone_of(severity), word);
+    }
     let kind_view = Arc::clone(&view.frame.kind_view);
     // The rows around the scroll of the list beside the drawer first: the row of the
     // drawer is usually the selected one, on screen.
@@ -531,9 +534,7 @@ fn generic_badge(view: &View, detail: &DetailView, summary: &ResourceSummary) ->
     if let Some(release) = &summary.release {
         return super::helm::badge(release, summary.severity);
     }
-    let own = super::argo_rollout::status(detail)
-        .or_else(|| super::application_set::status(detail, summary));
-    if let Some((severity, word)) = own {
+    if let Some((severity, word)) = super::application_set::status(detail, summary) {
         return super::badges::badge(super::helm::tone_of(severity), word);
     }
     let ready = summary
