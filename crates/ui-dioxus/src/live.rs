@@ -24,6 +24,7 @@ use kd_api::codes::param;
 use kd_api::connection::{
     AccessLimitReason, ConnectionFailure, ConnectionState, IdentityStatus, PluginApprovalRequest,
 };
+use kd_api::view::TableSnapshot;
 use kd_api::{Code, ConnectionCommand, Kind, ObjectKey, Params, UnixMillis};
 use kd_catalog::{Catalog, Locale, keys};
 use kd_shell::{ContextEntry, HostPhase};
@@ -885,6 +886,16 @@ pub fn access_kinds(table: kd_api::view::TableId) -> &'static [Kind] {
         // The generic table shows its own "Vue limitée" line (its status).
         kd_api::view::TableId::Resources => &[],
     }
+}
+
+/// Whether nothing of `kind` could be read: refused in every namespace, and no row in its
+/// `table` from before. What the cluster holds is not known, not even that it is empty (as
+/// [`kd_api::resources::KindView::unread`]).
+pub fn unread<R: Clone>(frame: &Frame, kind: Kind, table: &TableSnapshot<R>) -> bool {
+    table.unfiltered_count == 0
+        && frame.status.connection.limits.iter().any(|limit| {
+            limit.kind == kind && matches!(limit.reason, AccessLimitReason::Unreadable { .. })
+        })
 }
 
 /// The access lines of a table showing `kinds`: read in fewer namespaces (rights,

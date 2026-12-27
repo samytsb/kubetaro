@@ -6,7 +6,7 @@
 //! ([`issues_bar`]). The rules are in [`crate::lists`] and [`crate::columns`].
 
 use dioxus::prelude::*;
-use kd_api::view::{ListView, NamespaceFilter, SortSpec, TableId, ViewCounts};
+use kd_api::view::{ListView, NamespaceFilter, SortSpec, TableId, TableSnapshot, ViewCounts};
 use kd_api::{Command, Kind};
 use kd_catalog::Catalog;
 use kd_catalog::keys;
@@ -16,6 +16,11 @@ use super::{View, icons};
 use crate::keys::Effect;
 use crate::lists::{has_tabs, set_namespace, set_view, shown_views};
 use crate::state::{Region, Screen, UiState};
+
+/// The counts of a list with a page of its own, once some of it could be read.
+fn read_counts<R: Clone>(view: &View, kind: Kind, table: &TableSnapshot<R>) -> Option<ViewCounts> {
+    (!crate::live::unread(&view.frame, kind, table)).then_some(table.view_counts)
+}
 
 /// The counts of the views of the list shown, and the view the core applied: from the
 /// view of its table (the generic table only while it shows the kind of the screen).
@@ -33,8 +38,10 @@ fn counts(view: &View) -> Option<ViewCounts> {
         | Screen::Clusters
         | Screen::Overview
         | Screen::PortForwards => None,
-        Screen::Pods => Some(view.frame.pods.view_counts),
-        Screen::ExternalSecrets => Some(view.frame.external_secrets.view_counts),
+        Screen::Pods => read_counts(view, Kind::Pod, &view.frame.pods),
+        Screen::ExternalSecrets => {
+            read_counts(view, Kind::ExternalSecret, &view.frame.external_secrets)
+        }
         Screen::Kind(id) => {
             let kind_view = &view.frame.kind_view;
             (kind_view.kind == Some(id) && !kind_view.unread())

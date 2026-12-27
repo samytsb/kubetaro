@@ -852,6 +852,10 @@ fn short_header(column: SortColumn) -> &'static str {
 /// is none.
 fn empty_state<T: TableKind>(view: &View) -> Element {
     let snapshot = T::snapshot(&view.frame);
+    // The line over the table says why.
+    if crate::live::unread(&view.frame, T::KIND, snapshot) {
+        return rsx! {};
+    }
     if let Some(totals) = list_totals(&view.frame.status, T::KIND)
         && !totals.done
     {
