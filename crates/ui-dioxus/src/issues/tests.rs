@@ -743,6 +743,8 @@ fn a_problem_opens_the_cause_that_its_chain_tags() {
             fixture::workload_issue(),
             fixture::workload_issue().cause.key.kind,
         ),
+        // Its Secret does not exist: there is only the Pod to look at.
+        (fixture::absent_secret_issue(), Kind::Pod),
     ] {
         let (mut ui, mut list) = screen();
         list.open[0] = issue.clone();

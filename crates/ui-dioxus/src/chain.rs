@@ -396,6 +396,11 @@ pub fn is_absent(node: &ChainNode) -> bool {
         )
 }
 
+/// The object does not exist, and that is proven: there is nothing to open.
+pub fn is_missing(node: &ChainNode) -> bool {
+    node.reason == Code::ReasonObjectAbsent && matches!(node.freshness, Freshness::Absent { .. })
+}
+
 /// The kind shown on a node: the real kind of an owner (`ReplicaSet`), else the kind.
 pub fn kind_label(node: &ChainNode) -> &str {
     match (&node.owner_kind, node.object.kind) {

@@ -62,8 +62,8 @@ use kd_catalog::{
 
 use crate::cert_manager::Expiry;
 use crate::chain::{
-    ChainFocus, ChainItem, conclusion_key, is_absent, kind_label, main_items, main_track, node,
-    node_tags, node_tone, other_tracks, qualified_name, start_node,
+    ChainFocus, ChainItem, conclusion_key, is_absent, is_missing, kind_label, main_items,
+    main_track, node, node_tags, node_tone, other_tracks, qualified_name, start_node,
 };
 use crate::text::display_safe;
 
@@ -569,9 +569,10 @@ pub fn node_objects(chain: &WhyChain) -> Vec<(ChainFocus, ObjectKey)> {
         .nodes()
         .filter_map(|node| {
             let object = if chain.nodes_open {
-                // The start of an adapter has no object to open: Enter there is the button.
+                // The start of an adapter and a cause that does not exist have no object to
+                // open: Enter there is the button.
                 let open = || chain.open.as_ref().map(|open| open.target.clone());
-                (node.object.clone()).or_else(|| (node.place == Place::Start).then(open)?)
+                (node.object.clone()).or_else(|| (node.place != Place::Link).then(open)?)
             } else {
                 chain.open.as_ref().map(|open| open.target.clone())
             };
@@ -913,10 +914,10 @@ pub fn document_chain(
             &[("time", &catalog.date_time(at, now))],
         )
     });
-    let open = OpenAction {
+    let open = (!cause.is_some_and(is_missing)).then(|| OpenAction {
         label: safe(&catalog.open_button(cause)),
         target: cause.map_or_else(|| document.start.clone(), |cause| cause.object.clone()),
-    };
+    });
     WhyChain {
         start: document.start.clone(),
         header,
@@ -930,7 +931,7 @@ pub fn document_chain(
         aside: None,
         notes: Vec::new(),
         facts: None,
-        open: Some(open),
+        open,
         reveal_key: conclusion_key(document),
         json: true,
         nodes_open: true,
@@ -999,7 +1000,7 @@ fn document_node(
         id: found.id,
         kind: safe(kind_label(found)),
         icon: icon_of(found.object.kind),
-        object: Some(found.object.clone()),
+        object: (!is_missing(found)).then(|| found.object.clone()),
         name: safe(&qualified_name(found)),
         sentence,
         state,
@@ -3548,7 +3549,7 @@ mod tests {
 
     use kd_api::application::DeployedResource;
     use kd_api::resources::ResourceId;
-    use kd_api::{Code, Kind};
+    use kd_api::{Code, Freshness, Kind};
     use kd_catalog::{Catalog, Locale};
 
     use super::*;
@@ -3841,6 +3842,34 @@ mod tests {
         assert_eq!(gravity, Some(Gravity::Attention));
         assert_eq!(tones(&node), [("Pas Ready", Tone::Warning)]);
         assert_eq!(node.tags[0].class, "root warn");
+    }
+
+    #[test]
+    fn an_object_that_does_not_exist_is_not_offered() {
+        let mut chain = fixture::absent_secret_chain();
+        let mut why = document(&chain, &BTreeSet::new(), false);
+        let cause = why.cause().expect("the Secret");
+        assert_eq!((cause.kind.as_str(), &cause.object), ("Secret", &None));
+        assert_eq!(why.open, None);
+        assert_eq!(double_click_object(&why, cause.id), None);
+        let opens: Vec<Kind> = (node_objects(&why).iter())
+            .map(|(_, object)| object.kind)
+            .collect();
+        assert_eq!(opens, [Kind::Pod], "Enter opens the start alone");
+        // The pane of a problem has a button of its own: Enter does what it says.
+        why.open = Some(OpenAction {
+            label: "Ouvrir le Pod".to_string(),
+            target: chain.start.clone(),
+        });
+        let opens = node_objects(&why);
+        assert_eq!(opens.len(), 2);
+        assert!(opens.iter().all(|(_, object)| *object == chain.start));
+        // Nothing proves that this one is not there.
+        chain.nodes[0].freshness = Freshness::AbsentUnconfirmed { list_at: None };
+        let why = document(&chain, &BTreeSet::new(), false);
+        let open = why.open.as_ref().expect("a way to look");
+        assert_eq!(open.label, "Ouvrir le Secret");
+        assert!(why.cause().expect("the Secret").object.is_some());
     }
 
     #[test]

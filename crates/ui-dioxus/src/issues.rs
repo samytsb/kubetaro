@@ -672,13 +672,30 @@ pub fn root_cause(issue: &Issue) -> RootCause {
     }
 }
 
+/// What opens for `issue`, and its kind: its cause ([`root_cause`]), or the object of the
+/// problem when that cause does not exist.
+pub fn opened_object(issue: &Issue) -> (ObjectKey, String) {
+    let root = root_cause(issue);
+    let chain = issue.chain.as_deref().filter(|chain| {
+        let mut nodes = chain.nodes.iter();
+        nodes.any(|node| node.object == root.key && crate::chain::is_missing(node))
+    });
+    match chain {
+        Some(_) if issue.cause.key != root.key => {
+            (issue.cause.key.clone(), issue.cause.kind.clone())
+        }
+        Some(chain) => (chain.start.clone(), chain.start.kind.as_str().to_string()),
+        None => (root.key, root.kind),
+    }
+}
+
 /// A click on the row of `issue`: under 1 280 px it opens the drawer over the row, so
 /// the second click of a double click lands in the drawer. The click is remembered (the
 /// click guard of the lists, [`crate::keys::note_row_click`]): until it passes, the
 /// clicks in the drawer are ignored and its double click opens the cause
 /// ([`drawer_double_click`]).
 pub fn note_row_click(ui: &mut UiState, issue: &Issue) {
-    let key = root_cause(issue).key;
+    let (key, _) = opened_object(issue);
     // A docked pane covers nothing.
     if !ui.pane_docked() {
         crate::keys::note_row_click(ui, table_of(&key), key);
@@ -701,12 +718,12 @@ pub fn drawer_double_click(ui: &mut UiState, kinds: &KindList) -> Vec<Effect> {
     crate::drawer::open_object(ui, list, origin.key, DetailTab::Overview)
 }
 
-/// Opens the cause of `issue` ([`root_cause`]) in its drawer, over its own list when it has one
+/// Opens the cause of `issue` ([`opened_object`]) in its drawer, over its own list when it has one
 /// ([`crate::drawer::open_object`]; `kinds`: the kinds the cluster serves); nothing
 /// for an owner kind the app cannot open. An object that does not go away opens on its Why
 /// tab ([`opened_on`]).
 pub fn open_cause(ui: &mut UiState, issue: &Issue, kinds: &KindList) -> Vec<Effect> {
-    let key = root_cause(issue).key;
+    let (key, _) = opened_object(issue);
     if key.kind == Kind::Owner {
         return Vec::new();
     }

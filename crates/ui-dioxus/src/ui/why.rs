@@ -1708,10 +1708,11 @@ fn issue_why(view: &View, issue: &kd_api::issues::Issue, resolved: bool) -> WhyS
         }
         None => node(),
     };
-    if root.key.kind != Kind::Owner {
+    let (target, kind) = crate::issues::opened_object(issue);
+    if target.kind != Kind::Owner {
         chain.open = Some(crate::why_chain::OpenAction {
-            label: crate::text::display_safe(&catalog.open_kind(&root.kind)).into_owned(),
-            target: root.key,
+            label: crate::text::display_safe(&catalog.open_kind(&kind)).into_owned(),
+            target,
         });
     }
     WhyState::Shown(Box::new(chain))

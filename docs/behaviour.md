@@ -184,7 +184,8 @@ state. The header: the severity and "depuis
 HH:MM" when known, the cause as a sentence (for a chain of the core, the sentence of the
 cause banner), the root cause object in mono and how many objects are under it. The
 actions are one row: "Ouvrir <kind> ↵" (not in the Why tab of the object it would
-open; without its ↵ on a quiet "Why?", where no node takes the cursor), "Copier la
+open, and not for a cause that does not exist, which Enter and a double click do not open
+either; without its ↵ on a quiet "Why?", where no node takes the cursor), "Copier la
 chaîne y" and "⋯" with "Copier en JSON" (a chain of the core) and
 "Ouvrir un shell s" on the Pod `s` opens from the same place (in the issue pane, the
 focused node when it is a Pod, the start without a node focused, none on a node that is
@@ -1998,7 +1999,9 @@ opens and Escape closes. Top to bottom: the eyebrow (severity, "depuis 06:05 · 
 pas démarrer"). The cause named there is the object that the chain below tags, sure of it
 or not; it is the object of the problem when there is no chain, and when the chain ends on
 the Pod it starts from, which stands for those of its workload. The button of the pane, ↵,
-a double click and the incident report take the same one; the title, the row and its "⋮"
+a double click and the incident report take the same one, except that a cause that does not
+exist (a Secret that is absent) is named and not opened: the button, ↵ and a double click
+open the object of the problem then. The title, the row and its "⋮"
 menu keep the object of the problem. Then the shared "Pourquoi ?" (R9): the chain the core computed, carried
 in the list (cause on top, the start at the bottom, sibling Pods folded); for an
 Application or a Certificate, a one-node "Pourquoi ?" from its reading and "Voir le

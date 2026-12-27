@@ -304,6 +304,15 @@ def listed(window):
         back(window)
         titled(window, PROBLEMS)
 
+    with window.step("a problem whose cause does not exist opens its own object (I5)"):
+        window.go(PROBLEMS)
+        problem(window, "api-s3 ne peut pas démarrer")
+        window.see("Cause racine", "Secret kd-it-app/missing-db")
+        window.click("Ouvrir le Pod", role="push button", whole=False)
+        opened(window, "api-s3")
+        back(window)
+        titled(window, PROBLEMS)
+
     with window.step("a problem with the keyboard: w, Escape, Return, and back (I5, I7)"):
         title = "crash-loop-back-off redémarre en boucle"
 

@@ -1125,6 +1125,20 @@ system:serviceaccount:checkout:eso-reader --context";
         assert!(html.contains(">Ouvrir le Pod<"));
     }
 
+    /// The pane names the Secret, and opens what there is to open.
+    #[test]
+    fn a_cause_that_does_not_exist_is_named_and_not_opened() {
+        let issue = fixture::absent_secret_issue();
+        let mut ui = fixture::issues_ui();
+        crate::issues::select(&mut ui, issue.id.clone());
+        let mut fixture = fixture::issues_view();
+        fixture.data.issues.as_mut().expect("the issues").open[0] = issue;
+        let html = page(fixture, ui);
+        assert!(html.contains("<dt>Cause racine</dt><dd class=\"mono\">Secret checkout/"));
+        assert!(html.contains(">Ouvrir le Pod<"), "{html}");
+        assert!(!html.contains(">Ouvrir le Secret<"));
+    }
+
     /// The filter row has the search field next to the namespace token; a search
     /// narrows the rows and the counts of the tabs, and one that leaves nothing says
     /// so (not that all is well).
