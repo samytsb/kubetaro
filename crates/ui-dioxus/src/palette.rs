@@ -884,8 +884,7 @@ pub fn run_row(ui: &mut UiState, row: &PaletteRow, current_context: Option<&str>
             } else {
                 open_picker(ui, current_context.map(str::to_string))
             };
-            acted.push(Effect::OpenKubeconfigFile);
-            acted.push(Effect::Focus(FocusTarget::PickerSearch));
+            acted.extend(crate::picker::open_file());
             acted
         }
         RowAction::Language => Vec::new(),

@@ -1018,7 +1018,8 @@ a press on the sidebar list (its dimmed entries) or on a greyed row leaves it th
 opens at launch (P1), by ⌘O, by a click on the context switcher, and by "Changer de
 contexte…" of the palette, its highlight on the open context, else on the
 `current-context`. **"Ouvrir un fichier kubeconfig…"** opens the open panel of the
-system (no file-type filter); the file is read alone first with the kubeconfig loader and
+system (no file-type filter); the filter field has the focus when that panel closes, with
+or without a file. The file is read alone first with the kubeconfig loader and
 its limits, then opened in the app, after the others, and **remembered from one launch to
 the next** (P6), the list read again and the picker kept open. The files are read on a
 thread of their own, never under the lock the renders take: the window never waits for
