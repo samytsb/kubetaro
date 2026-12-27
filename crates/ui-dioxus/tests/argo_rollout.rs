@@ -461,6 +461,14 @@ fn an_application_set_that_fails_says_why_and_what_stays() {
     );
     assert_eq!(html.matches("class=\"ag-few-row\"").count(), 4);
     assert!(button(&html, "tenant-nova").is_some_and(|tag| tag.contains("rlink")));
+    // Without any, the page says it once.
+    let nothing = ApplicationSetDepth {
+        applications: Vec::new(),
+        ..failing()
+    };
+    let html = set("application-set-made-none", nothing, DetailTab::Overview);
+    assert_eq!(html.matches("Aucune Application n'a").count(), 1);
+    has(&html, &["Aucune Application n'a été créée."]);
 }
 
 #[test]

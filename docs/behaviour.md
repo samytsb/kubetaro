@@ -3678,7 +3678,8 @@ le message".
   Applications that are not valid, one that could not be written, generators that match nothing
   (Argo CD has no error for it), an ApplicationSet no controller has read, and a step that waits.
 - When a generator or the template fails, Argo CD creates and changes nothing: the Applications
-  already there stay as they were, and the sentence counts them. The generator is named only when
+  already there stay as they were, and the sentence counts them. When there is none, the section
+  of the Applications says it, once (G14). The generator is named only when
   there is one, because the message does not say which.
 - "Générateurs" has the kind of each, its repository, project or organisation, the paths and
   the revision, how many elements a list has, and whether labels filter it. The parameters, the

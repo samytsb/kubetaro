@@ -124,7 +124,6 @@
   "application_set.sub.empty": "Pour Argo CD, ce n'est pas une erreur. Regardez les chemins, la révision et les labels que cherchent les générateurs.",
   "application_set.sub.kept.one": "{count} Application déjà créée reste comme elle était. Une nouvelle n'apparaîtra qu'une fois l'erreur corrigée.",
   "application_set.sub.kept.other": "{count} Applications déjà créées restent comme elles étaient. Une nouvelle n'apparaîtra qu'une fois l'erreur corrigée.",
-  "application_set.sub.none": "Aucune Application n'a encore été créée.",
   "application_set.sub.not_seen": "Le contrôleur argocd-applicationset-controller ne tourne peut-être pas, ou ne regarde pas ce namespace.",
   "application_set.sub.waiting": "Une étape ne commence qu'une fois toutes les Applications de l'étape d'avant Healthy.",
   "application_set.waits": "L'étape {next} attend l'étape {step}.",

@@ -124,7 +124,6 @@
   "application_set.sub.empty": "Argo CD does not take this for an error. Look at the paths, the revision and the labels the generators search for.",
   "application_set.sub.kept.one": "{count} Application already created stays as it was. A new one comes only once the error is fixed.",
   "application_set.sub.kept.other": "{count} Applications already created stay as they were. A new one comes only once the error is fixed.",
-  "application_set.sub.none": "No Application has been created yet.",
   "application_set.sub.not_seen": "The controller argocd-applicationset-controller may not be running, or does not watch this namespace.",
   "application_set.sub.waiting": "A step begins only once all the Applications of the step before are Healthy.",
   "application_set.waits": "Step {next} waits for step {step}.",
