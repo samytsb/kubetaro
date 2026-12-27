@@ -33,7 +33,7 @@ BY_STATE = [
     ("Statut", "Tri : statut ↑", ["delta", "echo", "alpha", "bravo", "charlie"]),
     ("Statut", "Tri : statut ↓", ["alpha", "bravo", "charlie", "echo", "delta"]),
     # A Pod without a node comes first.
-    ("Nœud", "Tri : nœud ↑", ["echo", "alpha", "bravo", "charlie", "delta"]),
+    ("Node", "Tri : node ↑", ["echo", "alpha", "bravo", "charlie", "delta"]),
 ]
 BY_NUMBER = [
     # The restarts start with the largest number.
@@ -400,7 +400,7 @@ def the_list(window, cluster):
         states = [found[name]["Statut"] for name in FIRST]
         assert states == ["ErrImageNeverPull", "Pending", "Running", "Running", "Running"], states
         assert found["charlie"]["Redémarrages"] == "1", found["charlie"]
-        assert found["echo"]["Nœud"] == "—", found["echo"]
+        assert found["echo"]["Node"] == "—", found["echo"]
         assert found["delta"]["Ready"] == "0/1" and found["alpha"]["Ready"] == "1/1", found
         # The count of the title: what is shown, over all there is (V1).
         everyone = len(json.loads(cluster.kubectl("get", "pods", "-A", "-o", "json"))["items"])
@@ -441,8 +441,8 @@ def the_list(window, cluster):
         before = columns(window)
         window.click("Colonnes", "combo box", whole=False)
         window.shot("the menu of the columns")
-        window.click(option(window, "cols-menu", "Nœud"))
-        without = [column for column in before if column != "Nœud"]
+        window.click(option(window, "cols-menu", "Node"))
+        without = [column for column in before if column != "Node"]
         window.wait_for("the column is still there", lambda: columns(window) == without)
         window.key("Escape")
         closed(window, "cols-menu")
@@ -453,7 +453,7 @@ def the_list(window, cluster):
         window.click("Colonnes", "combo box", whole=False)
         window.click(option(window, "cols-menu", "Colonnes par défaut"))
         window.key("Escape")
-        window.wait_for("the columns are not back", lambda: "Nœud" in before and columns(window) == before)
+        window.wait_for("the columns are not back", lambda: "Node" in before and columns(window) == before)
 
     with window.step("hide two columns from the keyboard (`c`), and take them back"):
         pods(window)

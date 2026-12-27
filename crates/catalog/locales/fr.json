@@ -1446,7 +1446,7 @@
     "Cet objet n'existe plus ou est terminé"
   ],
   "code.port_forward.unreachable.message": [
-    "Le cluster ou le nœud du Pod ne répond pas"
+    "Le cluster ou le Node du Pod ne répond pas"
   ],
   "code.port_forward.woke_up.message": [
     "L'ordinateur sort de veille"
@@ -2279,7 +2279,7 @@
   "column.memory": "Mémoire",
   "column.name": "Nom",
   "column.namespace": "Namespace",
-  "column.node": "Nœud",
+  "column.node": "Node",
   "column.ready": "Ready",
   "column.restarts": "Redémarrages",
   "column.severity": "Gravité",
@@ -3018,7 +3018,7 @@
   "detail.no_events": "Aucun événement",
   "detail.no_main_store": "un store par entrée",
   "detail.no_periodic_refresh": "pas de synchro périodique",
-  "detail.node": "Nœud",
+  "detail.node": "Node",
   "detail.not_found_state": "Objet introuvable dans l'état courant",
   "detail.not_scheduled": "non planifié",
   "detail.phase": "Phase",
@@ -3396,7 +3396,7 @@
   "issues.title.expired": "{name} a expiré",
   "issues.title.expires": "{name} expire dans {duration}",
   "issues.title.image_pull": "{name} ne peut pas télécharger son image",
-  "issues.title.node": "Le nœud {name} est {state}",
+  "issues.title.node": "Le Node {name} est {state}",
   "issues.title.store_denied": "{provider} refuse le {kind} {name}",
   "issues.title.store_not_ready": "Le {kind} {name} n'est pas prêt",
   "issues.title.stuck_deletion": "{name} reste bloqué en Terminating",
@@ -3486,7 +3486,7 @@
   "kinds.column_namespace": "Namespace",
   "kinds.config.hpa_replicas": "{current} actuels, {desired} voulus (entre {min} et {max})",
   "kinds.config.hpa_replicas_title": "Réplicas",
-  "kinds.config.pdb_blocking": "Aucune interruption permise : un drain de nœud attendra que des Pods redeviennent sains.",
+  "kinds.config.pdb_blocking": "Aucune interruption permise : un drain de Node attendra que des Pods redeviennent sains.",
   "kinds.config.quota_title": "Consommation du quota",
   "kinds.config.secret_key_count": "Nombre de clés",
   "kinds.config.secret_type": "Type de Secret",
@@ -3610,7 +3610,7 @@
   "kinds.field.node_pressure": "Pressions",
   "kinds.field.node_roles": "Rôles",
   "kinds.field.node_runtime": "Runtime de conteneurs",
-  "kinds.field.node_selector": "Sélecteur de nœuds",
+  "kinds.field.node_selector": "Sélecteur de Nodes",
   "kinds.field.node_status": "Statut",
   "kinds.field.node_taints": "Taints",
   "kinds.field.parallelism": "Parallélisme",
@@ -3976,7 +3976,7 @@
   "overview.history_filling.one": "L'historique se remplit : {duration} enregistrée",
   "overview.history_filling.other": "L'historique se remplit : {duration} enregistrées",
   "overview.history_starting": "L'historique démarre : première minute en cours",
-  "overview.kpi.nodes": "Nœuds prêts",
+  "overview.kpi.nodes": "Nodes prêts",
   "overview.kpi.restarts": "Redémarrages par heure",
   "overview.lower_bound": "{count}+",
   "overview.nav": "Vue d'ensemble",
@@ -4686,7 +4686,7 @@
   "room.lane_nodes": "Nodes non prêts ou isolés",
   "room.lane_restarts": "Redémarrages",
   "room.lane_syncs": "Synchros des ExternalSecrets",
-  "room.lane_warnings": "Events Warning",
+  "room.lane_warnings": "Warning Events",
   "room.lead": "Pods hors Running",
   "room.light_to_day": "Passer en mode clair",
   "room.light_to_night": "Passer en mode sombre",

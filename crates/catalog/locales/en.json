@@ -3486,7 +3486,7 @@
   "kinds.column_namespace": "Namespace",
   "kinds.config.hpa_replicas": "{current} current, {desired} desired (min {min}, max {max})",
   "kinds.config.hpa_replicas_title": "Replicas",
-  "kinds.config.pdb_blocking": "No disruptions allowed: a node drain will wait until Pods are healthy again.",
+  "kinds.config.pdb_blocking": "No disruptions allowed: a Node drain will wait until Pods are healthy again.",
   "kinds.config.quota_title": "Quota usage",
   "kinds.config.secret_key_count": "Number of keys",
   "kinds.config.secret_type": "Secret type",

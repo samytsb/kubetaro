@@ -1538,7 +1538,7 @@ closes the same way when the focus goes to the sidebar or a detail.
 source is not live, then one line of facts: the status ("CrashLoopBackOff · 38
 redémarrages" for a Pod that restarted), "Pod dans payments" (the namespace is a button:
 the list of the object with the namespace of every list set to it, as the token sets it,
-V3; none for a cluster-scoped object), "Nœud kwok-node-4307", "Prêts 0/1", "Créé il y a
+V3; none for a cluster-scoped object), "Node kwok-node-4307", "Prêts 0/1", "Créé il y a
 2h 41m" (an ExternalSecret: its store, its Secret, its last sync; a Secret or a ConfigMap:
 its key count; any kind: its namespace and its age), and "Terminating" once it is being
 deleted (B1). It is the same on every tab.
@@ -2336,7 +2336,7 @@ later, is looked at again every 5 minutes with one light request: the columns an
 come with its first answer, without a new connection.
 
 **M2. In the lists.** The Pods and the Nodes have two columns, "CPU" and "Mémoire", before
-"Nœud" and before the age. They come with the first reading: a cluster without
+"Node" and before the age. They come with the first reading: a cluster without
 metrics-server never shows two empty columns. The number is what is used ("120m", "1,5" for
 a core and a half, "812 Mi"); the bar after it ends at the limit (at what a Node offers; at
 twice the request when there is no limit), its fill is what is used and its tick what is
@@ -2345,7 +2345,7 @@ is a Pod that was not measured (it did not start, it ended). From 90 % of its li
 number and the bar of a Pod take the colour of a problem; a Node near what it offers is
 only busy. The tooltip says the three numbers in full. A click on a header sorts, the
 largest first; new readings never move the rows of a list in use, as any other update. Short
-of room, "Nœud" goes first, then "Mémoire" and "CPU", before a name is cut.
+of room, "Node" goes first, then "Mémoire" and "CPU", before a name is cut.
 
 **M3. A container.** Under its name in "Conteneurs": the CPU and the memory it uses, each
 with its bar and its limit ("212m / 1 cœur", "18m sans limite"). Not measured, what it asks

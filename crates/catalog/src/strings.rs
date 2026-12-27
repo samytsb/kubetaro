@@ -413,7 +413,7 @@ pub mod keys {
     pub const DETAIL_CONTAINERS: &str = "detail.containers";
     /// "Phase".
     pub const DETAIL_PHASE: &str = "detail.phase";
-    /// "Nœud".
+    /// "Node".
     pub const DETAIL_NODE: &str = "detail.node";
     /// "non planifié": a Pod without node.
     pub const DETAIL_NOT_SCHEDULED: &str = "detail.not_scheduled";

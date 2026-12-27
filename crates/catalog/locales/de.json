@@ -4686,7 +4686,7 @@
   "room.lane_nodes": "Nodes nicht bereit oder gesperrt",
   "room.lane_restarts": "Neustarts",
   "room.lane_syncs": "ExternalSecret-Syncs",
-  "room.lane_warnings": "Warning-Events",
+  "room.lane_warnings": "Warning Events",
   "room.lead": "Pods nicht Running",
   "room.light_to_day": "Zum hellen Modus wechseln",
   "room.light_to_night": "Zum dunklen Modus wechseln",

@@ -181,7 +181,7 @@ fn the_pod_summary_shows_conditions_and_every_container() {
     for text in [
         ">Phase<",
         ">Running<",
-        "Nœud <b>ip-10-0-3-17.eu-west-1.compute.internal</b>",
+        "Node <b>ip-10-0-3-17.eu-west-1.compute.internal</b>",
         ">Conditions<",
         ">Initialized<",
         ">ContainersNotReady<",
