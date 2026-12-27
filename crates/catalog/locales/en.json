@@ -4006,6 +4006,7 @@
   "operator.waiting": "Sending the request for {name}…",
   "overview.day_ago": "was {count} a day ago",
   "overview.day_at": "{date}, {time}",
+  "overview.duration_days": "{count} d",
   "overview.duration_hours": "{hours} h",
   "overview.duration_hours_minutes": "{hours} h {minutes} min",
   "overview.duration_minutes": "{count} min",

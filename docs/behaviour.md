@@ -2200,7 +2200,8 @@ wrong, and since when. From top to bottom:
   the lane says so). A click on a lane opens its list: the Pods by restarts, the Events, the
   External Secrets on "En échec", the Nodes.
 - "Problèmes", at its right: the first five open issues, in the order and with the numbers of
-  the lead chart: title, object, since when and for how long. A click opens the issue as
+  the lead chart: title, object, since when and for how long, in the words of the periods ("3 min",
+  "2 h 43 min", "42 j"). A click opens the issue as
   "Pourquoi ?" does. Its row is then in sight in the list, under the filter row, whatever the scroll the list was left
   at and the groups that were folded. With more than five, "Voir les 40 problèmes" opens the Issues screen.
   When nothing is open, it lists what ended in the period of the chart, the newest first, from

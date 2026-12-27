@@ -4006,6 +4006,7 @@
   "operator.waiting": "Enviando o pedido para {name}…",
   "overview.day_ago": "{count} há 24 h",
   "overview.day_at": "{date}, {time}",
+  "overview.duration_days": "{count} d",
   "overview.duration_hours": "{hours} h",
   "overview.duration_hours_minutes": "{hours} h {minutes} min",
   "overview.duration_minutes": "{count} min",

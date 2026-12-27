@@ -835,10 +835,18 @@ fn an_issue_without_a_start_has_no_fibre() {
     assert!(!html.contains("class=\"fibre") && !html.contains("class=\"lead-disc"));
 }
 
-/// How long is in words from the first second, as it is a minute later.
+/// How long is in words from the first second, as it is a minute and a month later.
 #[test]
-fn the_age_of_the_first_minute_is_in_words() {
-    for (seconds, age) in [(20, "1 min"), (90, "1 min"), (180, "3 min")] {
+fn the_age_of_a_problem_is_in_words() {
+    const DAY: i64 = 86_400;
+    for (seconds, age) in [
+        (20, "1 min"),
+        (90, "1 min"),
+        (180, "3 min"),
+        // The days too, as the periods of the page.
+        (DAY, "1 j"),
+        (42 * DAY + 3_600, "42 j"),
+    ] {
         let (fleet, mut issues) = fleet::with_issues(6);
         issues.truncate(1);
         issues[0].since = Some(fixture::NOW - seconds * 1_000);

@@ -4006,6 +4006,7 @@
   "operator.waiting": "Envoi de la demande pour {name}…",
   "overview.day_ago": "{count} il y a 24 h",
   "overview.day_at": "{date}, {time}",
+  "overview.duration_days": "{count} j",
   "overview.duration_hours": "{hours} h",
   "overview.duration_hours_minutes": "{hours} h {minutes} min",
   "overview.duration_minutes": "{count} min",
