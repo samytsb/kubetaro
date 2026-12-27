@@ -91,4 +91,4 @@
 /* The links that lead here: at the end of the "Related" of a detail, and of the line of the
    "Why?" of a Service that names its policies. */
 .rel .tlk-its { flex: 0 1 auto; font-weight: 540; }
-.why-note .tlk-why { display: inline; margin-left: 6px; overflow: visible; font-stretch: inherit; }
+.why-note .tlk-why { display: inline; margin-left: 6px; padding: 0; overflow: visible; font-stretch: inherit; }
