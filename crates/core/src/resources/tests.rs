@@ -688,6 +688,12 @@ fn a_rollout_is_related_to_its_workload_and_to_its_services() {
         related(serde_json::json!({"strategy": {"canary": {"steps": [{"setWeight": 20}]}}})),
         []
     );
+    // Two Services that take turns at being the stable one.
+    assert_eq!(
+        related(serde_json::json!({"strategy": {"canary": {"pingPong": {
+            "pingService": "web-ping", "pongService": "web-pong"}}}})),
+        [service("web-ping"), service("web-pong")]
+    );
 }
 
 /// The list says what the detail says: without a token, nor the password of an address.

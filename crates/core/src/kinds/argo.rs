@@ -240,13 +240,16 @@ fn rollout_relations(object: &Value, context: &RelationContext<'_>) -> Vec<Relat
     ) {
         named.push((text(&["spec", "workloadRef", "apiVersion"]), kind, name));
     }
-    for (strategy, service) in [
-        ("canary", "stableService"),
-        ("canary", "canaryService"),
-        ("blueGreen", "activeService"),
-        ("blueGreen", "previewService"),
-    ] {
-        if let Some(name) = text(&["spec", "strategy", strategy, service]) {
+    let services: [&[&str]; 6] = [
+        &["spec", "strategy", "canary", "stableService"],
+        &["spec", "strategy", "canary", "canaryService"],
+        &["spec", "strategy", "canary", "pingPong", "pingService"],
+        &["spec", "strategy", "canary", "pingPong", "pongService"],
+        &["spec", "strategy", "blueGreen", "activeService"],
+        &["spec", "strategy", "blueGreen", "previewService"],
+    ];
+    for path in services {
+        if let Some(name) = text(path) {
             let service = (Some("v1"), "Service", name);
             if !named.contains(&service) {
                 named.push(service);
