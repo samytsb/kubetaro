@@ -118,6 +118,9 @@ async fn run(task: SizingTask, session: &ClusterSession) -> Option<EngineInput> 
                 "usage of the workloads read"
             );
             let cut = (result.as_ref()).is_err_and(|failure| is_cut(failure.code));
+            if result.is_ok() {
+                line.note_answer();
+            }
             let input = EngineInput::Sizing(SizingInput::Group {
                 id,
                 scalers,

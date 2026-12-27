@@ -56,6 +56,21 @@ impl Said {
     }
 }
 
+/// A request that waits for its answer.
+struct Waits<'a> {
+    said: &'a Said,
+    answered: bool,
+}
+
+impl Drop for Waits<'_> {
+    fn drop(&mut self) {
+        // The deadline of the reader came before the one of the transport.
+        if !self.answered {
+            self.said.silent.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
 impl Line {
     /// A new reading over `session`.
     pub(super) fn of(session: &ClusterSession) -> Self {
@@ -63,6 +78,11 @@ impl Line {
             transport: session.transport.clone(),
             said: Arc::default(),
         }
+    }
+
+    /// The cluster answered a request of the reading that is not of this line.
+    pub(super) fn note_answer(&self) {
+        self.said.answered.store(true, Ordering::Relaxed);
     }
 
     /// Whether the network cut the reading. A cluster that answered a part of it is slow, not
@@ -85,9 +105,14 @@ impl Line {
 impl ApiTransport for Line {
     fn send(&self, request: ApiRequest) -> BoxFuture<'_, Result<ApiResponse, TransportError>> {
         Box::pin(async move {
+            let mut waits = Waits {
+                said: &self.said,
+                answered: false,
+            };
             let answer = self.transport.send(request).await;
+            waits.answered = true;
             match &answer {
-                Ok(_) => self.said.answered.store(true, Ordering::Relaxed),
+                Ok(_) => self.note_answer(),
                 Err(error) => self.said.note(error),
             }
             let said = self.said.clone();
@@ -189,21 +214,28 @@ mod tests {
         }
     }
 
-    /// Whether a reading of `answers`, one request each, was cut.
-    async fn is_cut_by(answers: Vec<FakeResponse>) -> bool {
-        let server = FakeApiServer::new();
-        let line = Line::of(&ClusterSession {
+    fn line_of(server: &FakeApiServer) -> Line {
+        Line::of(&ClusterSession {
             transport: Arc::new(server.clone()),
             context: "dev".to_string(),
             user: None,
-        });
+        })
+    }
+
+    fn get(path: &str) -> ApiRequest {
+        http::Request::get(path)
+            .body(Vec::new())
+            .expect("a request")
+    }
+
+    /// Whether a reading of `answers`, one request each, was cut.
+    async fn is_cut_by(answers: Vec<FakeResponse>) -> bool {
+        let server = FakeApiServer::new();
+        let line = line_of(&server);
         for (index, answer) in answers.into_iter().enumerate() {
             let path = format!("/{index}");
             server.on(RouteMatch::get(&path), answer);
-            let request = http::Request::get(path)
-                .body(Vec::new())
-                .expect("a request");
-            if let Ok(response) = line.send(request).await {
+            if let Ok(response) = line.send(get(&path)).await {
                 let _ = response.into_body().collect_limited(1_000).await;
             }
         }
@@ -221,6 +253,21 @@ mod tests {
         assert!(is_cut_by(vec![FakeResponse::fail(silence())]).await);
         // It answered a part: it is slow.
         assert!(!is_cut_by(vec![read(), FakeResponse::fail(silence())]).await);
+    }
+
+    /// The deadline of a reader can come before the one of the transport.
+    #[tokio::test]
+    async fn a_silence_that_its_reader_gives_up_on_is_a_cut_too() {
+        let server = FakeApiServer::new();
+        server.on(RouteMatch::get("/slow"), FakeResponse::hang());
+        let line = line_of(&server);
+        let gives_up = std::time::Duration::from_millis(1);
+        let answer = tokio::time::timeout(gives_up, line.send(get("/slow"))).await;
+        assert!(answer.is_err(), "it never answers");
+        assert!(line.was_cut());
+        // It answered beside it: it is slow.
+        line.note_answer();
+        assert!(!line.was_cut());
     }
 
     #[test]
