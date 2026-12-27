@@ -1470,7 +1470,7 @@ fn the_why_tab_of_a_certificate_draws_its_issuance_chain() {
     use kd_api::Freshness;
     use kd_api::detail::{
         DetailHeader, DetailPresence, DetailStatus, DetailSummary, DetailTab, DetailView,
-        MetadataView,
+        EventsRead, MetadataView,
     };
     use kd_api::resources::cert_manager::{
         self, ChainRead, ChallengeStep, IssuanceChain, OrderStep, RequestStep, fields,
@@ -1555,7 +1555,7 @@ fn the_why_tab_of_a_certificate_draws_its_issuance_chain() {
         metadata: MetadataView::default(),
         summary: summary(issuance),
         events: Vec::new(),
-        events_refused: false,
+        events_read: EventsRead::Done,
         tabs: vec![DetailTab::Overview],
         computed_at: now,
     };

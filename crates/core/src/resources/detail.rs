@@ -18,7 +18,7 @@ use std::collections::BTreeSet;
 
 use kd_api::detail::{
     ConditionState, ConditionView, DetailEvent, DetailHeader, DetailPresence, DetailStatus,
-    DetailSummary, DetailTab, DetailView, MetadataView, OwnerView, reads_pod_logs,
+    DetailSummary, DetailTab, DetailView, EventsRead, MetadataView, OwnerView, reads_pod_logs,
 };
 use kd_api::protected::is_application;
 use kd_api::resources::{RelatedObject, RelationKind, ResourceKind, ResourceSummary};
@@ -208,7 +208,7 @@ pub fn resource_detail_view(
         metadata,
         summary,
         events,
-        events_refused: false,
+        events_read: EventsRead::Done,
         tabs,
         computed_at: now,
     }

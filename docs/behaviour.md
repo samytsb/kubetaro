@@ -1396,7 +1396,8 @@ shows under the pointer.
 **V5. What a selection may cost.** Moving the selection (a click, j/k, a view, a token)
 sends `Select`, and, while a detail is open (j/k in it, V4), the detail of the new row
 (`OpenDetail`). For a row of the Pods or External Secrets list the core
-builds it from its own state, never a request to the cluster: it goes at once. A row of
+builds it from its own state: it goes at once, and the only request is the list of its Events, once
+the selection rests for 250 ms (D6). A row of
 a generic table (an ExternalSecret listed with the custom resources, an Application, a
 Certificate, any other kind) is a GET to the cluster: j/k wait until the selection rests
 for 250 ms (`FOLLOW_DEBOUNCE`) and then send one `OpenDetail`, for the row where they
@@ -1605,9 +1606,8 @@ StatefulSet, a ReplicaSet and a Rollout once an autoscaler drives them or once t
 Pod once it waits for room on a Node; the dot is lit by something broken and proven only (A3). A
 Why tab the user is on stays until another tab is picked (without its dot once the
 object recovers). The other kinds have no Why tab: their owners, children and the
-relations of their group are in "Liés" (D5). Overview and Events read what the app already holds:
-of a Pod and of a store, the Warning Events only, and an empty tab says so; where the account may
-not read the Events, it says "Impossible de lire les Events : accès refusé" and not that there is none;
+relations of their group are in "Liés" (D5). Overview and Events send nothing by themselves: they
+show what opening the detail read (D6);
 YAML GETs the object once while its tab is open (a refusal comes with the `kubectl auth can-i`
 command that checks it; a Secret in full; on a 403 the
 metadata the app already holds, with no other GET, and the note "Metadata seulement :
@@ -1654,7 +1654,12 @@ tone and its message in its tooltip: `Paused` and `Active` of KEDA, `Unused` of 
 for a kind that has no conditions, a ConfigMap, a Secret, a ServiceAccount…); "Versions" for a Deployment (below); "Derniers événements" (the 3 newest, "Tous (n)"
 opens the Events tab; the count column as wide as its widest count in the language
 shown; a message on one line, whole in its tooltip). The Events tab draws every event
-in the same rows, each message whole, wrapped. The key fields of a generic kind leave out what the detail shows elsewhere (its
+in the same rows, each message whole, wrapped, whatever the kind: those read when the detail
+opened (D6), and those a watch brought since. Until they are read, it shows the ones the app already
+knows (the warnings, and the events of an ExternalSecret). A read that failed keeps the ones known
+and says so over them: "Impossible de lire les Events : accès refusé" for a refusal, "Impossible de
+lire les Events (watch.error)" for anything else. "Aucun événement" is said only once they were read;
+before, "Les événements n'ont pas été lus". The key fields of a generic kind leave out what the detail shows elsewhere (its
 kind, in the line of facts; the sync and health of an Application in the
 line of facts; a condition in the Conditions section; the ports of a Service in its
 Ports section; the API version of a Rollout or of an ApplicationSet, which have no other key
@@ -1725,7 +1730,11 @@ the banner, the related column and the linkified messages read only what the app
 holds. Opening a related object sends what opening it from its list sends, and shows
 that list first (V4), which lists its kind as its page does when it was not shown
 already; a Secret opens over the screen shown instead, so opening it never starts the
-list of the Secrets of every namespace: only its metadata GET is sent. The object of the
+list of the Secrets of every namespace: only its metadata GET is sent. The Events of an object the
+app watches (a Pod, an ExternalSecret, a store) are read once its detail has been open for 250 ms,
+then again when a watch brings one about it, as those of any other kind: one list of its uid, all
+the pages, one at a time, every 2 s at most. "Pourquoi ?", the problems, the assistant and the
+incident report do not use them. The object of the
 generic browser open in the detail is read again when its row changes in the watch of its
 list (one GET and its Events, one at a time, every 2 s at most), so that every tab follows
 it; what was read stays shown meanwhile. Gone from the list, the detail says so. An object

@@ -7,13 +7,18 @@ mod engine_support;
 
 use kd_api::detail::{
     ContainerRole, ContainerStateView, DetailPresence, DetailStatus, DetailSummary, DetailView,
+    EventsRead,
 };
 use kd_api::{Code, Command, CommandMessage, Event, Kind, ObjectKey, UnixMillis};
 use kd_core::chain::RECOMPUTE_INTERVAL_MS;
-use kd_core::engine::{Engine, UiHandles};
-use kd_core::model::{Delta, DeltaOp};
+use kd_core::decode_meta::decode_event_list;
+use kd_core::engine::{DETAIL_READ_AGAIN_MS, DETAIL_REST_MS, Engine, UiHandles};
+use kd_core::model::{Delta, DeltaOp, Interner};
+use kd_core::resources::ObjectEvents;
 
-use engine_support::{PodState, S1_PODS, memory_engine, pod, recorded_s1, session_end};
+use engine_support::{
+    PodState, S1_PODS, memory_engine, pod, recorded_s1, session_end, time_at, uid,
+};
 
 /// An engine that replayed the recorded S1 session.
 fn s1_engine() -> (Engine, UiHandles, UnixMillis) {
@@ -245,18 +250,18 @@ fn a_detail_says_that_the_events_are_refused_until_they_are_read() {
     engine.apply_delta(&change_pod(now, PodState::Running), now);
     send(&mut engine, Command::OpenDetail { key: s1_pod() });
     engine.tick(now);
-    let refused = |handles: &UiHandles| -> Vec<bool> {
+    let read = |handles: &UiHandles| -> Vec<EventsRead> {
         details(handles)
             .iter()
-            .map(|view| view.events_refused)
+            .map(|view| view.events_read)
             .collect()
     };
-    assert_eq!(refused(&handles), [false]);
+    assert_eq!(read(&handles), [EventsRead::NotYet]);
 
     now += RECOMPUTE_INTERVAL_MS;
     engine.apply_delta(&events_watch(now, None, DeltaOp::WatchError), now);
     engine.tick(now);
-    assert_eq!(refused(&handles), [true]);
+    assert_eq!(read(&handles), [REFUSED]);
 
     now += RECOMPUTE_INTERVAL_MS;
     engine.apply_delta(
@@ -265,5 +270,101 @@ fn a_detail_says_that_the_events_are_refused_until_they_are_read() {
     );
     engine.apply_delta(&events_watch(now, Some("payments"), DeltaOp::InitDone), now);
     engine.tick(now);
-    assert_eq!(refused(&handles), [false]);
+    assert_eq!(read(&handles), [EventsRead::NotYet]);
+}
+
+const REFUSED: EventsRead = EventsRead::Failed {
+    code: Code::RbacForbidden,
+};
+
+/// An Event `name` of the S1 Pod, `seconds` after its creation, as the API server gives it.
+fn pod_event(name: &str, event_type: &str, seconds: i64) -> serde_json::Value {
+    serde_json::json!({"apiVersion": "v1", "kind": "Event",
+        "metadata": {"name": name, "namespace": "payments", "uid": uid(name.bytes().map(u64::from).sum())},
+        "involvedObject": {"kind": "Pod", "namespace": "payments", "name": S1_PODS[0]},
+        "type": event_type, "reason": name, "message": "said", "count": 1,
+        "lastTimestamp": time_at(-3_600 + seconds)})
+}
+
+/// What a read of `events` gives.
+fn read_of(events: &[serde_json::Value], failed: Option<Code>) -> ObjectEvents {
+    let list = serde_json::json!({"kind": "EventList", "apiVersion": "v1", "metadata": {},
+        "items": events});
+    let mut events = decode_event_list(&list.to_string(), &mut Interner::new())
+        .expect("a list of Events")
+        .items;
+    events.sort_by_key(|event| std::cmp::Reverse(event.sort_time()));
+    ObjectEvents { events, failed }
+}
+
+/// The watches bring the warnings only. The open detail asks for all the Events of its Pod, shows
+/// them with the newer ones of the watches, and asks again when a watch brings one.
+#[test]
+fn an_open_pod_shows_the_events_read_with_the_newer_ones_of_the_watch() {
+    let (mut engine, handles) = memory_engine(1_024);
+    let mut now = session_end();
+    engine.apply_delta(&change_pod(now, PodState::Running), now);
+    let seen = |engine: &mut Engine, name: &str, seconds: i64, now: UnixMillis| {
+        engine.apply_delta(
+            &applied(now, Kind::Event, &pod_event(name, "Warning", seconds)),
+            now,
+        );
+    };
+    // One of a Pod of the same name that is gone.
+    seen(&mut engine, "Former", -60, now);
+    seen(&mut engine, "BackOff", 30, now);
+    send(&mut engine, Command::OpenDetail { key: s1_pod() });
+    engine.tick(now);
+    let shown = |handles: &UiHandles| {
+        let view = details(handles).pop().expect("a view");
+        let reasons: Vec<String> = (view.events.into_iter())
+            .filter_map(|event| event.reason)
+            .collect();
+        (view.events_read, reasons.join(" "))
+    };
+    // While they are read, those already known.
+    assert_eq!(
+        shown(&handles),
+        (EventsRead::NotYet, "BackOff Former".to_string())
+    );
+    assert_eq!(engine.detail_events_to_read(now), None, "just opened");
+    now += DETAIL_REST_MS;
+    let ask = engine.detail_events_to_read(now).expect("a first read");
+    assert_eq!(ask.namespace.as_deref(), Some("payments"));
+    assert_eq!(
+        Some(ask.uid.clone()),
+        (engine.state().meta(&s1_pod())).map(|meta| meta.uid.to_string())
+    );
+    now += DETAIL_READ_AGAIN_MS;
+    assert_eq!(engine.detail_events_to_read(now), None, "one at a time");
+    let whole = [
+        pod_event("Scheduled", "Normal", 1),
+        pod_event("BackOff", "Warning", 30),
+    ];
+    engine.apply_detail_events(&ask, read_of(&whole, None));
+    engine.tick(now);
+    assert_eq!(
+        shown(&handles),
+        (EventsRead::Done, "BackOff Scheduled".to_string())
+    );
+    assert_eq!(engine.detail_events_to_read(now), None, "nothing new");
+
+    // A new one is there at once, and all are read again.
+    now += RECOMPUTE_INTERVAL_MS;
+    seen(&mut engine, "Failed", 40, now);
+    engine.tick(now);
+    let with_failed = "Failed BackOff Scheduled".to_string();
+    assert_eq!(shown(&handles), (EventsRead::Done, with_failed.clone()));
+    let again = engine.detail_events_to_read(now).expect("a second read");
+    // Not again before some time.
+    seen(&mut engine, "Failed", 41, now);
+    now += RECOMPUTE_INTERVAL_MS;
+    // The answer of the first one, once more: nobody waits for it.
+    engine.apply_detail_events(&ask, read_of(&[], None));
+    engine.apply_detail_events(&again, read_of(&[], Some(Code::RbacForbidden)));
+    engine.tick(now);
+    assert_eq!(shown(&handles), (REFUSED, with_failed));
+    assert_eq!(engine.detail_events_to_read(now), None, "too soon");
+    now += DETAIL_READ_AGAIN_MS;
+    assert!(engine.detail_events_to_read(now).is_some());
 }

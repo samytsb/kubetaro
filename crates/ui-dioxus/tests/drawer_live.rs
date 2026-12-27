@@ -3,9 +3,9 @@
 //! testkit. On the Pods and External Secrets lists the selection sends `Select` (and the
 //! chain of the selected ExternalSecret, as before), the drawer the detail of its row
 //! (built by the core from its state) and the index of what the host holds (memory
-//! only): never a request to the cluster, never a watch or a LIST that `Select` alone
-//! did not start, never the chain of a Pod, never the Secrets of the cluster
-//! (S1/ENG-24). The only Secret reads a walk may start are those `Select` of a Pod
+//! only): never a request to the cluster but the Events of the object where it stops, never
+//! a watch or another LIST that `Select` alone did not start, never the chain of a Pod,
+//! never the Secrets of the cluster (S1/ENG-24). The only Secret reads a walk may start are those `Select` of a Pod
 //! always started: the metadata of the Secrets (and ConfigMaps) of the namespace of the
 //! selected Pod, one namespace at a time, never cluster-wide. On a generic list the
 //! detail of a row is a cluster read: j/k pressed fast read the row where they stop,
@@ -172,6 +172,18 @@ fn allowed(command: &Command) -> bool {
     }
 }
 
+/// Whether `call` lists the Events of the object of a detail.
+fn is_events_of_object(call: &RecordedCall) -> bool {
+    !call.watch && call.path.ends_with("/events") && call.path.contains("/namespaces/")
+}
+
+/// How many times the Events of the object of a detail were read.
+fn event_reads(calls: &[RecordedCall]) -> usize {
+    (calls.iter())
+        .filter(|call| is_events_of_object(call))
+        .count()
+}
+
 /// The namespace of the Secrets (or ConfigMaps) a request reads, if any.
 fn config_namespace(call: &RecordedCall) -> Option<String> {
     let rest = call.path.strip_prefix("/api/v1/namespaces/")?;
@@ -283,7 +295,7 @@ fn walking_the_pods_with_the_drawer_open_sends_no_request_and_no_watch() {
     let known: BTreeSet<&RecordedCall> = before.iter().collect();
     let mut bare_reads = 0;
     for call in &after[before.len()..] {
-        if known.contains(call) || is_probe(call) {
+        if known.contains(call) || is_probe(call) || is_events_of_object(call) {
             continue;
         }
         assert_eq!(
@@ -361,10 +373,18 @@ fn walking_the_pods_with_the_drawer_open_sends_no_request_and_no_watch() {
     for call in &after[before.len()..] {
         let selected_namespace = config_namespace(call).is_some_and(|ns| visited.contains(&ns));
         assert!(
-            known.contains(call) || is_probe(call) || selected_namespace,
+            known.contains(call)
+                || is_probe(call)
+                || selected_namespace
+                || is_events_of_object(call),
             "the walk asked {call:?}"
         );
     }
+    assert_eq!(
+        event_reads(&after[before.len()..]),
+        1,
+        "those of the Pod where it stops"
+    );
     assert!(
         after.iter().all(|call| call.path != "/api/v1/secrets"),
         "never a cluster-wide Secret list (S1/ENG-24)"
@@ -400,11 +420,11 @@ fn is_external_secret_get(call: &RecordedCall) -> bool {
 }
 
 /// The External Secrets list: the selection asks for the chain of its ExternalSecret,
-/// and the drawer for its detail (built by the core from its state). Nothing reaches
-/// the cluster: the namespaces of ExternalSecrets are already the namespaces of
-/// interest.
+/// and the drawer for its detail (built by the core from its state). Nothing but the Events of
+/// the last one reaches the cluster: the namespaces of ExternalSecrets are already the
+/// namespaces of interest.
 #[test]
-fn walking_the_external_secrets_list_asks_the_core_only() {
+fn walking_the_external_secrets_list_reads_only_the_events_where_it_stops() {
     let live = start_live_in_process(Scenario::Healthy).expect("the live host starts");
     assert!(live.wait_until_settled(Duration::from_secs(30)));
     let external_secrets = live.host.external_secrets();
@@ -454,11 +474,12 @@ fn walking_the_external_secrets_list_asks_the_core_only() {
     let known: BTreeSet<&RecordedCall> = before.iter().collect();
     for call in &after[before.len()..] {
         assert!(
-            known.contains(call) || is_probe(call),
+            known.contains(call) || is_probe(call) || is_events_of_object(call),
             "the walk asked {call:?}"
         );
         assert!(!is_external_secret_get(call), "a detail GET: {call:?}");
     }
+    assert_eq!(event_reads(&after[before.len()..]), 1);
     assert!(after.iter().all(|call| call.path != "/api/v1/secrets"));
     assert!(live.cluster.unmatched_requests().is_empty());
     live.shutdown().expect("the live host stops");

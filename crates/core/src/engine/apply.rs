@@ -601,10 +601,13 @@ impl Engine {
         let involved = event.involved_key();
         let stored_copy = self.persistence.has_store().then(|| event.clone());
         let insertion = self.recent_events.insert(&mut self.state, event);
-        if insertion.stored()
-            && let Some(copy) = stored_copy
-        {
-            self.persistence.upsert(copy);
+        if insertion.stored() {
+            if let Some(copy) = stored_copy {
+                self.persistence.upsert(copy);
+            }
+            if let (Some(detail), Some(involved)) = (self.detail.as_mut(), &involved) {
+                detail.note_event(involved);
+            }
         }
         for evicted in &insertion.evicted {
             self.persistence.delete(evicted);

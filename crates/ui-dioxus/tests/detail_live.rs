@@ -232,9 +232,13 @@ fn press(ui: &mut UiState, live: &InProcessLive, key: KeyName) -> Vec<Effect> {
     outcome.effects
 }
 
-/// Opening a detail and moving between its tabs sends no request, no watch and no LIST
-/// beyond what the same moves sent before the Triage detail: Overview and Events read
-/// what the app holds, YAML GETs the object once, the arrows pass over the Why tab of
+/// Whether opening a detail sent one LIST at most, of the Events of its object.
+fn only_events(new: &[RecordedCall]) -> bool {
+    new.len() <= 1 && (new.iter()).all(|call| !call.watch && call.path.ends_with("/events"))
+}
+
+/// Opening a detail reads the Events of its object. Beside that, it and the moves between its
+/// tabs send no request, no watch and no LIST: YAML GETs the object once, the arrows pass over the Why tab of
 /// an object that fails without asking for the chain (a chain request widens the
 /// Secret/ConfigMap watches; an object that runs has no Why tab), and opening a related
 /// object from the detail sends what opening it from its list sends (its `OpenDetail`,
@@ -265,7 +269,11 @@ fn detail_moves_send_nothing_new_to_the_cluster() {
         let effects = open_detail(&mut ui, table, key.clone(), DetailTab::Overview);
         let (sent, new) = recorder.step(&ui, effects);
         assert_eq!(sent, vec![Command::OpenDetail { key: key.clone() }]);
-        assert_eq!(new, Vec::new(), "{}: opening the detail", key.name);
+        assert!(
+            only_events(&new),
+            "{}: opening the detail: {new:?}",
+            key.name
+        );
         // The S1 Pod and ExternalSecret fail: their Why tab shows. The Pod of the bare
         // namespace runs: it has none.
         let failing = note_failing(&mut ui, &live, &key);
@@ -340,7 +348,11 @@ fn detail_moves_send_nothing_new_to_the_cluster() {
             })
             .collect();
         assert_eq!(sent, list_sent);
-        assert_eq!(new, Vec::new(), "{}: the related Secret", key.name);
+        assert!(
+            only_events(&new),
+            "{}: the related Secret: {new:?}",
+            key.name
+        );
 
         let effects = close_detail(&mut ui);
         let (sent, new) = recorder.step(&ui, effects);

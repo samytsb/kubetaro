@@ -8,8 +8,8 @@ use std::sync::Arc;
 use dioxus::prelude::*;
 use kd_api::codes::param;
 use kd_api::detail::{
-    ContainerRole, DetailPresence, DetailSummary, DetailTab, DetailView, KeyList, LogLine, LogPods,
-    LogPodsChange, LogState, WorkloadContainer, WorkloadPod, WorkloadPods,
+    ContainerRole, DetailPresence, DetailSummary, DetailTab, DetailView, EventsRead, KeyList,
+    LogLine, LogPods, LogPodsChange, LogState, WorkloadContainer, WorkloadPod, WorkloadPods,
 };
 use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind, SummaryField};
 use kd_api::rows::Severity;
@@ -496,33 +496,48 @@ fn the_events_tab_lists_events_newest_first() {
     );
 }
 
-/// The app watches the Warning Events of the Pods, and reads every event of the kinds it lists:
-/// "none" is said of what it looked for.
+/// "None" is said of what was read, for a Pod as for any other kind. A read that failed says so,
+/// over the events known before it.
 #[test]
-fn an_events_tab_without_a_row_says_what_the_app_looked_for() {
-    let tab = |mut detail: DetailView| {
-        detail.events.clear();
+fn an_events_tab_says_none_only_once_they_were_read() {
+    let tab = |mut detail: DetailView, read: EventsRead, known: usize| {
+        detail.events_read = read;
+        detail.events.truncate(known);
         let key = detail.key.clone();
         render(detail_fixture(detail), detail_ui(key, DetailTab::Events))
     };
-    let warnings = "Aucun avertissement. L&#39;app ne lit ici que les avertissements.";
-    for watched in [pod_detail(), store_detail()] {
-        let html = tab(watched);
-        assert!(html.contains(&format!(">{warnings}<")));
-        assert!(!html.contains(">Aucun événement<"));
+    let failed = |code| EventsRead::Failed { code };
+    let none = "Aucun événement";
+    for detail in [
+        pod_detail(),
+        store_detail(),
+        workload_detail(1),
+        external_secret_detail(),
+    ] {
+        for (read, said) in [
+            (EventsRead::Done, none),
+            (EventsRead::NotYet, "Les événements n&#39;ont pas été lus"),
+            (
+                failed(Code::RbacForbidden),
+                "Impossible de lire les Events\u{a0}: accès refusé",
+            ),
+            (
+                failed(Code::WatchError),
+                "Impossible de lire les Events (watch.error)",
+            ),
+        ] {
+            let html = tab(detail.clone(), read, 0);
+            assert!(html.contains(&format!(">{said}<")), "{read:?}: {html}");
+            assert_eq!(html.contains(&format!(">{none}<")), said == none);
+        }
     }
-    for read in [workload_detail(1), external_secret_detail()] {
-        let html = tab(read);
-        assert!(html.contains(">Aucun événement<"));
-        assert!(!html.contains(warnings));
-    }
-    // Nothing could be read: neither "none" nor what the app reads.
-    for mut refused in [pod_detail(), workload_detail(1)] {
-        refused.events_refused = true;
-        let html = tab(refused);
-        assert!(html.contains(">Impossible de lire les Events\u{a0}: accès refusé<"));
-        assert!(!html.contains(">Aucun événement<") && !html.contains(warnings));
-    }
+    let html = tab(pod_detail(), failed(Code::WatchError), 1);
+    let said = html.find(">Impossible de lire les Events (watch.error)<");
+    let row = html.find("class=\"evs all\"");
+    assert!(
+        said.expect("why") < row.expect("the events known"),
+        "{html}"
+    );
 }
 
 #[test]

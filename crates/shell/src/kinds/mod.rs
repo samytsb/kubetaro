@@ -41,7 +41,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use kd_api::detail::{DetailEvent, DetailSummary, WorkloadPods, reads_pod_logs};
+use kd_api::detail::{DetailEvent, DetailSummary, EventsRead, WorkloadPods, reads_pod_logs};
 use kd_api::overview::DeletingObject;
 use kd_api::resources::cert_manager::{self as cm, ChainRead, IssuanceChain};
 use kd_api::resources::{
@@ -50,23 +50,20 @@ use kd_api::resources::{
 };
 use kd_api::view::{NamespaceFilter, TableId};
 use kd_api::{
-    Code, Command, CommandMessage, Envelope, Event, EventMessage, Generation, Kind, ObjectKey,
-    UnixMillis,
+    Command, CommandMessage, Envelope, Event, EventMessage, Generation, Kind, ObjectKey, UnixMillis,
 };
-use kd_core::engine::{Engine, EngineChannels};
+use kd_core::engine::{DETAIL_READ_AGAIN_MS, Engine, EngineChannels, EventsAsk};
 use kd_core::helm::{is_releases, summary_of};
 use kd_core::kinds::RelationContext;
 use kd_core::kinds::cert_manager::{ChainRows, issuance_chain};
-use kd_core::resources::{KindBrowser, KindFeed, ObjectOutcome, ObjectState, resource_detail_view};
+use kd_core::resources::{
+    KindBrowser, KindFeed, ObjectEvents, ObjectOutcome, ObjectState, resource_detail_view,
+};
 use kd_core::workload_pods;
 use serde_json::Value;
 
 /// How often the Pods of the workload of the open detail are looked at again.
 const DETAIL_PODS_REFRESH_MS: i64 = 500;
-
-/// The shortest time between two reads of the open detail, in milliseconds, when its object
-/// changes often (a rollout, a sync).
-const DETAIL_READ_AGAIN_MS: i64 = 2_000;
 
 /// One running table: a kind in a namespace (`None`: every namespace).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -116,6 +113,9 @@ pub(crate) enum KindAction {
         /// The object.
         key: ObjectKey,
     },
+    /// Read the Events of the object of the detail of the engine; the answer goes to it
+    /// (`EngineInput::DetailEvents`).
+    FetchEvents(EventsAsk),
     /// Read the content of one revision of a Helm release; the answer goes to the host of
     /// the contents (`crate::helm_content`), never to this one.
     ReadRelease {
@@ -160,8 +160,8 @@ pub(crate) enum KindInput {
         request: u64,
         /// The object (sanitized) or the failure.
         outcome: ObjectOutcome,
-        /// Its Events, newest first, or why they could not be read.
-        events: Result<Vec<DetailEvent>, Code>,
+        /// Its Events; none for an object that was not read.
+        events: ObjectEvents,
     },
 }
 
@@ -203,7 +203,8 @@ struct OpenDetail {
     kind: ResourceKind,
     request: u64,
     object: Option<Result<Value, ()>>,
-    events: Result<Vec<DetailEvent>, Code>,
+    events: Vec<DetailEvent>,
+    events_read: EventsRead,
     dirty: bool,
     /// A Certificate: the tables of its issuance chain, held while it is open.
     chain: Option<ChainTables>,
@@ -450,9 +451,7 @@ impl KindHost {
     /// The Events of the generic detail open now, when it is `key`.
     pub(crate) fn detail_events(&self, key: &ObjectKey) -> &[DetailEvent] {
         let detail = self.detail.as_ref().filter(|detail| &detail.key == key);
-        detail
-            .and_then(|detail| detail.events.as_deref().ok())
-            .unwrap_or_default()
+        detail.map_or(&[], |detail| &detail.events)
     }
 
     /// Takes the actions queued for the source.
@@ -501,7 +500,7 @@ impl KindHost {
         self.revision += 1;
         if let Some(detail) = &mut self.detail {
             detail.object = None;
-            detail.events = Ok(Vec::new());
+            (detail.events, detail.events_read) = (Vec::new(), EventsRead::NotYet);
             detail.dirty = true;
         }
         // An empty list that is still read.
@@ -743,7 +742,8 @@ impl KindHost {
             kind: kind.clone(),
             request,
             object: None,
-            events: Ok(Vec::new()),
+            events: Vec::new(),
+            events_read: EventsRead::NotYet,
             dirty: true,
             chain,
             pods: None,
@@ -893,15 +893,22 @@ impl KindHost {
                 match outcome {
                     ObjectOutcome::Found(object) => {
                         detail.object = Some(Ok(object));
-                        detail.events = events;
+                        detail.events_read = events.state();
+                        // A read that failed keeps those known.
+                        if events.failed.is_none() || detail.events.is_empty() {
+                            detail.events = events.views();
+                        }
                     }
                     ObjectOutcome::Absent => {
                         detail.object = Some(Err(()));
-                        detail.events = events;
+                        (detail.events, detail.events_read) = (Vec::new(), EventsRead::NotYet);
                     }
                     // A refused or failed read keeps what was shown: the table row on a
                     // first read, the last object read on a later one.
-                    ObjectOutcome::Forbidden(_) | ObjectOutcome::Failed(_) => {}
+                    ObjectOutcome::Forbidden(_) => {}
+                    ObjectOutcome::Failed(code) => {
+                        detail.events_read = EventsRead::Failed { code };
+                    }
                 }
                 detail.dirty = true;
             }
@@ -1160,11 +1167,11 @@ impl KindHost {
             &detail.kind,
             &detail.key,
             object,
-            detail.events.clone().unwrap_or_default(),
+            detail.events.clone(),
             &context,
             now,
         );
-        view.events_refused = detail.events == Err(Code::RbacForbidden);
+        view.events_read = detail.events_read;
         if let (Some(chain), DetailSummary::Resource(summary)) = (&detail.chain, &mut view.summary)
         {
             let uid = match &detail.object {
@@ -1402,11 +1409,13 @@ impl KindHost {
 
 #[cfg(test)]
 mod tests {
+    use kd_api::Code;
     use kd_api::view::{SortColumn, SortDirection, SortSpec};
     use kd_core::discovery::{DiscoveredResource, build_kind_list};
     use kd_core::engine::EngineConfig;
     use kd_core::kinds::builtin_kinds;
     use kd_core::model::time::format_rfc3339;
+    use kd_core::model::{EventCompact, Sym};
     use kd_core::resources::{TableConverter, parse_table_with, sanitize_object};
     use serde_json::json;
 
@@ -1761,7 +1770,7 @@ mod tests {
         kinds.apply(KindInput::Detail {
             request,
             outcome: ObjectOutcome::Found(object),
-            events: Ok(Vec::new()),
+            events: ObjectEvents::default(),
         });
         kinds.tick(NOW + 1, &engine, &channels);
         let summary = summary_of(&events, &checkout).expect("the detail of the Certificate");
@@ -1939,25 +1948,52 @@ mod tests {
         kinds.apply(KindInput::Detail {
             request: *request,
             outcome: ObjectOutcome::Found(object),
-            events: Ok(Vec::new()),
+            events: ObjectEvents::default(),
         });
         kinds.tick(later + 2, &engine, &channels);
         let summary = summary_of(&events, &key).expect("the detail of the row");
         assert_eq!(summary.kind_name, "Deployment");
         assert!(!summary.conditions.is_empty(), "{summary:?}");
 
-        // Its Events are refused: that none is there says nothing.
-        kinds.apply(KindInput::Detail {
-            request: *request,
-            outcome: ObjectOutcome::Absent,
-            events: Err(Code::RbacForbidden),
-        });
-        kinds.tick(later + 3, &engine, &channels);
-        let refused = events.try_iter().find_map(|message| match message.body {
-            Event::DetailUpdated { detail } => Some(detail.events_refused),
-            _ => None,
-        });
-        assert_eq!(refused, Some(true));
+        // Its Events cannot be read: the detail says why, and keeps those it knew.
+        let object = json!({"metadata": {"name": key.name, "uid": "uid-deployment"}});
+        let event = EventCompact {
+            reason: Some(Sym::new("ScalingReplicaSet")),
+            ..EventCompact::default()
+        };
+        let mut read = |events_now: Vec<EventCompact>, failed: Option<Code>| {
+            kinds.apply(KindInput::Detail {
+                request: *request,
+                outcome: ObjectOutcome::Found(object.clone()),
+                events: ObjectEvents {
+                    events: events_now,
+                    failed,
+                },
+            });
+            kinds.tick(later + 3, &engine, &channels);
+            let shown = events.try_iter().find_map(|message| match message.body {
+                Event::DetailUpdated { detail } => Some((detail.events.len(), detail.events_read)),
+                _ => None,
+            });
+            shown.expect("a view")
+        };
+        let failed = |code| EventsRead::Failed { code };
+        for (events_now, why, shown) in [
+            (
+                Vec::new(),
+                Some(Code::WatchError),
+                (0, failed(Code::WatchError)),
+            ),
+            (vec![event], None, (1, EventsRead::Done)),
+            (
+                Vec::new(),
+                Some(Code::RbacForbidden),
+                (1, failed(Code::RbacForbidden)),
+            ),
+            (Vec::new(), None, (0, EventsRead::Done)),
+        ] {
+            assert_eq!(read(events_now, why), shown);
+        }
     }
 
     /// The namespaces picked stay across `OpenKind` and filter in memory (no new
@@ -2153,7 +2189,7 @@ mod tests {
         kinds.apply(KindInput::Detail {
             request: kinds.last_request,
             outcome: ObjectOutcome::Found(json!({"metadata": {"name": "api"}})),
-            events: Ok(Vec::new()),
+            events: ObjectEvents::default(),
         });
         assert!(kinds.detail_object(&api).is_some());
 
@@ -2536,7 +2572,7 @@ mod tests {
         kinds.apply(KindInput::Detail {
             request,
             outcome: ObjectOutcome::Found(object),
-            events: Ok(Vec::new()),
+            events: ObjectEvents::default(),
         });
         let target = resolve(&kinds, &scale, NOW).expect("a target");
         assert_eq!(target.replicas, Some(4));

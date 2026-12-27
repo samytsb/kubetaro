@@ -436,6 +436,11 @@ impl EngineLoop {
             self.engine.note_full_volumes(full);
         }
         self.engine.tick(now);
+        if self.session_open
+            && let Some(ask) = self.engine.detail_events_to_read(now)
+        {
+            let _ = self.io.send(IoCommand::Kinds(KindAction::FetchEvents(ask)));
+        }
         // A reading of metrics-server, or the Nodes and the Pods that complete the last one.
         if self.engine.usage_revision() != self.last_usage_revision {
             self.kinds.set_node_meters(self.engine.node_meters());
@@ -1254,6 +1259,7 @@ impl EngineLoop {
         self.reach.session_ended();
         self.deletion.session_ended();
         self.scaling.session_ended();
+        self.engine.detail_events_lost();
         self.usage_history.session_ended();
         self.volume_usage.session_ended();
         self.volume_watch.session_ended();
@@ -1335,6 +1341,7 @@ impl EngineLoop {
                     self.dispatch_release(actions);
                 }
             }
+            EngineInput::DetailEvents { ask, read } => self.engine.apply_detail_events(&ask, read),
             EngineInput::Detail(input) => {
                 // The news of a stream queued before this input comes first (a cut
                 // after its last lines).

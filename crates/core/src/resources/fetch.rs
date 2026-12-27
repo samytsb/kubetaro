@@ -29,7 +29,7 @@ use bytes::Bytes;
 use http::{HeaderValue, StatusCode, header};
 use kd_api::Code;
 use kd_api::codes::param;
-use kd_api::detail::DetailEvent;
+use kd_api::detail::{DetailEvent, EventsRead};
 use kd_api::resources::{
     KIND_PAGE_SIZE, KindMode, KindStatus, ResourceKind, SNAPSHOT_ROW_LIMIT, WATCH_ROW_LIMIT,
 };
@@ -647,41 +647,78 @@ pub async fn fetch_object(
     }
 }
 
+/// The Events about one object, as read.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ObjectEvents {
+    /// Newest first; after a failure, those of the pages before it.
+    pub events: Vec<EventCompact>,
+    /// Why they are not all there.
+    pub failed: Option<Code>,
+}
+
+impl ObjectEvents {
+    /// The Events as a detail shows them.
+    pub fn views(&self) -> Vec<DetailEvent> {
+        self.events.iter().map(event_view).collect()
+    }
+
+    /// How far the read went.
+    pub fn state(&self) -> EventsRead {
+        match self.failed {
+            None => EventsRead::Done,
+            Some(code) => EventsRead::Failed { code },
+        }
+    }
+}
+
 /// Lists the Events about one object (`fieldSelector=involvedObject.uid=<uid>`), newest
-/// first, page after page: they come in the order of their names. A failure gives those read
-/// before it, or why the first page could not be read.
-pub async fn fetch_events(
+/// first, page after page: they come in the order of their names.
+pub async fn read_events(
     transport: &dyn ApiTransport,
     uid: &str,
     namespace: Option<&str>,
-) -> Result<Vec<DetailEvent>, Code> {
+) -> ObjectEvents {
+    let mut read = ObjectEvents::default();
     let spec = ResourceSpec::events();
     let Ok(collection) = spec.collection_path(namespace) else {
-        return Err(Code::WatchError);
+        read.failed = Some(Code::WatchError);
+        return read;
     };
     let mut params = ListParams {
         field_selector: Some(format!("involvedObject.uid={uid}")),
         limit: Some(KIND_PAGE_SIZE),
         ..ListParams::default()
     };
-    let mut events = Vec::new();
-    let mut first = true;
     loop {
         match events_page(transport, &collection, &params).await {
             Ok((page, next)) => {
-                events.extend(page);
+                read.events.extend(page);
                 if next.is_none() {
                     break;
                 }
                 params.continue_token = next;
             }
-            Err(code) if first => return Err(code),
-            Err(_) => break,
+            Err(code) => {
+                read.failed = Some(code);
+                break;
+            }
         }
-        first = false;
     }
-    events.sort_by_key(|event| std::cmp::Reverse(event.sort_time()));
-    Ok(events.iter().map(event_view).collect())
+    (read.events).sort_by_key(|event| std::cmp::Reverse(event.sort_time()));
+    read
+}
+
+/// [`read_events`] for a caller that has nothing to say of a failure once some were read.
+pub async fn fetch_events(
+    transport: &dyn ApiTransport,
+    uid: &str,
+    namespace: Option<&str>,
+) -> Result<Vec<DetailEvent>, Code> {
+    let read = read_events(transport, uid, namespace).await;
+    match read.failed {
+        Some(code) if read.events.is_empty() => Err(code),
+        _ => Ok(read.views()),
+    }
 }
 
 /// One page of the Events that `params` ask for, and the token of the next one.

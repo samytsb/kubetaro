@@ -1,6 +1,6 @@
 //! The generic browser of the live host on the `kd-io` thread: discovery,
-//! the `Table` list and watch of each running table, the GET of a generic detail and
-//! the YAML of an object of a generic kind.
+//! the `Table` list and watch of each running table, the GET of a generic detail, the Events
+//! of the object of any detail and the YAML of an object of a generic kind.
 //!
 //! [`KindTasks`] lives as long as one connected session. Each table runs as one tokio
 //! task ([`kd_core::resources::run_table`]) whose feeds go to the engine thread as
@@ -18,7 +18,7 @@ use kd_api::{Code, Kind, ObjectKey, Params};
 use kd_core::helm::{ContentOutcome, read_content};
 use kd_core::live::{ApiTransport, params_of};
 use kd_core::overview::ServedCrds;
-use kd_core::resources::{ObjectOutcome, fetch_events, fetch_object, run_table};
+use kd_core::resources::{ObjectEvents, ObjectOutcome, fetch_object, read_events, run_table};
 use kd_core::usage::MetricsServed;
 use kd_core::yaml::yaml_tab_with_base;
 use tokio::sync::{Notify, mpsc, watch};
@@ -37,6 +37,8 @@ pub(super) struct KindTasks {
     inputs: Sender<EngineInput>,
     tables: BTreeMap<TableRef, (AbortHandle, Arc<Notify>)>,
     detail: Option<AbortHandle>,
+    /// The read of the Events of the detail of the engine.
+    events: Option<AbortHandle>,
     yaml: Option<AbortHandle>,
     /// The read of the content of a Helm release.
     release: Option<AbortHandle>,
@@ -67,6 +69,7 @@ impl KindTasks {
             inputs,
             tables: BTreeMap::new(),
             detail: None,
+            events: None,
             yaml: None,
             release: None,
             discovery,
@@ -96,16 +99,15 @@ impl KindTasks {
                 let inputs = self.inputs.clone();
                 let task = tokio::spawn(async move {
                     let outcome = fetch_object(&*transport, &kind, &key).await;
-                    let events = match (&outcome, kind.is_secret()) {
-                        (ObjectOutcome::Found(object), _) => {
-                            match object.pointer("/metadata/uid").and_then(|uid| uid.as_str()) {
-                                Some(uid) => {
-                                    fetch_events(&*transport, uid, key.namespace.as_deref()).await
-                                }
-                                None => Ok(Vec::new()),
-                            }
+                    let uid = match &outcome {
+                        ObjectOutcome::Found(object) => {
+                            object.pointer("/metadata/uid").and_then(|uid| uid.as_str())
                         }
-                        _ => Ok(Vec::new()),
+                        _ => None,
+                    };
+                    let events = match uid {
+                        Some(uid) => read_events(&*transport, uid, key.namespace.as_deref()).await,
+                        None => ObjectEvents::default(),
                     };
                     let _ = inputs.send(EngineInput::Kinds(KindInput::Detail {
                         request,
@@ -114,6 +116,18 @@ impl KindTasks {
                     }));
                 });
                 self.detail = Some(task.abort_handle());
+            }
+            KindAction::FetchEvents(ask) => {
+                if let Some(task) = self.events.take() {
+                    task.abort();
+                }
+                let transport = Arc::clone(&self.session.transport);
+                let inputs = self.inputs.clone();
+                let task = tokio::spawn(async move {
+                    let read = read_events(&*transport, &ask.uid, ask.namespace.as_deref()).await;
+                    let _ = inputs.send(EngineInput::DetailEvents { ask, read });
+                });
+                self.events = Some(task.abort_handle());
             }
             KindAction::FetchYaml { request, kind, key } => {
                 if let Some(task) = self.yaml.take() {
@@ -196,7 +210,8 @@ impl Drop for KindTasks {
         }
         self.cancel_release();
         self.discovery.abort();
-        for task in [self.detail.take(), self.yaml.take()].into_iter().flatten() {
+        let reads = [self.detail.take(), self.events.take(), self.yaml.take()];
+        for task in reads.into_iter().flatten() {
             task.abort();
         }
     }

@@ -242,17 +242,32 @@ pub struct DetailView {
     pub metadata: MetadataView,
     /// The "Résumé" tab.
     pub summary: DetailSummary,
-    /// The "Événements" tab: the Events about the object, newest first. Those of a Pod and of
-    /// an ExternalSecret are the ones the engine keeps, every other kind has all of them.
+    /// The "Événements" tab: the Events about the object, newest first, those known at least.
     pub events: Vec<DetailEvent>,
-    /// The Events of its namespace cannot be read (403): that `events` is empty says nothing.
-    pub events_refused: bool,
+    /// Whether they are all there.
+    pub events_read: EventsRead,
     /// The tabs to show, in order ([`DetailTab::for_object`]): Why only while the
     /// object fails, as its status says. The UI also shows it while a chain it holds
     /// for the object has a cause, and keeps it while it is the tab shown.
     pub tabs: Vec<DetailTab>,
     /// When the core computed this view.
     pub computed_at: UnixMillis,
+}
+
+/// How far the read of the Events of an object is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(tag = "read", rename_all = "snake_case")]
+pub enum EventsRead {
+    /// They were not read: that none is known says nothing.
+    #[default]
+    NotYet,
+    /// All of them were read.
+    Done,
+    /// The last read failed; those known before it stay.
+    Failed {
+        /// Why: [`Code::RbacForbidden`] when the account may not read them.
+        code: Code,
+    },
 }
 
 /// The header of the detail.

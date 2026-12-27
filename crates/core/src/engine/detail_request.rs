@@ -4,14 +4,17 @@
 //! only when the object, an Event about it, what it names (the ExternalSecrets of a store, the
 //! Pods that use the Secret of an ExternalSecret, the writers of the Secrets of a Pod), or the
 //! freshness of its scope or of the Events changed. A view equal to the last one sent (but for
-//! its computation time) is not sent again.
+//! its computation time) is not sent again. Its Events are read whole beside it
+//! ([`super::detail_events`]).
 
 use kd_api::detail::{DetailPresence, DetailSummary, DetailView};
 use kd_api::{Kind, ObjectKey, Scope, UnixMillis};
 
+use super::detail_events::DetailEvents;
 use crate::chain::ChainThrottle;
 use crate::detail::{detail_view, uses_secret};
 use crate::model::{Pod, State};
+use crate::resources::ObjectEvents;
 
 /// The detail opened by the UI.
 #[derive(Debug, Clone)]
@@ -20,6 +23,7 @@ pub(crate) struct DetailRequest {
     throttle: ChainThrottle,
     /// The last view sent, `None` before the first one.
     last: Option<DetailView>,
+    events: DetailEvents,
 }
 
 impl DetailRequest {
@@ -29,6 +33,7 @@ impl DetailRequest {
             key,
             throttle: ChainThrottle::new(),
             last: None,
+            events: DetailEvents::new(),
         }
     }
 
@@ -41,6 +46,7 @@ impl DetailRequest {
     /// next view is sent even when nothing changed.
     pub(crate) fn refresh(&mut self) {
         self.last = None;
+        self.events.read_again();
         self.throttle.mark_dirty();
     }
 
@@ -80,6 +86,37 @@ impl DetailRequest {
         }
     }
 
+    /// Records that a watch brought an Event about the object `key`.
+    pub(crate) fn note_event(&mut self, key: &ObjectKey) {
+        if *key == self.key {
+            self.events.read_again();
+        }
+    }
+
+    /// Whether the Events of the object are to be read, under `number`: its uid and its
+    /// namespace.
+    pub(crate) fn events_to_read(
+        &mut self,
+        state: &State,
+        number: u64,
+        now: UnixMillis,
+    ) -> Option<(String, Option<String>)> {
+        let uid = state.meta(&self.key)?.uid;
+        (self.events.ask(uid, number, now)).then(|| (uid.to_string(), self.key.namespace.clone()))
+    }
+
+    /// The Events read under `number`.
+    pub(crate) fn note_events_read(&mut self, number: u64, read: ObjectEvents) {
+        if self.events.answer(number, read) {
+            self.throttle.mark_dirty();
+        }
+    }
+
+    /// The Events asked for will not come.
+    pub(crate) fn events_lost(&mut self) {
+        self.events.lost();
+    }
+
     /// What the last view sent shows; before it, one is to come anyway.
     fn shown(&self) -> Option<&DetailSummary> {
         self.last.as_ref().map(|view| &view.summary)
@@ -90,6 +127,7 @@ impl DetailRequest {
         let shown = scope.kind == self.key.kind || scope.kind == Kind::Event;
         let covers = scope.namespace.is_none() || scope.namespace == self.key.namespace;
         if shown && covers {
+            self.events.note_scope_change(scope);
             self.throttle.mark_dirty();
         }
     }
@@ -101,6 +139,9 @@ impl DetailRequest {
             return None;
         }
         let mut next = detail_view(state, &self.key, now);
+        if let Some(meta) = state.meta(&self.key) {
+            self.events.complete(&mut next, state, meta);
+        }
         if next.presence == DetailPresence::NotFound
             && let Some(previous) = &self.last
         {
