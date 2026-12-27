@@ -3558,7 +3558,8 @@ its row, does what `argocd app rollback` does. The version in place has no butto
   an amber line says why, the button is dimmed, and nothing is sent. The app never turns
   the automatic sync off.
 - *The popup* (L8) opens at once and reads the Application (one GET). It shows "Version
-  14 → 12" with the age of the version, the revisions, and each source; then that Argo CD deploys
+  14 → 12" with the age of the version, then for each source its revisions, its repository, and its
+  path or its chart, before and after when it differs; then that Argo CD deploys
   that version with its settings of then, without running the hooks, and that the source of the
   Application does not change: the next sync puts back what Git asks for.
 - *The prune* is a box, off when the popup opens and never remembered. Off, what was added since

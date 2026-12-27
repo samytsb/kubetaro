@@ -1042,6 +1042,53 @@ fn facts(request: &ConfirmationRequest) -> Option<(u64, Option<&ApplicationRollb
     }
 }
 
+/// A source of the recap: its revision, its repository, then its path or its chart, `None`
+/// when it has neither.
+struct SourceRows {
+    revision: Change,
+    repository: String,
+    place: Option<Place>,
+}
+
+/// The path or the chart of a source: the same in both versions, or what it becomes.
+enum Place {
+    Same { label: String, value: String },
+    Moved(Change),
+}
+
+/// The path of `source`, or its chart, against the one of `running`, the same source in the
+/// version that runs.
+fn place_of(
+    view: &View,
+    source: &VersionSource,
+    running: Option<&VersionSource>,
+    empty: &str,
+) -> Option<Place> {
+    let filled = |value: &Option<String>| value.clone().filter(|value| !value.is_empty());
+    let (label, after, before) = if filled(&source.chart).is_some() {
+        let before = running.and_then(|running| filled(&running.chart));
+        (keys::CHART, filled(&source.chart), before)
+    } else {
+        let before = running.and_then(|running| filled(&running.path));
+        (keys::PATH, filled(&source.path), before)
+    };
+    let label = view.catalog().text(label);
+    let shown = |value: Option<&str>| value.map_or_else(|| empty.to_string(), safe);
+    match (before, after) {
+        (None, None) => None,
+        (before, Some(value)) if before.as_ref() == Some(&value) => Some(Place::Same {
+            label,
+            value: safe(&value),
+        }),
+        (before, after) => Some(Place::Moved(Change {
+            label,
+            before: shown(before.as_deref()),
+            after: shown(after.as_deref()),
+            when: None,
+        })),
+    }
+}
+
 /// A row "before → after" of the recap: its label, its values, and when the version was
 /// deployed (in short, then whole).
 struct Change {
@@ -1051,9 +1098,9 @@ struct Change {
     when: Option<(String, String)>,
 }
 
-/// The rows of the recap of a way back: the versions, then the revision and the repository
-/// of each source. They are there while the host reads them, so that nothing moves when
-/// they come. Nothing for another action.
+/// The rows of the recap of a way back: the versions, then the revision, the repository and the
+/// path (or the chart) of each source. They are there while the host reads them, so that nothing
+/// moves when they come. Nothing for another action.
 pub(super) fn recap_rows(view: &View, request: &ConfirmationRequest) -> Element {
     let Some((asked, facts)) = facts(request) else {
         return rsx! {};
@@ -1077,7 +1124,7 @@ pub(super) fn recap_rows(view: &View, request: &ConfirmationRequest) -> Element 
             .and_then(|source| source.revision.as_deref())
             .map_or_else(|| empty.clone(), |revision| short_revision(revision).0)
     };
-    let sources: Vec<(Change, String)> = match facts {
+    let sources: Vec<SourceRows> = match facts {
         Some(facts) => facts
             .to
             .sources
@@ -1088,26 +1135,31 @@ pub(super) fn recap_rows(view: &View, request: &ConfirmationRequest) -> Element 
                 // The same place in the version that runs, when it is the same repository.
                 let running = facts.from.sources.get(index);
                 let running = running.filter(|from| from.repository == source.repository);
-                (
-                    Change {
+                SourceRows {
+                    revision: Change {
                         label: catalog.text(keys::REVISION),
                         before: revision(running),
                         after: revision(Some(source)),
                         when: None,
                     },
-                    safe(&source.repository),
-                )
+                    repository: safe(&source.repository),
+                    place: place_of(view, source, running, &empty),
+                }
             })
             .collect(),
-        None => vec![(
-            Change {
+        None => vec![SourceRows {
+            revision: Change {
                 label: catalog.text(keys::REVISION),
                 before: WAITED.to_string(),
                 after: WAITED.to_string(),
                 when: None,
             },
-            WAITED.to_string(),
-        )],
+            repository: WAITED.to_string(),
+            place: Some(Place::Same {
+                label: catalog.text(keys::PATH),
+                value: WAITED.to_string(),
+            }),
+        }],
     };
     let more = facts
         .map(|facts| facts.to.sources.len().saturating_sub(SOURCES))
@@ -1118,12 +1170,22 @@ pub(super) fn recap_rows(view: &View, request: &ConfirmationRequest) -> Element 
         });
     rsx! {
         {change_row(versions)}
-        for (index , (change , repository)) in sources.into_iter().enumerate() {
+        for (index , source) in sources.into_iter().enumerate() {
             Fragment { key: "{index}",
-                {change_row(change)}
+                {change_row(source.revision)}
                 div { class: "recap-row",
                     dt { "{source_label}" }
-                    dd { code { "{repository}" } }
+                    dd { code { "{source.repository}" } }
+                }
+                match source.place {
+                    Some(Place::Moved(change)) => change_row(change),
+                    Some(Place::Same { label, value }) => rsx! {
+                        div { class: "recap-row",
+                            dt { "{label}" }
+                            dd { code { "{value}" } }
+                        }
+                    },
+                    None => rsx! {},
                 }
             }
         }

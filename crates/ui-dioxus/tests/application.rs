@@ -374,6 +374,41 @@ fn the_popup_says_what_comes_back_and_what_a_prune_deletes() {
     assert!(button(&html, "Revenir et supprimer").contains("btn danger"));
 }
 
+/// Two versions of one commit differ by the folder they deploy: the popup says what changes.
+#[test]
+fn the_popup_says_the_path_of_each_version() {
+    let html = |from: &str, to: &str| {
+        let mut fixture = argo::fixture(depth());
+        let mut request = rollback_confirmation(31, false, true);
+        let read = request
+            .write
+            .as_mut()
+            .and_then(|write| write.application.as_mut());
+        let read = read.expect("the versions");
+        read.to.sources[0].revision = read.from.sources[0].revision.clone();
+        read.from.sources[0].path = Some(from.to_string());
+        read.to.sources[0].path = Some(to.to_string());
+        fixture.data.protected.confirmation = Some(Box::new(request));
+        let ui = popup_open(on(DetailTab::History, |argo| argo.version = Some(12)), 31);
+        let html = page("application-popup-path", fixture, ui);
+        let popup = &html[html.find("protected-confirm").expect("the popup")..];
+        let popup = &popup[popup.find(REPOSITORY).expect("the source")..];
+        popup[..popup.find("</dl>").expect("the end of the recap")].to_string()
+    };
+    let moved = html("tests/kind/argo/two", "tests/kind/argo/one");
+    assert!(moved.contains("<dt>Chemin</dt>"), "{moved}");
+    assert!(moved.contains("<code class=\"before\">tests/kind/argo/two</code>"));
+    assert!(moved.contains("<code class=\"after\">tests/kind/argo/one</code>"));
+    let same = html("deploy/production", "deploy/production");
+    assert_eq!(same.matches("deploy/production").count(), 1, "{same}");
+    // Nothing moves when the host has read it.
+    let rows = |html: &str| html.matches("class=\"recap-row\"").count();
+    assert_eq!(
+        rows(&popup("application-popup-rows-read", false, true)),
+        rows(&popup("application-popup-rows-reading", false, false))
+    );
+}
+
 #[test]
 fn the_popup_waits_for_what_the_host_reads() {
     let html = popup("application-popup-reading", false, false);
