@@ -423,6 +423,7 @@ impl EngineLoop {
             }
         }
         self.apply_stream_news();
+        self.note_reach();
         self.engine.note_offline(matches!(
             self.connection.shown_state(),
             ConnectionState::Offline | ConnectionState::Failed { .. }
@@ -1281,7 +1282,13 @@ impl EngineLoop {
             EngineInput::Delta(delta) => self.apply_delta(&delta, now),
             // One that starts again after a wake-up keeps its count until it says something.
             EngineInput::Watched(scope) => {
-                self.reaching.entry(scope).or_default();
+                // One that starts while the app is offline has reached nothing yet.
+                let failed = if self.connection.unreachable {
+                    LOST_AFTER
+                } else {
+                    0
+                };
+                self.reaching.entry(scope).or_insert(failed);
                 self.note_reach();
             }
             EngineInput::Unwatched {
@@ -1290,8 +1297,8 @@ impl EngineLoop {
             } => {
                 // Its list may never complete: the status no longer waits for it.
                 self.lists.retain(|track| track.scope != scope);
+                // Told at the end of the step: the watch that takes its place comes next.
                 self.reaching.remove(&scope);
-                self.note_reach();
                 self.engine.unwatch(&scope, refused_cluster_wide, now);
             }
             EngineInput::Connection(update) => self.apply_connection(update),
@@ -2875,6 +2882,29 @@ mod tests {
         assert!(engine_loop.session_open, "the watches go on");
         assert_eq!(asks(&mut engine_loop), Some(Some(Code::ProtectedOffline)));
 
+        // The watches of a namespace picked start, those of the one left stop: nothing came.
+        let picks = |engine_loop: &mut EngineLoop, namespace: &str| {
+            let scope = Scope {
+                kind: Kind::Secret,
+                namespace: Some(namespace.to_string()),
+            };
+            engine_loop.apply_input(EngineInput::Watched(scope.clone()), now);
+            scope
+        };
+        let left = picks(&mut engine_loop, "payments");
+        assert!(engine_loop.connection.unreachable);
+        engine_loop.apply_input(
+            EngineInput::Unwatched {
+                scope: left,
+                refused_cluster_wide: false,
+            },
+            now,
+        );
+        picks(&mut engine_loop, "shop");
+        engine_loop.step(now);
+        assert!(engine_loop.connection.unreachable);
+        assert_eq!(asks(&mut engine_loop), Some(Some(Code::ProtectedOffline)));
+
         // An idle watch that is taken up again is enough.
         watch_says(&mut engine_loop, Kind::Event, DeltaOp::Heartbeat, None, now);
         assert!(!engine_loop.connection.unreachable);
@@ -2886,6 +2916,57 @@ mod tests {
         }
         assert!(engine_loop.connection.unreachable);
         engine_loop.apply_input(connection(failed()), now);
+        assert!(!engine_loop.connection.unreachable);
+    }
+
+    /// An account that may watch one namespace only: its watches all go when it picks another.
+    #[test]
+    fn another_namespace_picked_offline_does_not_bring_the_connection_back() {
+        let (mut engine_loop, _io) = connected_loop();
+        let now = system_now();
+        let pods_of = |namespace: &str| Scope {
+            kind: Kind::Pod,
+            namespace: Some(namespace.to_string()),
+        };
+        let says = |engine_loop: &mut EngineLoop, op, error| {
+            let delta = Delta {
+                seq: 1,
+                at_ms: now,
+                kind: Kind::Pod,
+                namespace: Some("shop".to_string()),
+                op,
+                object: None,
+                error,
+            };
+            engine_loop.apply_input(EngineInput::Delta(delta), now);
+        };
+        engine_loop.apply_input(EngineInput::Watched(pods_of("payments")), now);
+        engine_loop.apply_input(EngineInput::Watched(pods_of("shop")), now);
+        engine_loop.apply_input(
+            EngineInput::Unwatched {
+                scope: pods_of("payments"),
+                refused_cluster_wide: false,
+            },
+            now,
+        );
+        for _ in 0..2 {
+            assert!(!engine_loop.connection.unreachable);
+            let lost = Some(Code::WatchUnreachable);
+            says(&mut engine_loop, DeltaOp::WatchError, lost);
+        }
+        assert!(engine_loop.connection.unreachable);
+
+        engine_loop.apply_input(
+            EngineInput::Unwatched {
+                scope: pods_of("shop"),
+                refused_cluster_wide: false,
+            },
+            now,
+        );
+        engine_loop.apply_input(EngineInput::Watched(pods_of("shop")), now);
+        engine_loop.step(now);
+        assert!(engine_loop.connection.unreachable);
+        says(&mut engine_loop, DeltaOp::Heartbeat, None);
         assert!(!engine_loop.connection.unreachable);
     }
 

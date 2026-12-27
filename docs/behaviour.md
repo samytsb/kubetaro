@@ -282,7 +282,8 @@ A network that goes away does not end the connection either: the app is offline 
 watches reaches the cluster, each one having failed twice in a row, and it says "Hors ligne · cache
 local" here and in the pill. What it holds stays on the screen, and the actions that need the
 cluster are off with their reason (L8). One watch that is lost, slow or refused (403) does not make
-the app offline. It is connected again by itself at the first object, list or stream that comes.
+the app offline. It is connected again by itself at the first object, list or stream that comes,
+never because a watch starts or stops (another namespace picked, a Pod opened).
 
 The top bar (called the main bar in the Triage documents and in the code) lies above the
 panel of every screen, without a ground of its own. On the left: the fold button of the
