@@ -4073,6 +4073,8 @@ not have the same mode, who manages it, and its YAML. An object opens its worklo
 - A workload that breaks a rule of Gatekeeper several times has one row with all the reasons. The
   title of the table counts these objects, those over its 100 rows too, and the sentence above
   counts the violations (X12).
+- What the rule says is its description, else the message of its parts when they all say the same.
+  When they differ it says nothing, and its name stands alone: one part does not speak for a rule.
 - The page has no word of CEL or of Rego: they are in the YAML.
 - What an engine says goes through the care of every message of the cluster (R1, X2). The credential
   of a registry that a rule names is a name, never its content.
