@@ -322,6 +322,57 @@ fn the_menu_of_a_pod_row_disables_shell_with_its_reason() {
     }
 }
 
+/// A row that was deleted stays greyed in a frozen list: its actions are off as on the page of
+/// a deleted object. What the app holds of it is still read and copied.
+#[test]
+fn the_menu_of_a_deleted_row_disables_its_actions() {
+    let opened = |deleted: bool| {
+        let mut fixture = fixture::screen_two();
+        let pods = std::sync::Arc::make_mut(&mut fixture.pods);
+        let mut row = pods.rows.first().expect("a row").clone();
+        row.deleted = deleted;
+        pods.greyed = u32::from(deleted);
+        pods.rows.set_mut(0, row.clone());
+        let menu = RowMenu {
+            chain: true,
+            ..RowMenu::new(row.key, TableId::Pods)
+        };
+        let ui = UiState {
+            row_menu: Some(menu),
+            ..UiState::default()
+        };
+        render(fixture, ui)
+    };
+    let actions = ["Shell", "Redirection de port…", "Éditer", "Supprimer…"];
+    let there = opened(false);
+    for label in actions {
+        assert!(!item(menu(&there), label).contains("disabled"), "{label}");
+    }
+    let gone = opened(true);
+    for label in actions {
+        assert!(item(menu(&gone), label).contains("disabled"), "{label}");
+    }
+    let reason = format!("title=\"{}\"", esc("Cet objet n'existe plus"));
+    assert_eq!(menu(&gone).matches(&reason).count(), actions.len());
+    for label in ["Logs", "Copier le nom", "Copier la chaîne"] {
+        assert!(!item(menu(&gone), label).contains("disabled"), "{label}");
+    }
+
+    // A generic kind.
+    let api = service("api");
+    let mut fixture = services_fixture();
+    let table = &mut std::sync::Arc::make_mut(&mut fixture.kind_view).table;
+    let mut row = table.rows.first().expect("a row").clone();
+    row.deleted = true;
+    table.rows.set_mut(0, row);
+    table.greyed = 1;
+    let mut ui = UiState::default();
+    ui.show_screen(Screen::Kind(services()));
+    ui.row_menu = Some(RowMenu::new(api, TableId::Resources));
+    let html = render(fixture, ui);
+    assert!(item(menu(&html), "Supprimer…").contains("disabled"));
+}
+
 /// The rows of the Issues screen have the "⋮" of their cause; its menu opens under it,
 /// in the row.
 #[test]

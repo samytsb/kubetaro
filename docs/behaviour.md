@@ -1483,7 +1483,8 @@ close it, and the focus goes back to the rows. Its items come from the model of 
 action bar (D1): the actions of the bar of the object but "Supprimer…" ("Logs",
 "Shell", "Redirection de port…", "Mettre à l'échelle…", "Redémarrer…", "Revenir en arrière…", "Actualiser…",
 "Synchroniser…", "Resynchroniser…", "Renouveler…", "Éditer"), with the same gates and the same disabled reasons
-(tooltip and accessible description), then "Copier le nom" and, on the Pods and
+(tooltip and accessible description; on the greyed row of a deleted object, V10, they are dimmed,
+and their keys say why, as on the page of that object: "Cet objet n'existe plus"), then "Copier le nom" and, on the Pods and
 External Secrets lists and on an issue whose pane shows the chain of its cause,
 "Copier la chaîne", then "Supprimer…" last, after a separator, in the danger style. An
 item runs what the button of the bar runs: "Logs" opens the detail on its Logs tab,

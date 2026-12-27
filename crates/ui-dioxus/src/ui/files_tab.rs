@@ -334,7 +334,7 @@ fn tools(view: &View, state: &DetailUi, folder: &Folder) -> Element {
 /// Why nothing goes to the Pod of the detail nor comes from it: it left the cluster.
 fn pod_gone(view: &View) -> Option<String> {
     let pod = &view.ui.detail.as_ref()?.key;
-    let (code, params) = gone_block(&view.data.protected, pod)?;
+    let (code, params) = gone_block(&view.frame, &view.data.protected, pod)?;
     Some(reason_text(view, code, &params))
 }
 

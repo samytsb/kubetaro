@@ -840,7 +840,8 @@ pub fn note_failing(view: &View, ui: &mut crate::state::UiState) {
     let leaving = leaving(view);
     let scales = scales(view);
     let waits = waits(view);
-    let gone = crate::protected::gone_block(&view.data.protected, &state.key).is_some();
+    let gone =
+        crate::protected::gone_block(&view.frame, &view.data.protected, &state.key).is_some();
     if let Some(detail) = ui.detail.as_mut().filter(|detail| detail.key == state.key) {
         detail.failing = failing;
         detail.leaving = leaving;

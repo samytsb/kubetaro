@@ -977,14 +977,25 @@ pub fn block_reason(frame: &Frame, kind: ActionKind) -> Option<(Code, Params)> {
     None
 }
 
-/// Why nothing can be done to `object`: it left the cluster while its detail was open.
-pub fn gone_block(data: &ProtectedData, object: &ObjectKey) -> Option<(Code, Params)> {
-    (data.gone.as_ref() == Some(object)).then(|| (Code::ProtectedObjectGone, Params::new()))
+/// Why nothing can be done to `object`: it left the cluster while its detail was open, or with
+/// its row in a list whose order is frozen.
+pub fn gone_block(
+    frame: &Frame,
+    data: &ProtectedData,
+    object: &ObjectKey,
+) -> Option<(Code, Params)> {
+    let gone = data.gone.as_ref() == Some(object)
+        || frame.pods.is_greyed(object)
+        || frame.external_secrets.is_greyed(object)
+        || frame.kind_view.table.is_greyed(object);
+    gone.then(|| (Code::ProtectedObjectGone, Params::new()))
 }
 
 /// Why an exec into `pod` is disabled: [`gone_block`], [`block_reason`], or the host refused one.
 pub fn exec_block(frame: &Frame, data: &ProtectedData, pod: &ObjectKey) -> Option<(Code, Params)> {
-    if let Some(reason) = gone_block(data, pod).or_else(|| block_reason(frame, ActionKind::Exec)) {
+    if let Some(reason) =
+        gone_block(frame, data, pod).or_else(|| block_reason(frame, ActionKind::Exec))
+    {
         return Some(reason);
     }
     let unavailable = data.unavailable.as_ref()?;
@@ -1040,7 +1051,8 @@ pub fn edit_block(
     data: &ProtectedData,
     object: &ObjectKey,
 ) -> Option<(Code, Params)> {
-    if let Some(reason) = gone_block(data, object).or_else(|| block_reason(frame, ActionKind::Edit))
+    if let Some(reason) =
+        gone_block(frame, data, object).or_else(|| block_reason(frame, ActionKind::Edit))
     {
         return Some(reason);
     }
@@ -1064,7 +1076,7 @@ pub fn write_block(
     object: &ObjectKey,
     kind: ActionKind,
 ) -> Option<(Code, Params)> {
-    if let Some(reason) = gone_block(data, object).or_else(|| block_reason(frame, kind)) {
+    if let Some(reason) = gone_block(frame, data, object).or_else(|| block_reason(frame, kind)) {
         return Some(reason);
     }
     let unavailable = data.unavailable.as_ref()?;

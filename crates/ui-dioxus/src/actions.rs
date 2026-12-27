@@ -453,7 +453,7 @@ pub fn block(
     action: ObjectAction,
 ) -> Option<(Code, Params)> {
     let gate = action.gate()?;
-    if let Some(gone) = gone_block(data, key) {
+    if let Some(gone) = gone_block(frame, data, key) {
         return Some(gone);
     }
     if frame.changing.contains(key) {
