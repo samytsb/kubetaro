@@ -786,7 +786,8 @@ button:disabled { cursor: default; }
 .ometa .pbadge.ok i, .ometa .pbadge.done i { width: 7px; height: 7px; border-radius: 50%; clip-path: none; }
 .ometa .pbadge.ok, .ometa .pbadge.done { color: var(--text); font-weight: 440; }
 .detail-deleted { flex: none; margin: var(--space-2) var(--space-6) 0; padding: 6px var(--space-3); border-radius: var(--r-radius-table); box-shadow: inset 0 0 0 1px var(--line); color: var(--text-2); font-size: var(--fs-sm); }
-.drawer.deleted .detail-body { opacity: 0.55; filter: saturate(0); }
+/* Without its colours, and as easy to read. */
+.drawer.deleted .detail-body { filter: saturate(0); }
 
 /* The tabs: one object, the selected one inverted, as the views of a list. */
 .utabs { flex: none; display: flex; gap: 1px; padding: 9px 18px 9px 37px; border-bottom: var(--border) solid var(--line); }
