@@ -34,9 +34,9 @@ use crate::source::Frame;
 use crate::state::{Region, Screen};
 use crate::table::{
     CELL_FONT_SIZE, ESO_HISTORY_WIDTH, Fit, Give, ListTotals, StaleScopes, StatusTone, Track, Want,
-    cell_width, columns_width, fit_columns_hiding, header_width, is_long_status, list_key,
-    list_totals, name_room, name_want, next_sort, pod_status_tone, row_window, sort_arrow,
-    status_width, with_side_tracks,
+    age_width, cell_width, columns_width, fit_columns_hiding, header_width, is_long_status,
+    list_key, list_totals, name_room, name_want, next_sort, pod_status_tone, row_window,
+    sort_arrow, status_width, with_side_tracks,
 };
 use crate::text::{Face, display_safe, middle_fit};
 
@@ -192,7 +192,7 @@ impl TableKind for PodsTable {
             usage::cell_width(catalog, Resource::Cpu, &row.meters.cpu),
             usage::cell_width(catalog, Resource::Memory, &row.meters.memory),
             node,
-            cell_width(&catalog.age(row.created_at, view.frame.now)),
+            age_width(&catalog.age(row.created_at, view.frame.now)),
         ];
         for (want, width) in wants.iter_mut().skip(1).zip(widths) {
             want.grow(width);
@@ -292,7 +292,7 @@ impl TableKind for ExternalSecretsTable {
             cell_width(row.key.namespace.as_deref().unwrap_or_default()),
             cell_width(&row.store.name),
             status_width(&catalog.eso_state(row.state)),
-            cell_width(&catalog.last_success(row.last_success_at, view.frame.now)),
+            age_width(&catalog.last_success(row.last_success_at, view.frame.now)),
             // The "24 h" strip draws the hours, whatever the row.
             ESO_HISTORY_WIDTH,
         ];

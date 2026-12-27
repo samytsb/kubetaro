@@ -35,9 +35,9 @@ use crate::keys::{Effect, FocusTarget, note_row_click, open_detail};
 use crate::row_menu::RowMenu;
 use crate::state::Region;
 use crate::table::{
-    Fit, Give, NEVER_CUT, StatusTone, Track, Want, cell_width, columns_width, fit_columns,
-    header_width, list_key, name_want, next_sort, row_window, sort_arrow, status_width,
-    with_side_tracks,
+    Fit, Give, NEVER_CUT, StatusTone, Track, Want, age_width, cell_width, columns_width,
+    fit_columns, header_width, list_key, name_want, next_sort, row_window, sort_arrow,
+    status_width, with_side_tracks,
 };
 use crate::text::display_safe;
 use crate::ui::banner::{copied_text, copy_command};
@@ -464,6 +464,8 @@ fn wants(
             let (text, tone) = cell_value(view, kind_view, column, row, &empty, now);
             want.grow(if tone.is_some() {
                 status_width(&text)
+            } else if is_date(column) {
+                age_width(&text)
             } else {
                 cell_width(&text)
             });
@@ -557,6 +559,11 @@ fn typed(kind_view: &KindView, index: usize, column: &ColumnDef) -> ColumnDef {
         }
     }
     column
+}
+
+/// Whether a column holds times, shown as ages.
+fn is_date(column: &Shown) -> bool {
+    matches!(column, Shown::Server(_, def) if def.column_type == ColumnType::Date)
 }
 
 fn is_numeric(column: &ColumnDef) -> bool {

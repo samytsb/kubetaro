@@ -1527,6 +1527,40 @@ fn a_column_of_numbers_is_at_the_right_whatever_its_type() {
     assert!(html.contains("class=\"cell\" role=\"gridcell\" title=\"5\""));
 }
 
+/// An age that gets one letter longer moves no column.
+#[test]
+fn the_columns_stay_while_the_ages_grow() {
+    let ages = [94_000, 128_000, 133_000, 7 * 3_600_000 + 59 * 60_000];
+    let kinds = ages.map(|age| {
+        let columns = [
+            ("Name", ColumnType::String),
+            ("Data", ColumnType::Integer),
+            ("Age", ColumnType::Date),
+        ];
+        let at = CellValue::Date(fixture::NOW - age);
+        let rows: [(&str, &[CellValue]); 1] = [("one", &[cell("one"), CellValue::Integer(3), at])];
+        column_widths(&render(
+            list_of(&columns, &rows),
+            certificates_ui(),
+            "list-ages",
+        ))
+    });
+    let pods = ages.map(|age| {
+        let mut fixture = fixture::screen_two();
+        let mut pods = TableSnapshot::clone(&fixture.pods);
+        let mut pod = pods.rows.first().expect("a Pod").clone();
+        pod.created_at = fixture::NOW - age;
+        pods.rows = std::iter::once(pod).collect();
+        fixture.pods = pods.into();
+        column_widths(&render(fixture, UiState::default(), "pods-ages"))
+    });
+    for widths in [kinds, pods] {
+        for (width, age) in widths.iter().zip(ages) {
+            assert_eq!(width, &widths[0], "{age}");
+        }
+    }
+}
+
 /// The tone of a date that comes close does not move it out of its column.
 #[test]
 fn every_expiry_of_the_certificates_is_on_the_same_side() {
