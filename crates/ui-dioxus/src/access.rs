@@ -1998,6 +1998,8 @@ pub fn set_tab(ui: &mut UiState, tab: AccessTab) {
     if ui.access.tab != tab {
         ui.access.tab = tab;
         ui.access.new_rows();
+        // "Copied" was about the other tab.
+        ui.live.copied = None;
     }
 }
 

@@ -1487,6 +1487,8 @@ pub fn set_tab(ui: &mut UiState, tab: UpgradeTab) {
     if ui.upgrade.tab != tab {
         ui.upgrade.tab = tab;
         ui.upgrade.selected = None;
+        // "Copied" was about the other tab.
+        ui.live.copied = None;
     }
 }
 

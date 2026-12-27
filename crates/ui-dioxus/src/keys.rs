@@ -2243,8 +2243,10 @@ fn show_tab(ui: &mut UiState, table: TableId, tab: DetailTab, ask_chain: bool) -
         return Vec::new();
     }
     if detail.tab != tab {
-        // The Why tab and its "Copié" note go away, and the menus close.
+        // The Why tab and its "Copié" note go away, with the one of a command of the tab that
+        // is left, and the menus close.
         ui.chain.copied = None;
+        ui.live.copied = None;
         detail.copied = false;
         detail.menu = false;
         detail.why_menu = false;

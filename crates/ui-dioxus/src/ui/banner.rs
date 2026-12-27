@@ -977,7 +977,7 @@ mod tests {
         use crate::compare::{Pick, cancel, pick, toggle_group, toggle_menu};
         use kd_api::compare::{CompareGroup, Side};
         type Change = fn(&mut UiState);
-        let changes: [(&str, Change); 6] = [
+        let changes: [(&str, Change); 9] = [
             ("another screen", |ui| ui.show_screen(Screen::Scans)),
             ("other namespaces", |ui| {
                 crate::lists::set_namespace(ui, NamespaceFilter::one("shop"));
@@ -994,6 +994,20 @@ mod tests {
             }),
             ("another version", |ui| {
                 crate::upgrade::set_target(ui, kd_api::upgrade::Minor(34));
+            }),
+            ("another tab of the upgrade", |ui| {
+                crate::upgrade::set_tab(ui, crate::upgrade::UpgradeTab::Drain);
+            }),
+            ("another tab of a detail", |ui| {
+                use kd_api::{Kind, ObjectKey, detail::DetailTab};
+                let copied = ui.live.copied.take();
+                let pod = ObjectKey::namespaced(Kind::Pod, "shop", "api-0");
+                crate::keys::open_detail(ui, TableId::Pods, pod, DetailTab::Overview);
+                ui.live.copied = copied;
+                crate::keys::select_tab(ui, TableId::Pods, DetailTab::Events);
+            }),
+            ("another tab of the rights", |ui| {
+                crate::access::set_tab(ui, crate::access::AccessTab::Account);
             }),
         ];
         for (what, change) in changes {
