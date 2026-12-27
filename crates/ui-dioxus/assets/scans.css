@@ -70,7 +70,9 @@
 .scn-open { margin: 4px 18px 12px 39px; padding: 14px 16px 16px; display: grid; grid-template-columns: minmax(0, 1fr) 232px; column-gap: 32px; row-gap: 14px; border-radius: var(--r-radius-table); background: var(--r-slab-wash); }
 .scn-open.whole { grid-template-columns: minmax(0, 1fr); }
 .scn-what { min-width: 0; }
-.scn-t { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12.5px; font-stretch: 89%; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Each engine draws a collapsed border at its own height: the rule under the titles is level
+   with the one of .scn-side. */
+.scn-t { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: 12.5px; font-stretch: 89%; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .scn-t th, .scn-t td { overflow: hidden; text-overflow: ellipsis; }
 .scn-t thead th { height: 24px; padding: 0 14px 4px 0; border-bottom: 1px solid var(--line); font-weight: 440; font-size: 12px; text-align: left; color: var(--text-3); }
 .scn-t td, .scn-t tbody th { height: 27px; padding: 0 14px 0 0; text-align: left; }
