@@ -13,8 +13,8 @@
 //!   of a Secret) is dropped unread.
 //! - **Another answer**: the body is read up to [`MAX_STATUS_BODY_BYTES`]; only `kind`
 //!   (`Status`), `message` and `details.causes` (`field`, `reason`, `message`) are
-//!   parsed, made display-safe and cut at [`MAX_MESSAGE_CHARS`] characters, at most
-//!   [`MAX_EDIT_CAUSES`] causes. For a Secret no message is kept (the API server may
+//!   parsed, cleaned ([`clean_message`]) and cut at [`MAX_MESSAGE_CHARS`] characters, at
+//!   most [`MAX_EDIT_CAUSES`] causes. For a Secret no message is kept (the API server may
 //!   quote the value it refused), only the fields and reasons. 403 is `edit.forbidden`
 //!   (the host adds the `kubectl auth can-i patch` command and the user), 404
 //!   `edit.not_found`, 409 `edit.conflict`, 400 and 422 `edit.invalid`, 401 (after the
@@ -40,6 +40,7 @@ use serde_json::Value;
 
 use crate::delete::{MAX_MESSAGE_CHARS, MAX_STATUS_BODY_BYTES, path_part};
 use crate::live::{ApiTransport, HasCode, ResourceSpec, code_for_status, params_of};
+use crate::model::text::clean_message;
 
 /// The whole request has this deadline.
 pub const EDIT_DEADLINE: Duration = Duration::from_secs(30);
@@ -343,10 +344,11 @@ pub(crate) fn status_answer(body: &[u8], secret: bool) -> Option<StatusAnswer> {
     })
 }
 
-/// `text` display-safe, trimmed and cut at [`MAX_MESSAGE_CHARS`] characters with "…";
-/// `None` when empty.
+/// `text` without its secrets, display-safe, trimmed and cut at [`MAX_MESSAGE_CHARS`]
+/// characters with "…"; `None` when empty.
 fn safe_text(text: &str) -> Option<String> {
-    let safe = display_safe(text.trim());
+    let clean = clean_message(text.trim());
+    let safe = display_safe(&clean);
     if safe.is_empty() {
         return None;
     }

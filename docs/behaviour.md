@@ -3655,9 +3655,10 @@ le message".
   the revision, how many elements a list has, and whether labels filter it. The parameters, the
   elements, the values and the Helm values of the template are never shown, logged or given to the
   assistant: they can hold a password. An address loses its user name and its password.
-- In every message of the cluster (a condition, an event, a cell of a list, a refused deletion), an
-  address loses its user name, its password and its query, and "[redacted]" is in place of what
-  looks like a token: the list, the detail and the sentence say the same.
+- In every message of the cluster (a condition, an event, a cell of a list, a refused deletion or
+  change, a container that cannot start), an address loses its user name, its password and its
+  query, and "[redacted]" is in place of what looks like a token: the list, the detail and the
+  sentence say the same.
 
 **G14. The Applications it made.** The tab "Applications" and the 5 first in the Overview: sync,
 health, message, the ones to look at first: each goes as in the list of Applications, and one that

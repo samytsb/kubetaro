@@ -454,6 +454,32 @@ fn an_error_answer_keeps_its_causes_and_a_secret_answer_its_fields_only() {
     );
 }
 
+/// A webhook quotes the address it could not read, and the API server the value it refuses.
+#[test]
+fn a_refusal_shows_no_account_of_an_address() {
+    let body = json!({
+        "kind": "Status",
+        "message": "admission webhook \"check.test\" denied the request: \
+                    Get \"https://bot:kd-witness@repo.test/x?key=kd-witness\": 403",
+        "details": {"causes": [{
+            "reason": "FieldValueInvalid",
+            "message": "Invalid value: \"https://bot:kd-witness@repo.test/x\"",
+            "field": "spec.url"
+        }]}
+    });
+    let answer = request::status_answer(body.to_string().as_bytes(), false).expect("a Status");
+    assert_eq!(
+        answer.message.as_deref(),
+        Some(
+            "admission webhook \"check.test\" denied the request: Get \"https://repo.test/x?…\": 403"
+        )
+    );
+    assert_eq!(
+        answer.causes[0].message.as_deref(),
+        Some("Invalid value: \"https://repo.test/x\"")
+    );
+}
+
 /// Seen on a real cluster (Gatekeeper 3.24.0), beside what the API server says of a missing
 /// right, of a quota and of the security of the Pods.
 #[test]
