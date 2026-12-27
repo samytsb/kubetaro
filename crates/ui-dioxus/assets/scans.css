@@ -32,10 +32,13 @@
 .scn-sec .c { margin-left: 8px; font-weight: 440; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .scn-row, .scn-fold { position: relative; height: 34px; margin: 0 6px; padding: 0 12px; border-radius: var(--r-radius-row); font-size: 12.5px; font-stretch: 89%; color: var(--text-2); white-space: nowrap; cursor: pointer; }
 .scn-row { font-variant-numeric: tabular-nums; }
-.scn-row::after { content: ""; position: absolute; left: 39px; right: 12px; bottom: 0; height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+/* The line between two rows belongs to the second: the last row of a section has none to hide,
+   whatever the filter took away or gave back after it. */
+.scn-row::after { position: absolute; left: 39px; right: 12px; top: calc(-1 * var(--border)); height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.scn-row + .scn-row::after { content: ""; }
 .scn-row:hover, .scn-fold:hover { background: var(--hover-wash); }
 .scn-row.on, .scn-fold.on { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
-.scn-row.on::after, .scn-row.open::after, .scn-row:has(+ .scn-row.on)::after, .scn-row:not(:has(+ .scn-row))::after { display: none; }
+.scn-row.on::after, .scn-row.on + .scn-row::after { display: none; }
 .scn-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .scn-row > .scn-chev, .scn-fold > .scn-chev { flex: none; display: flex; overflow: visible; color: var(--text-3); }
 .scn-row.open > .scn-chev, .scn-fold.open > .scn-chev { transform: rotate(90deg); }

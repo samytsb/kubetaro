@@ -378,6 +378,15 @@ fn the_button_of_a_row_is_not_cut_to_nothing() {
     );
 }
 
+/// The line between two rows is the one of the second. With `:has(+ …)` a row that became the
+/// last one could keep its line: the engine has to look at it again when another goes away.
+#[test]
+fn the_last_row_of_a_section_has_no_line_to_hide() {
+    assert!(APP_CSS.contains("\n.scn-row + .scn-row::after {"));
+    let looks_ahead = |line: &&str| line.contains(".scn-row") && line.contains(":has(+");
+    assert_eq!(APP_CSS.lines().find(looks_ahead), None);
+}
+
 /// What the reports left out may break the rule: it is said on its page, and before it blocks.
 #[test]
 fn what_an_engine_left_out_is_said_beside_what_it_respects() {
