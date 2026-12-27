@@ -1,6 +1,6 @@
 //! The shortcuts sheet (`?`, Triage frame A5), drawn from the one table of
 //! [`crate::shortcuts::COLUMNS`]: about 860 px wide, centred on the window, on `--pop`
-//! over the scrim. The header (keyboard icon, "Raccourcis clavier", "fermer Échap" on
+//! over the scrim. The header (keyboard icon, "Raccourcis clavier", "fermer esc" on
 //! the right), three columns of titled groups (a group may say where its keys work
 //! under its title; each line: what it does, then its keycaps, "puis" in a sequence,
 //! "ou" between two sets), and the note on the protected actions under them, with the
@@ -138,7 +138,7 @@ pub fn render(view: &View) -> Element {
     let catalog = view.catalog();
     let title = catalog.text(keys::SHORTCUTS_TITLE);
     let close = catalog.text(keys::SHORTCUTS_CLOSE);
-    let escape = catalog.text(keys::KEY_ESCAPE);
+    let escape = view.cap(Stroke::Escape);
     let note = catalog.text(keys::SHORTCUTS_NOTE);
     let columns: Vec<Element> = COLUMNS
         .iter()
@@ -238,6 +238,14 @@ mod tests {
             assert!(line.contains("class=\"kbd\""), "{line}");
         }
         assert_eq!(columns.matches("role=\"list\"").count(), groups.len());
+    }
+
+    /// The header and the lines write Escape the same way.
+    #[test]
+    fn one_key_has_one_cap_in_the_whole_sheet() {
+        let html = sheet();
+        assert!(html.contains("fermer<span class=\"kbd\">esc</span>"));
+        assert!(!html.contains("Échap"));
     }
 
     /// Two sequences that go to two pages do not say the same one.

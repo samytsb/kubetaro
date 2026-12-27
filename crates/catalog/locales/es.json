@@ -3414,7 +3414,6 @@
   "key.control": "Ctrl",
   "key.delete": "Supr",
   "key.enter": "Intro",
-  "key.escape": "Esc",
   "key.shift": "Mayús",
   "kinds.access.api_groups": "Grupos de API",
   "kinds.access.no_rules": "Sin reglas",

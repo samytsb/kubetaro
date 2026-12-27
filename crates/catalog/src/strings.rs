@@ -350,8 +350,6 @@ pub mod keys {
     pub const KEY_DELETE: &str = "key.delete";
     /// "Entrée".
     pub const KEY_ENTER: &str = "key.enter";
-    /// "Échap": the keycap of the closing key of the shortcuts sheet.
-    pub const KEY_ESCAPE: &str = "key.escape";
     /// "Maj".
     pub const KEY_SHIFT: &str = "key.shift";
 
@@ -1055,7 +1053,7 @@ pub mod keys {
     // ---- shortcuts sheet (?) ----
     /// "Raccourcis clavier": the title of the sheet, and its action in the palette.
     pub const SHORTCUTS_TITLE: &str = "shortcuts.title";
-    /// "fermer": before the Échap keycap of the sheet.
+    /// "fermer": before the esc keycap of the sheet.
     pub const SHORTCUTS_CLOSE: &str = "shortcuts.close";
     /// "Partout": a group of the sheet.
     pub const SHORTCUTS_ANYWHERE: &str = "shortcuts.anywhere";
@@ -1271,7 +1269,6 @@ pub const ALL_KEYS: &[&str] = &[
     keys::KEY_CONTROL,
     keys::KEY_DELETE,
     keys::KEY_ENTER,
-    keys::KEY_ESCAPE,
     keys::KEY_SHIFT,
     keys::APPROVAL_TITLE,
     keys::APPROVAL_BODY,

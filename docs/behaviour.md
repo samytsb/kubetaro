@@ -1233,7 +1233,8 @@ disabled with the same reason as ⌘⌫; so is its "Redirection de port…", whi
 columns, "Partout", "Listes", "Pourquoi", "Problèmes" and "Ce qui a changé" (its tabs `1` … `5`
 and its next period `p`), "Objet", "Logs", "Fichiers", "Application Argo CD" (the keys of G7) and "Tous mes clusters" (`r`, Z3), and the note that the
 protected actions always ask for a confirmation, even from the keyboard ("Annuler" has
-the focus, and Enter alone never confirms). "Pourquoi"
+the focus, and Enter alone never confirms). Its header says "fermer esc", with the same cap as
+its lines. "Pourquoi"
 says where its keys work (Pods and External Secrets, and the detail of an Application
 or a Certificate: the generic lists have no chain) and tags `y` "une fois affichée" (it copies with the focus in the
 Why tab of the drawer, not in the list); "Objet" has one line per tab,

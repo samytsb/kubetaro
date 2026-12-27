@@ -739,7 +739,7 @@ the language button and the main bar ("Protected") stay above the scrim.
 
 Frame A5. A panel of 860 px, 70 px from the top of the window and centred on it, on
 `--pop`, radius 12, padding 18 / 22 / 16, over the same scrim. Header: the keyboard
-icon, "Keyboard shortcuts" in 15 px semibold, "close" and the Esc keycap on the right.
+icon, "Keyboard shortcuts" in 15 px semibold, "close" and the `esc` keycap on the right.
 The caps are the ones of a Mac here; a PC keyboard has names, in the language of the app
 (`Ctrl` `Shift` `N`).
 Three equal columns, 28 px apart: "Anywhere" (with "Assistant ⌘J" after the namespace
