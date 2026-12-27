@@ -399,6 +399,5 @@
   .rail-line { margin: 3px 0; }
   .app.rail .ctx, .app.rail .search { height: 30px; }
   .app.rail .search { margin: 4px 0 2px; }
-  .app.rail .side-nav { padding: 4px 0; }
   .app.rail .foot .notice, .app.rail .conn, .app.rail .conn-cancel, .app.rail .lang-btn, .app.rail .more-btn { height: 24px; }
 }
