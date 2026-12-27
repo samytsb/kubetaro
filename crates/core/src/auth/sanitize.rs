@@ -322,9 +322,15 @@ fn is_wrapping(c: char) -> bool {
 fn redact_word(word: &str, pending: Pending, rule: OpaqueRule) -> (String, Pending) {
     let start = word.len() - word.trim_start_matches(is_wrapping).len();
     let mut end = word.trim_end_matches(is_wrapping).len().max(start);
-    // A text can come here twice: the brackets of a marker are not around it, they are in it.
-    let marker = REDACTED.trim_end_matches(']');
-    if word[..end].ends_with(marker) && word[end..].starts_with(']') {
+    // A text can come here twice, and a message of the cluster was redacted when it was read:
+    // the brackets of a marker are not around it, they are in it.
+    let marker = [REDACTED, crate::model::text::REDACTED]
+        .map(|marker| marker.trim_end_matches(']'))
+        .into_iter()
+        .find(|marker| word[..end].ends_with(marker));
+    if let Some(marker) = marker
+        && word[end..].starts_with(']')
+    {
         if word[start..end] == marker[1..] {
             return (word.to_string(), Pending::Nothing);
         }
@@ -741,8 +747,25 @@ mod tests {
                 assert_eq!(redact(hidden), hidden, "a second time");
             }
         }
+        // The messages of the cluster have their own marker.
+        for (line, once) in [
+            ("password=[redacted],", "password=[REDACTED],"),
+            ("sent Bearer [redacted].", "sent Bearer [redacted]."),
+            ("password: [redacted]", "password: [redacted]"),
+        ] {
+            for rule in [OpaqueRule::Words, OpaqueRule::Segments] {
+                let read = StderrScanner::with_rule(rule).redact_line(line);
+                assert_eq!(read.expect("a line"), once);
+            }
+        }
         // A marker does not open a way for what is glued to it.
-        for glued in ["password=witness[REDACTED]", "password=[REDACTED]witness"] {
+        for glued in [
+            "password=witness[REDACTED]",
+            "password=[REDACTED]witness",
+            "password=witness[redacted]",
+            "password: witness[redacted]",
+            "password: [redacted]witness",
+        ] {
             assert!(!sanitize_stderr_line(glued).contains("witness"));
         }
     }
