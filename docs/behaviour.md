@@ -2706,7 +2706,7 @@ that serves the Applications of Argo CD, "Cherchez-la dans Applications." follow
 
 **H3. A release.** A detail (V4) with its Overview only: no Events, no YAML. Its status in
 the header, and "Release Helm dans <namespace>": a release is no kind of Kubernetes, so its
-name follows the language of the app; its history, the last revision first, each with its number, its status and its
+name follows the language of the app, in a refusal too; its history, the last revision first, each with its number, its status and its
 date (100 at most, then how many are older); then its content. No Edit and no Delete: the
 objects of a release are Helm's. Its two actions are "Mettre à jour…" and "Revenir en
 arrière…" (H5). The app does not install a release, does not uninstall one, and does not add
