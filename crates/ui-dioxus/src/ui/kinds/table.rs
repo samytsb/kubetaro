@@ -346,22 +346,28 @@ fn has_tone(kind_view: &KindView, column: &str) -> bool {
 }
 
 /// Whether `column` holds the word the severity of a row was read from: the phase of a Rollout,
-/// the state of an ACME Order or Challenge, the status of a kind that has no `Ready` beside it.
+/// the state of an ACME Order or Challenge, the status of the kinds the core reads it of. The
+/// "Status" of any other kind may be a sentence.
 fn says_severity(kind_view: &KindView, column: &str) -> bool {
-    use kd_api::resources::cert_manager;
+    use kd_api::{application_set, argo_rollout, helm, resources::cert_manager};
+    const BY_STATUS: [(&str, &str); 7] = [
+        ("", "nodes"),
+        ("", "namespaces"),
+        ("", "persistentvolumes"),
+        ("", "persistentvolumeclaims"),
+        ("batch", "jobs"),
+        (argo::GROUP, application_set::APPLICATION_SETS),
+        (helm::GROUP, helm::RELEASES),
+    ];
     let is = |name: &str| column.eq_ignore_ascii_case(name);
-    let has = |name: &str| {
-        let mut columns = kind_view.columns.iter();
-        columns.any(|column| column.name.eq_ignore_ascii_case(name))
-    };
-    let of = |kind: fn() -> ResourceId| kind_view.kind == Some(kind());
-    let rollouts = || ResourceId::of(argo::GROUP, kd_api::argo_rollout::ROLLOUTS);
-    if of(rollouts) {
-        is("Phase")
-    } else if of(cert_manager::orders) || of(cert_manager::challenges) {
-        is("State")
+    let of = |kind: ResourceId| kind_view.kind == Some(kind);
+    if is("Status") {
+        let mut kinds = BY_STATUS.iter();
+        kinds.any(|(group, plural)| of(ResourceId::of(group, plural)))
+    } else if is("Phase") {
+        of(ResourceId::of(argo::GROUP, argo_rollout::ROLLOUTS))
     } else {
-        is("Status") && !has("Ready")
+        is("State") && (of(cert_manager::orders()) || of(cert_manager::challenges()))
     }
 }
 

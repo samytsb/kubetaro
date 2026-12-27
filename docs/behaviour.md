@@ -4594,7 +4594,8 @@ track of 32 px, 16 px from the edge; the name starts at 42 px. A
   "<none>" among them changes nothing. Without a row, the headers are where the first one puts
   them.
 - On a generic list the word a row is severe by (the status of a Job, a Node or an
-  ApplicationSet, the phase of a Rollout) has the colour of its dot, and is never cut.
+  ApplicationSet, the phase of a Rollout) has the colour of its dot, and is never cut. The
+  "Status" of a custom kind may be a sentence: it gives way like any other text.
 - A column of ages has the room of the longest one from the start, so that no column moves as
   they grow.
 - "Rechercher ou lancer…", the second row of the sidebar, shows the ⌘K keycap and

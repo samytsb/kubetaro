@@ -1337,6 +1337,31 @@ fn a_status_has_the_colour_of_its_row() {
     assert!(row.contains(&format!("title=\"{said}\"><span>{said}</span>")));
 }
 
+/// A sentence in the "Status" of a custom kind says nothing of its rows: it gives way, and the
+/// names stay whole.
+#[test]
+fn a_long_status_of_a_custom_kind_leaves_the_name_its_room() {
+    const SAID: &str = "waiting for the upstream registry to accept the credentials of the mirror";
+    const NAME: &str = "payments-api-mirror-eu-west-3-primary";
+    let columns = [
+        ("Name", ColumnType::String),
+        ("Status", ColumnType::String),
+        ("Class", ColumnType::String),
+    ];
+    let cells = [cell(NAME), cell(SAID), cell("standard")];
+    let mirrors = ("example.com", "mirrors");
+    let (fixture, mut ui) = list_of_kind(mirrors, &columns, &[(NAME, &cells)]);
+    let table = ui.table_mut(TableId::Resources);
+    table.resized = true;
+    table.viewport_width = 700.0;
+    let html = render(fixture, ui, "list-long-status");
+    assert!(html.contains(&format!(">{NAME}<")), "the name is whole");
+    // The box, the namespace, the status, the class, then the menu.
+    let widths = column_widths(&html);
+    assert_eq!(widths.len(), 5, "no column left: {widths:?}");
+    assert!(widths[2] < 300.0, "{widths:?}");
+}
+
 /// The commit an Application runs has the 12 characters it has on its page, and is whole in
 /// the tooltip.
 #[test]
