@@ -539,7 +539,8 @@ fn a_condition_of_a_pod_that_is_bad_when_true_is_red_with_its_message() {
         ("serving", false),
         ("waiting", true),
     ] {
-        assert!(html.contains(&format!("title=\"{message}\"")), "{message}");
+        // Its tooltip has the type, which the column may cut, then the message.
+        assert!(html.contains(&format!("\n{message}\"")), "{message}");
         let line = format!("class=\"cmsg\">{message}<");
         assert_eq!(html.contains(&line), shown, "{message}");
     }
