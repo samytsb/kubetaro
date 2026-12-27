@@ -3564,7 +3564,7 @@
   "kinds.field.cert_issuer_type": "Type",
   "kinds.field.cert_issuing": "Issuing",
   "kinds.field.cert_last_failure": "Last failure",
-  "kinds.field.cert_not_after": "Expires on",
+  "kinds.field.cert_not_after": "Expires",
   "kinds.field.cert_not_before": "Valid from",
   "kinds.field.cert_ready": "Ready",
   "kinds.field.cert_ready_message": "Message",

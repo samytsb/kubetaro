@@ -100,9 +100,9 @@ pub mod field_keys {
     pub const ACTIVE: &str = "kinds.field.active";
     /// "Limite d'essais".
     pub const BACKOFF_LIMIT: &str = "kinds.field.backoff_limit";
-    /// "Démarré le".
+    /// "Démarré".
     pub const STARTED_AT: &str = "kinds.field.started_at";
-    /// "Terminé le".
+    /// "Terminé".
     pub const COMPLETED_AT: &str = "kinds.field.completed_at";
     /// "Durée".
     pub const DURATION: &str = "kinds.field.duration";

@@ -408,7 +408,12 @@ fn a_fact_is_in_the_words_and_the_time_of_the_app() {
     assert!(held.contains(&flag("En pause", "oui")));
     let started = [("kinds.field.started_at", "2026-11-13 18:31:29 UTC")];
     let job = generic_page("jobs", "batch", "Job", &started);
-    let since = "<dt>Démarré le</dt><dd class=\"mono\">13/11 18:31</dd>";
+    let since = "<dt>Démarré</dt><dd class=\"mono\">13/11 18:31</dd>";
+    assert!(job.contains(since), "{job}");
+    // A time of today has no date for a label to announce.
+    let started = [("kinds.field.started_at", "2026-11-14 02:17:04 UTC")];
+    let job = generic_page("jobs", "batch", "Job", &started);
+    let since = "<dt>Démarré</dt><dd class=\"mono\">02:17</dd>";
     assert!(job.contains(since), "{job}");
     assert!(!job.contains(" UTC"));
     // Any other value stays as it is in the object.
