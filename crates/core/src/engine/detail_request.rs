@@ -166,7 +166,7 @@ impl DetailRequest {
 }
 
 /// The last view, marked deleted: it stays readable, greyed (as the chain).
-fn deleted_view(previous: &DetailView, now: UnixMillis) -> DetailView {
+pub fn deleted_view(previous: &DetailView, now: UnixMillis) -> DetailView {
     let mut view = previous.clone();
     if previous.presence == DetailPresence::Present {
         view.presence = DetailPresence::Deleted { at: now };
@@ -176,7 +176,7 @@ fn deleted_view(previous: &DetailView, now: UnixMillis) -> DetailView {
 }
 
 /// Whether two views show the same thing (their computation times aside).
-fn same_content(left: &DetailView, right: &DetailView) -> bool {
+pub fn same_content(left: &DetailView, right: &DetailView) -> bool {
     let mut right = right.clone();
     right.computed_at = left.computed_at;
     *left == right

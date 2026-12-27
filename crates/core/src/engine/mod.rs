@@ -92,6 +92,7 @@ use self::views::PublishedTable;
 use self::watches::Watches;
 
 pub use self::detail_events::{DETAIL_READ_AGAIN_MS, DETAIL_REST_MS, EventsAsk};
+pub use self::detail_request::{deleted_view, same_content};
 pub use self::outbox::MAX_RESYNC_NAMESPACES_PER_KIND;
 
 /// Default capacity of the core to UI event channel.
@@ -261,6 +262,8 @@ pub enum ApplyOutcome {
 pub struct Engine {
     interner: Interner,
     state: State,
+    /// Increases each time the state changes.
+    state_revision: u64,
     /// The single gate of [`State::events`] (dedupe and caps).
     recent_events: RecentEvents,
     /// The Pods by node, service account and claim (generic browser).
@@ -337,6 +340,7 @@ impl Engine {
         let mut engine = Engine {
             interner: Interner::new(),
             state: State::new(),
+            state_revision: 0,
             recent_events: RecentEvents::new(),
             pod_index: PodIndex::new(),
             watches: Watches::new(),
@@ -616,6 +620,12 @@ impl Engine {
         &self.state
     }
 
+    /// A number that increases each time an object of the state, or the freshness of a scope,
+    /// changes.
+    pub fn state_revision(&self) -> u64 {
+        self.state_revision
+    }
+
     /// The Pods of the state by node, service account and PersistentVolumeClaim (the
     /// relations of the generic browser).
     pub fn pod_index(&self) -> &PodIndex {
@@ -693,6 +703,7 @@ impl Engine {
     /// Replaces the state with a loaded one and rebuilds what derives from it.
     fn install_state(&mut self, state: State, now: UnixMillis) {
         self.state = state;
+        self.state_revision += 1;
         for key in self.recent_events.rebuild(&mut self.state) {
             self.persistence.delete(&key);
         }

@@ -1730,9 +1730,10 @@ the detail of the Secret only, never in a list, a menu or the palette's list. Th
 
 **D5. Related objects.** One line per object: its kind, its name as a link that opens
 its detail (through the history, so ⌘[ comes back), its state at the right in its tone.
-They come from what the app already holds, and follow it while the detail is open: for a Pod its owner (and the Deployment
-above a ReplicaSet when the index of what the host holds has it), the Secrets and
-ConfigMaps it references (env, envFrom, volumes, image pull secrets) with the
+They come from what the app already holds, and follow it while the detail is open, as every number
+that is counted from it (the endpoints of a Service, the Pods of a Node), with no request: for a Pod
+its owner (and the Deployment above a ReplicaSet when the index of what the host holds has it), the
+Secrets and ConfigMaps it references (env, envFrom, volumes, image pull secrets) with the
 ExternalSecret that writes such a Secret, its ServiceAccount and its Node; for an
 ExternalSecret its store, the Secret it writes and the Pods that use that Secret; for a store
 the ExternalSecrets that read from it, by their main store or by the one of an entry (`ns/name`
@@ -1767,7 +1768,8 @@ both. "Pourquoi ?", the problems, the assistant and the
 incident report do not use them. The object of the
 generic browser open in the detail is read again when its row changes in the watch of its
 list (one GET and its Events, one at a time, every 2 s at most), so that every tab follows
-it; what was read stays shown meanwhile. Gone from the list, the detail says so. An object
+it; what was read stays shown meanwhile. Gone from the list, the detail says when, and keeps its
+last content, greyed, as the one of a Pod does. An object
 opens whatever its name holds that a path can carry (`system:node`), though its delete is
 refused (L8).
 "Afficher les valeurs" and the YAML tab of a Secret each send one GET of it in full

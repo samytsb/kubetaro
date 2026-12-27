@@ -41,7 +41,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use kd_api::detail::{DetailEvent, DetailSummary, EventsRead, WorkloadPods, reads_pod_logs};
+use kd_api::detail::{DetailEvent, DetailSummary, DetailView, EventsRead};
 use kd_api::overview::DeletingObject;
 use kd_api::resources::cert_manager::{self as cm, ChainRead, IssuanceChain};
 use kd_api::resources::{
@@ -52,18 +52,19 @@ use kd_api::view::{NamespaceFilter, TableId};
 use kd_api::{
     Command, CommandMessage, Envelope, Event, EventMessage, Generation, Kind, ObjectKey, UnixMillis,
 };
-use kd_core::engine::{DETAIL_READ_AGAIN_MS, Engine, EngineChannels, EventsAsk};
+use kd_core::engine::{
+    DETAIL_READ_AGAIN_MS, Engine, EngineChannels, EventsAsk, deleted_view, same_content,
+};
 use kd_core::helm::{is_releases, summary_of};
 use kd_core::kinds::RelationContext;
 use kd_core::kinds::cert_manager::{ChainRows, issuance_chain};
 use kd_core::resources::{
     KindBrowser, KindFeed, ObjectEvents, ObjectOutcome, ObjectState, resource_detail_view,
 };
-use kd_core::workload_pods;
 use serde_json::Value;
 
-/// How often the Pods of the workload of the open detail are looked at again.
-const DETAIL_PODS_REFRESH_MS: i64 = 500;
+/// How often what the open detail counts and names of the other objects is looked at again.
+const DETAIL_REFRESH_MS: i64 = 500;
 
 /// One running table: a kind in a namespace (`None`: every namespace).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -203,15 +204,22 @@ struct OpenDetail {
     kind: ResourceKind,
     request: u64,
     object: Option<Result<Value, ()>>,
+    /// The cluster does not hold it any more: `object` is what was read of it.
+    gone: bool,
     events: Vec<DetailEvent>,
     events_read: EventsRead,
+    /// To build and send, whatever it shows.
     dirty: bool,
     /// A Certificate: the tables of its issuance chain, held while it is open.
     chain: Option<ChainTables>,
-    /// A workload: its Pods as last published, for its Logs tab.
-    pods: Option<WorkloadPods>,
-    /// When its Pods were last looked at.
-    pods_at: UnixMillis,
+    /// The last view sent, `None` before the first one.
+    last: Option<DetailView>,
+    /// The rows it names, its own one too, each with the table that gave it.
+    rows: Vec<(TableRef, GenericRow)>,
+    /// The changes of the tables and of the engine that `last` was built on.
+    built_on: (u64, u64),
+    /// When it was.
+    built_at: UnixMillis,
     /// Its row changed since the object was asked for: to read again.
     changed: bool,
     /// The object is asked for, and not answered yet.
@@ -454,7 +462,7 @@ impl KindHost {
     pub(crate) fn detail_object(&self, key: &ObjectKey) -> Option<&Value> {
         let detail = self.detail.as_ref().filter(|detail| &detail.key == key)?;
         match &detail.object {
-            Some(Ok(object)) => Some(object),
+            Some(Ok(object)) if !detail.gone => Some(object),
             _ => None,
         }
     }
@@ -510,8 +518,9 @@ impl KindHost {
         }
         self.revision += 1;
         if let Some(detail) = &mut self.detail {
-            detail.object = None;
+            (detail.object, detail.gone) = (None, false);
             (detail.events, detail.events_read) = (Vec::new(), EventsRead::NotYet);
+            (detail.last, detail.rows) = (None, Vec::new());
             detail.dirty = true;
         }
         // An empty list that is still read.
@@ -753,12 +762,15 @@ impl KindHost {
             kind: kind.clone(),
             request,
             object: None,
+            gone: false,
             events: Vec::new(),
             events_read: EventsRead::NotYet,
             dirty: true,
             chain,
-            pods: None,
-            pods_at: now,
+            last: None,
+            rows: Vec::new(),
+            built_on: (0, 0),
+            built_at: now,
             changed: false,
             reading: self.connected,
             read_at: now,
@@ -903,12 +915,15 @@ impl KindHost {
                 detail.reading = false;
                 match outcome {
                     ObjectOutcome::Found(object) => {
-                        detail.object = Some(Ok(object));
+                        (detail.object, detail.gone) = (Some(Ok(object)), false);
                         detail.events_read = events.state();
                         // A read that failed keeps those known.
                         if events.failed.is_none() || detail.events.is_empty() {
                             detail.events = events.views();
                         }
+                    }
+                    ObjectOutcome::Absent if matches!(detail.object, Some(Ok(_))) => {
+                        detail.gone = true;
                     }
                     ObjectOutcome::Absent => {
                         detail.object = Some(Err(()));
@@ -1135,56 +1150,94 @@ impl KindHost {
         let Some(detail) = &mut self.detail else {
             return false;
         };
-        // The Pods of a workload come and go without a change of the workload itself.
-        if !detail.dirty
-            && reads_pod_logs(detail.key.kind)
-            && detail.object != Some(Err(()))
-            && !(detail.pods_at..detail.pods_at + DETAIL_PODS_REFRESH_MS).contains(&now)
-        {
-            detail.pods_at = now;
-            let object = match &detail.object {
-                Some(Ok(object)) => Some(object),
-                _ => None,
-            };
-            let pods = workload_pods::pods_of(engine.state(), &detail.key);
-            detail.dirty = detail.pods.as_ref() != Some(&workload_pods::summary(object, &pods));
+        let basis = (self.revision, engine.state_revision());
+        let asked = std::mem::take(&mut detail.dirty);
+        if !asked {
+            // A clock that went back waits for nothing.
+            let too_soon = (detail.built_at..detail.built_at + DETAIL_REFRESH_MS).contains(&now);
+            let is_over = detail.gone || matches!(detail.object, Some(Err(())));
+            // Its row went: the read that follows says whether the object did.
+            let is_leaving = (detail.changed || detail.reading)
+                && !(self.caches.values()).any(|cache| cache.rows.contains_key(&detail.key));
+            if basis == detail.built_on || too_soon || is_over || is_leaving {
+                return false;
+            }
         }
-        if !detail.dirty {
-            return false;
+        (detail.built_on, detail.built_at) = (basis, now);
+        let last = detail.last.take();
+        let mut view = match &last {
+            Some(last) if detail.gone => last.clone(),
+            _ => build_detail(detail, engine, &self.kinds, &self.caches, now),
+        };
+        if detail.gone {
+            view = deleted_view(&view, now);
         }
-        detail.dirty = false;
-        // A row can sit in two tables (all namespaces, and one namespace held by a
-        // chain): once.
-        let mut seen = BTreeSet::new();
-        let rows: Vec<GenericRow> = self
-            .caches
-            .values()
-            .flat_map(|cache| cache.rows.values())
-            .filter(|row| seen.insert(row.key.clone()))
-            .cloned()
-            .collect();
-        let context = RelationContext {
-            state: engine.state(),
-            pods: engine.pod_index(),
-            kinds: &self.kinds,
-            rows: &rows,
-        };
-        let object = match &detail.object {
-            None => ObjectState::Loading,
-            Some(Ok(object)) => ObjectState::Found(object),
-            Some(Err(())) => ObjectState::Absent,
-        };
-        let mut view = resource_detail_view(
-            &detail.kind,
-            &detail.key,
-            object,
-            detail.events.clone(),
-            &context,
-            now,
-        );
-        view.events_read = detail.events_read;
-        if let (Some(chain), DetailSummary::Resource(summary)) = (&detail.chain, &mut view.summary)
-        {
+        let is_news = asked || last.is_none_or(|last| !same_content(&last, &view));
+        detail.last = Some(view.clone());
+        is_news
+            && send(
+                channels,
+                engine.generation(),
+                Event::DetailUpdated {
+                    detail: Box::new(view),
+                },
+            )
+    }
+}
+
+/// The view of the open `detail`, from what was read of its object, the rows of the tables and
+/// the state of the engine. Keeps the rows it names.
+fn build_detail(
+    detail: &mut OpenDetail,
+    engine: &Engine,
+    kinds: &KindList,
+    caches: &BTreeMap<TableRef, TableCache>,
+    now: UnixMillis,
+) -> DetailView {
+    // A row can sit in two tables (all namespaces, and one namespace held by a
+    // chain): once.
+    let mut seen = BTreeSet::new();
+    let (mut tables, mut rows): (Vec<TableRef>, Vec<GenericRow>) = caches
+        .iter()
+        .flat_map(|(table, cache)| cache.rows.values().map(move |row| (table, row)))
+        .filter(|(_, row)| seen.insert(row.key.clone()))
+        .map(|(table, row)| (table.clone(), row.clone()))
+        .unzip();
+    // A table that stopped says nothing more: what it last said of the object stays, until
+    // another list of the same kind says otherwise.
+    for (table, row) in std::mem::take(&mut detail.rows) {
+        let is_followed = caches.iter().any(|(other, cache)| {
+            other.kind == table.kind
+                && cache.mode.is_some()
+                && (other.namespace.is_none() || other.namespace == row.key.namespace)
+        });
+        if !is_followed && seen.insert(row.key.clone()) {
+            tables.push(table);
+            rows.push(row);
+        }
+    }
+    let context = RelationContext {
+        state: engine.state(),
+        pods: engine.pod_index(),
+        kinds,
+        rows: &rows,
+    };
+    let object = match &detail.object {
+        None => ObjectState::Loading,
+        Some(Ok(object)) => ObjectState::Found(object),
+        Some(Err(())) => ObjectState::Absent,
+    };
+    let mut view = resource_detail_view(
+        &detail.kind,
+        &detail.key,
+        object,
+        detail.events.clone(),
+        &context,
+        now,
+    );
+    view.events_read = detail.events_read;
+    if let DetailSummary::Resource(summary) = &mut view.summary {
+        if let Some(chain) = &detail.chain {
             let uid = match &detail.object {
                 Some(Ok(object)) => object
                     .pointer("/metadata/uid")
@@ -1196,20 +1249,18 @@ impl KindHost {
                     .and_then(|row| row.uid.clone()),
             };
             if let Some(uid) = uid {
-                summary.issuance = Some(Box::new(issuance_of(chain, &uid, &self.caches)));
+                summary.issuance = Some(Box::new(issuance_of(chain, &uid, caches)));
             }
         }
-        if let DetailSummary::Resource(summary) = &view.summary {
-            detail.pods = summary.pods.as_deref().cloned();
-        }
-        send(
-            channels,
-            engine.generation(),
-            Event::DetailUpdated {
-                detail: Box::new(view),
-            },
-        )
+        let named: BTreeSet<&ObjectKey> = (summary.relations.iter())
+            .filter_map(|related| related.key.as_ref())
+            .chain([&detail.key])
+            .collect();
+        detail.rows = (tables.into_iter().zip(rows))
+            .filter(|(_, row)| named.contains(&row.key))
+            .collect();
     }
+    view
 }
 
 /// The issuance chain of the Certificate of uid `certificate`, from the rows of the
@@ -1421,9 +1472,11 @@ impl KindHost {
 #[cfg(test)]
 mod tests {
     use kd_api::Code;
+    use kd_api::detail::DetailPresence;
+    use kd_api::rows::Severity;
     use kd_api::view::{SortColumn, SortDirection, SortSpec};
     use kd_core::discovery::{DiscoveredResource, build_kind_list};
-    use kd_core::engine::EngineConfig;
+    use kd_core::engine::{ApplyOutcome, EngineConfig};
     use kd_core::kinds::builtin_kinds;
     use kd_core::model::time::format_rfc3339;
     use kd_core::model::{EventCompact, Sym};
@@ -2005,6 +2058,247 @@ mod tests {
         ] {
             assert_eq!(read(events_now, why), shown);
         }
+    }
+
+    /// A Pod as its watch says it.
+    fn pod_says(engine: &mut Engine, name: &str, app: &str, ready: bool) {
+        let owner = json!({"apiVersion": "apps/v1", "kind": "ReplicaSet", "name": "web-1",
+            "uid": "00000000-0000-4000-8000-0000000000a1", "controller": true});
+        let delta = json!({
+            "seq": 1, "at_ms": NOW, "kind": "Pod", "namespace": null, "op": "applied",
+            "object": {"kind": "Pod", "apiVersion": "v1",
+                "metadata": {"name": name, "namespace": "shop", "resourceVersion": "1",
+                    "uid": "00000000-0000-4000-8000-0000000000b1",
+                    "labels": {"app": app, "pod-template-hash": "1"}, "ownerReferences": [owner]},
+                "spec": {"containers": [{"name": "app", "image": "nginx"}]},
+                "status": {"phase": "Running", "conditions": [
+                    {"type": "Ready", "status": if ready { "True" } else { "False" }}]}},
+        });
+        let delta = serde_json::from_value(delta).expect("a delta");
+        assert_eq!(engine.apply_delta(&delta, NOW), ApplyOutcome::Upserted);
+    }
+
+    /// Opens `key`; answers its request with `object`, when it was read.
+    fn opened(kinds: &mut KindHost, engine: &Engine, key: &ObjectKey, object: Option<Value>) {
+        kinds.engine_command(&detail(key), engine, NOW);
+        assert!(fetch_request(&kinds.take_actions()).is_some());
+        if let Some(object) = object {
+            answers(kinds, ObjectOutcome::Found(object));
+        }
+    }
+
+    fn answers(kinds: &mut KindHost, outcome: ObjectOutcome) {
+        kinds.apply(KindInput::Detail {
+            request: kinds.last_request,
+            outcome,
+            events: ObjectEvents::default(),
+        });
+    }
+
+    /// The details sent on `events`.
+    fn details(events: &crossbeam_channel::Receiver<EventMessage>) -> Vec<DetailView> {
+        (events.try_iter())
+            .filter_map(|message| match message.body {
+                Event::DetailUpdated { detail } => Some(*detail),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn resource(view: &DetailView) -> &kd_api::resources::ResourceSummary {
+        match &view.summary {
+            DetailSummary::Resource(summary) => summary,
+            other => panic!("not generic: {other:?}"),
+        }
+    }
+
+    fn service() -> (ObjectKey, Value) {
+        let key = ObjectKey::namespaced(
+            Kind::Resource(ResourceId::of("", "services")),
+            "shop",
+            "web",
+        );
+        let object = json!({"apiVersion": "v1", "kind": "Service",
+            "metadata": {"name": "web", "namespace": "shop", "uid": "uid-service"},
+            "spec": {"selector": {"app": "web"}, "ports": [{"port": 80}]}});
+        (key, object)
+    }
+
+    /// Its Pods get ready one after another, and the Service itself does not move.
+    #[test]
+    fn an_open_object_follows_the_others_it_counts() {
+        let (mut kinds, mut engine, channels) = host();
+        let events = channels.ui_handles().events;
+        for (pod, ready) in [("web-a", true), ("web-b", false), ("web-c", false)] {
+            pod_says(&mut engine, pod, "web", ready);
+        }
+        let (key, object) = service();
+        opened(&mut kinds, &engine, &key, Some(object));
+        // How many of its Pods are ready, in the last view sent at `now`.
+        let mut shown = |kinds: &mut KindHost, engine: &Engine, now: UnixMillis| {
+            kinds.tick(now, engine, &channels);
+            assert_eq!(
+                fetch_request(&kinds.take_actions()),
+                None,
+                "nothing is read"
+            );
+            let views = details(&events);
+            assert!(views.len() <= 1);
+            views.last().map(|view| {
+                let ready = Some("kinds.relation.selected_pod_ready");
+                let relations = resource(view).relations.iter();
+                (relations.filter(|related| related.label.as_deref() == ready)).count()
+            })
+        };
+        assert_eq!(shown(&mut kinds, &engine, NOW), Some(1));
+        pod_says(&mut engine, "web-b", "web", true);
+        assert_eq!(
+            shown(&mut kinds, &engine, NOW + 100),
+            None,
+            "not at each change"
+        );
+        pod_says(&mut engine, "web-c", "web", true);
+        assert_eq!(shown(&mut kinds, &engine, NOW + 500), Some(3));
+        // Another Pod of the namespace changes nothing of it.
+        pod_says(&mut engine, "api-a", "api", true);
+        assert_eq!(shown(&mut kinds, &engine, NOW + 1_000), None);
+        assert_eq!(shown(&mut kinds, &engine, NOW + 1_500), None);
+        // Opened again, it is sent again.
+        kinds.engine_command(&detail(&key), &engine, NOW);
+        assert_eq!(shown(&mut kinds, &engine, NOW + 1_600), Some(3));
+    }
+
+    /// The table of an object stops once its page is left: what its row said is not lost, and a
+    /// row that goes from a table that runs is.
+    #[test]
+    fn an_open_object_keeps_what_a_table_that_stopped_said_of_it() {
+        let (mut kinds, mut engine, channels) = host();
+        let events = channels.ui_handles().events;
+        let open = |kinds: &mut KindHost, id: ResourceId, now: UnixMillis| {
+            let message = CommandMessage {
+                generation: Generation::default(),
+                body: Command::OpenKind { kind: id },
+            };
+            assert!(kinds.intercept(&message, now));
+        };
+        let every = |kind| TableRef {
+            kind,
+            namespace: None,
+        };
+        let sets = ResourceId::of("apps", "replicasets");
+        let deployments = ResourceId::of("apps", "deployments");
+        let columns = [
+            ("Name", "string", 0),
+            ("Ready", "string", 0),
+            ("Available", "integer", 0),
+        ];
+        let owner = Some(("Deployment", "web", "uid-web"));
+        open(&mut kinds, sets, NOW);
+        let set = metadata("web-0", "shop", "uid-web-0", owner, NOW);
+        listed(
+            &mut kinds,
+            &every(sets),
+            &server_table(&columns, vec![(json!(["web-0", "0/2", 0]), set)]),
+        );
+        open(&mut kinds, deployments, NOW);
+        let web = metadata("web", "shop", "uid-web", None, NOW);
+        listed(
+            &mut kinds,
+            &every(deployments),
+            &server_table(&columns, vec![(json!(["web", "0/2", 0]), web)]),
+        );
+        kinds.take_actions();
+        let key = ObjectKey::namespaced(Kind::Resource(deployments), "shop", "web");
+        let object = json!({"apiVersion": "apps/v1", "kind": "Deployment",
+            "metadata": {"name": "web", "namespace": "shop", "uid": "uid-web"},
+            "spec": {"replicas": 2}});
+        opened(&mut kinds, &engine, &key, Some(object));
+        let said = |view: &DetailView| {
+            let summary = resource(view);
+            let sets = (summary.relations.iter()).filter(|related| related.name == "web-0");
+            (summary.severity, sets.count())
+        };
+        kinds.tick(NOW, &engine, &channels);
+        let first = details(&events);
+        assert_eq!(
+            first.iter().map(said).collect::<Vec<_>>(),
+            [(Severity::Failing, 1)]
+        );
+
+        // Both tables are left, and stop.
+        open(&mut kinds, ResourceId::of("", "services"), NOW);
+        let mut now = NOW + KIND_LINGER_MS;
+        kinds.tick(now, &engine, &channels);
+        assert_eq!(stopped(&kinds.take_actions()), 2);
+        now += 1_000;
+        pod_says(&mut engine, "web-1-a", "web", false);
+        kinds.tick(now, &engine, &channels);
+        let later = details(&events);
+        let pods = later.last().and_then(|view| resource(view).pods.as_deref());
+        assert_eq!(pods.map(|pods| pods.pods.len()), Some(1), "it goes on");
+        assert_eq!(later.last().map(said), Some((Severity::Failing, 1)));
+
+        // The ReplicaSets are listed again, without this one.
+        open(&mut kinds, sets, now);
+        listed(
+            &mut kinds,
+            &every(sets),
+            &server_table(&columns, Vec::new()),
+        );
+        now += 1_000;
+        kinds.tick(now, &engine, &channels);
+        assert_eq!(
+            details(&events).last().map(said),
+            Some((Severity::Failing, 0))
+        );
+    }
+
+    /// It said 404 at the second read: what the first one gave stays, marked as deleted.
+    #[test]
+    fn a_deleted_object_keeps_its_last_content() {
+        let (mut kinds, mut engine, channels) = host();
+        let events = channels.ui_handles().events;
+        pod_says(&mut engine, "web-a", "web", true);
+        let (key, object) = service();
+        opened(&mut kinds, &engine, &key, Some(object.clone()));
+        let mut shown = |kinds: &mut KindHost, engine: &Engine, now: UnixMillis| {
+            kinds.tick(now, engine, &channels);
+            details(&events).pop()
+        };
+        let whole = shown(&mut kinds, &engine, NOW).expect("the object");
+        assert_eq!(whole.presence, DetailPresence::Present);
+        answers(&mut kinds, ObjectOutcome::Absent);
+        let gone = shown(&mut kinds, &engine, NOW + 1_000).expect("it is gone");
+        let at = NOW + 1_000;
+        assert_eq!(gone.presence, DetailPresence::Deleted { at });
+        assert_eq!(
+            (&gone.summary, &gone.metadata),
+            (&whole.summary, &whole.metadata)
+        );
+        assert_eq!(kinds.detail_object(&key), None, "nothing acts on it");
+        // Nothing moves on it any more, and it keeps the time it went at.
+        pod_says(&mut engine, "web-b", "web", true);
+        assert_eq!(shown(&mut kinds, &engine, NOW + 2_000), None);
+        kinds.engine_command(&detail(&key), &engine, NOW);
+        let again = shown(&mut kinds, &engine, NOW + 3_000).expect("sent again");
+        assert_eq!(again.presence, DetailPresence::Deleted { at });
+        // Another one took its name.
+        answers(&mut kinds, ObjectOutcome::Found(object));
+        let back = shown(&mut kinds, &engine, NOW + 4_000).expect("the new one");
+        assert_eq!(back.presence, DetailPresence::Present);
+        assert_eq!(resource(&back).relations.len(), 2);
+        // What one user read is not shown to the next one.
+        answers(&mut kinds, ObjectOutcome::Absent);
+        kinds.forget_rows();
+        let other = shown(&mut kinds, &engine, NOW + 5_000).expect("a view");
+        assert_eq!(resource(&other).relations, []);
+
+        // Never read: there is nothing to keep.
+        kinds.close_detail(NOW);
+        opened(&mut kinds, &engine, &key, None);
+        answers(&mut kinds, ObjectOutcome::Absent);
+        let never = shown(&mut kinds, &engine, NOW + 6_000).expect("a view");
+        assert_eq!(never.presence, DetailPresence::NotFound);
     }
 
     /// The namespaces picked stay across `OpenKind` and filter in memory (no new
