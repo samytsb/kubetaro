@@ -279,7 +279,7 @@ impl ScansHost {
             return None;
         }
         let kept = self.kept.as_ref().filter(|_| self.covers(namespaces));
-        let answers = kept.is_some_and(|kept| !(opens && is_old(kept.at, now)));
+        let answers = kept.is_some_and(|kept| !kept.cut && !(opens && is_old(kept.at, now)));
         // What is being read is of the namespaces before.
         let task = self.stop();
         self.board = None;

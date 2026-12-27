@@ -688,6 +688,23 @@ fn lists_that_the_network_cuts_leave_the_page_as_it_was() {
 }
 
 #[test]
+fn lists_that_the_network_cut_are_no_answer_for_the_namespaces_picked_back() {
+    let mut bench = Bench::new(served(true), 2);
+    bench.send(&ask(&["shop"]));
+    let id = lists_of(&bench.tick(), &["shop"]);
+    let lost = ScansInput::Lists {
+        id,
+        lists: Box::default(),
+        gaps: vec![gap_of(GapWhy::Failed)],
+    };
+    assert!(bench.host.cut(lost, NOW));
+    bench.send(&ask(&["web"]));
+    lists_of(&bench.tick(), &["web"]);
+    bench.send(&ask(&["shop"]));
+    lists_of(&bench.tick(), &["shop"]);
+}
+
+#[test]
 fn whole_reports_that_the_network_cuts_are_read_again() {
     let mut bench = Bench::new(served(true), 2);
     bench.listed(2);
