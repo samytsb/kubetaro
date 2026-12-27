@@ -3345,6 +3345,101 @@ mod tests {
         assert!(answer_page(&mut engine_loop, &mut io, now));
     }
 
+    /// What `io` was asked for the page "Compare": the numbers of the look-ups, and whether the
+    /// other cluster was to be read.
+    fn compare_asked(io: &mut mpsc::UnboundedReceiver<IoCommand>) -> (Vec<u64>, bool) {
+        let (mut look_ups, mut reads) = (Vec::new(), false);
+        while let Ok(command) = io.try_recv() {
+            match command {
+                IoCommand::Compare(CompareTask::LookUp { id, .. }) => look_ups.push(id),
+                IoCommand::Compare(CompareTask::Read { .. }) => reads = true,
+                _ => {}
+            }
+        }
+        (look_ups, reads)
+    }
+
+    /// Rule S7: a click is for now, and the page says why nothing is read until the network is
+    /// back.
+    #[test]
+    fn offline_the_page_compare_goes_on_saying_that_the_open_cluster_is_away() {
+        use crate::compare::{CompareInput, ComparePart};
+        use kd_api::compare::{ComparedPlace, OtherAccess};
+
+        let other = ComparedPlace {
+            context: Some("eks-francfort".to_string()),
+            namespace: "shop".to_string(),
+        };
+        // The click comes before the network goes, or after.
+        for clicks_first in [true, false] {
+            let (mut engine_loop, mut io) = connected_loop();
+            let mut now = system_now();
+            engine_loop.apply_input(signed_in("jane"), now);
+            let everywhere = Scope {
+                kind: Kind::Pod,
+                namespace: None,
+            };
+            engine_loop.apply_input(EngineInput::Watched(everywhere), now);
+            hold_pods(&mut engine_loop, 1, now);
+            let generation = engine_loop.engine.generation();
+            let asks = |engine_loop: &mut EngineLoop, request: CompareRequest| {
+                ui(engine_loop, generation, Command::Compare { request });
+            };
+            let ask = CompareRequest::Ask {
+                left: "shop".to_string(),
+                right: other.clone(),
+            };
+            asks(&mut engine_loop, ask);
+            events_of(&mut engine_loop, now);
+            let (look_ups, _) = compare_asked(&mut io);
+            let access = OtherAccess {
+                server: "https://francfort.test".to_string(),
+                plugin: None,
+                approved: true,
+            };
+            for id in look_ups {
+                let part = ComparePart::Access(access.clone());
+                engine_loop.apply_input(EngineInput::Compare(CompareInput { id, part }), now);
+            }
+            let click = CompareRequest::Read {
+                namespace: "shop".to_string(),
+            };
+            if clicks_first {
+                asks(&mut engine_loop, click.clone());
+                events_of(&mut engine_loop, now);
+                assert!(compare_asked(&mut io).1);
+            }
+            for _ in 0..LOST_AFTER {
+                let lost = Some(Code::WatchUnreachable);
+                watch_says(&mut engine_loop, Kind::Pod, DeltaOp::WatchError, lost, now);
+            }
+            if !clicks_first {
+                asks(&mut engine_loop, click);
+            }
+
+            let mut says_why = false;
+            let mut follow = |engine_loop: &mut EngineLoop, now: UnixMillis| {
+                for event in events_of(engine_loop, now) {
+                    if let Event::CompareUpdated { report } = event {
+                        assert!(!report.reading);
+                        says_why = report.not_connected;
+                    }
+                }
+                says_why
+            };
+            for _ in 0..3 {
+                now += 1_000;
+                assert!(follow(&mut engine_loop, now), "first: {clicks_first}");
+            }
+            assert!(!compare_asked(&mut io).1);
+
+            watch_says(&mut engine_loop, Kind::Pod, DeltaOp::Heartbeat, None, now);
+            assert!(!follow(&mut engine_loop, now), "first: {clicks_first}");
+            let (look_ups, reads) = compare_asked(&mut io);
+            assert_eq!((look_ups.len(), reads), (1, false), "only a click reads it");
+        }
+    }
+
     /// What the assistant tells the model of the connection is what the window says.
     #[test]
     fn a_question_asked_while_no_watch_reaches_the_cluster_says_offline() {

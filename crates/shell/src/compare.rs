@@ -281,10 +281,11 @@ impl CompareHost {
             .is_none_or(|kept| now < kept.at || now - kept.at >= FRESH_MS)
     }
 
-    /// Whether a reading is due that would replace an answer, or run the plugin of the other
-    /// cluster for nothing.
+    /// Whether the page says that the open cluster is not connected, or a reading is due that
+    /// would replace an answer, or run the plugin of the other cluster for nothing.
     pub(crate) fn holds(&self) -> bool {
-        self.due == Due::Read && (self.other.is_some() || self.kept.is_some())
+        self.not_connected
+            || (self.due == Due::Read && (self.other.is_some() || self.kept.is_some()))
     }
 
     /// What to do now, when something is due and the host is `connected`. Then works out what
