@@ -1,0 +1,26 @@
+# The kubelet has just started the container again after a crash: it runs, it is not ready, and
+# the Pod is still in its crash loop.
+now: 1763107200000
+pods:
+  - meta: {name: api-0, namespace: payments, created_at: 1763100000000}
+    phase: Running
+    containers:
+      - name: proxy
+      - name: api
+    container_statuses:
+      - {name: proxy, ready: true, started: true, state: running}
+      - name: api
+        ready: false
+        started: true
+        restart_count: 7
+        state: running
+        last_terminated: {reason: Error, exit_code: 3, finished_at: 1763107140000}
+    conditions:
+      - condition_type: Ready
+        status: "False"
+        reason: ContainersNotReady
+        message: "containers with unready status: [api]"
+        last_transition_at: 1763107140000
+freshness:
+  - {kind: Pod, freshness: {state: live}}
+  - {kind: Event, freshness: {state: live}}

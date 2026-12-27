@@ -1135,6 +1135,55 @@ pub fn s1_pod_chain() -> ChainDocument {
     }
 }
 
+/// [`s1_pod_chain`] of a Pod whose Secret does not exist, and that no ExternalSecret writes.
+pub fn absent_secret_chain() -> ChainDocument {
+    let mut chain = s1_pod_chain();
+    chain.nodes.retain(|node| node.id >= 2);
+    chain.nodes[0] = ChainNode {
+        rule: Some(Code::RuleSecretMissing),
+        role: NodeRole::Cause,
+        reason: Code::ReasonObjectAbsent,
+        freshness: Freshness::Absent {
+            proof: kd_api::freshness::AbsenceProof::LiveList { at: ESO_NOW },
+        },
+        params: Params::new(),
+        ..chain.nodes[0].clone()
+    };
+    chain.edges.retain(|edge| edge.from != 1);
+    chain.tracks[0].rule = Code::RuleSecretMissing;
+    chain.tracks[0].nodes = vec![2, 3];
+    chain.fixes.clear();
+    chain
+}
+
+/// The chain of a Pod that is its own cause: `reason` with `params`, and nothing it reads is
+/// wrong.
+pub fn own_cause_chain(
+    reason: Code,
+    severity: TrackSeverity,
+    pairs: &[(&str, &str)],
+) -> ChainDocument {
+    let mut chain = s1_pod_chain();
+    chain.nodes.retain(|node| node.id == 3);
+    chain.nodes[0] = ChainNode {
+        reason,
+        rule: Some(Code::RuleCauseUntracked),
+        params: params(pairs),
+        raw_message: None,
+        condition_reason: None,
+        group: None,
+        ..chain.nodes[0].clone()
+    };
+    chain.edges.clear();
+    chain.groups.clear();
+    chain.fixes.clear();
+    chain.tracks.truncate(1);
+    chain.tracks[0].rule = Code::RuleCauseUntracked;
+    chain.tracks[0].severity = severity;
+    chain.tracks[0].nodes = vec![3];
+    chain
+}
+
 /// A healthy ExternalSecret: no anomaly in the tracked objects.
 pub fn healthy_external_secret_chain() -> ChainDocument {
     let key = ObjectKey::namespaced(Kind::ExternalSecret, "payments", "payments-secret-02");
@@ -2079,6 +2128,19 @@ pub fn unsure_issue() -> kd_api::issues::Issue {
     if let Some(cause) = issue.chain_cause.as_mut() {
         cause.certainty = Certainty::Probable;
     }
+    issue
+}
+
+/// [`lone_issue`] of a Pod whose Secret does not exist ([`absent_secret_chain`]).
+pub fn absent_secret_issue() -> kd_api::issues::Issue {
+    let chain = absent_secret_chain();
+    let mut issue = lone_issue();
+    issue.chain_cause = Some(kd_api::issues::ChainCause {
+        object: chain.nodes[0].object.clone(),
+        certainty: Certainty::Certain,
+        rule: chain.tracks[0].rule,
+    });
+    issue.chain = Some(Box::new(chain));
     issue
 }
 

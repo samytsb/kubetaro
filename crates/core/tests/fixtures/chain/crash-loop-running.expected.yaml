@@ -1,0 +1,15 @@
+start: {kind: Pod, namespace: payments, name: api-0}
+outcome: anomaly
+tracks:
+  - rule: rule.cause_untracked
+    severity: error
+    certainty: certain
+    path: [Pod payments/api-0]
+fixes: []
+nodes:
+  - object: Pod payments/api-0
+    reason: reason.pod_failing
+    rule: rule.cause_untracked
+    role: start
+    params: {container: api, state: CrashLoopBackOff, status: Error, reason: Error, exit_code: "3"}
+    condition_reason: Error

@@ -269,6 +269,31 @@ fn the_nearest_rule_says_the_one_thing_that_misses() {
     );
 }
 
+/// The column has the address in its title: the line says what it is.
+#[test]
+fn an_address_under_a_rule_for_pods_is_said_to_be_one() {
+    let is_pod = crate::fixture::talk::check(CheckWhat::Pods, "", Some("203.0.113.9"), Sure::No);
+    let page = french(&with(blocked(), |answer| {
+        let asked = TalkRule {
+            near: true,
+            checks: vec![is_pod],
+            ..rule(policy("payments", "api-ingress"), TalkPeer::Everybody, &[])
+        };
+        answer.into = ruled_half(TalkWay::In, TalkPass::Nothing, vec![asked]);
+    }));
+    let shown = page.lines.iter().find_map(|line| match line {
+        Line::Checks(checks) => checks.rows.first(),
+        _ => None,
+    });
+    let line = shown.expect("what the rule asks for");
+    assert_eq!(
+        (line.what.as_str(), line.wanted.as_str()),
+        ("Ce que c'est", "un Pod")
+    );
+    assert_eq!(line.found, "adresse hors du cluster");
+    assert!(line.is_said, "words, not a value");
+}
+
 #[test]
 fn a_rule_that_refuses_says_so_and_so_does_one_that_keeps_some_requests() {
     let page = french(&refused());

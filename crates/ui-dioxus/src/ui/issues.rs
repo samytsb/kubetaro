@@ -1139,6 +1139,32 @@ system:serviceaccount:checkout:eso-reader --context";
         let own = "<dt>Cause racine</dt><dd class=\"mono\">Deployment checkout/checkout-api</dd>";
         assert!(html.contains(own), "{html}");
         assert!(html.contains(">Ouvrir le Deployment<"));
+        let tags = |html: &str| {
+            let tag = |class: &str| html.contains(&format!("class=\"tag {class}\">"));
+            (tag("root"), tag("start"))
+        };
+        assert_eq!(tags(&html), (false, true), "one cause is named");
+        // Alone, the Pod is the cause.
+        let mut alone = fixture::lone_issue();
+        let own = fixture::workload_issue();
+        (alone.chain, alone.chain_cause) = (own.chain, own.chain_cause);
+        let html = shown(alone);
+        assert_eq!(tags(&html), (true, true), "{html}");
+        assert!(html.contains(">Ouvrir le Pod<"));
+    }
+
+    /// The pane names the Secret, and opens what there is to open.
+    #[test]
+    fn a_cause_that_does_not_exist_is_named_and_not_opened() {
+        let issue = fixture::absent_secret_issue();
+        let mut ui = fixture::issues_ui();
+        crate::issues::select(&mut ui, issue.id.clone());
+        let mut fixture = fixture::issues_view();
+        fixture.data.issues.as_mut().expect("the issues").open[0] = issue;
+        let html = page(fixture, ui);
+        assert!(html.contains("<dt>Cause racine</dt><dd class=\"mono\">Secret checkout/"));
+        assert!(html.contains(">Ouvrir le Pod<"), "{html}");
+        assert!(!html.contains(">Ouvrir le Secret<"));
     }
 
     /// The filter row has the search field next to the namespace token; a search

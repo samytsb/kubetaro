@@ -64,13 +64,13 @@ pub(crate) fn pod_chain(
     let mut draft = ChainDraft::new(start);
     draft.cross_object(start);
     draft.cross(Kind::Event, start.namespace.as_deref());
-    draft.add_node(pod_node(state, start, pod));
-    add_owner_and_siblings(&mut draft, state, start, pod);
+    draft.add_node(pod_node(state, start, pod, now));
+    add_owner_and_siblings(&mut draft, state, start, pod, now);
 
     let context = PodContext {
         state,
         start,
-        facts: pod_facts(state, start, pod),
+        facts: pod_facts(state, start, pod, now),
         evidence: PodEvidence::collect(state, start, pod),
         now,
     };
@@ -688,26 +688,25 @@ fn missing_config_map_keys(
 
 // ---- Fallback ----
 
-/// "Cause not tracked: <kubelet message>": the Pod fails and no rule explains it. Without a
-/// message to read, the parameters name its state: how the container ended, else the status of
-/// the Pod.
+/// "Cause not tracked: <kubelet message>": the Pod is not Ready and no rule explains it, an
+/// error only when it fails. Without a message to read, `status` names its state: how the
+/// container ended, else the status of the Pod.
 fn cause_untracked(context: &PodContext<'_>) -> Finding {
     let facts = &context.facts;
-    let mut finding_params = Params::new();
-    if let Some(container) = &facts.container {
-        finding_params.insert(param::CONTAINER.to_string(), container.to_string());
-    }
+    // They take the place of those of the node.
+    let mut finding_params = facts.params();
     if facts.raw_message.is_none() {
-        let ended = facts.exit_code.map(|code| {
-            finding_params.insert(param::EXIT_CODE.to_string(), code.to_string());
-            facts.condition_reason.as_deref().unwrap_or("Error")
-        });
-        let status = ended.unwrap_or(&facts.status).to_string();
+        let ended = facts.ended.as_ref().map(|(reason, _)| reason);
+        let status = ended.unwrap_or(&facts.status).clone();
         finding_params.insert(param::STATUS.to_string(), status);
     }
     Finding {
         rule: Code::RuleCauseUntracked,
-        severity: TrackSeverity::Error,
+        severity: if facts.failing {
+            TrackSeverity::Error
+        } else {
+            TrackSeverity::Warning
+        },
         certainty: scope_certainty(context.state, context.start),
         blamed: context.start.clone(),
         params: finding_params,

@@ -169,7 +169,7 @@ impl Drawn<'_> {
             None => self.fine(),
         };
         let mut whole = empty_chain(&scaling.start, headline.segments(catalog));
-        whole.header.gravity = main.map(|found| match tone_of(found) {
+        whole.header.gravity = main.map(|found| match tone_of(scaling, found) {
             Tone::Critical => Gravity::Critical,
             _ => Gravity::Attention,
         });
@@ -461,7 +461,7 @@ impl Drawn<'_> {
                 });
                 OtherRow {
                     id: u32::try_from(index).unwrap_or(u32::MAX),
-                    severity: match tone_of(found) {
+                    severity: match tone_of(self.scaling, found) {
                         Tone::Critical => "crit",
                         _ => "warn",
                     },
@@ -651,7 +651,7 @@ impl Drawn<'_> {
         };
         let source = self.node_source(room);
         let mut pods: Vec<WhyNode> = (room.pods.iter())
-            .map(|pod| self.pending(pod, room, tone_of(found)))
+            .map(|pod| self.pending(pod, room, tone_of(self.scaling, found)))
             .collect();
         unique_ids(&mut pods, &[START_ID, CAUSE_ID, LINK_ID]);
         // A Pod that waits is asked about itself.
@@ -818,7 +818,6 @@ impl Drawn<'_> {
         if let Some(said) = self.asked() {
             node = node.with_sentence(said);
         }
-        node.icon = NodeIcon::Scaler;
         node.object = Some(hop.key.clone());
         node
     }
@@ -834,7 +833,6 @@ impl Drawn<'_> {
             let said = counted(words::NODE_WANTS, hop.desired);
             node = node.with_sentence(said.said(self.catalog));
         }
-        node.icon = NodeIcon::Scaler;
         node.object = Some(hop.key.clone());
         node
     }
@@ -855,7 +853,9 @@ impl Drawn<'_> {
         }
         let state = counted(words::STATE_READY, hop.ready)
             .with("wanted", self.catalog.count(u64::from(hop.wanted)));
-        node = node.with_state(vec![part(state.text(self.catalog), Tone::Good)]);
+        let is_whole = hop.wanted > 0 && hop.ready >= hop.wanted;
+        let tone = if is_whole { Tone::Good } else { Tone::Neutral };
+        node = node.with_state(vec![part(state.text(self.catalog), tone)]);
         if let Some(said) = self.asked() {
             node = node.with_sentence(said);
         }
@@ -871,9 +871,11 @@ impl Drawn<'_> {
     /// Makes `node` the cause: its tone, its tag, what it does wrong, and what the cluster
     /// says of it.
     fn blame(&self, node: &mut WhyNode, found: &ScalingBlock) {
-        let tone = tone_of(found);
+        let tone = tone_of(self.scaling, found);
         node.tone = tone;
-        for part in &mut node.state_parts {
+        // What is fine about it is not what is wrong: all its Pods can be ready.
+        let parts = node.state_parts.iter_mut();
+        for part in parts.filter(|part| part.tone != Tone::Good) {
             part.tone = tone;
         }
         let said = self.blame_words(found).said(self.catalog);
@@ -1008,9 +1010,9 @@ impl Drawn<'_> {
 }
 
 /// Red for what is broken and proven; amber for a lead, a limit or a choice, and for Pods that
-/// wait for room on the Nodes, as in "Problèmes" (rule A5).
-fn tone_of(found: &ScalingBlock) -> Tone {
-    if crate::scaling::is_failure(found) {
+/// wait for room on the Nodes while others are ready, as in "Problèmes" (rule A5).
+fn tone_of(scaling: &Scaling, found: &ScalingBlock) -> Tone {
+    if crate::scaling::is_failure(scaling, found) {
         Tone::Critical
     } else {
         Tone::Warning

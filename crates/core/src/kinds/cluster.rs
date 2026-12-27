@@ -29,6 +29,7 @@ use super::{
     KindEnricher, KindRef, RelationContext, RowCells, engine_kind, field, text_at, value_at,
 };
 use crate::model::display_status;
+use crate::model::quantity::{cpu_milli, memory_mib};
 use crate::model::text::clean_message;
 
 /// The kinds of the group, in sidebar order.
@@ -347,19 +348,20 @@ fn node_fields(object: &Value) -> Vec<SummaryField> {
     if let Some(runtime) = info("containerRuntimeVersion") {
         fields.push(field(keys::NODE_RUNTIME, runtime));
     }
-    let resource = |name: &str, format: fn(&str) -> Option<String>| {
-        let allocatable = text_at(object, &["status", "allocatable", name]).and_then(format);
-        let capacity = text_at(object, &["status", "capacity", name]).and_then(format);
+    let resource = |name: &str, read: fn(&str) -> Option<String>| {
+        let allocatable = text_at(object, &["status", "allocatable", name]).and_then(read);
+        let capacity = text_at(object, &["status", "capacity", name]).and_then(read);
         match (allocatable, capacity) {
             (Some(allocatable), Some(capacity)) => Some(format!("{allocatable} / {capacity}")),
             (Some(one), None) | (None, Some(one)) => Some(one),
             (None, None) => None,
         }
     };
-    if let Some(cpu) = resource("cpu", format_cpu) {
+    // Whole amounts in one unit: the app writes them in its language.
+    if let Some(cpu) = resource("cpu", |text| Some(format!("{}m", cpu_milli(text)?))) {
         fields.push(field(keys::NODE_CPU, cpu));
     }
-    if let Some(memory) = resource("memory", format_memory) {
+    if let Some(memory) = resource("memory", |text| Some(format!("{}Mi", memory_mib(text)?))) {
         fields.push(field(keys::NODE_MEMORY, memory));
     }
     if let Some(pods) = resource("pods", |text| Some(text.to_string())) {
@@ -450,63 +452,6 @@ fn node_taints(object: &Value) -> Vec<String> {
             })
         })
         .collect()
-}
-
-/// The number of bytes of a memory quantity (`16Gi`, `16384Mi`, `16G`, `17179869184`).
-pub fn quantity_bytes(text: &str) -> Option<f64> {
-    const SUFFIXES: &[(&str, f64)] = &[
-        ("Ki", 1024.0),
-        ("Mi", 1_048_576.0),
-        ("Gi", 1_073_741_824.0),
-        ("Ti", 1_099_511_627_776.0),
-        ("Pi", 1_125_899_906_842_624.0),
-        ("Ei", 1_152_921_504_606_846_976.0),
-        ("k", 1e3),
-        ("M", 1e6),
-        ("G", 1e9),
-        ("T", 1e12),
-        ("P", 1e15),
-        ("E", 1e18),
-        ("m", 1e-3),
-    ];
-    let text = text.trim();
-    for (suffix, factor) in SUFFIXES {
-        if let Some(number) = text.strip_suffix(suffix) {
-            return number.parse::<f64>().ok().map(|number| number * factor);
-        }
-    }
-    text.parse::<f64>().ok()
-}
-
-/// A memory quantity in `Gi` (one decimal) from 1 Gi, else in `Mi`.
-pub fn format_memory(text: &str) -> Option<String> {
-    let bytes = quantity_bytes(text)?;
-    let gibibytes = bytes / 1_073_741_824.0;
-    if gibibytes >= 1.0 {
-        Some(format!("{}Gi", trim_number(gibibytes, 1)))
-    } else {
-        Some(format!("{}Mi", trim_number(bytes / 1_048_576.0, 0)))
-    }
-}
-
-/// A CPU quantity in cores (`3920m` gives `3.92`).
-pub fn format_cpu(text: &str) -> Option<String> {
-    let text = text.trim();
-    let cores = match text.strip_suffix('m') {
-        Some(millis) => millis.parse::<f64>().ok()? / 1000.0,
-        None => text.parse::<f64>().ok()?,
-    };
-    Some(trim_number(cores, 2))
-}
-
-/// A number with at most `decimals` decimals, without trailing zeros.
-fn trim_number(value: f64, decimals: usize) -> String {
-    let text = format!("{value:.decimals$}");
-    if text.contains('.') {
-        text.trim_end_matches('0').trim_end_matches('.').to_string()
-    } else {
-        text
-    }
 }
 
 /// The Pods of the node, the failing first, labelled by their health.
@@ -748,21 +693,6 @@ fn crd_objects(object: &Value, context: &RelationContext<'_>) -> Vec<RelatedObje
 mod tests {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn memory_and_cpu_quantities_are_read_and_shortened() {
-        assert_eq!(quantity_bytes("16Gi"), Some(17_179_869_184.0));
-        assert_eq!(quantity_bytes("1k"), Some(1000.0));
-        assert_eq!(quantity_bytes("2048"), Some(2048.0));
-        assert_eq!(quantity_bytes("lots"), None);
-        assert_eq!(format_memory("16303428Ki").as_deref(), Some("15.5Gi"));
-        assert_eq!(format_memory("16Gi").as_deref(), Some("16Gi"));
-        assert_eq!(format_memory("512Mi").as_deref(), Some("512Mi"));
-        assert_eq!(format_cpu("3920m").as_deref(), Some("3.92"));
-        assert_eq!(format_cpu("4").as_deref(), Some("4"));
-        assert_eq!(format_cpu("250m").as_deref(), Some("0.25"));
-        assert_eq!(format_cpu("x"), None);
-    }
 
     #[test]
     fn node_roles_come_from_the_labels_like_kubectl() {

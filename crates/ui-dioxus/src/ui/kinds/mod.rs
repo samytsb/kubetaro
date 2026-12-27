@@ -31,8 +31,9 @@ use kd_api::helm::is_release;
 use kd_api::resources::argo::fields::AUTO_SYNC;
 use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind, ResourceSummary};
 use kd_api::scans::ScanTools;
-use kd_catalog::keys;
+use kd_api::usage::Resource;
 use kd_catalog::kinds::keys as kind_keys;
+use kd_catalog::{Catalog, keys};
 
 use super::View;
 use crate::state::{KindsUi, Screen, SidebarStop};
@@ -303,6 +304,22 @@ fn fact(view: &View, value: &str) -> (String, bool) {
     (text, true)
 }
 
+/// What a Node offers and what it has ("940m / 4000m", "15360Mi / 15983Mi"), as the charts write
+/// it: "15 Gi / 15,6 Gi", or the only one of the two that it says.
+fn node_amounts(catalog: &Catalog, label: &str, value: &str) -> Option<String> {
+    let (resource, unit) = match label {
+        "kinds.field.node_cpu" => (Resource::Cpu, "m"),
+        "kinds.field.node_memory" => (Resource::Memory, "Mi"),
+        _ => return None,
+    };
+    let write = |text: &str| {
+        let amount = text.strip_suffix(unit)?.parse().ok()?;
+        Some(crate::ui::usage::short(catalog, resource, amount))
+    };
+    let amounts: Option<Vec<String>> = value.split(" / ").map(write).collect();
+    Some(amounts?.join(" / "))
+}
+
 /// The kinds whose objects have no `status.conditions`: their detail draws no
 /// Conditions section.
 const KINDS_WITHOUT_CONDITIONS: [&str; 20] = [
@@ -409,6 +426,9 @@ pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
                 }
                 if PROSE_FIELDS.contains(&field.label.as_str()) {
                     return (label, field.value.clone(), false);
+                }
+                if let Some(value) = node_amounts(catalog, &field.label, &field.value) {
+                    return (label, value, true);
                 }
                 let (value, mono) = fact(view, &field.value);
                 (label, value, mono)

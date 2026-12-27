@@ -214,6 +214,7 @@ pub fn model(view: &View) -> Option<(Surface, WhyState)> {
                 DocumentView {
                     expanded: &view.ui.chain.expanded_groups,
                     others_open: view.ui.chain.other_leads_open,
+                    stands_in: false,
                 },
                 context,
                 now,
@@ -871,22 +872,13 @@ fn reveal_delay(index: usize) -> String {
     format!("calc(var(--dur-chain-stagger) * {index})")
 }
 
-/// The icon of a node: its own, else the one its kind has in the sidebar.
+/// The icon of a node: the one its kind has in the sidebar. What is not an object has its own.
 fn node_icon(view: &View, node: &WhyNode) -> Element {
     match node.icon {
-        NodeIcon::Pod => icons::pod(13),
-        NodeIcon::ExternalSecret => icons::sync_object(13),
-        NodeIcon::Secret => icons::key(13),
-        NodeIcon::Store => icons::database(13),
-        NodeIcon::ConfigMap => icons::config(13),
-        NodeIcon::Application => icons::argo(13),
+        NodeIcon::Kind => kind_icon(view, node).draw(13),
         NodeIcon::Sync => icons::sync(13),
         NodeIcon::Condition => icons::alert_triangle(13),
-        NodeIcon::Certificate => icons::certificate(13),
-        NodeIcon::Acme => icons::file_text(13),
         NodeIcon::Finalizer => icons::lock(13),
-        NodeIcon::Scaler => icons::scale(13),
-        NodeIcon::Other => kind_icon(view, node).draw(13),
     }
 }
 
@@ -1472,6 +1464,7 @@ pub(crate) fn document_copy_sources(view: &View, document: &ChainDocument) -> El
         DocumentView {
             expanded: &Default::default(),
             others_open: false,
+            stands_in: false,
         },
         view.frame.context_name(),
         view.frame.now,
@@ -1686,6 +1679,7 @@ fn issue_why(view: &View, issue: &kd_api::issues::Issue, resolved: bool) -> WhyS
             context,
         )
     };
+    let root = crate::issues::root_cause(issue);
     let mut chain = match issue.chain.as_deref() {
         Some(document) => document_chain(
             catalog,
@@ -1693,6 +1687,7 @@ fn issue_why(view: &View, issue: &kd_api::issues::Issue, resolved: bool) -> WhyS
             DocumentView {
                 expanded: &view.ui.issues.expanded_groups,
                 others_open: view.ui.issues.other_leads_open,
+                stands_in: root.key != document.start,
             },
             context,
             now,
@@ -1705,11 +1700,11 @@ fn issue_why(view: &View, issue: &kd_api::issues::Issue, resolved: bool) -> WhyS
         }
         None => node(),
     };
-    let root = crate::issues::root_cause(issue);
-    if root.key.kind != Kind::Owner {
+    let (target, kind) = crate::issues::opened_object(issue);
+    if target.kind != Kind::Owner {
         chain.open = Some(crate::why_chain::OpenAction {
-            label: crate::text::display_safe(&catalog.open_kind(&root.kind)).into_owned(),
-            target: root.key,
+            label: crate::text::display_safe(&catalog.open_kind(&kind)).into_owned(),
+            target,
         });
     }
     WhyState::Shown(Box::new(chain))
@@ -1732,7 +1727,7 @@ pub(super) fn detail_copy(view: &View) -> Option<crate::incident::Chain> {
         let now = view.frame.now;
         return Some(crate::incident::Chain {
             outcome: catalog.outcome_text(document, now),
-            copy: catalog.chain_copy(document, view.frame.context_name(), now),
+            copy: catalog.chain_copy(document, false, view.frame.context_name(), now),
         });
     }
     copy_of(model(view)?.1)
@@ -1974,6 +1969,7 @@ mod tests {
             DocumentView {
                 expanded: &expanded.iter().copied().collect(),
                 others_open: false,
+                stands_in: false,
             },
             None,
             document.computed_at,
@@ -2386,6 +2382,7 @@ mod tests {
             DocumentView {
                 expanded: &Default::default(),
                 others_open: false,
+                stands_in: false,
             },
             None,
             document.computed_at,

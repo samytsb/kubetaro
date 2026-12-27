@@ -1588,7 +1588,17 @@
     "L'objet n'a pas pu être décodé ({version})",
     "L'objet n'a pas pu être décodé"
   ],
+  "code.reason.pod_failing.label": [
+    "{state}",
+    "en échec"
+  ],
+  "code.reason.pod_failing.message": [
+    "Le conteneur {container} s'est arrêté ({reason}, code {exit_code})",
+    "Le Pod est à l'état {state}",
+    "Le Pod est en échec"
+  ],
   "code.reason.pod_not_ready.label": [
+    "{state}",
     "pas Ready"
   ],
   "code.reason.pod_not_ready.message": [
@@ -4996,8 +5006,10 @@
   "scaling.step.count_no_answer": "Pas encore de réponse du contrôleur",
   "scaling.step.count_rounds": "Un Pod de moins, ce serait trop peu",
   "scaling.step.count_tolerated": "L'écart est sous la tolérance de {tolerance}",
-  "scaling.step.create_by": "Refusés par {what}",
-  "scaling.step.create_cluster": "Le cluster les refuse",
+  "scaling.step.create_by.one": "Refusé par {what}",
+  "scaling.step.create_by.other": "Refusés par {what}",
+  "scaling.step.create_cluster.one": "Le cluster le refuse",
+  "scaling.step.create_cluster.other": "Le cluster les refuse",
   "scaling.step.create_number": "Le nouveau nombre de Pods est refusé",
   "scaling.step.create_read.one": "{count} Pod créé sur {wanted}",
   "scaling.step.create_read.other": "{count} Pods créés sur {wanted}",

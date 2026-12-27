@@ -112,7 +112,11 @@ pane of the Issues screen draw one component (`ui::why`) from one model
   HH:MM", the absent and unreadable nodes, the reveal once per conclusion. A Pod that
   fails for a cause no rule knows sends to the message only when there is one (the one of
   its status when it was evicted, else the one of the kubelet); without one, its sentence
-  names the state ("le conteneur api s'est arrêté (OOMKilled, code 137)");
+  names the state ("le conteneur api s'est arrêté (OOMKilled, code 137)"). Its state is the
+  Status its list shows ("CrashLoopBackOff", "Error"), in red. A Pod that runs without being
+  ready is "Pas Ready", and only needs attention, as in "Problèmes" (I3). One that runs again
+  between two crashes is still in its crash loop there, and here: "CrashLoopBackOff", in red,
+  with how its last run ended;
 - an Argo CD Application, from its detail: the Application at the bottom (its sync and
   health, "n ressources gérées…"), above it each managed resource that is not synced or
   not healthy (3 at most, worst first, then a folded "+n autres ressources en écart"),
@@ -146,9 +150,11 @@ pane of the Issues screen draw one component (`ui::why`) from one model
   carries a message (a Challenge pending on "wrong status code '404'", turned amber; a
   CertificateRequest "Failed to sign…"); with none of them, the Certificate when its
   issuance fails (its `Issuing` message in the box), when it is not ready, when it
-  expires within 30 days or when its renewal time has passed (no box). The steps under
-  a step cause are left out, except a step that was not read or that is not fine and
-  says why (and the steps between it and the cause): they stay above it. When the
+  expires within 30 days or when its renewal time has passed (no box). The header says how
+  bad the Certificate is: "Critique" when it is not ready or expired (I3), also over a step
+  that only waits, in amber. The steps under a step cause are left out, except a step that
+  was not read or that is not fine and says why (and the steps between it and the cause):
+  they stay above it. When the
   Certificate is its own cause it is the only node of the chain; the steps of its
   issuance under way (read or not, each with its state, its sentence and its message)
   are a second trace under it, "Émission en cours", with the `Issuing` line of a
@@ -176,13 +182,15 @@ disc: the cause filled red (a warning cause is ringed amber), a failing link rin
 tone, the start ringed in `--text-2`, a probable or absent node dashed; siblings have
 small discs without a number, and a chain of one step has none. The state of a node is capitalized, each
 of its parts in its own tone ("Synced" in `--text-2`, "Degraded" red); a fine state is
-never red. The cause of a chain of the core says its own state as its sentence (its
+never red: the "1/1 Pods prêts" of a cause keeps its own tone. The cause of a chain of
+the core says its own state as its sentence (its
 rule sentence is the headline), or nothing when that would repeat the headline or the
 state. The header: the severity and "depuis
 HH:MM" when known, the cause as a sentence (for a chain of the core, the sentence of the
 cause banner), the root cause object in mono and how many objects are under it. The
 actions are one row: "Ouvrir <kind> ↵" (not in the Why tab of the object it would
-open; without its ↵ on a quiet "Why?", where no node takes the cursor), "Copier la
+open, and not for a cause that does not exist, which Enter and a double click do not open
+either; without its ↵ on a quiet "Why?", where no node takes the cursor), "Copier la
 chaîne y" and "⋯" with "Copier en JSON" (a chain of the core) and
 "Ouvrir un shell s" on the Pod `s` opens from the same place (in the issue pane, the
 focused node when it is a Pod, the start without a node focused, none on a node that is
@@ -2005,7 +2013,9 @@ opens and Escape closes. Top to bottom: the eyebrow (severity, "depuis 06:05 · 
 pas démarrer"). The cause named there is the object that the chain below tags, sure of it
 or not; it is the object of the problem when there is no chain, and when the chain ends on
 the Pod it starts from, which stands for those of its workload. The button of the pane, ↵,
-a double click and the incident report take the same one; the title, the row and its "⋮"
+a double click and the incident report take the same one, except that a cause that does not
+exist (a Secret that is absent) is named and not opened: the button, ↵ and a double click
+open the object of the problem then. The title, the row and its "⋮"
 menu keep the object of the problem. Then the shared "Pourquoi ?" (R9): the chain the core computed, carried
 in the list (cause on top, the start at the bottom, sibling Pods folded); for an
 Application or a Certificate, a one-node "Pourquoi ?" from its reading and "Voir le
@@ -3219,8 +3229,10 @@ Rollout is named and its Pods are followed, nothing more (its page is the one of
 numbers. The mark tells by its shape first: a check when it passes, a cross on a red disc when it
 is broken, a dash in an amber ring for a limit, a choice or a lead, an empty dashed ring under way,
 a "?" when it is not known, an empty ring when it was not reached because one before it stops the
-autoscaler: a metric, and what is counted with it, when KEDA lost its only trigger; the room, when
-the Pods are refused before they exist. The line between two marks is dashed after the step that stops. The metric has a small
+autoscaler: a metric, and what is counted with it, when KEDA lost its only trigger or has no
+autoscaler (it could not make one, or it is paused); the room, when the Pods are refused before they
+exist or when there is none. An autoscaler of KEDA that could not be read may be there: its steps are
+not known. The line between two marks is dashed after the step that stops. The metric has a small
 bar with its target as a tick. What the blocked step is made of stands beside the road, under it
 when the page is narrow: the room and the new Node (A5), the triggers of KEDA (A6), the metrics
 when there are several, the lines of the quota. The steps after the bounds are still read then: the Pods asked for before may be
@@ -3255,7 +3267,8 @@ registration, initialization) and the condition of its NodeClaim; none would hel
 group or NodePool is at its limit; nothing was said. When the app sees neither, it says that it
 sees none, and that the autoscaler of a managed cluster can be out of sight. It never says that
 nothing will add a Node. All of it is in amber, "À surveiller", as the Pod is in "Problèmes" (I3),
-and it lights no dot on the tab.
+and it lights no dot on the tab. When the workload has no Pod that is ready it is in red,
+"Critique", with the dot, as its workload is there. The page of the Pod alone stays in amber.
 
 **A6. KEDA.** The page names the triggers by their type and their name, those that fail with their
 message, and the autoscaler KEDA made. KEDA counts the failures of a trigger only where a
@@ -3618,7 +3631,7 @@ neither.
   in time. What the controller says comes under it, word for word, when it is degraded.
 - *An abort.* The controller goes back to the first step, so the step where it stopped comes from the
   analysis that failed. While the app does not know it, no step is said. "Réessayer…" and "Voir
-  l'analyse" are under the sentence.
+  l'analyse" are under the sentence. The list never knows it: its column "Step" is empty then.
 - *"Étapes"* is one column a step, as high as the weight it leaves, then the end. What is done
   is a full line, what comes a dashed one, the current step a full disc, the one where it was aborted
   a cross. The weight wanted and the weight in place are above it. More steps than fit scroll
@@ -4140,7 +4153,8 @@ not have the same mode, who manages it, and its YAML. An object opens its worklo
   the page shows them and opens none.
 
 **X14. "Qui les enfreint".** The same rules, by namespace and by workload: who has to fix what. For
-each one, the rules that block come first. A Pod or a ReplicaSet is said by its workload, once. The
+each one, the rules that block come first. A Pod or a ReplicaSet is said by its workload, once, also
+when it is gone since the audit that names it: its name then says which workload made it. The
 page says "objets", since a rule can be about a ConfigMap or a Node. What has no namespace is under a
 title of its own.
 
@@ -4561,7 +4575,9 @@ its title and the tests of Y7 come with it.
   track takes the severity of that track; (4) any other node takes the tone of its
   state. "Cause racine" marks a certain cause, in the tone of its node (red only when
   something fails, amber when it only needs attention), "piste probable" every probable
-  node, "point de départ" the start.
+  node, "point de départ" the start. A start that is its own cause has both tags, as on
+  every other "Why?"; not the Pod that stands for its workload in "Problèmes", whose head
+  names the workload (I5).
 - The point of a cause is filled only when the cause is red; a probable node has a
   dashed point. No node has a card or a border: the cause is told by its point, its
   tag and its raw box.
@@ -4577,7 +4593,10 @@ its title and the tests of Y7 come with it.
   default sort, the arrow sits on the state column ("Statut ↓" for Pods, "État ↓" for
   ExternalSecrets). An old ReplicaSet, at zero by design, is as healthy as one that works.
 - The age of an object is in the column "Age" of every list, also where the server gives a
-  "Created At" (the Roles, the ClusterRoles).
+  "Created At" (the Roles, the ClusterRoles, the CRDs). A list says how long ago something was
+  as it says an age, and it goes on by itself: "Last Seen" of the Events, "Last Schedule" of the
+  CronJobs. The "Created At" of a custom kind with other columns keeps its name: it can be another
+  date.
 - A status label that does not fit next to its dot ends with an ellipsis. The Store
   column of the ExternalSecrets table uses the UI font.
 - Rows are 34 px under a 32 px header (`layout::TABLE_ROW_HEIGHT`,

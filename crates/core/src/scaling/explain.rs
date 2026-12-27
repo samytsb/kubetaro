@@ -770,7 +770,9 @@ fn road(
     if facts.keda.is_some() {
         steps.push(Step::Keda);
     }
-    if facts.autoscaler.is_some() {
+    // KEDA has yet to make its autoscaler, or took it away for a pause: the steps are there, and
+    // nothing goes through them. A ScaledJob drives no workload.
+    if facts.autoscaler.is_some() || (facts.keda.is_some() && facts.target.is_some()) {
         steps.extend([
             Step::Target,
             Step::Metric,
@@ -793,6 +795,8 @@ fn road(
     let is_refused = blocks
         .iter()
         .any(|block| matches!(block.what, BlockKind::CreationRefused { .. }));
+    let has_none =
+        (facts.target.as_ref()).is_some_and(|target| target.hop.exists && target.hop.created == 0);
     steps
         .into_iter()
         .map(|step| {
@@ -802,11 +806,16 @@ fn road(
                 Some(BlockGravity::Limit) if step == Step::Room => StepState::Waits,
                 Some(_) => StepState::Blocks,
                 // The Pods asked for before are created and placed all the same.
-                None if step < Step::Create && stops_at.is_some_and(|at| at < step) => {
+                // Without its autoscaler, KEDA still drives a workload that is there.
+                None if step < Step::Create
+                    && stops_at.is_some_and(|at| at < step)
+                    && !(step == Step::Target && facts.autoscaler.is_none()) =>
+                {
                     StepState::NotReached
                 }
-                // Nobody looks for a Node for a Pod that is refused before it exists.
-                None if step == Step::Room && is_refused => StepState::NotReached,
+                // Nobody looks for a Node for a Pod that is refused before it exists, or that
+                // nothing asks for.
+                None if step == Step::Room && (is_refused || has_none) => StepState::NotReached,
                 None => quiet(step, facts, verdict, pods_are_live),
             };
             RoadStep { step, state }
@@ -854,6 +863,19 @@ fn quiet(step: Step, facts: &ScalingFacts, verdict: Verdict, pods_are_live: bool
                 .as_ref()
                 .is_some_and(|keda| keda.hop.read == ChainRead::Listed),
         ),
+        Step::Target if facts.autoscaler.is_none() => known(
+            facts
+                .target
+                .as_ref()
+                .is_some_and(|target| target.hop.exists),
+        ),
+        // One that was not read may be there, and count.
+        Step::Metric | Step::Count | Step::Bounds | Step::Pace if facts.autoscaler_unread => {
+            StepState::Unknown
+        }
+        Step::Metric | Step::Count | Step::Bounds | Step::Pace if facts.autoscaler.is_none() => {
+            StepState::NotReached
+        }
         Step::Target => known(says("AbleToScale")),
         Step::Metric | Step::Count | Step::Bounds | Step::Pace if is_off => StepState::NotReached,
         Step::Metric | Step::Count => known(says("ScalingActive")),

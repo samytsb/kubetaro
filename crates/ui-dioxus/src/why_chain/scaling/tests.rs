@@ -313,6 +313,86 @@ fn pods_without_room_wait_for_the_pool_that_is_full() {
     assert_eq!(pods.count(), 3);
 }
 
+/// A workload without one Pod that serves is critical, whatever it waits for (I3, A5).
+#[test]
+fn no_room_is_a_failure_when_no_pod_is_ready() {
+    let at = |ready| {
+        let mut scaling = no_room();
+        scaling.target.as_mut().expect("the workload").ready = ready;
+        let start = scaling.start.clone();
+        let data = Some(crate::fixture::scaling::data(scaling.clone()));
+        let chain = draw(scaling.clone());
+        let pod = chain.nodes().find(|node| node.kind == "Pod");
+        (
+            chain.header.gravity,
+            pod.expect("the Pod").tone,
+            step_of(&scaling, Step::Room).0,
+            crate::scaling::fails(&data, &start),
+        )
+    };
+    let critical = Some(Gravity::Critical);
+    assert_eq!(at(0), (critical, Tone::Critical, Mark::Broken, true));
+    let attention = Some(Gravity::Attention);
+    assert_eq!(at(1), (attention, Tone::Warning, Mark::Held, false));
+    // The page of the Pod knows nothing of its workload.
+    let own = draw(pod_waits_full());
+    assert_eq!(own.header.gravity, attention);
+}
+
+/// The number of Pods of a cause is not what is wrong with it when they are all ready.
+#[test]
+fn a_count_that_is_whole_is_never_red() {
+    let state = |what: Stops, gravity, pods: u32| {
+        let mut scaling = stopped(Step::Metric, what, gravity);
+        let hop = scaling.target.as_mut().expect("the workload");
+        (hop.wanted, hop.created, hop.ready) = (pods, pods, pods);
+        let cause = draw(scaling).cause().expect("the cause").clone();
+        let part = cause.state_parts[0].clone();
+        (cause.tone, plain_spaces(&part.text), part.tone)
+    };
+    let request = Stops::RequestMissing {
+        resource: "cpu".to_string(),
+        container: "app".to_string(),
+        pod: None,
+    };
+    assert_eq!(
+        state(request, BlockGravity::Broken, 1),
+        (Tone::Critical, "1/1 Pods prêts".to_string(), Tone::Good)
+    );
+    // That it has none is what turns its autoscaler off.
+    assert_eq!(
+        state(Stops::TurnedOff, BlockGravity::Choice, 0),
+        (Tone::Warning, "0/0 Pods prêts".to_string(), Tone::Warning)
+    );
+}
+
+/// "1 Pod manque": what refuses it refuses one.
+#[test]
+fn who_refuses_the_pods_agrees_with_their_number() {
+    let said = |missing: u32, refusal: Refusal| {
+        let what = Stops::CreationRefused { refusal };
+        let mut scaling = stopped(Step::Create, what, BlockGravity::Broken);
+        let hop = scaling.target.as_mut().expect("the workload");
+        (hop.wanted, hop.created, hop.ready) = (missing, 0, 0);
+        step_of(&scaling, Step::Create).1
+    };
+    let rule = || refused_by(&["require-owner"]);
+    let one = said(1, rule());
+    assert!(
+        one.ends_with(" · Refusé par Kyverno require-owner"),
+        "{one}"
+    );
+    let two = said(2, rule());
+    assert!(
+        two.ends_with(" · Refusés par Kyverno require-owner"),
+        "{two}"
+    );
+    let one = said(1, Refusal::Other);
+    assert!(one.ends_with(" · Le cluster le refuse"), "{one}");
+    let two = said(2, Refusal::Other);
+    assert!(two.ends_with(" · Le cluster les refuse"), "{two}");
+}
+
 /// Nothing says "nothing will add a Node" when the app only sees none.
 #[test]
 fn what_adds_nodes_is_said_as_it_is_known() {

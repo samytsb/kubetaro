@@ -54,16 +54,21 @@ pub fn stops(data: &Option<ScalingData>, object: &ObjectKey) -> bool {
 
 /// Whether what stops it is a failure ([`is_failure`]): the red dot of its Why tab.
 pub fn fails(data: &Option<ScalingData>, object: &ObjectKey) -> bool {
-    let cause = read_of(data, object).and_then(Scaling::cause);
-    cause.is_some_and(is_failure)
+    read_of(data, object).is_some_and(|scaling| {
+        let cause = scaling.cause();
+        cause.is_some_and(|cause| is_failure(scaling, cause))
+    })
 }
 
-/// Whether `block` is broken and proven. Pods that wait for room on the Nodes only need
-/// attention, as in "Problèmes" (rule A5).
-pub fn is_failure(block: &ScalingBlock) -> bool {
+/// Whether `block`, on the road `scaling`, is broken and proven. Pods that wait for room on the
+/// Nodes only need attention while others of their workload are ready, as in "Problèmes" (rule
+/// A5).
+pub fn is_failure(scaling: &Scaling, block: &ScalingBlock) -> bool {
+    let has_none =
+        (scaling.target.as_ref()).is_some_and(|target| target.wanted > 0 && target.ready == 0);
     block.certain
         && block.gravity == BlockGravity::Broken
-        && !matches!(block.what, BlockKind::NoRoom { .. })
+        && (has_none || !matches!(block.what, BlockKind::NoRoom { .. }))
 }
 
 #[cfg(test)]

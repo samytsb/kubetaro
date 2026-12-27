@@ -62,7 +62,7 @@ use kd_api::scans::ScanTools;
 use kd_api::{Code, Kind, ObjectKey};
 use kd_catalog::detail::keys as dkeys;
 use kd_catalog::kinds::keys as kind_keys;
-use kd_catalog::{format, keys};
+use kd_catalog::{Catalog, format, keys};
 use kd_tokens::layout;
 
 use super::kinds::condition_tone;
@@ -475,7 +475,7 @@ pub fn render(view: &View) -> Element {
 }
 
 /// The status badge of the object: a Pod ("CrashLoopBackOff · 38 restarts"), an
-/// ExternalSecret, a store ("Ready · non"), a kind of the generic browser (the columns
+/// ExternalSecret, a store ("Pas prêt"), a kind of the generic browser (the columns
 /// of its row with a tone, or its `Ready` condition).
 fn status_badge(view: &View, detail: &DetailView) -> Element {
     // A rule has a mode, which says more than what its engine wrote.
@@ -507,8 +507,7 @@ fn status_badge(view: &View, detail: &DetailView) -> Element {
             &catalog.eso_state(*state),
         ),
         DetailStatus::Store { ready } => {
-            let text = catalog.text(kd_api::catalog::condition_state_key(ready));
-            super::badges::badge(condition_tone("Ready", ready), &format!("Ready · {text}"))
+            super::badges::badge(condition_tone("Ready", ready), &ready_word(catalog, ready))
         }
         DetailStatus::None => match &detail.summary {
             DetailSummary::Resource(summary) => generic_badge(view, detail, summary),
@@ -519,7 +518,8 @@ fn status_badge(view: &View, detail: &DetailView) -> Element {
 
 /// The badge of an object of the generic browser: the phase of a Rollout, else the statuses of
 /// its row when the list under the detail holds it (the sync and health of an Application, the
-/// `Ready` and the expiry of a Certificate), else its `Ready` condition in its tone.
+/// `Ready` and the expiry of a Certificate), else the Status of a Node, else its `Ready` condition
+/// in its tone.
 fn generic_badge(view: &View, detail: &DetailView, summary: &ResourceSummary) -> Element {
     if let Some((severity, word)) = super::argo_rollout::status(detail) {
         return super::badges::badge(super::helm::tone_of(severity), word);
@@ -537,44 +537,45 @@ fn generic_badge(view: &View, detail: &DetailView, summary: &ResourceSummary) ->
     if let Some((severity, word)) = super::application_set::status(detail, summary) {
         return super::badges::badge(super::helm::tone_of(severity), word);
     }
+    if let Some((tone, status)) = node_status(summary) {
+        return super::badges::badge(tone, status);
+    }
     let ready = summary
         .conditions
         .iter()
         .find(|condition| condition.condition_type == "Ready");
     match ready {
         Some(ready) => {
-            // A Certificate reads its `Ready` as a state ("Ready", "Not ready"), as in
-            // its list.
-            let word = matches!(detail.key.kind, Kind::Resource(id) if id == kd_api::resources::cert_manager::certificates())
-                .then(|| {
-                    let raw = match ready.status {
-                        ConditionState::True => "True",
-                        ConditionState::False => "False",
-                        ConditionState::Unknown => "Unknown",
-                    };
-                    super::why::status_word(view.catalog(), "Ready", raw)
-                })
-                .flatten();
-            if let Some(word) = word {
-                let tone = match summary.severity {
-                    Severity::Failing => StatusTone::Critical,
-                    Severity::Warning => StatusTone::Warning,
-                    _ => condition_tone("Ready", &ready.status),
-                };
-                return super::badges::badge(tone, &word);
-            }
-            let text = view
-                .catalog()
-                .text(kd_api::catalog::condition_state_key(&ready.status));
             let tone = match summary.severity {
                 Severity::Failing => StatusTone::Critical,
                 Severity::Warning => StatusTone::Warning,
                 _ => condition_tone("Ready", &ready.status),
             };
-            super::badges::badge(tone, &format!("Ready · {text}"))
+            super::badges::badge(tone, &ready_word(view.catalog(), &ready.status))
         }
         None => rsx! {},
     }
+}
+
+/// The Status of a Node ("Ready,SchedulingDisabled") in the tone of its row, as its list has it.
+fn node_status(summary: &ResourceSummary) -> Option<(StatusTone, &str)> {
+    let field = (summary.fields.iter()).find(|field| field.label == "kinds.field.node_status")?;
+    let tone = match field.value.as_str() {
+        "Ready" => StatusTone::Good,
+        "Ready,SchedulingDisabled" => StatusTone::Warning,
+        _ => StatusTone::Critical,
+    };
+    Some((tone, &field.value))
+}
+
+/// A `Ready` condition as a state ("Prêt", "Pas prêt"), as the lists write it.
+fn ready_word(catalog: &Catalog, ready: &ConditionState) -> String {
+    let raw = match ready {
+        ConditionState::True => "True",
+        ConditionState::False => "False",
+        ConditionState::Unknown => "Unknown",
+    };
+    super::why::status_word(catalog, "Ready", raw).unwrap_or_default()
 }
 
 /// One fact: its label, its value in the first ink, and its tooltip (the date and time of

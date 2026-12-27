@@ -23,7 +23,7 @@ use kd_api::scans::{RuleObject, RuleOutcome, RuleSource, SCANS_MAX_OBJECTS, Scan
 use kd_api::upgrade::GapWhy;
 use kd_api::{ObjectKey, UnixMillis};
 
-use super::exception::Exception;
+use super::exception::{Exception, made_by};
 use super::read::{Definitions, PolicyKinds};
 use super::wire::{Definition, Violation};
 use crate::scans::{Board, Named, Wholes, key_of};
@@ -387,10 +387,16 @@ impl ComplianceBoard<'_> {
         }
         for (violation, said) in audited.into_values() {
             let namespace = violation.namespace.as_deref();
-            // A Pod that is gone since the audit is still what the audit counted.
+            // A Pod that is gone since the audit is still what the audit counted: of its
+            // workload when its name says which.
+            let gone = || {
+                let living = self.reports.workloads(namespace?);
+                made_by(&violation.kind, &violation.name, living).cloned()
+            };
             let top = self
                 .reports
                 .top(namespace, &violation.kind, &violation.name)
+                .or_else(gone)
                 .unwrap_or_else(|| (violation.kind.clone(), violation.name.clone()));
             let group = violation.group.clone().filter(|_| top.0 == violation.kind);
             let seen = Seen {

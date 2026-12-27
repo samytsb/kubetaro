@@ -85,6 +85,11 @@ pub mod param {
     /// An HTTP status, as text (`"500"`), or the state of a Pod or of a container
     /// (`"OOMKilled"`).
     pub const STATUS: &str = "status";
+    /// The Status column of a Pod (`"CrashLoopBackOff"`), beside a `status` that only names
+    /// how its container ended.
+    pub const STATE: &str = "state";
+    /// Why a container ended (`"Error"`, `"OOMKilled"`).
+    pub const REASON: &str = "reason";
     /// The `message` of a Kubernetes `Status` answer, made display-safe and cut at 300
     /// characters; never a body, never Secret data.
     pub const MESSAGE: &str = "message";
@@ -431,6 +436,9 @@ pub enum Code {
     /// The Pod is not Ready.
     #[serde(rename = "reason.pod_not_ready")]
     ReasonPodNotReady,
+    /// The Pod fails, for a reason without a code of its own.
+    #[serde(rename = "reason.pod_failing")]
+    ReasonPodFailing,
     /// The Pod or its containers are fine.
     #[serde(rename = "reason.healthy")]
     ReasonHealthy,
@@ -1156,10 +1164,10 @@ pub enum Code {
 
 /// Chain rules ordered by priority, highest first.
 ///
-/// The chain orders its tracks by severity first (errors before warnings), then by this
-/// list, then by path: the main track is the track of the first error rule of this list
-/// that fired, or of the first warning rule when no error rule fired. The other tracks go
-/// under "Other leads (n)".
+/// The chain orders its tracks by severity first (errors before warnings, and what no rule
+/// explains of the Pod itself as an error), then by this list, then by path: the main track is
+/// the track of the first error rule of this list that fired, or of the first warning rule when
+/// no error rule fired. The other tracks go under "Other leads (n)".
 pub const RULE_PRIORITY: [Code; 15] = [
     Code::RuleSecretMissing,
     Code::RuleKeyMissingSyncFailed,
@@ -1254,6 +1262,7 @@ impl Code {
         Code::RuleNoAnomaly,
         Code::ReasonStartingPoint,
         Code::ReasonPodNotReady,
+        Code::ReasonPodFailing,
         Code::ReasonHealthy,
         Code::ReasonCreateContainerConfigError,
         Code::ReasonFailedMount,
@@ -1534,6 +1543,7 @@ impl Code {
             Code::RuleNoAnomaly => "rule.no_anomaly",
             Code::ReasonStartingPoint => "reason.starting_point",
             Code::ReasonPodNotReady => "reason.pod_not_ready",
+            Code::ReasonPodFailing => "reason.pod_failing",
             Code::ReasonHealthy => "reason.healthy",
             Code::ReasonCreateContainerConfigError => "reason.create_container_config_error",
             Code::ReasonFailedMount => "reason.failed_mount",

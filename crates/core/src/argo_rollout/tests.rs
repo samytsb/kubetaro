@@ -402,6 +402,11 @@ fn the_cells_of_the_list_read_the_strategy_and_the_status_only() {
     thousand["spec"]["strategy"]["canary"]["trafficRouting"]["maxTrafficWeight"] = json!(1_000);
     thousand["status"]["canary"]["weights"]["canary"]["weight"] = json!(125);
     assert_eq!(cells(&thousand), (json!("5/8"), json!(12.5)));
+    // The controller goes back to the first step, and the list does not know where it stopped.
+    let mut aborted = canary();
+    aborted["status"]["abort"] = json!(true);
+    aborted["status"]["currentStepIndex"] = json!(0);
+    assert_eq!(cells(&aborted), (Value::Null, json!(20)));
 }
 
 #[test]
