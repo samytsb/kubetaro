@@ -19,6 +19,7 @@ use kd_core::confirmed::{Refused, WriteStep};
 use kd_core::rollout::{read_history, read_rollback};
 use tokio::task::AbortHandle;
 
+use super::cut::Line;
 use super::protected_io::add_can_i;
 use super::write_target::WriteTarget;
 use super::{ClusterSession, EngineInput};
@@ -45,19 +46,18 @@ impl RolloutTasks {
         };
         let inputs = self.inputs.clone();
         let task = tokio::spawn(async move {
-            let result = read_history(&*session.transport, &deployment)
-                .await
-                .map_err(|refused| {
-                    let namespace = deployment.namespace.as_deref();
-                    let (_, code, params) = refusal(refused, namespace, &session);
-                    (code, params)
-                });
+            let line = Line::of(&session);
+            let result = read_history(&line, &deployment).await.map_err(|refused| {
+                let namespace = deployment.namespace.as_deref();
+                let (_, code, params) = refusal(refused, namespace, &session);
+                (code, params)
+            });
             tracing::debug!(
                 versions = ?result.as_ref().ok().map(|history| history.revisions.len()),
                 code = %result.as_ref().map_or_else(|(code, _)| code.as_str(), |_| "ok"),
                 "rollout history read"
             );
-            let _ = inputs.send(EngineInput::Rollout(RolloutInput { id, result }));
+            let _ = inputs.send(line.tells(EngineInput::Rollout(RolloutInput { id, result })));
         });
         self.read = Some(task.abort_handle());
     }

@@ -13,6 +13,7 @@ use kd_api::upgrade::UpgradeRead;
 use kd_core::upgrade::{Missing, gap, read, read_calls, read_manifests};
 use tokio::task::AbortHandle;
 
+use super::cut::Line;
 use super::{ClusterSession, EngineInput};
 use crate::upgrade::{UpgradeInput, UpgradePart, UpgradeTask};
 
@@ -40,12 +41,13 @@ impl UpgradeTasks {
         let Some(session) = session.cloned() else {
             return;
         };
+        let line = Line::of(&session);
         match task {
             UpgradeTask::Cancel => {}
             UpgradeTask::Read { id } => {
-                let of_session = session.clone();
-                self.spawn(id, async move {
-                    let reading = read(&*session.transport).await;
+                let (of_session, reads) = (session.clone(), line.clone());
+                self.spawn(id, &line, async move {
+                    let reading = read(&reads).await;
                     tracing::debug!(missing = reading.missing.len(), "read for an upgrade");
                     let gaps = reading
                         .missing
@@ -54,29 +56,37 @@ impl UpgradeTasks {
                         .collect();
                     UpgradePart::Cluster(Box::new(reading), gaps)
                 });
-                let session = of_session;
-                self.spawn(id, async move {
-                    let calls = read_calls(&*session.transport).await;
+                let (session, reads) = (of_session, line.clone());
+                self.spawn(id, &line, async move {
+                    let calls = read_calls(&reads).await;
                     UpgradePart::Calls(calls.map_err(|why| {
                         let missing = Missing::of(UpgradeRead::Calls, why);
                         gap(&missing, &session.context, session.user.as_deref())
                     }))
                 });
             }
-            UpgradeTask::Manifests { id, releases } => self.spawn(id, async move {
-                let manifests = read_manifests(&*session.transport, releases).await;
-                tracing::debug!(count = manifests.len(), "manifests read for an upgrade");
-                UpgradePart::Manifests(manifests)
-            }),
+            UpgradeTask::Manifests { id, releases } => {
+                let reads = line.clone();
+                self.spawn(id, &line, async move {
+                    let manifests = read_manifests(&reads, releases).await;
+                    tracing::debug!(count = manifests.len(), "manifests read for an upgrade");
+                    UpgradePart::Manifests(manifests)
+                });
+            }
         }
     }
 
-    /// Reads one part and sends it.
-    fn spawn(&mut self, id: u64, read: impl Future<Output = UpgradePart> + Send + 'static) {
-        let inputs = self.inputs.clone();
+    /// Reads one part over `line` and sends it.
+    fn spawn(
+        &mut self,
+        id: u64,
+        line: &Line,
+        read: impl Future<Output = UpgradePart> + Send + 'static,
+    ) {
+        let (inputs, line) = (self.inputs.clone(), line.clone());
         let running = tokio::spawn(async move {
             let part = read.await;
-            let _ = inputs.send(EngineInput::Upgrade(UpgradeInput { id, part }));
+            let _ = inputs.send(line.tells(EngineInput::Upgrade(UpgradeInput { id, part })));
         });
         self.running.retain(|own| !own.is_finished());
         self.running.push(running.abort_handle());

@@ -31,6 +31,9 @@ pub(crate) const READ_INTERVAL_MS: UnixMillis = 3_000;
 /// controller first has to number the new one.
 const SETTLE_MS: UnixMillis = 1_500;
 
+/// How long after a read that the network cut they are read again.
+const AGAIN_MS: UnixMillis = 30_000;
+
 /// What the I/O side must do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RolloutTask {
@@ -64,7 +67,7 @@ struct Open {
     reading: Option<u64>,
     /// No read starts before.
     not_before: UnixMillis,
-    /// Its versions are on screen.
+    /// An answer is on screen.
     read: bool,
 }
 
@@ -124,6 +127,21 @@ impl RolloutHost {
         }
     }
 
+    /// Takes a read that the network cut: it says nothing of the versions. The answer on
+    /// screen stays, and they are read again.
+    pub(crate) fn cut(&mut self, input: RolloutInput, now: UnixMillis) {
+        let Some(open) = (self.open.as_mut()).filter(|open| open.reading == Some(input.id)) else {
+            return;
+        };
+        open.dirty = true;
+        open.not_before = open.not_before.max(now.saturating_add(AGAIN_MS));
+        if open.read {
+            open.reading = None;
+        } else {
+            self.apply(input);
+        }
+    }
+
     /// The session ended: its read in flight is over, and the next session reads again.
     pub(crate) fn session_ended(&mut self) {
         if let Some(open) = &mut self.open {
@@ -132,7 +150,7 @@ impl RolloutHost {
         }
     }
 
-    /// Whether versions are on screen, that a read would replace.
+    /// Whether an answer is on screen, that a read would replace.
     pub(crate) fn holds(&self) -> bool {
         self.open.as_ref().is_some_and(|open| open.read)
     }
@@ -148,7 +166,7 @@ impl RolloutHost {
             connected
                 && open.dirty
                 && open.reading.is_none()
-                && has_come(open.not_before, now, READ_INTERVAL_MS)
+                && has_come(open.not_before, now, AGAIN_MS)
         })?;
         // Before discovery answered, the built-in kinds hold the Deployments.
         let kind = kinds.kind_of_key(&open.key)?;
@@ -181,7 +199,7 @@ impl RolloutHost {
             return;
         };
         open.reading = None;
-        open.read = input.result.is_ok();
+        open.read = true;
         self.outbox.push_back(Event::RolloutUpdated {
             deployment: open.key.clone(),
             state: match input.result {

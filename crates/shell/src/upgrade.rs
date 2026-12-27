@@ -95,6 +95,8 @@ pub(crate) struct UpgradeHost {
     /// The manifests were asked for, and are being read.
     manifests_due: bool,
     reading_manifests: Option<u64>,
+    /// The network cut a part of what is on the page.
+    cut: bool,
     /// The page must be told again.
     changed: bool,
     outbox: Option<Box<UpgradeReport>>,
@@ -137,9 +139,12 @@ impl UpgradeHost {
                 self.outbox = None;
                 self.changed = false;
                 self.due = false;
-                self.manifests_due = false;
+                // A click that waits for the network has no manifest of now.
+                if std::mem::take(&mut self.manifests_due) {
+                    self.manifests = None;
+                }
                 // A counter that was not read to its end is not one: read all again.
-                if self.reading_calls.is_some() {
+                if self.reading_calls.is_some() || std::mem::take(&mut self.cut) {
                     self.kept = None;
                 }
                 let reading = [
@@ -186,7 +191,6 @@ impl UpgradeHost {
             self.reading_calls = Some(self.last_id);
             // One that runs is of the reading before: the new task stops it.
             self.reading_manifests = None;
-            self.manifests = None;
             Some(UpgradeTask::Read { id: self.last_id })
         } else if self.manifests_due {
             self.manifests_due = false;
@@ -223,6 +227,9 @@ impl UpgradeHost {
         self.changed = true;
         match input.part {
             UpgradePart::Cluster(reading, gaps) => {
+                self.manifests = None;
+                // Due already: its counter was cut.
+                self.cut = self.due;
                 self.kept = Some(Kept {
                     at: now,
                     reading,
@@ -232,6 +239,42 @@ impl UpgradeHost {
             UpgradePart::Calls(calls) => self.calls = Some(calls),
             UpgradePart::Manifests(manifests) => self.manifests = Some((manifests, now)),
         }
+    }
+
+    /// Takes a reading that the network cut: it says nothing of the cluster. What was read
+    /// before stays, and the page is to be read again. Returns whether it was waited for.
+    pub(crate) fn cut(&mut self, input: UpgradeInput, now: UnixMillis) -> bool {
+        let id = Some(input.id);
+        if let UpgradePart::Manifests(_) = &input.part {
+            if self.reading_manifests != id {
+                return false;
+            }
+            if self.manifests.is_none() {
+                self.apply(input, now);
+            }
+            self.reading_manifests = None;
+            self.manifests_due = true;
+            self.changed = true;
+            return true;
+        }
+        let waited = match &input.part {
+            UpgradePart::Cluster(..) => self.reading == id,
+            _ => self.reading_calls == id,
+        };
+        if !waited {
+            return false;
+        }
+        if self.reading == id && self.kept.is_some() {
+            // Both parts are read again.
+            self.reading = None;
+            self.reading_calls = None;
+            self.changed = true;
+        } else {
+            self.apply(input, now);
+            self.cut = true;
+        }
+        self.due = true;
+        true
     }
 
     /// The session ended: what is being read never answers. The next one reads again.

@@ -487,3 +487,71 @@ fn an_unfolded_row_reads_its_workload_once_and_only_when_it_changes() {
     bench.host.handle(&unfold(Some(gone)), false, NOW);
     assert!(bench.tick(NOW).is_empty());
 }
+
+impl Bench {
+    fn cut(&mut self, group: &Group, now: UnixMillis) {
+        let input = SizingInput::Group {
+            id: group.0,
+            scalers: Some(Scalers::default()),
+            result: Err(failure(Code::WatchUnreachable)),
+        };
+        assert!(self.host.cut(input, now));
+        assert!(self.host.holds(), "or it would be read again and again");
+        self.connected = false;
+        assert_eq!(self.group(now), None);
+    }
+}
+
+#[test]
+fn a_group_that_the_network_cuts_is_read_again() {
+    let mut bench = Bench::new(2);
+    let first = bench.send(&ask(&[]), NOW).expect("n00");
+    // Nothing is on the page yet: it says why.
+    bench.cut(&first, NOW);
+    let said = bench.told().expect("a report");
+    assert_eq!(said.failed, Some(failure(Code::WatchUnreachable)));
+    assert!(said.reading.is_none());
+    bench.connected = true;
+    let again = bench.group(NOW).expect("the same group");
+    assert_eq!(again.1, first.1);
+    assert_eq!(bench.told().expect("a report").failed, None);
+
+    let second = bench.answer(&again, Ok(measured(&again.1)), NOW);
+    let second = second.expect("n01");
+    bench.told();
+    bench.cut(&second, NOW);
+    let kept = bench.told().expect("a report");
+    assert_eq!((kept.failed, kept.reading), (None, None));
+    assert_eq!(kept.read_at, Some(NOW));
+    bench.connected = true;
+    let again = bench.group(NOW).expect("the same group");
+    assert_eq!(again.1, second.1);
+    assert_eq!(bench.answer_all(Some(again), NOW), 1);
+}
+
+#[test]
+fn an_unfolded_row_that_the_network_cuts_is_read_again() {
+    let mut bench = Bench::new(1);
+    let first = bench.send(&ask(&[]), NOW);
+    bench.answer_all(first, NOW);
+    let report = bench.told().expect("a report");
+    let row = report.workloads.first().expect("a workload");
+    let key = Some(row.key.clone());
+    let opens = |tasks: Vec<SizingTask>| match tasks.as_slice() {
+        [SizingTask::Open { id, .. }] => *id,
+        other => panic!("{other:?}"),
+    };
+    bench
+        .host
+        .handle(&Command::UnfoldSizing { key }, false, NOW);
+    let id = opens(bench.tick(NOW));
+    let result = Err(SizingUnreadable::Failed);
+    assert!(bench.host.cut(SizingInput::Workload { id, result }, NOW));
+    assert!(bench.host.holds());
+    bench.connected = false;
+    assert_eq!(bench.tick(NOW), []);
+    let open = bench.told().expect("a report").open.expect("unfolded");
+    assert!(!open.reading);
+    bench.connected = true;
+    assert_ne!(opens(bench.tick(NOW)), id);
+}

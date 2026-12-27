@@ -369,3 +369,63 @@ fn a_namespace_whose_reading_was_stopped_is_read_when_the_page_opens_again() {
     let (_, namespaces) = bench.send(&secrets_of(&["z"]), NOW).expect("a reading");
     assert_eq!(namespaces.first().map(String::as_str), Some("z"));
 }
+
+/// The network went while the roles were read.
+fn lost() -> Reading {
+    Reading {
+        gaps: vec![AccessGap {
+            list: RbacList::RoleBindings,
+            code: Code::WatchUnreachable,
+            params: Params::new(),
+            read_in: Vec::new(),
+        }],
+        ..Reading::default()
+    }
+}
+
+#[test]
+fn a_reading_that_the_network_cuts_leaves_the_answer_on_the_page() {
+    let mut bench = Bench::new();
+    let (id, _) = bench.send(&secrets_of(&[]), NOW).expect("a reading");
+    bench.answer(id, whole(), NOW);
+    let later = NOW + 60_000;
+    let (id, _) = bench
+        .send(&Command::RefreshAccess, later)
+        .expect("a reading");
+    let reading = lost();
+    assert!(bench.host.cut(AccessInput { id, reading }, later));
+    assert!(bench.host.holds());
+    assert_eq!(bench.tick(false), None);
+    let kept = bench.report().expect("a report");
+    assert_eq!((kept.read_at, kept.reading), (Some(NOW), false));
+    assert!(kept.gaps.is_empty(), "{:?}", kept.gaps);
+    // It is still to be read.
+    assert!(bench.tick(true).is_some());
+    let reading = lost();
+    assert!(
+        !bench.host.cut(AccessInput { id, reading }, later),
+        "an old one"
+    );
+}
+
+#[test]
+fn a_first_reading_that_the_network_cuts_says_why_and_is_read_again() {
+    let mut bench = Bench::new();
+    let (id, _) = bench.send(&secrets_of(&[]), NOW).expect("a reading");
+    let reading = lost();
+    bench.host.cut(AccessInput { id, reading }, NOW);
+    assert!(bench.host.holds(), "or it would be read again and again");
+    assert_eq!(bench.tick(false), None);
+    let said = bench.report().expect("a report");
+    assert_eq!((said.gaps.len(), said.reading), (1, false));
+    let (id, _) = bench.tick(true).expect("the network is back");
+    let reading = lost();
+    bench.host.cut(AccessInput { id, reading }, NOW);
+    // The page opened again soon does not take it for an answer.
+    bench.host.handle(&Command::LeaveAccess, false, NOW);
+    let (id, _) = bench
+        .send(&secrets_of(&[]), NOW + 1_000)
+        .expect("a reading");
+    bench.answer(id, whole(), NOW + 1_000);
+    assert_eq!(bench.tick(true), None);
+}

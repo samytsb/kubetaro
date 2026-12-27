@@ -297,9 +297,13 @@ local" here and in the pill, and the diagnostic report, "Tous mes clusters" and 
 offline too. What it holds stays on the screen, and the actions that need the
 cluster are off with their reason (L8). The open detail and the open page keep what they read, with
 its "lu à HH:MM", and a refresh waits for the network: they are read again once it is back. What
-nobody has read yet is asked for, so that the app says why it is empty. One watch that is lost, slow or refused (403) does not make
-the app offline. It is connected again by itself at the first object, list or stream that comes,
-never because a watch starts or stops (another namespace picked, a Pod opened).
+nobody has read yet is asked for, so that the app says why it is empty, and is read again once the
+network is back. It is the same before the app says "Hors ligne", which can take a minute: a
+reading that the network cuts leaves the answer on the screen, with its time, and is tried again
+by itself. What the cluster refuses (403) is said.
+One watch that is lost, slow or refused (403) does not make the app offline. It is connected again
+by itself at the first object, list or stream that comes, never because a watch starts or stops
+(another namespace picked, a Pod opened).
 
 The top bar (called the main bar in the Triage documents and in the code) lies above the
 panel of every screen, without a ground of its own. On the left: the fold button of the

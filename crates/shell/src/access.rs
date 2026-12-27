@@ -71,6 +71,8 @@ struct Kept {
     at: UnixMillis,
     reading: Reading,
     accounts: Vec<Account>,
+    /// The network cut it.
+    cut: bool,
 }
 
 /// The questions of the page and what answers them.
@@ -124,6 +126,8 @@ impl AccessHost {
                 self.outbox = None;
                 self.changed = false;
                 self.due = false;
+                // It answers nothing: the page reads again when it opens.
+                self.kept.take_if(|kept| kept.cut);
                 self.reading.take().map(|_| {
                     // Stopped before it read them.
                     self.asked.clear();
@@ -229,7 +233,29 @@ impl AccessHost {
             at: now,
             accounts: input.reading.rbac.accounts(),
             reading: input.reading,
+            cut: false,
         });
+    }
+
+    /// Takes a reading that the network cut: it says nothing of the cluster. What was read
+    /// before stays, and the page is to be read again. Returns whether it was waited for.
+    pub(crate) fn cut(&mut self, input: AccessInput, now: UnixMillis) -> bool {
+        if self.reading != Some(input.id) {
+            return false;
+        }
+        if self.kept.is_some() {
+            self.reading = None;
+            self.changed = true;
+            // They were not read.
+            self.asked.clear();
+        } else {
+            self.apply(input, now);
+            if let Some(kept) = &mut self.kept {
+                kept.cut = true;
+            }
+        }
+        self.due = true;
+        true
     }
 
     /// The session ended: a reading in flight never answers. The next one reads again.

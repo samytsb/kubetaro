@@ -292,3 +292,93 @@ fn a_counter_without_an_error_has_no_gap() {
     host.tick(true);
     assert_eq!(told(&mut host).expect("told").gaps, []);
 }
+
+fn cluster_cut(id: u64) -> UpgradeInput {
+    UpgradeInput {
+        id,
+        part: UpgradePart::Cluster(Box::default(), vec![refused(GapWhy::Failed)]),
+    }
+}
+
+fn calls_cut(id: u64) -> UpgradeInput {
+    UpgradeInput {
+        id,
+        part: UpgradePart::Calls(Err(refused(GapWhy::Failed))),
+    }
+}
+
+#[test]
+fn a_reading_that_the_network_cuts_leaves_the_answer_on_the_page() {
+    // Whichever part says it first; the other one then speaks of a reading that is over.
+    for (first, second) in [
+        (cluster_cut(2), calls_cut(2)),
+        (calls_cut(2), cluster_cut(2)),
+    ] {
+        let mut host = read_once();
+        host.handle(&Command::ReadUpgradeManifests, false, NOW);
+        assert!(host.tick(true).is_some());
+        let part = UpgradePart::Manifests(Vec::new());
+        host.apply(UpgradeInput { id: 1, part }, NOW);
+        host.tick(true);
+        let before = told(&mut host).expect("a report");
+
+        let later = NOW + 60_000;
+        host.handle(&Command::RefreshUpgrade, false, later);
+        assert_eq!(host.tick(true), Some(UpgradeTask::Read { id: 2 }));
+        assert!(host.cut(first, later));
+        assert!(!host.cut(second, later));
+        assert!(host.holds());
+        assert_eq!(host.tick(false), None);
+        assert_eq!(told(&mut host), Some(before));
+        assert_eq!(host.tick(true), Some(UpgradeTask::Read { id: 3 }));
+    }
+}
+
+#[test]
+fn what_the_network_cuts_of_a_first_reading_is_said_and_read_again() {
+    // The whole reading, then its counter alone, before the cluster answered or after.
+    for order in [
+        ["cluster cut", "calls cut"],
+        ["calls cut", "cluster"],
+        ["cluster", "calls cut"],
+    ] {
+        let mut host = UpgradeHost::new();
+        host.handle(&ask(None), false, NOW);
+        host.tick(true);
+        for part in order {
+            match part {
+                "cluster" => host.apply(cluster(1), NOW),
+                "cluster cut" => assert!(host.cut(cluster_cut(1), NOW)),
+                _ => assert!(host.cut(calls_cut(1), NOW)),
+            }
+        }
+        assert!(
+            host.holds(),
+            "{order:?}: or it would be read again and again"
+        );
+        assert_eq!(host.tick(false), None);
+        let said = told(&mut host).expect("a report");
+        assert!(!said.reading && !said.gaps.is_empty(), "{order:?}");
+        assert_eq!(host.tick(true), Some(UpgradeTask::Read { id: 2 }));
+
+        // The page opened again soon does not take it for an answer.
+        host.handle(&Command::LeaveUpgrade, false, NOW);
+        host.handle(&ask(None), false, NOW + 1_000);
+        assert!(host.tick(true).is_some(), "{order:?}");
+    }
+}
+
+#[test]
+fn manifests_that_the_network_cuts_are_read_again() {
+    let mut host = read_once();
+    host.handle(&Command::ReadUpgradeManifests, false, NOW);
+    assert!(host.tick(true).is_some());
+    let part = UpgradePart::Manifests(Vec::new());
+    assert!(host.cut(UpgradeInput { id: 1, part }, NOW));
+    assert!(host.holds());
+    assert_eq!(host.tick(false), None);
+    assert!(matches!(
+        host.tick(true),
+        Some(UpgradeTask::Manifests { .. })
+    ));
+}

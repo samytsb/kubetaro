@@ -63,6 +63,8 @@ use kd_core::resources::{
 };
 use serde_json::Value;
 
+use crate::reach::is_cut;
+
 /// How often what the open detail counts and names of the other objects is looked at again.
 const DETAIL_REFRESH_MS: i64 = 500;
 
@@ -206,6 +208,8 @@ struct OpenDetail {
     object: Option<Result<Value, ()>>,
     /// The cluster does not hold it any more: `object` is what was read of it.
     gone: bool,
+    /// The network cut its last read.
+    cut: bool,
     events: Vec<DetailEvent>,
     events_read: EventsRead,
     /// To build and send, whatever it shows.
@@ -476,6 +480,16 @@ impl KindHost {
     /// Takes the actions queued for the source.
     pub(crate) fn take_actions(&mut self) -> Vec<KindAction> {
         std::mem::take(&mut self.pending)
+    }
+
+    /// The network is back, or may be: the object of the open detail is read again when the
+    /// network cut its read.
+    pub(crate) fn read_cut_again(&mut self) {
+        if let Some(detail) = &mut self.detail
+            && !detail.reading
+        {
+            detail.changed |= std::mem::take(&mut detail.cut);
+        }
     }
 
     /// The source can read the cluster again (`true`, every running table starts
@@ -763,6 +777,7 @@ impl KindHost {
             request,
             object: None,
             gone: false,
+            cut: false,
             events: Vec::new(),
             events_read: EventsRead::NotYet,
             dirty: true,
@@ -913,6 +928,7 @@ impl KindHost {
                     return;
                 }
                 detail.reading = false;
+                detail.cut = matches!(outcome, ObjectOutcome::Failed(code) if is_cut(code));
                 match outcome {
                     ObjectOutcome::Found(object) => {
                         (detail.object, detail.gone) = (Some(Ok(object)), false);
@@ -2135,7 +2151,7 @@ mod tests {
         let (key, object) = service();
         opened(&mut kinds, &engine, &key, Some(object));
         // How many of its Pods are ready, in the last view sent at `now`.
-        let mut shown = |kinds: &mut KindHost, engine: &Engine, now: UnixMillis| {
+        let shown = |kinds: &mut KindHost, engine: &Engine, now: UnixMillis| {
             kinds.tick(now, engine, &channels);
             assert_eq!(
                 fetch_request(&kinds.take_actions()),
@@ -2255,13 +2271,38 @@ mod tests {
 
     /// It said 404 at the second read: what the first one gave stays, marked as deleted.
     #[test]
+    fn an_object_that_the_network_cuts_is_read_again_when_it_is_back() {
+        let (mut kinds, engine, channels) = host();
+        let (key, object) = service();
+        opened(&mut kinds, &engine, &key, None);
+        let asks = |kinds: &mut KindHost, now: UnixMillis| {
+            kinds.tick(now, &engine, &channels);
+            fetch_request(&kinds.take_actions()).is_some()
+        };
+        answers(&mut kinds, ObjectOutcome::Failed(Code::WatchUnreachable));
+        let mut now = NOW + 60_000;
+        assert!(!asks(&mut kinds, now), "nothing says that it is back");
+        kinds.read_cut_again();
+        assert!(asks(&mut kinds, now));
+        kinds.read_cut_again();
+        answers(&mut kinds, ObjectOutcome::Found(object));
+        now += 60_000;
+        kinds.read_cut_again();
+        assert!(!asks(&mut kinds, now), "once");
+        // What the cluster refuses is not asked again.
+        answers(&mut kinds, ObjectOutcome::Failed(Code::WatchError));
+        kinds.read_cut_again();
+        assert!(!asks(&mut kinds, now + 60_000));
+    }
+
+    #[test]
     fn a_deleted_object_keeps_its_last_content() {
         let (mut kinds, mut engine, channels) = host();
         let events = channels.ui_handles().events;
         pod_says(&mut engine, "web-a", "web", true);
         let (key, object) = service();
         opened(&mut kinds, &engine, &key, Some(object.clone()));
-        let mut shown = |kinds: &mut KindHost, engine: &Engine, now: UnixMillis| {
+        let shown = |kinds: &mut KindHost, engine: &Engine, now: UnixMillis| {
             kinds.tick(now, engine, &channels);
             details(&events).pop()
         };
