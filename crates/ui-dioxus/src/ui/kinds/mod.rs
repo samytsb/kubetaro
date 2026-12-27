@@ -372,6 +372,13 @@ pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
     let badges = key.as_ref().is_some_and(|key| {
         super::badges::find_row(&view.frame.kind_view.table, key, scroll_top).is_some()
     });
+    let kind = key
+        .as_ref()
+        .and_then(|key| match key.kind {
+            Kind::Resource(id) => view.frame.kinds.get(id),
+            other => view.frame.kinds.by_kind(other),
+        })
+        .cloned();
     let mut fields = Vec::new();
     if !has_own_page(summary) {
         fields.push((
@@ -379,6 +386,10 @@ pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
             summary.api_version.clone(),
             true,
         ));
+    }
+    if let (Some(kind), Some(key)) = (&kind, &key) {
+        let facts = config::secret_facts(view, kind, key).into_iter();
+        fields.extend(facts.map(|(label, value)| (label, value, true)));
     }
     fields.extend(
         summary
@@ -402,13 +413,6 @@ pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
                 (label, value, mono)
             }),
     );
-    let kind = key
-        .as_ref()
-        .and_then(|key| match key.kind {
-            Kind::Resource(id) => view.frame.kinds.get(id),
-            other => view.frame.kinds.by_kind(other),
-        })
-        .cloned();
     let group_part = kind
         .as_ref()
         .and_then(|kind| group_summary(view, kind, summary));

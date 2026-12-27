@@ -11,7 +11,10 @@ use kd_api::detail::{
     ContainerRole, DetailPresence, DetailSummary, DetailTab, DetailView, KeyList, LogLine, LogPods,
     LogPodsChange, LogState, WorkloadContainer, WorkloadPod, WorkloadPods,
 };
-use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind, SummaryField};
+use kd_api::resources::{
+    CellValue, ColumnDef, ColumnType, GenericRow, KindCategory, KindList, KindView, ResourceId,
+    ResourceKind, SummaryField,
+};
 use kd_api::rows::Severity;
 use kd_api::{Code, Kind, ObjectKey, Params};
 use kd_catalog::Catalog;
@@ -1768,5 +1771,72 @@ fn the_logs_of_a_workload_draw_in_every_light_and_layout() {
         // Wrap measures its columns on a hidden row.
         let probe = count(&html, "class=\"ll probe\"");
         assert_eq!(rendered_lines(&html) - probe, 12, "{name}");
+    }
+}
+
+/// What the app says of a Secret is one list of facts: its API version, then what its row of the
+/// open table holds.
+#[test]
+fn the_facts_of_a_secret_are_one_list() {
+    let key = ObjectKey::namespaced(Kind::Secret, "payments", "login");
+    let mut detail = fixture::resource_detail(key.clone(), Vec::new(), None);
+    if let DetailSummary::Resource(summary) = &mut detail.summary {
+        summary.kind_name = "Secret".to_string();
+        summary.api_version = "v1".to_string();
+    }
+    let mut fixture = detail_fixture(detail);
+    let secrets = ResourceKind {
+        kind: Kind::Secret,
+        category: KindCategory::Config,
+        ..generic_kind("", "secrets", "Secret")
+    };
+    let column = |name: &str| ColumnDef {
+        name: name.to_string(),
+        column_type: ColumnType::String,
+        format: String::new(),
+        priority: 0,
+    };
+    let mut table = KindView::closed();
+    table.kind = Some(secrets.id);
+    table.columns = ["Name", "Type", "Data"].into_iter().map(column).collect();
+    table.primary_columns = 3;
+    table.table.rows.push_back_mut(GenericRow {
+        key: key.clone(),
+        uid: None,
+        resource_version: None,
+        cells: ["login", "Opaque", "2"]
+            .into_iter()
+            .map(|text| CellValue::Text(text.to_string()))
+            .collect(),
+        primary_cells: 3,
+        created_at: None,
+        deleting_at: None,
+        severity: Severity::Unknown,
+        marks: Default::default(),
+        labels: Vec::new(),
+        owners: Vec::new(),
+        volume: None,
+        meters: Default::default(),
+        deleted: false,
+    });
+    fixture.kind_view = Arc::new(table);
+    fixture.kinds = Arc::new(KindList {
+        kinds: vec![secrets],
+        ..KindList::default()
+    });
+    let html = render(fixture, detail_ui(key, DetailTab::Overview));
+    assert_eq!(count(&html, "<dl class=\"kv\">"), 1, "{html}");
+    let list = html.split("<dl class=\"kv\">").nth(1).expect("the facts");
+    let list = list.split("</dl>").next().expect("its end");
+    let mut last = 0;
+    for part in [
+        ">Version d&#39;API</dt><dd class=\"mono\">v1<",
+        ">Type de Secret</dt><dd class=\"mono\">Opaque<",
+        ">Nombre de clés</dt><dd class=\"mono\">2<",
+    ] {
+        let at = list[last..]
+            .find(part)
+            .unwrap_or_else(|| panic!("{part} missing or out of order: {list}"));
+        last += at;
     }
 }
