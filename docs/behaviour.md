@@ -1494,7 +1494,7 @@ every generic kind; not Problems, not the overview) starts with a box, seen on h
 current row, and on every row once one is checked. The box of the header checks every row
 shown, or unchecks them when they all are; it shows none, some or all. The current row (the
 cursor, the detail) and the checked rows are two things, drawn in two ways: the current row
-keeps its wash and its 2 px edge, a checked row has a filled box and a light wash of the
+keeps its wash and its ring, a checked row has a filled box and a light wash of the
 accent. A click on the box toggles the row and moves nothing else: it never opens the detail;
 ⌘click on a row (Ctrl+click outside macOS) does the same; ⇧click gives the rows between the
 last one toggled and this one the state of the last one (it toggles this one alone when there
@@ -1784,8 +1784,8 @@ takes one away). `⇧E` shows the errors only, or every line again, and moves to
 match among the lines shown, as a click on the control does. The level filter combines
 with the search: "3 / 9" counts the matches among the lines shown. A line: its time in
 `--text-3` (Horodatage), its level word coloured (error red, warning amber, info
-`--text-3`), its text; every match highlighted, the line of the current match washed
-with a 2 px accent bar. Rows are 22 px (`--log-line-h`): off "Retour à la ligne" one
+`--text-3`), its text; every match highlighted, the line of the current match
+washed. Rows are 22 px (`--log-line-h`): off "Retour à la ligne" one
 row per line and the pane scrolls sideways (a new line leaves it there); on, long lines wrap like a terminal, at the
 last character that fits (spaces included), so that the rows of each line follow from
 its own width: its columns are read once when it arrives, and a hidden probe row

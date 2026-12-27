@@ -248,9 +248,9 @@
 .write-notes {
   display: flex; flex-direction: column; gap: var(--space-1);
   padding: var(--space-2) var(--space-3); border-radius: var(--r-radius-control);
-  background: var(--r-slab-wash); box-shadow: inset 2px 0 0 var(--warning);
+  background: var(--warning-wash);
 }
-.write-notes.plain { background: var(--well); box-shadow: none; }
+.write-notes.plain { background: var(--well); }
 .dialog .write-notes p { color: var(--text); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 /* The box to tick of a refresh or a sync (src/ui/operate.rs): the box of a list, then its
    words; the whole line is the target. */
@@ -331,11 +331,11 @@
 .group-reasons { flex: 0 1 auto; min-height: 100px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; overscroll-behavior: contain; }
 .group-refusal {
   flex: none; padding: var(--space-2) var(--space-3); display: flex; flex-direction: column; gap: 6px;
-  border-radius: var(--r-radius-control); background: var(--r-slab-wash); box-shadow: inset 2px 0 0 var(--r-danger);
+  border-radius: var(--r-radius-control); background: var(--critical-wash);
 }
 /* No answer and not sent: nothing was refused. */
-.group-refusal.silent { box-shadow: inset 2px 0 0 var(--warning); }
-.group-refusal.unsent { box-shadow: inset 2px 0 0 var(--line-strong); }
+.group-refusal.silent { background: var(--warning-wash); }
+.group-refusal.unsent { background: var(--r-slab-wash); }
 .dialog .group-refusal .why { font-weight: 560; color: var(--critical-text); }
 .dialog .group-refusal.silent .why { color: var(--warning-text); }
 .dialog .group-refusal.unsent .why { color: var(--text); }

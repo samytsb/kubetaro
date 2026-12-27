@@ -88,7 +88,6 @@
 .rul-now li > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rul-now li b { font-weight: 540; color: var(--text); }
 .rul-now .rest { margin: 0; padding: 0 12px 9px; font-size: 12.5px; color: var(--text-3); }
-.dialog .write-notes.rul-undo { background: var(--warning-wash); box-shadow: none; }
 .rul-arrow { color: var(--text-3); }
 .rul-form { display: flex; flex-direction: column; gap: 10px; margin: 2px 0; }
 .rul-for { display: flex; flex-direction: column; gap: 6px; }

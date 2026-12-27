@@ -1179,7 +1179,7 @@ p.warns { color: var(--warning-text); }
 .ll.err .tx { color: color-mix(in srgb, var(--critical-text) 45%, var(--text)); }
 .ll.wrn .lv { color: var(--warning-text); }
 .ll.inf .lv, .ll.dbg .lv { color: var(--text-3); }
-.ll.hit { background: var(--selection-wash); box-shadow: inset 2px 0 0 var(--accent); }
+.ll.hit { background: var(--selection-wash); }
 .ll mark { color: inherit; background: color-mix(in srgb, var(--warning) 28%, transparent); border-radius: 2px; }
 .ll .trunc { margin-left: var(--space-2); color: var(--warning-text); font-family: var(--ui); }
 /* On Wrap a line wraps like a terminal, at the last column that fits (any character,
@@ -1310,8 +1310,8 @@ p.warns { color: var(--warning-text); }
   transition: background-color var(--dur-hover) var(--ease-out);
 }
 .chooser .option:hover { background: var(--hover-wash); }
-.chooser .option.sel { background: var(--selection-wash); box-shadow: inset 2px 0 0 var(--accent); }
-/* In a menu and in a dialog a line is as high as every item of a menu, and has no bar. */
+.chooser .option.sel { background: var(--selection-wash); }
+/* In a menu and in a dialog a line is as high as every item of a menu. */
 .on-slab .chooser, .chooser.on-slab { gap: 0; }
 .on-slab .chooser .option, .chooser.on-slab .option {
   gap: 9px; height: var(--r-size-menu-item); padding: 0 10px; border-radius: var(--r-radius-control); font-size: 13px; transition: none;

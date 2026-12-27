@@ -651,7 +651,7 @@ fn notes(view: &View, text: &OrderText) -> Element {
             }
         }
         if !text.notes.is_empty() {
-            div { class: "write-notes rul-undo", role: "note",
+            div { class: "write-notes", role: "note",
                 for (index , line) in text.notes.iter().enumerate() {
                     p { key: "{index}", "{line}" }
                 }
