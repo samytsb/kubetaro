@@ -313,6 +313,32 @@ fn pods_without_room_wait_for_the_pool_that_is_full() {
     assert_eq!(pods.count(), 3);
 }
 
+/// A workload without one Pod that serves is critical, whatever it waits for (I3, A5).
+#[test]
+fn no_room_is_a_failure_when_no_pod_is_ready() {
+    let at = |ready| {
+        let mut scaling = no_room();
+        scaling.target.as_mut().expect("the workload").ready = ready;
+        let start = scaling.start.clone();
+        let data = Some(crate::fixture::scaling::data(scaling.clone()));
+        let chain = draw(scaling.clone());
+        let pod = chain.nodes().find(|node| node.kind == "Pod");
+        (
+            chain.header.gravity,
+            pod.expect("the Pod").tone,
+            step_of(&scaling, Step::Room).0,
+            crate::scaling::fails(&data, &start),
+        )
+    };
+    let critical = Some(Gravity::Critical);
+    assert_eq!(at(0), (critical, Tone::Critical, Mark::Broken, true));
+    let attention = Some(Gravity::Attention);
+    assert_eq!(at(1), (attention, Tone::Warning, Mark::Held, false));
+    // The page of the Pod knows nothing of its workload.
+    let own = draw(pod_waits_full());
+    assert_eq!(own.header.gravity, attention);
+}
+
 /// Nothing says "nothing will add a Node" when the app only sees none.
 #[test]
 fn what_adds_nodes_is_said_as_it_is_known() {

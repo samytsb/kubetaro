@@ -670,7 +670,8 @@ def growth(window, cluster):
 
     with window.step("why no Node has room for the Pods of a Deployment"):
         why(window, "Deployments", "huge", r"2 Pods de huge attendent : aucun Node n'a la place")
-        window.see("Place sur les Nodes", "1 Node sur 1", "Pas assez de CPU libre",
+        # It has no Pod that is ready: critical, as in "Problèmes" (I3).
+        window.see("Critique", "Place sur les Nodes", "1 Node sur 1", "Pas assez de CPU libre",
                    "L'app ne voit rien qui ajoute des Nodes.")
         window.shot("no room on the Nodes")
 

@@ -3252,7 +3252,8 @@ registration, initialization) and the condition of its NodeClaim; none would hel
 group or NodePool is at its limit; nothing was said. When the app sees neither, it says that it
 sees none, and that the autoscaler of a managed cluster can be out of sight. It never says that
 nothing will add a Node. All of it is in amber, "À surveiller", as the Pod is in "Problèmes" (I3),
-and it lights no dot on the tab.
+and it lights no dot on the tab. When the workload has no Pod that is ready it is in red,
+"Critique", with the dot, as its workload is there. The page of the Pod alone stays in amber.
 
 **A6. KEDA.** The page names the triggers by their type and their name, those that fail with their
 message, and the autoscaler KEDA made. KEDA counts the failures of a trigger only where a
