@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, select};
 use kd_api::codes::param;
-use kd_api::compare::CompareRequest;
 use kd_api::connection::{AccessLimit, ConnectionEvent, ConnectionState};
 use kd_api::detail::LogTarget;
 use kd_api::protected::ProtectedAction;
@@ -654,7 +653,8 @@ impl EngineLoop {
             let _ = self.io.send(IoCommand::Connection(request.clone()));
             return;
         }
-        if refreshes(&message.body) && message.generation.context_gen == self.engine.context_gen() {
+        if message.body.reads_again() && message.generation.context_gen == self.engine.context_gen()
+        {
             self.read_kinds(WhyRead::Refreshed);
         }
         if is_assistant_command(&message.body) {
@@ -1988,21 +1988,6 @@ fn defines_kinds(group: &str, plural: &str) -> bool {
     )
 }
 
-/// Whether the user asks for a page or for a list again.
-fn refreshes(command: &Command) -> bool {
-    matches!(
-        command,
-        Command::Refresh
-            | Command::RefreshAccess
-            | Command::RefreshTalk
-            | Command::RefreshSizing
-            | Command::RefreshUpgrade
-            | Command::RefreshScans
-            | Command::RefreshWorkloadScans
-            | Command::RefreshCompliance
-    ) || compare_request(command) == Some(&CompareRequest::Refresh)
-}
-
 /// A stable index of a table, for the sticky commands.
 fn table_index(table: TableId) -> u8 {
     match table {
@@ -2064,6 +2049,7 @@ impl WakeDetector {
 #[cfg(test)]
 mod tests {
     use crossbeam_channel::unbounded;
+    use kd_api::compare::CompareRequest;
     use kd_api::connection::{AccessLimitReason, ConnectionFailure, IdentityStatus};
     use kd_api::detail::DetailPresence;
     use kd_api::group::{GroupAction, GroupEnd, GroupReport};

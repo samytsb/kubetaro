@@ -9,7 +9,7 @@ use kd_api::view::SortColumn;
 use kd_catalog::lists::keys as list_keys;
 use kd_catalog::sizing::keys;
 
-use super::{Handles, View, icons, with_key};
+use super::{Handles, View, icons, read_again};
 use crate::sizing::{
     Cells, ContainerRow, End, Group, Line, Note, Page, Panel, Proposed, Row, Side, SizingTab, Stop,
     StopOn, Tone, Trouble, Use,
@@ -280,8 +280,9 @@ fn read_at(view: &View) -> Element {
     let service = target.map(ToString::to_string).unwrap_or_default();
     let source = catalog.text_with(keys::SOURCE_TITLE, &[("service", &service)]);
     let label = catalog.text(keys::REFRESH);
-    let title = with_key(&label, "r");
-    let click_view = view.clone();
+    let again = read_again(view, "rsz-again", 14, &label, reading, |view| {
+        view.update(|ui| crate::sizing::refresh(ui));
+    });
     let source_view = view.clone();
     rsx! {
         div { class: "rsz-read",
@@ -293,19 +294,7 @@ fn read_at(view: &View) -> Element {
                 "Prometheus"
             }
             span { role: "status", "{text}" }
-            button {
-                class: "rsz-again",
-                r#type: "button",
-                title: "{title}",
-                "aria-label": "{label}",
-                "aria-disabled": if reading { "true" },
-                onclick: move |_| {
-                    if !reading {
-                        click_view.update(|ui| crate::sizing::refresh(ui));
-                    }
-                },
-                {icons::sync(14)}
-            }
+            {again}
         }
     }
 }

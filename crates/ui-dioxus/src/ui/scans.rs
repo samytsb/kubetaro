@@ -8,7 +8,7 @@ use dioxus::prelude::*;
 use kd_api::scans::ScansReport;
 use kd_catalog::scans::keys;
 
-use super::{View, icons, with_key};
+use super::{View, icons, read_again, with_key};
 use crate::clipboard;
 use crate::keys::Effect;
 use crate::scans::{
@@ -285,37 +285,13 @@ fn read_at(view: &View) -> Element {
         _ => String::new(),
     };
     let label = catalog.text(keys::REFRESH);
-    let title = with_key(&label, "r");
-    let click_view = view.clone();
+    let again = read_again(view, "scn-again", 15, &label, reading, |view| {
+        view.update(|_| crate::scans::refresh());
+    });
     rsx! {
         div { class: "scn-read",
             span { role: "status", "{text}" }
-            {again(&label, &title, reading, move || click_view.update(|_| crate::scans::refresh()))}
-        }
-    }
-}
-
-/// The button that reads again: dimmed while it reads, never disabled, so that it keeps the
-/// focus.
-pub(super) fn again(
-    label: &str,
-    title: &str,
-    reading: bool,
-    click: impl Fn() + 'static,
-) -> Element {
-    rsx! {
-        button {
-            class: "scn-again",
-            r#type: "button",
-            title: "{title}",
-            "aria-label": "{label}",
-            "aria-disabled": if reading { "true" },
-            onclick: move |_| {
-                if !reading {
-                    click();
-                }
-            },
-            {icons::sync(15)}
+            {again}
         }
     }
 }

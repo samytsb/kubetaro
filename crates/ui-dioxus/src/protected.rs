@@ -964,17 +964,23 @@ pub enum ActionKind {
 /// and for any action but the exec and the drain (kubectl talks to the cluster) no
 /// connection. `None`: enabled.
 pub fn block_reason(frame: &Frame, kind: ActionKind) -> Option<(Code, Params)> {
-    let connection = &frame.status.connection;
-    if !connection.identity.is_confirmed() {
+    if !frame.status.connection.identity.is_confirmed() {
         return Some((Code::ProtectedIdentityUnconfirmed, Params::new()));
     }
-    let runs_kubectl = matches!(kind, ActionKind::Exec | ActionKind::Drain);
-    if !runs_kubectl && *connection.shown_state() != ConnectionState::Connected {
-        let context = frame.context_name().unwrap_or_default().to_string();
-        let params = Params::from([(param::CONTEXT.to_string(), context)]);
-        return Some((Code::ProtectedOffline, params));
+    if matches!(kind, ActionKind::Exec | ActionKind::Drain) {
+        return None;
     }
-    None
+    offline(frame)
+}
+
+/// Why nothing can be asked of the cluster: there is no connection. `None`: there is one.
+pub fn offline(frame: &Frame) -> Option<(Code, Params)> {
+    if *frame.status.connection.shown_state() == ConnectionState::Connected {
+        return None;
+    }
+    let context = frame.context_name().unwrap_or_default().to_string();
+    let params = Params::from([(param::CONTEXT.to_string(), context)]);
+    Some((Code::ProtectedOffline, params))
 }
 
 /// Why nothing can be done to `object`: it left the cluster while its detail was open, or with

@@ -1217,8 +1217,9 @@ fn sync_releases(source: &Source, state: &mut Signal<UiState>, data: &mut Signal
     }
 }
 
-/// Runs effects: sends commands with the generation of the view this render shows,
-/// moves the DOM focus, scrolls a row into view.
+/// Runs effects: sends commands with the generation of the view this render shows (offline,
+/// what would read a page again says why instead), moves the DOM focus, scrolls a row into
+/// view.
 pub fn run_effects(effects: Vec<Effect>, view: &View) {
     for effect in effects {
         match effect {
@@ -1226,7 +1227,13 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
                 // Before the first pick nothing is sent (no host runs); a stopped host
                 // shows in the sidebar foot. A question or a test of the assistant that
                 // no host can answer (the offline window, a stopped engine) ends at once.
-                if !view.frame.no_context() {
+                let away = command
+                    .reads_again()
+                    .then(|| crate::protected::offline(&view.frame))
+                    .flatten();
+                if let Some((code, params)) = away.filter(|_| !view.frame.no_context()) {
+                    protected::show_reason(view, code, params);
+                } else if !view.frame.no_context() {
                     let unanswered = crate::assistant::unanswered(&command);
                     let asked = crate::secret_values::asked(&command).cloned();
                     let sent = view
@@ -1677,6 +1684,43 @@ pub fn focus(handles: Handles, target: FocusTarget) {
 /// The tooltip of a button or of a field: its name, then the key that does the same.
 fn with_key(label: &str, key: &str) -> String {
     format!("{label} ({key})")
+}
+
+/// The button that reads a page again (`r`), an icon of `size`: dimmed while it reads, and
+/// offline with the reason. Never `disabled`, so that it keeps the focus.
+fn read_again(
+    view: &View,
+    class: &'static str,
+    size: u32,
+    label: &str,
+    reading: bool,
+    click: impl Fn(&View) + 'static,
+) -> Element {
+    let offline = offline_reason(view);
+    let dimmed = reading || offline.is_some();
+    let title = offline.unwrap_or_else(|| with_key(label, "r"));
+    let click_view = view.clone();
+    rsx! {
+        button {
+            class,
+            r#type: "button",
+            title: "{title}",
+            "aria-label": "{label}",
+            "aria-disabled": if dimmed { "true" },
+            onclick: move |_| {
+                if !dimmed {
+                    click(&click_view);
+                }
+            },
+            {icons::sync(size)}
+        }
+    }
+}
+
+/// Why nothing is read again ([`crate::protected::offline`]), as text.
+fn offline_reason(view: &View) -> Option<String> {
+    let (code, params) = crate::protected::offline(&view.frame)?;
+    Some(protected::reason_text(view, code, &params))
 }
 
 /// Gives the DOM focus to a field that just came on screen, unless it is asked for again
@@ -3408,6 +3452,65 @@ mod tests {
         }
     }
 
+    /// Each page that has a button to read it again, `reading` or read: the class of the button.
+    fn pages_read_again(reading: bool) -> Vec<(&'static str, crate::source::Fixture, UiState)> {
+        use crate::fixture::{access, compare, compliance, scans, sizing, talk, upgrade};
+        let mut who = access::who_report();
+        who.reading = reading;
+        let mut talks = talk::allowed();
+        talks.reading = reading;
+        let talk_ui = talk::ui_of(&talks);
+        let mut sides = compare::report();
+        sides.reading = reading;
+        let mut before = upgrade::report(upgrade::answer());
+        before.reading = reading;
+        let mut of_a_pod = scans::workload_scans();
+        of_a_pod.reading = reading;
+        let (images, rules, sizes) = if reading {
+            (
+                scans::reading_report(),
+                compliance::reading_report(),
+                sizing::reading_report(),
+            )
+        } else {
+            (scans::report(), compliance::report(), sizing::report())
+        };
+        vec![
+            (
+                "rgt-again",
+                access::access_fixture(who),
+                access::access_ui(),
+            ),
+            ("rgt-again", talk::talk_fixture(talks), talk_ui),
+            (
+                "cmp-again",
+                compare::compare_fixture(Some(sides)),
+                compare::compare_ui(),
+            ),
+            (
+                "rsz-again",
+                sizing::sizing_fixture(sizes),
+                sizing::sizing_ui(),
+            ),
+            ("scn-again", scans::scans_fixture(images), scans::scans_ui()),
+            (
+                "scn-again",
+                compliance::compliance_fixture(rules),
+                compliance::compliance_ui(),
+            ),
+            (
+                "upg-again",
+                upgrade::upgrade_fixture(Some(before)),
+                upgrade::upgrade_ui(),
+            ),
+            (
+                "scn-again",
+                scans::tab_fixture(Some(of_a_pod)),
+                scans::tab_ui(),
+            ),
+        ]
+    }
+
     /// A window on fixed data, and what it sends.
     struct Window {
         dom: VirtualDom,
@@ -3458,6 +3561,41 @@ mod tests {
         }
     }
 
+    /// The tag of the button of class `class` in `html`.
+    fn tag_of<'a>(html: &'a str, class: &str) -> &'a str {
+        let at = html
+            .find(&format!("class=\"{class}\""))
+            .unwrap_or_else(|| panic!("no {class}"));
+        &html[at..at + html[at..].find('>').expect("its end")]
+    }
+
+    /// Offline nothing is read again: the button and `r` say so, and both are back with the
+    /// network.
+    #[test]
+    fn offline_a_page_is_not_read_again_and_says_why() {
+        for offline in [false, true] {
+            for (index, (class, mut fixture, ui)) in pages_read_again(false).into_iter().enumerate()
+            {
+                fixture.status.connection = crate::fixture::healthy_connection();
+                fixture.status.connection.unreachable = offline;
+                let page = format!("{class} {index}, offline: {offline}");
+                let mut window = Window::open(fixture, ui);
+                let html = dioxus_ssr::render(&window.dom);
+                let tag = tag_of(&html, class);
+                assert_eq!(tag.contains("aria-disabled=\"true\""), offline, "{page}");
+                assert_eq!(tag.contains("title=\"Hors ligne"), offline, "{page}: {tag}");
+                assert!(!tag.contains(" disabled"), "{page}: {tag}");
+                let (sent, said) = window.act(|view| {
+                    assert!(key_down(view, &KeyInput::char("r")), "{page}");
+                });
+                let read = sent.iter().any(Command::reads_again);
+                assert_eq!(read, !offline, "{page}: {sent:?}");
+                let reason = offline.then_some(Code::ProtectedOffline);
+                assert_eq!(said, reason, "{page}");
+            }
+        }
+    }
+
     /// The action of an open popup is not sent while the network is away.
     #[test]
     fn a_popup_sends_nothing_while_the_network_is_away() {
@@ -3482,46 +3620,7 @@ mod tests {
     /// button that is disabled gives it to the page, where no key works.
     #[test]
     fn the_button_that_reads_a_page_again_is_never_disabled() {
-        use crate::fixture::{access, compare, compliance, scans, sizing, talk, upgrade};
-        let mut who = access::who_report();
-        who.reading = true;
-        let mut talks = talk::allowed();
-        talks.reading = true;
-        let talk_ui = talk::ui_of(&talks);
-        let mut sides = compare::report();
-        sides.reading = true;
-        let mut before = upgrade::report(upgrade::answer());
-        before.reading = true;
-        let (images, rules) = (scans::reading_report(), compliance::reading_report());
-        for (class, fixture, initial) in [
-            (
-                "rgt-again",
-                access::access_fixture(who),
-                access::access_ui(),
-            ),
-            ("rgt-again", talk::talk_fixture(talks), talk_ui),
-            (
-                "cmp-again",
-                compare::compare_fixture(Some(sides)),
-                compare::compare_ui(),
-            ),
-            (
-                "rsz-again",
-                sizing::sizing_fixture(sizing::reading_report()),
-                sizing::sizing_ui(),
-            ),
-            ("scn-again", scans::scans_fixture(images), scans::scans_ui()),
-            (
-                "scn-again",
-                compliance::compliance_fixture(rules),
-                compliance::compliance_ui(),
-            ),
-            (
-                "upg-again",
-                upgrade::upgrade_fixture(Some(before)),
-                upgrade::upgrade_ui(),
-            ),
-        ] {
+        for (class, fixture, initial) in pages_read_again(true) {
             let mut dom = VirtualDom::new(App).with_root_context(AppContext {
                 source: Source::fixture(fixture),
                 catalog: Catalog::french_utc(),
@@ -3531,10 +3630,7 @@ mod tests {
             });
             dom.rebuild_in_place();
             let html = dioxus_ssr::render(&dom);
-            let at = html
-                .find(&format!("class=\"{class}\""))
-                .unwrap_or_else(|| panic!("no {class}"));
-            let tag = &html[at..at + html[at..].find('>').expect("its end")];
+            let tag = tag_of(&html, class);
             assert!(tag.contains("aria-disabled=\"true\""), "{tag}");
             assert!(!tag.contains(" disabled"), "{tag}");
         }

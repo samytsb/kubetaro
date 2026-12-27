@@ -297,7 +297,8 @@ watches reaches the cluster, each one having failed twice in a row, and it says 
 local" here and in the pill, and the diagnostic report, "Tous mes clusters" and the assistant say
 offline too. What it holds stays on the screen, and the actions that need the
 cluster are off with their reason (L8). The open detail and the open page keep what they read, with
-its "lu à HH:MM", and a refresh waits for the network: they are read again once it is back. What
+its "lu à HH:MM", and a refresh waits for the network ("Actualiser" is dimmed with the reason,
+L8): they are read again once it is back. What
 nobody has read yet is asked for, so that the app says why it is empty. One watch that is lost, slow or refused (403) does not make
 the app offline. It is connected again by itself at the first object, list or stream that comes,
 never because a watch starts or stops (another namespace picked, a Pod opened).
@@ -509,7 +510,9 @@ px wide, 560 px for the list of changes of an edit or of a rollback and for a gr
 and its lock (L3); its tooltip reads
 "Consulter ne change rien · chaque action demande une confirmation" (delete, edit,
 scale, restart, rollback, upgrade, cordon, suspend, trigger, drain, refresh, sync, resync, renew, create, shell and a file sent all ask first). "Afficher les valeurs" of a Secret (D4) is a read, not a
-protected action: it asks for no confirmation.
+protected action: it asks for no confirmation. What reads a page or a list again ("Actualiser" and its key
+`r`, "Rafraîchir") is a read too; offline it is dimmed with the reason of the actions, and its key
+says it in a toast.
 
 *Delete.* Every kind the app lists can be deleted (Pods, ESO kinds, Secrets, ConfigMaps,
 Events, every generic kind, cluster-scoped kinds and Namespaces); the owners of the chain

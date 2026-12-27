@@ -11,7 +11,7 @@ use kd_catalog::lists::keys as list_keys;
 use kd_catalog::upgrade::keys;
 
 use super::icons::frame::FrameIcon;
-use super::{View, icons, with_key};
+use super::{View, icons, read_again, with_key};
 use crate::clipboard;
 use crate::keys::{Effect, focus_region};
 use crate::state::{Region, UiState};
@@ -317,24 +317,13 @@ fn read_at(view: &View) -> Element {
         _ => catalog.text(keys::READING),
     };
     let label = catalog.text(keys::REFRESH);
-    let title = with_key(&label, "r");
-    let click_view = view.clone();
+    let again = read_again(view, "upg-again", 15, &label, reading, |view| {
+        view.update(|_| crate::upgrade::refresh());
+    });
     rsx! {
         div { class: "upg-read", role: "status",
             span { "{text}" }
-            button {
-                class: "upg-again",
-                r#type: "button",
-                title: "{title}",
-                "aria-label": "{label}",
-                "aria-disabled": if reading { "true" },
-                onclick: move |_| {
-                    if !reading {
-                        click_view.update(|_| crate::upgrade::refresh());
-                    }
-                },
-                {icons::sync(15)}
-            }
+            {again}
         }
     }
 }

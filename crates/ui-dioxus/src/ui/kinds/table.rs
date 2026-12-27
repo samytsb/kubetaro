@@ -45,7 +45,7 @@ use crate::ui::lists::{EmptyList, empty_list, ghost_rows};
 use crate::ui::operate::short_commit;
 use crate::ui::tables::{OpenRow, header_class, name_cell, status_cell};
 use crate::ui::usage::{self, Top};
-use crate::ui::{View, checks, focus_table, group, icons, row_menu, volume_usage};
+use crate::ui::{View, checks, focus_table, group, icons, offline_reason, row_menu, volume_usage};
 
 const TABLE: TableId = TableId::Resources;
 
@@ -209,6 +209,8 @@ pub(in crate::ui) fn banner(
     };
     let refresh_label = catalog.text(kind_keys::REFRESH);
     let refresh_view = view.clone();
+    let offline = offline_reason(view);
+    let dimmed = offline.is_some();
     rsx! {
         div { class: "fresh kind-banner", role: "status",
             {icon}
@@ -224,7 +226,12 @@ pub(in crate::ui) fn banner(
                 button {
                     class: "btn small",
                     r#type: "button",
+                    title: offline,
+                    "aria-disabled": if dimmed { "true" },
                     onclick: move |_| {
+                        if dimmed {
+                            return;
+                        }
                         refresh_view
                             .update(|_| {
                                 vec![
