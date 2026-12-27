@@ -792,9 +792,10 @@ fn skipped(view: &View, reasons: &[GroupReason]) -> Element {
     rsx! {
         div { class: "write-notes group-skipped", role: "note",
             for (index , line , shown , every) in lines {
-                p { key: "{index}", title: "{every}",
+                // On the names: a title on the line would be its name for a screen reader.
+                p { key: "{index}",
                     "{line} "
-                    code { "{shown}" }
+                    code { title: "{every}", "{shown}" }
                 }
             }
         }
