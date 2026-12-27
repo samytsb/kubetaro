@@ -198,11 +198,16 @@ pub(in crate::ui) fn banner(
     if lines.is_empty() {
         return rsx! {};
     }
+    let refused = matches!(kind_view.status, KindStatus::Forbidden { .. });
     let refresh_label = catalog.text(kind_keys::REFRESH);
     let refresh_view = view.clone();
     rsx! {
         div { class: "fresh kind-banner", role: "status",
-            {icons::sync(14)}
+            if refused {
+                {icons::lock(14)}
+            } else {
+                {icons::sync(14)}
+            }
             for (index , (text , command)) in lines.into_iter().enumerate() {
                 Fragment { key: "{index}",
                     span { "{text}" }
