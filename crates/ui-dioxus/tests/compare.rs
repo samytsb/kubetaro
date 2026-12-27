@@ -262,6 +262,8 @@ fn the_page_asks_before_it_reads_another_cluster() {
             "Lire et comparer ↵ Annuler",
         ],
     );
+    // A cluster and its address are two words.
+    assert!(read(center(&html)).contains("eks-francfort B7E1.gr7"));
     let field = from(center(&html), "cmp-namespace\" type");
     assert!(field.contains("value=\"shop\""));
 }

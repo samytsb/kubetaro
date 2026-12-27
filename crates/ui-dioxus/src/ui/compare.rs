@@ -698,6 +698,7 @@ fn ask(view: &View, question: &Question) -> Element {
                 span { "{cluster}" }
                 span { class: "own",
                     b { "{question.cluster}" }
+                    " "
                     span { class: "host", title: "{question.server}", "{question.server}" }
                 }
                 label { r#for: NAMESPACE_ID, "{namespace}" }

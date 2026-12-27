@@ -614,6 +614,7 @@ fn recap(view: &View, confirmation: &GroupConfirmation, places: bool) -> Element
                             span { key: "{index}",
                                 code { "{name}" }
                                 if let Some(count) = count {
+                                    " "
                                     span { class: "n", "{count}" }
                                 }
                             }

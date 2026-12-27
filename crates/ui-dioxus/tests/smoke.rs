@@ -2787,6 +2787,7 @@ fn the_delete_pages_render() {
     );
     let html = render(conflict, UiState::default(), "delete-banner-409");
     assert!(html.contains("a changé depuis l&#39;affichage (409)"));
+    assert!(html.contains(" <code class=\"banner-code\">delete.conflict<"));
 
     // A long dotted name (no hyphen): it wraps inside the dialog.
     let crd =

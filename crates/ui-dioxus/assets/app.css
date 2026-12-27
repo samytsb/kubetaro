@@ -724,8 +724,9 @@ button:disabled { cursor: default; }
 }
 .banner-actions { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
 .banner-actions .btn { height: var(--r-size-control); padding: 0 11px; border-radius: var(--r-radius-control); font-size: 12.5px; }
-.banner .banner-code { margin-left: var(--space-2); background: transparent; padding: 0; color: var(--text-2); font-size: 11.5px; }
-.banner .banner-code.alone { margin-left: 0; }
+/* The gap is on the side of the text: the code may start a line. */
+.banner-detail > span { margin-right: 5px; }
+.banner .banner-code { background: transparent; padding: 0; color: var(--text-2); font-size: 11.5px; }
 
 /* Access lines above a table: "Vue limitée à N namespaces (droits)", the cap line */
 .access { flex: none; display: flex; flex-direction: column; gap: var(--space-1); margin-bottom: var(--space-2); }

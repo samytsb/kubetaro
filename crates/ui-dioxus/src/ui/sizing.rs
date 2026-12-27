@@ -722,6 +722,7 @@ fn draw_container(view: &View, container: &ContainerRow) -> Element {
                 th { class: "n", scope: "rowgroup", rowspan: "2", title: "{container.name}",
                     span { "{container.name}" }
                     if let Some(added) = added {
+                        " "
                         span { class: "rsz-tag", "{added}" }
                     }
                 }

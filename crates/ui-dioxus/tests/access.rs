@@ -579,3 +579,19 @@ fn the_other_tab_keeps_its_question() {
     assert!(center(&html).contains("rgt-wait"));
     assert_eq!(account_report().query, account_query());
 }
+
+/// What a screen reader has of `html`: its text, with nothing put between two pieces.
+fn read(html: &str) -> String {
+    let pieces = html.split('<');
+    let pieces = pieces.map(|piece| piece.split_once('>').map_or(piece, |(_, text)| text));
+    let text = pieces.collect::<String>();
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The title of what is missing and the first reason are two pieces of one line.
+#[test]
+fn the_title_of_what_is_missing_ends_before_the_reason() {
+    let html = page("access-read", &incomplete_report(), &access_ui());
+    let page = read(center(&html));
+    assert!(page.contains("Réponse incomplète kind-admin"), "{page}");
+}

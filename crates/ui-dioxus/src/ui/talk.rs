@@ -619,7 +619,7 @@ fn draw_notice(index: usize, notice: &Notice) -> Element {
     rsx! {
         div { key: "notice-{index}", class: "tlk-box",
             b { "{notice.title}" }
-            "{notice.text}"
+            " {notice.text}"
         }
     }
 }

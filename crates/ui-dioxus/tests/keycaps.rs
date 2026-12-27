@@ -145,6 +145,8 @@ fn the_caps_of_a_pc_keyboard_are_names_in_the_language_of_the_app() {
     ] {
         assert!(sheet.contains(&caps(many)), "{many:?}");
     }
+    // Where a key works is a word after the name of what it does.
+    assert!(sheet.contains(" <span class=\"ptag\">pas sur Problèmes<"));
     let palette = page("palette-object", Locale::En);
     assert!(palette.contains(&caps(&["Ctrl", "Enter"])));
 }

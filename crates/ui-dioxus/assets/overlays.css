@@ -163,7 +163,7 @@
   font-size: var(--fs-sm); color: var(--text-2); border-bottom: var(--border) solid var(--line);
 }
 .sk .label { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
-.sk .ptag { margin-left: 6px; color: var(--text-3); }
+.sk .ptag { margin-left: 3px; color: var(--text-3); }
 .sk .keys { flex: none; margin-left: auto; display: flex; align-items: center; gap: var(--space-1); font-size: var(--fs-xs); color: var(--text-3); }
 .sk .keys .sep { padding: 0 2px; }
 .sheet-note { margin: 14px 0 0; display: flex; align-items: center; gap: var(--space-2); font-size: var(--fs-sm); color: var(--text-3); }
@@ -292,7 +292,7 @@
 /* The namespaces with their counts, on as many lines as they need. */
 .group-ns { display: flex; flex-wrap: wrap; gap: 0 var(--r-size-md); font-variant-numeric: tabular-nums; }
 .group-ns .n { color: var(--text-2); }
-.group-ns code + .n { margin-left: 5px; }
+.group-ns code + .n { margin-left: 2px; }
 /* Every object, in the order of the list, under a header that stays. Eight lines and a
    half: the cut line says that there are more. */
 .group-list {
@@ -369,7 +369,7 @@
 .create-problem + .create-problem { padding-top: var(--space-2); border-top: 1px solid var(--line); }
 .create-problem .edit-problem-actions { margin: var(--space-1) 0; }
 .create-problem .why { color: var(--text); font-weight: 560; }
-.create-problem .line { margin-right: var(--space-2); font-weight: 400; color: var(--text-2); }
+.create-problem .line { margin-right: 5px; font-weight: 400; color: var(--text-2); }
 .dialog.create .dialog-actions { align-items: center; }
 .dialog.create .dialog-actions .note { margin-right: auto; font-variant-numeric: tabular-nums; }
 .create-list .kind { flex: 0 0 36%; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }

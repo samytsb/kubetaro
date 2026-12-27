@@ -368,4 +368,7 @@ fn the_name_and_the_kind_of_a_workload_are_two_words() {
     ] {
         assert!(page.contains(words), "{words} in {page}");
     }
+    let html = page_of("sizing-read-open", "catalog-api");
+    let open = read(center(&html));
+    assert!(open.contains("istio-proxy ajouté au Pod"), "{open}");
 }

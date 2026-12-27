@@ -257,7 +257,8 @@ fn failure(view: &View, code: Code, params: &Params) -> Element {
             div { class: "banner-body",
                 p { class: "banner-title", "{title}" }
                 p { class: "banner-detail",
-                    "{why}"
+                    span { "{why}" }
+                    " "
                     code { class: "banner-code", "{code_text}" }
                 }
                 if let Some(command) = command {

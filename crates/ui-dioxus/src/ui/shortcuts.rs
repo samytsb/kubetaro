@@ -104,6 +104,7 @@ fn line(view: &View, shortcut: &Shortcut, position: usize) -> Element {
             span { class: "label",
                 "{label}"
                 if let Some(tag) = tag {
+                    " "
                     span { class: "ptag", "{tag}" }
                 }
             }

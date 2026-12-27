@@ -89,7 +89,7 @@
 .rsz-t thead th:first-child { padding-left: 0; text-align: left; }
 .rsz-t tbody th { max-width: 190px; padding: 5px 0 0; vertical-align: top; text-align: left; font-weight: 540; color: var(--text); }
 .rsz-t tbody th > span:first-child { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
-.rsz-t tbody th > .rsz-tag { margin: 0 0 0 8px; }
+.rsz-t tbody th > .rsz-tag { margin: 0 0 0 5px; }
 .rsz-t .k { text-align: left; color: var(--text-3); }
 .rsz-t tbody + tbody { border-top: 1px solid var(--r-slab-line-soft); }
 .rsz-t .now { font-weight: 600; color: var(--text); }

@@ -78,7 +78,7 @@
 
 /* ---------- What to know ---------- */
 .tlk-box { margin: 14px 18px 0; padding: 10px 14px; border-radius: var(--r-radius-table); background: var(--warning-wash); font-size: 12.5px; font-stretch: 91%; line-height: 1.5; color: var(--text-2); overflow-wrap: anywhere; }
-.tlk-box b { margin-right: 6px; font-weight: 540; color: var(--warning-text); }
+.tlk-box b { margin-right: 3px; font-weight: 540; color: var(--warning-text); }
 /* That nothing is sent is the first thing to know of them. */
 .tlk .rgt-limits p:first-child { color: var(--text-2); }
 
