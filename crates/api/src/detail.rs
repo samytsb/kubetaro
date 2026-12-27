@@ -593,7 +593,8 @@ pub struct ExternalSecretSummary {
     pub consumer_count: u32,
 }
 
-/// Most Pods an ExternalSecret summary names ([`ExternalSecretSummary::consumers`]).
+/// Most Pods an ExternalSecret summary names ([`ExternalSecretSummary::consumers`]), and most
+/// ExternalSecrets the one of a store does ([`StoreSummary::readers`]).
 pub const MAX_CONSUMERS: usize = 20;
 
 /// The summary of a SecretStore or ClusterSecretStore.
@@ -603,6 +604,13 @@ pub struct StoreSummary {
     pub conditions: Vec<ConditionView>,
     /// Name of the provider (`aws`, `vault`); its configuration is never read.
     pub provider: Option<String>,
+    /// The ExternalSecrets that read from it, as the core holds them: at most
+    /// [`MAX_CONSUMERS`], sorted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub readers: Vec<ObjectKey>,
+    /// How many read from it in all (`readers` keeps the first ones).
+    #[serde(default)]
+    pub reader_count: u32,
 }
 
 /// The keys of a Secret or a ConfigMap.

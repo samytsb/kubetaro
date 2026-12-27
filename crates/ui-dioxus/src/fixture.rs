@@ -1708,6 +1708,11 @@ pub fn store_detail() -> DetailView {
                 last_transition_at: Some(LAST_SUCCESS_AT),
             }],
             provider: Some("vault".to_string()),
+            readers: std::iter::once("db-credentials".to_string())
+                .chain((0..19).map(|index| format!("db-{index}")))
+                .map(|name| ObjectKey::namespaced(Kind::ExternalSecret, DETAIL_NAMESPACE, &name))
+                .collect(),
+            reader_count: 25,
         }),
         events: Vec::new(),
         tabs: DetailTab::for_kind(Kind::SecretStore),

@@ -25,6 +25,7 @@ use kd_api::rows::{EsoSyncState, Severity, StoreRefRow};
 use kd_api::{Kind, ObjectKey, UnixMillis};
 
 use crate::model::condition::{Condition, ConditionStatus, find_condition};
+use crate::model::eso::{StoreKind, StoreRef};
 use crate::model::event::EventType;
 use crate::model::pod::{ContainerSpec, ContainerState, ContainerStatus, RefKind};
 use crate::model::{EventCompact, KeyNames, Meta, Pod, State, display_status, sync_state};
@@ -139,9 +140,12 @@ fn summary_of<'s>(
                 .map_or(ConditionState::Unknown, |ready| {
                     condition_state(&ready.status)
                 });
+            let (readers, reader_count) = store_readers(state, key);
             let summary = StoreSummary {
                 conditions: conditions(&store.conditions),
                 provider: store.provider.as_ref().map(|provider| provider.to_string()),
+                readers,
+                reader_count,
             };
             Some((
                 Some(&store.meta),
@@ -299,6 +303,43 @@ fn secret_consumers(state: &State, namespace: Option<&str>, secret: &str) -> (Ve
         }
     }
     (names, count)
+}
+
+/// The ExternalSecrets that read from the store `store`, by `spec.secretStoreRef` or by an entry
+/// with its own store: the first [`MAX_CONSUMERS`] and how many in all.
+fn store_readers(state: &State, store: &ObjectKey) -> (Vec<ObjectKey>, u32) {
+    let is_store = |namespace: Option<&str>, named: &StoreRef| {
+        named.name.as_str() == store.name
+            && match named.kind {
+                StoreKind::SecretStore => {
+                    store.kind == Kind::SecretStore && namespace == store.namespace.as_deref()
+                }
+                StoreKind::ClusterSecretStore => store.kind == Kind::ClusterSecretStore,
+                StoreKind::Other(_) => false,
+            }
+    };
+    let mut readers = Vec::new();
+    let mut count: u32 = 0;
+    for (key, external_secret) in &state.external_secrets {
+        let entries = external_secret.data.iter().map(|entry| &entry.source_ref);
+        let entries = entries.chain(
+            external_secret
+                .data_from
+                .iter()
+                .map(|from| &from.source_ref),
+        );
+        let mut named = external_secret
+            .main_store()
+            .into_iter()
+            .chain(entries.filter_map(|source| source.as_ref()?.store_ref.as_ref()));
+        if named.any(|named| is_store(key.namespace.as_deref(), named)) {
+            count = count.saturating_add(1);
+            if readers.len() < MAX_CONSUMERS {
+                readers.push(key.clone());
+            }
+        }
+    }
+    (readers, count)
 }
 
 /// Every container of a Pod: init containers (sidecars marked), regular containers,
@@ -515,9 +556,10 @@ mod tests {
     use kd_api::detail::DetailTab;
 
     use super::*;
+    use crate::model::eso::{DataEntry, SourceRef};
     use crate::model::meta::OwnerRef;
     use crate::model::pod::LastTerminated;
-    use crate::model::{SecretMeta, Sym};
+    use crate::model::{ExternalSecret, SecretMeta, SecretStore, StoreScope, Sym};
 
     fn spec(name: &str) -> ContainerSpec {
         ContainerSpec {
@@ -807,6 +849,66 @@ mod tests {
             panic!("a key summary");
         };
         assert_eq!(summary.keys, KeyList::Unknown);
+    }
+
+    fn named(namespace: Option<&str>, name: &str) -> Meta {
+        Meta {
+            name: Sym::new(name),
+            namespace: namespace.map(Sym::new),
+            ..Meta::default()
+        }
+    }
+
+    /// An entry with its own store counts as much as `spec.secretStoreRef`.
+    #[test]
+    fn a_store_names_the_external_secrets_that_read_from_it() {
+        let store = |kind: StoreKind| StoreRef {
+            kind,
+            name: Sym::new("vault"),
+        };
+        let own = |kind: StoreKind| DataEntry {
+            source_ref: Some(SourceRef {
+                store_ref: Some(store(kind)),
+                generator_ref: None,
+            }),
+            ..DataEntry::default()
+        };
+        let mut state = State::new();
+        let mut add = |namespace: &str, name: &str, main: Option<StoreKind>, data| {
+            state.upsert_external_secret(ExternalSecret {
+                meta: named(Some(namespace), name),
+                store_ref: main.map(store).unwrap_or_default(),
+                data,
+                ..ExternalSecret::default()
+            })
+        };
+        let db = add("payments", "db", Some(StoreKind::SecretStore), Vec::new());
+        let entry = add("payments", "entry", None, vec![own(StoreKind::SecretStore)]);
+        let elsewhere = add("shop", "db", Some(StoreKind::SecretStore), Vec::new());
+        let whole = add(
+            "shop",
+            "whole",
+            Some(StoreKind::ClusterSecretStore),
+            vec![own(StoreKind::ClusterSecretStore)],
+        );
+        let mut readers = |namespace: Option<&str>, scope: StoreScope| {
+            let key = state.upsert_secret_store(SecretStore {
+                meta: named(namespace, "vault"),
+                scope,
+                ..SecretStore::default()
+            });
+            let DetailSummary::Store(summary) = detail_view(&state, &key, 0).summary else {
+                panic!("a store summary");
+            };
+            assert_eq!(summary.reader_count as usize, summary.readers.len());
+            summary.readers
+        };
+        assert_eq!(
+            readers(Some("payments"), StoreScope::Namespaced),
+            [db, entry]
+        );
+        assert_eq!(readers(Some("shop"), StoreScope::Namespaced), [elsewhere]);
+        assert_eq!(readers(None, StoreScope::Cluster), [whole]);
     }
 
     #[test]

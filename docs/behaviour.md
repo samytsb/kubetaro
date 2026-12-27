@@ -1649,8 +1649,9 @@ They come from what the detail already holds: for a Pod its owner (and the Deplo
 above a ReplicaSet when the index of what the host holds has it), the Secrets and
 ConfigMaps it references (env, envFrom, volumes, image pull secrets) with the
 ExternalSecret that writes such a Secret, its ServiceAccount and its Node; for an
-ExternalSecret its store, the Secret it writes and the Pods that use that Secret; for a
-generic kind its owners, children and the relations of its group (how each is
+ExternalSecret its store, the Secret it writes and the Pods that use that Secret; for a store
+the ExternalSecrets that read from it, by their main store or by the one of an entry (`ns/name`
+for a ClusterSecretStore); for a generic kind its owners, children and the relations of its group (how each is
 related, "Propriétaire", "Enfant" or the label of its group, in the tooltip of its
 kind), a Rollout the workload its `workloadRef` names and the Services of its strategy (its
 ReplicaSets and their Pods are in "Versions"); for any other its owner. When two API groups

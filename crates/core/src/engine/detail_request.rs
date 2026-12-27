@@ -1,11 +1,12 @@
 //! The detail the UI opened, kept up to date.
 //!
 //! The view is computed again at most every [`crate::chain::RECOMPUTE_INTERVAL_MS`], and
-//! only when the object, an Event about it, or the freshness of its scope changed. A
-//! view equal to the last one sent (but for its computation time) is not sent again.
+//! only when the object, an Event about it, an ExternalSecret for a store, or the freshness of
+//! its scope changed. A view equal to the last one sent (but for its computation time) is not
+//! sent again.
 
 use kd_api::detail::{DetailPresence, DetailView};
-use kd_api::{ObjectKey, Scope, UnixMillis};
+use kd_api::{Kind, ObjectKey, Scope, UnixMillis};
 
 use crate::chain::ChainThrottle;
 use crate::detail::detail_view;
@@ -43,9 +44,11 @@ impl DetailRequest {
     }
 
     /// Records that the object `key` changed (the object itself, or an Event about it:
-    /// the engine reports the involved object of each Event).
+    /// the engine reports the involved object of each Event), or an ExternalSecret when the
+    /// object is a store, which names those that read from it.
     pub(crate) fn note_object_change(&mut self, key: &ObjectKey) {
-        if *key == self.key {
+        let is_store = matches!(self.key.kind, Kind::SecretStore | Kind::ClusterSecretStore);
+        if *key == self.key || (is_store && key.kind == Kind::ExternalSecret) {
             self.throttle.mark_dirty();
         }
     }
@@ -102,11 +105,11 @@ fn same_content(left: &DetailView, right: &DetailView) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use kd_api::Kind;
-    use kd_api::detail::DetailPresence;
+    use kd_api::detail::{DetailPresence, DetailSummary};
 
     use super::*;
-    use crate::model::{Meta, Pod, Sym};
+    use crate::model::eso::{StoreKind, StoreRef};
+    use crate::model::{ExternalSecret, Meta, Pod, SecretStore, Sym};
 
     #[test]
     fn a_view_is_sent_once_then_only_when_it_changes() {
@@ -134,5 +137,35 @@ mod tests {
             panic!("the deletion is sent");
         });
         assert_eq!(deleted.presence, DetailPresence::Deleted { at: 3_000 });
+    }
+
+    #[test]
+    fn an_open_store_follows_the_external_secrets_that_read_from_it() {
+        let mut state = State::new();
+        let meta = |name: &str| Meta {
+            name: Sym::new(name),
+            namespace: Some(Sym::new("payments")),
+            ..Meta::default()
+        };
+        let store = state.upsert_secret_store(SecretStore {
+            meta: meta("vault"),
+            ..SecretStore::default()
+        });
+        let mut request = DetailRequest::new(store);
+        assert!(request.recompute(&state, 0).is_some());
+        let reader = state.upsert_external_secret(ExternalSecret {
+            meta: meta("db"),
+            store_ref: StoreRef {
+                kind: StoreKind::SecretStore,
+                name: Sym::new("vault"),
+            },
+            ..ExternalSecret::default()
+        });
+        request.note_object_change(&reader);
+        let view = request.recompute(&state, 1_000).expect("the new reader");
+        let DetailSummary::Store(summary) = view.summary else {
+            panic!("a store summary");
+        };
+        assert_eq!(summary.readers, [reader]);
     }
 }

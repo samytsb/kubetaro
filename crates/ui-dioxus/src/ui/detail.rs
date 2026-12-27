@@ -1712,8 +1712,9 @@ fn related(view: &View, kind_name: &str, namespace: Option<&str>, name: &str) ->
 /// owner (and the Deployment above a ReplicaSet when the index holds it), the Secrets
 /// and ConfigMaps it references with the ExternalSecret that writes such a Secret, its
 /// ServiceAccount and its Node; for an ExternalSecret its store, its Secret and the Pods
-/// that use that Secret; for a kind of the generic browser its relations; for any other
-/// kind its owner. The second value counts the objects left out.
+/// that use that Secret; for a store the ExternalSecrets that read from it; for a kind of the
+/// generic browser its relations; for any other kind its owner. The second value counts the
+/// objects left out.
 pub fn related_lines(view: &View, detail: &DetailView) -> (Vec<RelatedLine>, u64) {
     let namespace = detail.key.namespace.as_deref();
     let mut lines = Vec::new();
@@ -1795,9 +1796,18 @@ pub fn related_lines(view: &View, detail: &DetailView) -> (Vec<RelatedLine>, u64
                 });
             }
         }
-        _ => {
+        summary => {
             if let Some(owner) = owner {
                 lines.push(related(view, &owner.kind, namespace, &owner.name));
+            }
+            if let DetailSummary::Store(store) = summary {
+                lines.extend(
+                    store
+                        .readers
+                        .iter()
+                        .map(|reader| reader_line(reader, namespace)),
+                );
+                more += u64::from(store.reader_count).saturating_sub(store.readers.len() as u64);
             }
         }
     }
@@ -1806,6 +1816,20 @@ pub fn related_lines(view: &View, detail: &DetailView) -> (Vec<RelatedLine>, u64
         lines.truncate(RELATED_SHOWN);
     }
     (lines, more)
+}
+
+/// The line of the ExternalSecret `reader` of a store, which is in `namespace`.
+fn reader_line(reader: &ObjectKey, namespace: Option<&str>) -> RelatedLine {
+    let name = match reader.namespace.as_deref() {
+        Some(other) if Some(other) != namespace => format!("{other}/{}", reader.name),
+        _ => reader.name.clone(),
+    };
+    RelatedLine {
+        kind: reader.kind.as_str().to_string(),
+        name: display_safe(&name).into_owned(),
+        key: Some(reader.clone()),
+        relation: None,
+    }
 }
 
 /// The Deployment above the ReplicaSet `replica_set` of a Pod, when the index of what

@@ -251,6 +251,17 @@ fn the_other_kinds_have_their_own_summary() {
     assert!(html.contains(">Provider<") && html.contains(">vault<"));
     assert!(html.contains("Ready · non"));
     assert!(!html.contains(">Pourquoi"));
+    // The ExternalSecrets that read from it, 12 at most.
+    assert!(html.contains("title=\"Ouvrir ExternalSecret db-credentials\""));
+    assert_eq!(html.matches("title=\"Ouvrir ExternalSecret ").count(), 12);
+    assert!(html.contains("13 de plus"));
+    // A ClusterSecretStore has no namespace: each one says its own.
+    let mut whole = store_detail();
+    whole.key = ObjectKey::cluster(Kind::ClusterSecretStore, "vault-backend");
+    let key = whole.key.clone();
+    let html = render(detail_fixture(whole), detail_ui(key, DetailTab::Overview));
+    let named = format!("{}/db-credentials", fixture::DETAIL_NAMESPACE);
+    assert!(html.contains(&named), "{named}");
 
     let known = secret_detail(KeyList::Known(vec!["password".into(), "username".into()]));
     let key = known.key.clone();
