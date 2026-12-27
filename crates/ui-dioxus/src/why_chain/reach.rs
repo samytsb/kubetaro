@@ -1408,10 +1408,7 @@ impl Way<'_> {
             }
             _ => return None,
         };
-        let label = match kind {
-            "Gateway" => self.catalog.text(reach_keys::OPEN_GATEWAY),
-            kind => self.catalog.open_kind(&safe(kind)),
-        };
+        let label = self.catalog.open_kind(&safe(kind));
         Some(OpenAction { label, target })
     }
 }

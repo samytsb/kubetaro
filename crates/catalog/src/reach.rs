@@ -253,9 +253,6 @@ pub mod keys {
     pub const REDIRECT: &str = "reach.redirect";
     /// "no backend": a rule that sends nowhere.
     pub const WITHOUT_BACKEND: &str = "reach.without_backend";
-    /// "Open Gateway": the button that opens the Gateway that is the cause (its kind has a
-    /// gender in some languages).
-    pub const OPEN_GATEWAY: &str = "reach.open_gateway";
 }
 
 /// Every key of this file.
@@ -362,5 +359,4 @@ pub const ALL_KEYS: &[&str] = &[
     keys::OTHER_BACKEND,
     keys::REDIRECT,
     keys::WITHOUT_BACKEND,
-    keys::OPEN_GATEWAY,
 ];

@@ -201,6 +201,8 @@ pub mod keys {
     /// "Ouvrir l'{kind}": the same before a kind that starts with a vowel
     /// ("Ouvrir l'ExternalSecret").
     pub const ACTION_OPEN_KIND_ELIDED: &str = "action.open_kind_elided";
+    /// "Ouvrir la {kind}": the same before a feminine kind ("Ouvrir la Gateway").
+    pub const ACTION_OPEN_KIND_FEMININE: &str = "action.open_kind_feminine";
     /// "Copier la chaîne".
     pub const ACTION_COPY_CHAIN: &str = "action.copy_chain";
     /// "Copier en JSON".
@@ -1215,6 +1217,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::ACTION_OPEN,
     keys::ACTION_OPEN_KIND,
     keys::ACTION_OPEN_KIND_ELIDED,
+    keys::ACTION_OPEN_KIND_FEMININE,
     keys::ACTION_COPY_CHAIN,
     keys::ACTION_COPY_JSON,
     keys::ACTION_REORDER,

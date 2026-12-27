@@ -320,6 +320,7 @@ fn parity_pass_strings_are_listed_and_counted() {
         keys::CHAIN_COPY_CONTEXT,
         keys::ACTION_OPEN_KIND,
         keys::ACTION_OPEN_KIND_ELIDED,
+        keys::ACTION_OPEN_KIND_FEMININE,
         keys::CONTEXT_HEADING,
         keys::HINT_NAVIGATE,
         keys::HINT_OPEN,

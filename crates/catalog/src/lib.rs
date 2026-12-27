@@ -492,9 +492,16 @@ impl Catalog {
         }
     }
 
-    /// "Ouvrir le {kind}", elided before a vowel in French: "Ouvrir l'ExternalSecret".
-    /// The other locales always use [`keys::ACTION_OPEN_KIND`].
+    /// "Ouvrir le {kind}", elided before a vowel in French: "Ouvrir l'ExternalSecret", and
+    /// feminine for the kinds that its texts make feminine: "Ouvrir la Gateway". The other
+    /// locales say the same for every kind.
     pub fn open_kind(&self, kind: &str) -> String {
+        const FEMININE: [&str; 4] = [
+            "CertificateRequest",
+            "Gateway",
+            "GatewayClass",
+            "NetworkPolicy",
+        ];
         let elided = self.locale.elides_before_vowel()
             && kind
                 .chars()
@@ -502,6 +509,8 @@ impl Catalog {
                 .is_some_and(|first| "AEIOUYaeiouy".contains(first));
         let key = if elided {
             keys::ACTION_OPEN_KIND_ELIDED
+        } else if FEMININE.contains(&kind) {
+            keys::ACTION_OPEN_KIND_FEMININE
         } else {
             keys::ACTION_OPEN_KIND
         };
@@ -1554,6 +1563,10 @@ mod tests {
         assert_eq!(
             catalog.open_kind("ExternalSecret"),
             "Ouvrir l'ExternalSecret"
+        );
+        assert_eq!(
+            catalog.open_kind("CertificateRequest"),
+            "Ouvrir la CertificateRequest"
         );
         assert_eq!(catalog.open_button(None), "Ouvrir");
         let mut owner = node(
