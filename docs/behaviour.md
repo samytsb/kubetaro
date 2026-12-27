@@ -1743,7 +1743,9 @@ list of the Secrets of every namespace: only its metadata GET is sent. The Event
 app watches (a Pod, an ExternalSecret, a store, a Secret or a ConfigMap it holds) are read once its
 detail has been open for 250 ms, then again when a watch brings one about it, as those of any other
 kind: one list of its uid (of the hash of its file for a static Pod, by which the kubelet names it),
-all the pages, one at a time, every 2 s at most. "Pourquoi ?", the problems, the assistant and the
+all the pages, one at a time, every 2 s at most. Those of a Node are asked by its kind and its name:
+its kubelet writes that name in place of the uid, the controllers write the uid, and one list has
+both. "Pourquoi ?", the problems, the assistant and the
 incident report do not use them. The object of the
 generic browser open in the detail is read again when its row changes in the watch of its
 list (one GET and its Events, one at a time, every 2 s at most), so that every tab follows

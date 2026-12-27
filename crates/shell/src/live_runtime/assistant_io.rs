@@ -882,7 +882,7 @@ impl Question<'_> {
                     return Executed::refused(offline_refusal(), kind_name);
                 };
                 let namespace = resolved.key.namespace.as_deref();
-                let read = self.cluster(fetch_events(&*transport, uid, namespace));
+                let read = self.cluster(fetch_events(&*transport, &resolved.key, uid));
                 let read = read.await.and_then(|events| {
                     events.map_err(|code| match code {
                         Code::RbacForbidden => Refusal::events(namespace),
