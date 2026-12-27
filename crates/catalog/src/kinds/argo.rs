@@ -15,6 +15,10 @@ pub mod keys {
     pub const WHY_MORE: &str = "kinds.argo.why_more";
     /// "D'où elle vient".
     pub const WHY_SOURCE: &str = "kinds.argo.why_source";
+    /// "manual": how an Application syncs.
+    pub const AUTO_SYNC_MANUAL: &str = "kinds.argo.auto_sync_manual";
+    /// "automated": how an Application syncs.
+    pub const AUTO_SYNC_ON: &str = "kinds.argo.auto_sync_on";
 }
 
 /// Every key of this file.
@@ -43,4 +47,6 @@ pub const KEYS: &[&str] = &[
     "kinds.argo.why_more.one",
     "kinds.argo.why_more.other",
     keys::WHY_SOURCE,
+    keys::AUTO_SYNC_MANUAL,
+    keys::AUTO_SYNC_ON,
 ];

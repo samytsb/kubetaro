@@ -317,6 +317,17 @@ fn a_version_of_several_sources_shows_each() {
     }
 }
 
+#[test]
+fn how_it_syncs_is_in_the_language_of_the_app() {
+    let source = Source::fixture(argo::fixture(depth()));
+    for (locale, says) in [(Locale::Fr, "manuelle"), (Locale::En, "manual")] {
+        let name = format!("application-auto-sync-{locale:?}").to_lowercase();
+        let ui = on(DetailTab::Overview, |_| {});
+        let html = draw(&name, &source, ui, locale, Light::Day);
+        assert!(html.contains(&format!(">{says}</dd>")), "{locale:?}");
+    }
+}
+
 /// The popup over the history.
 fn popup(name: &str, prune: bool, read: bool) -> String {
     let mut fixture = argo::fixture(depth());

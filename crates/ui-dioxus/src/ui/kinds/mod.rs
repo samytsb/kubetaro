@@ -27,6 +27,7 @@ use kd_api::Kind;
 use kd_api::catalog::condition_state_key;
 use kd_api::compliance::ComplianceTools;
 use kd_api::detail::{ConditionState, ConditionView};
+use kd_api::resources::argo::fields::AUTO_SYNC;
 use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind, ResourceSummary};
 use kd_api::scans::ScanTools;
 use kd_catalog::keys;
@@ -266,7 +267,8 @@ const SERVICE_PORT: &str = "kinds.field.service_port";
 /// The summary fields whose value is prose (a message, a sentence of the cluster): set
 /// in the UI font; every other value is a name, an id, a version, a date or a number,
 /// set in mono.
-const PROSE_FIELDS: [&str; 7] = [
+const PROSE_FIELDS: [&str; 8] = [
+    AUTO_SYNC,
     kd_api::resources::argo::fields::HEALTH_MESSAGE,
     kd_api::resources::argo::fields::OPERATION_MESSAGE,
     kd_api::resources::argo::fields::CONDITION,
@@ -355,11 +357,13 @@ pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
             // The "Ports" section draws the ports of a Service, one row each.
             .filter(|field| summary.ports.is_empty() || field.label != SERVICE_PORT)
             .map(|field| {
-                (
-                    catalog.text(&field.label),
-                    field.value.clone(),
-                    !PROSE_FIELDS.contains(&field.label.as_str()),
-                )
+                let value = if field.label == AUTO_SYNC {
+                    crate::argo::auto_sync(catalog, &field.value)
+                } else {
+                    field.value.clone()
+                };
+                let mono = !PROSE_FIELDS.contains(&field.label.as_str());
+                (catalog.text(&field.label), value, mono)
             }),
     );
     let kind = key

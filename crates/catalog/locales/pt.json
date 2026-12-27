@@ -3431,6 +3431,8 @@
   "kinds.access.subjects": "Sujeitos",
   "kinds.access.verbs": "Verbos",
   "kinds.all_namespaces": "Todos os namespaces",
+  "kinds.argo.auto_sync_manual": "manual",
+  "kinds.argo.auto_sync_on": "automática",
   "kinds.argo.title": "Argo CD",
   "kinds.argo.why_fine": "Sincronizada e saudável: nada a relatar.",
   "kinds.argo.why_loading": "Lendo a Application…",
