@@ -99,6 +99,7 @@ pub(crate) enum ReachInput {
 struct Shown {
     facts: ReachFacts,
     workloads: Option<WorkloadFacts>,
+    read_at: UnixMillis,
     /// The mark of the Pods it was explained with.
     mark: u64,
 }
@@ -147,19 +148,24 @@ impl Open {
         }
     }
 
-    /// Explains what was read with the Pods of now, and keeps it.
+    /// Explains what was read at `read_at` with the Pods of now, and keeps it.
     fn explain(
         &mut self,
         facts: ReachFacts,
         workloads: Option<WorkloadFacts>,
+        read_at: UnixMillis,
         state: &State,
         now: UnixMillis,
     ) -> Reach {
-        let reach = explain(&facts, workloads.as_ref(), state, now);
+        let reach = Reach {
+            read_at,
+            ..explain(&facts, workloads.as_ref(), state, now)
+        };
         self.shown = Some(Shown {
             mark: pods_mark(&facts, state),
             facts,
             workloads,
+            read_at,
         });
         reach
     }
@@ -329,7 +335,7 @@ impl ReachHost {
             }
         };
         open.reading = None;
-        let reach = open.explain(facts, workloads, state, now);
+        let reach = open.explain(facts, workloads, now, state, now);
         open.again_at = unsettled(&reach).then(|| now.saturating_add(AGAIN_MS));
         self.say(ReachState::Read {
             reach: Box::new(reach),
@@ -381,7 +387,7 @@ fn follow_pods(open: &mut Open, state: &State, now: UnixMillis) -> Option<Reach>
         open.shown = Some(shown);
         return None;
     }
-    Some(open.explain(shown.facts, shown.workloads, state, now))
+    Some(open.explain(shown.facts, shown.workloads, shown.read_at, state, now))
 }
 
 #[cfg(test)]

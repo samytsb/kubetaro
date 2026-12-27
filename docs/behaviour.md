@@ -3000,7 +3000,8 @@ written in [network.md](network.md), and no new watch. The way is read again whe
 change, when its object changes in its list, after a confirmed action, and every 30 s while
 something is wrong or could not be read (what fixes it is often another object), never twice
 in 3 s. A whole way is not read again on its own. Leaving the detail stops everything. "lu à
-HH:MM" says when it was read. Offline, what was read stays.
+HH:MM" says when it was read: Pods that change explain the way again and leave that time as it is.
+Offline, what was read stays.
 
 **W3. Where it stops.** A break is certain when the cluster proves it:
 - the Ingress names a class that does not exist (its older annotation needs none), sends to a

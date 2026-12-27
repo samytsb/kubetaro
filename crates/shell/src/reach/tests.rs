@@ -303,6 +303,31 @@ fn a_clock_set_back_does_not_hold_the_next_read() {
     assert_eq!(said(&mut desk.host), ["not ready", "not ready"]);
 }
 
+/// "lu à HH:MM" is the time of the last read: a Pod that changes reads nothing.
+#[test]
+fn a_pod_that_changes_leaves_the_time_of_the_read() {
+    let read_at = |desk: &mut Desk| {
+        let sink = Sink(RefCell::new(Vec::new()));
+        desk.host.flush(Generation::default(), &sink);
+        match sink.0.take().pop() {
+            Some(Event::ReachUpdated {
+                state: ReachState::Read { reach },
+                ..
+            }) => reach.read_at,
+            other => panic!("{other:?}"),
+        }
+    };
+    let mut desk = Desk::new(&[false, false]);
+    desk.run(NOW);
+    assert_eq!(read_at(&mut desk), NOW);
+    let later = NOW + READ_INTERVAL_MS + PODS_CHECK_MS;
+    desk.state = state(&[false]);
+    assert_eq!(desk.tick(later), None);
+    assert_eq!(read_at(&mut desk), NOW);
+    assert_eq!(desk.run(later + SETTLE_MS), 1);
+    assert_eq!(read_at(&mut desk), later + SETTLE_MS);
+}
+
 #[test]
 fn the_pods_change_what_is_said_at_once_and_the_way_is_read_again_a_moment_later() {
     let mut desk = Desk::new(&[false, false]);
