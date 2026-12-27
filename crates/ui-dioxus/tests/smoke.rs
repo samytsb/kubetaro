@@ -1316,6 +1316,27 @@ fn a_status_has_the_colour_of_its_row() {
     assert!(row.contains(&format!("title=\"{said}\"><span>{said}</span>")));
 }
 
+/// The commit an Application runs has the 12 characters it has on its page, and is whole in
+/// the tooltip.
+#[test]
+fn a_commit_of_the_applications_is_cut_as_on_their_page() {
+    const COMMIT: &str = "d9e5c9fde7821723ca7da4899e5032fd5837fcdc";
+    let columns = [
+        ("Name", ColumnType::String),
+        ("Revision", ColumnType::String),
+    ];
+    let rows: [(&str, &[CellValue]); 2] = [
+        ("git", &[cell("git"), cell(COMMIT)]),
+        ("chart", &[cell("chart"), cell("1.42.0")]),
+    ];
+    let (fixture, ui) = list_of_kind(("argoproj.io", "applications"), &columns, &rows);
+    let html = render(fixture, ui, "list-revisions");
+    let shown =
+        |whole: &str, text: &str| html.contains(&format!("title=\"{whole}\"><span>{text}</span>"));
+    assert!(shown(COMMIT, "d9e5c9fde782"));
+    assert!(shown("1.42.0", "1.42.0"));
+}
+
 /// The first list of the Certificates in `status`, `received` rows in.
 fn first_list(status: KindStatus, received: usize) -> Fixture {
     let mut fixture = cert_manager_fixture();

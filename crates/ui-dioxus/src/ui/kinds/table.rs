@@ -42,6 +42,7 @@ use crate::table::{
 use crate::text::display_safe;
 use crate::ui::banner::{copied_text, copy_command};
 use crate::ui::lists::{EmptyList, empty_list, ghost_rows};
+use crate::ui::operate::short_commit;
 use crate::ui::tables::{OpenRow, header_class, name_cell, status_cell};
 use crate::ui::usage::{self, Top};
 use crate::ui::{View, checks, focus_table, group, icons, row_menu, volume_usage};
@@ -509,7 +510,7 @@ fn cell_value(
             None,
         ),
         Shown::Server(index, def) => {
-            let text = cell_text(view, row.cells.get(*index), empty, now);
+            let mut text = cell_text(view, row.cells.get(*index), empty, now);
             let tone = crate::argo::status_tone(&def.name, &text)
                 .or_else(|| crate::cert_manager::ready_tone(&def.name, &text))
                 .or_else(|| expiry_tone(kind_view, def, row.cells.get(*index), now))
@@ -518,6 +519,10 @@ fn cell_value(
                     said.then(|| name_tone(row)).flatten()
                 })
                 .filter(|_| !text.is_empty());
+            // A commit, whole in the tooltip of the cell.
+            if def.name == argo::columns::REVISION {
+                text = short_commit(&text).unwrap_or(text);
+            }
             (text, tone)
         }
     }
@@ -967,8 +972,12 @@ fn value_cell(
         (true, false) => "cell num",
         (false, _) => "cell",
     };
+    let whole = match column {
+        Shown::Server(index, _) => cell_text(view, row.cells.get(*index), empty, view.frame.now),
+        _ => text.clone(),
+    };
     rsx! {
-        div { class: class, role: "gridcell", title: "{text}",
+        div { class: class, role: "gridcell", title: "{whole}",
             span { "{text}" }
         }
     }
