@@ -262,6 +262,9 @@ pub struct DeploymentCounts {
     pub total: u32,
     /// Deployments with at least one unavailable replica ("31 dégradés").
     pub degraded: u32,
+    /// Those of them with no replica available.
+    #[serde(default)]
+    pub none_available: u32,
     /// Unavailable replicas of every Deployment.
     pub unavailable_replicas: u32,
     /// The namespaces with the most unavailable replicas, most first, at most

@@ -4596,9 +4596,9 @@ track of 32 px, 16 px from the edge; the name starts at 42 px. A
   section or group (→ opens it, ← folds it), as a click does, so every kind is in reach
   of the keyboard. An entry shows its failing count in critical text
   ("En échec : n" in its tooltip), or its count to watch in warning text, from the data
-  the app already has: failing Pods from the dashboard summary, failing ExternalSecrets
-  from the ESO summary, and to watch the degraded Deployments (some replica
-  unavailable, a warning in their list), NotReady nodes and pending claims; the
+  the app already has: failing Pods and the Deployments with no replica available (Critical in
+  I3) from the dashboard summary, failing ExternalSecrets from the ESO summary, and to watch
+  the Deployments that only lack some replicas, NotReady nodes and pending claims; the
   Applications and the Certificates from the periodic readings of the host (those of
   the Issues screen: Applications Degraded or Missing failing, OutOfSync to watch;
   Certificates not Ready failing, ending within 30 days to watch, up to a few minutes

@@ -405,17 +405,20 @@ pub(crate) fn screen_count(view: &View, screen: Screen) -> Option<Count> {
     }
 }
 
-/// The count of the entry of a kind: the degraded Deployments (some replica
-/// unavailable, to watch, as the Deployments list tones them), the NotReady nodes and
-/// the pending claims (to watch), from the dashboard summary; the Applications and
-/// Certificates from their periodic readings, else from the rows of their table while
-/// it is open.
+/// The count of the entry of a kind: the Deployments with no replica available, else those
+/// that lack some (to watch), as their list tones them, the NotReady nodes and the pending
+/// claims (to watch), from the dashboard summary; the Applications and Certificates from their
+/// periodic readings, else from the rows of their table while it is open.
 fn kind_count(view: &View, id: ResourceId) -> Option<Count> {
     let summary = view.data.overview_summary.as_deref();
     let kinds = summary.map(|summary| &summary.kinds);
     if id == crate::overview::kinds::deployments() {
         let deployments = kinds?.deployments.value()?;
-        return status_count(view, 0, u64::from(deployments.degraded));
+        return status_count(
+            view,
+            u64::from(deployments.none_available),
+            u64::from(deployments.degraded),
+        );
     }
     if id == crate::overview::kinds::nodes() {
         let nodes = kinds?.nodes.value()?;
@@ -1504,6 +1507,35 @@ mod tests {
         let html = rerender(&mut dom);
         assert!(html.contains("class=\"nav custom cursor\""), "{html}");
         assert!(html.contains("<span class=\"nl\">argoproj.io</span>"));
+    }
+
+    /// As in its list and in the Issues: a Deployment with no replica available fails, one that
+    /// lacks some is to watch.
+    #[test]
+    fn a_deployment_with_no_replica_available_counts_as_failing() {
+        let (mut dom, shown, _, summary) = harness_with_summary();
+        *shown.0.borrow_mut() = every_section();
+        let base = with_counts(&summary);
+        let entry = "<span class=\"nl\">Deployments</span>";
+        for (degraded, none_available, count) in [
+            (3, 2, "<span class=\"n bad\" title=\"En échec\u{a0}: 2\">2<"),
+            (3, 0, "<span class=\"n warn\" title=\"3 à surveiller\">3<"),
+        ] {
+            let mut next = base.clone();
+            next.kinds.deployments = kd_api::overview::Reading::Ready {
+                value: kd_api::overview::DeploymentCounts {
+                    total: 14,
+                    degraded,
+                    none_available,
+                    ..Default::default()
+                },
+                at: fixture::NOW,
+                truncated: false,
+            };
+            *summary.0.borrow_mut() = Some(Box::new(next));
+            let html = rerender(&mut dom);
+            assert!(html.contains(&format!("{entry}{count}")), "{html}");
+        }
     }
 
     /// While the Overview shows a past moment the counts are those of that moment, and one
