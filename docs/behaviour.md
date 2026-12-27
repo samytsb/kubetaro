@@ -1570,7 +1570,8 @@ StatefulSet, a ReplicaSet and a Rollout once an autoscaler drives them or once t
 Pod once it waits for room on a Node; the dot is lit by something broken and proven only (A3). A
 Why tab the user is on stays until another tab is picked (without its dot once the
 object recovers). The other kinds have no Why tab: their owners, children and the
-relations of their group are in "Liés" (D5). Overview and Events read what the app already holds;
+relations of their group are in "Liés" (D5). Overview and Events read what the app already holds:
+of a Pod and of a store, the Warning Events only, and an empty tab says so;
 YAML GETs the object once while its tab is open (a Secret in full; on a 403 the
 metadata the app already holds, with no other GET, and the note "Metadata seulement :
 ce compte ne peut pas lire les valeurs de ce Secret (403)"; for a Secret whose values

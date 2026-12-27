@@ -319,14 +319,28 @@ fn the_events_tab_lists_events_newest_first() {
     assert!(
         html.contains("class=\"em\" title=\"Back-off restarting failed container app in pod\"")
     );
+}
 
-    let mut quiet = pod_detail();
-    quiet.events.clear();
-    let html = render(
-        detail_fixture(quiet),
-        detail_ui(detail_pod(), DetailTab::Events),
-    );
-    assert!(html.contains(">Aucun événement<"));
+/// The app watches the Warning Events of the Pods, and reads every event of the kinds it lists:
+/// "none" is said of what it looked for.
+#[test]
+fn an_events_tab_without_a_row_says_what_the_app_looked_for() {
+    let tab = |mut detail: DetailView| {
+        detail.events.clear();
+        let key = detail.key.clone();
+        render(detail_fixture(detail), detail_ui(key, DetailTab::Events))
+    };
+    let warnings = "Aucun avertissement. L&#39;app ne lit ici que les avertissements.";
+    for watched in [pod_detail(), store_detail()] {
+        let html = tab(watched);
+        assert!(html.contains(&format!(">{warnings}<")));
+        assert!(!html.contains(">Aucun événement<"));
+    }
+    for read in [workload_detail(1), external_secret_detail()] {
+        let html = tab(read);
+        assert!(html.contains(">Aucun événement<"));
+        assert!(!html.contains(warnings));
+    }
 }
 
 #[test]

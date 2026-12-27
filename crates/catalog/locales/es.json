@@ -3025,6 +3025,7 @@
   "detail.no_events": "Sin eventos",
   "detail.no_main_store": "un store por entrada",
   "detail.no_periodic_refresh": "sin sincronización periódica",
+  "detail.no_warnings": "Sin advertencias. Aquí la app solo lee las advertencias.",
   "detail.node": "Nodo",
   "detail.not_found_state": "Objeto no encontrado en el estado actual",
   "detail.not_scheduled": "sin planificar",

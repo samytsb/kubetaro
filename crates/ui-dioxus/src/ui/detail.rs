@@ -2178,11 +2178,22 @@ pub(super) fn labels_part(view: &View, metadata: &MetadataView) -> Element {
 
 // ------------------------------------------------------------------ Events
 
+/// The events of `detail` come from the watch of the Warning Events: the Pods and the stores
+/// of the engine. Those of an ExternalSecret have a watch of their own, and the object of a
+/// generic list is read with all of its events.
+fn only_warnings(detail: &DetailView) -> bool {
+    !matches!(detail.summary, DetailSummary::Resource(_)) && detail.key.kind != Kind::ExternalSecret
+}
+
 /// The "Events" tab: every event, newest first, in the rows of "Latest events".
 fn events_tab(view: &View, detail: &DetailView) -> Element {
     let catalog = view.catalog();
     if detail.events.is_empty() {
-        let text = catalog.text(keys::DETAIL_NO_EVENTS);
+        let text = catalog.text(if only_warnings(detail) {
+            keys::DETAIL_NO_WARNINGS
+        } else {
+            keys::DETAIL_NO_EVENTS
+        });
         return rsx! {
             div { class: "detail-state", role: "status", "{text}" }
         };

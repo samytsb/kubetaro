@@ -3025,6 +3025,7 @@
   "detail.no_events": "Aucun événement",
   "detail.no_main_store": "un store par entrée",
   "detail.no_periodic_refresh": "pas de synchro périodique",
+  "detail.no_warnings": "Aucun avertissement. L'app ne lit ici que les avertissements.",
   "detail.node": "Nœud",
   "detail.not_found_state": "Objet introuvable dans l'état courant",
   "detail.not_scheduled": "non planifié",
