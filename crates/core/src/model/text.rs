@@ -1,6 +1,8 @@
 //! Raw messages copied from the cluster (kubelet messages, condition messages, Event
 //! messages), sanitized before they enter any core type.
 
+use std::borrow::Cow;
+
 use serde::{Deserialize, Serialize};
 
 use crate::auth::sanitize::{has_secret_prefix, is_aws_key_id};
@@ -16,6 +18,7 @@ pub const REDACTED: &str = "[redacted]";
 /// Built only through [`RawMessage::sanitized`] (serde goes through it too), which:
 /// - removes the colors of a terminal, the C0 and C1 control characters (except newline and
 ///   tab) and the bidi overrides;
+/// - takes the user name, the password and the query out of the addresses (`https://…`);
 /// - redacts token-like words (JWT `eyJ…`, the vendor tokens of [`crate::auth`] such as
 ///   `ya29.…` or `hvs.…`, AWS key ids, the word after `Bearer`), alone, beside a label, a
 ///   quote or a bracket (`token=eyJ…`) or in a URL, and PEM blocks. The value of a label alone
@@ -33,7 +36,7 @@ impl RawMessage {
         let words_kept = remove_characters(&remove_colors(text), |character| {
             is_removed_character(character) && !character.is_whitespace()
         });
-        let without_pem = redact_pem_blocks(&words_kept);
+        let without_pem = redact_pem_blocks(&with_plain_addresses(&words_kept));
         let without_tokens = redact_tokens(&without_pem);
         let without_controls = remove_characters(&without_tokens, is_removed_character);
         let cut = cut_to_boundary(&without_controls, MAX_MESSAGE_BYTES);
@@ -58,13 +61,17 @@ impl From<RawMessage> for String {
     }
 }
 
-/// A message of a controller as the app shows it: without the user name, the password and the
-/// query of the addresses it quotes, then sanitized ([`RawMessage`]).
+/// A message of a controller as the app shows it ([`RawMessage`]).
 pub(crate) fn clean_message(text: &str) -> String {
-    RawMessage::sanitized(&with_plain_addresses(text)).into()
+    RawMessage::sanitized(text).into()
 }
 
-fn with_plain_addresses(text: &str) -> String {
+/// The addresses without their user name, their password and their query. Most messages have no
+/// address: they are not copied.
+fn with_plain_addresses(text: &str) -> Cow<'_, str> {
+    if !text.contains("://") {
+        return Cow::Borrowed(text);
+    }
     let mut safe = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find("://") {
@@ -87,7 +94,7 @@ fn with_plain_addresses(text: &str) -> String {
         rest = &rest[end..];
     }
     safe.push_str(rest);
-    safe
+    Cow::Owned(safe)
 }
 
 fn is_removed_character(character: char) -> bool {
@@ -332,11 +339,43 @@ mod tests {
             ),
             (
                 "clone https://ghp_kdwitness@git.test/shop.git: 403".to_string(),
-                "clone https://[redacted]: 403",
+                "clone https://git.test/shop.git: 403",
             ),
         ] {
             let message = RawMessage::sanitized(&text);
             assert_eq!(message.as_str(), expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn an_address_loses_its_account_and_its_query() {
+        for (text, expected) in [
+            (
+                "dial amqp://shop:kd-witness@rabbit.shop:5672/vhost: refused",
+                "dial amqp://rabbit.shop:5672/vhost: refused",
+            ),
+            (
+                "Get \"http://reader:***@nowhere.test/api?key=kd-witness\": no such host",
+                "Get \"http://nowhere.test/api?…\": no such host",
+            ),
+            (
+                "https://kd-witness@one.test, https://two.test/@scope/x and three@four.test",
+                "https://one.test, https://two.test/@scope/x and three@four.test",
+            ),
+            // A control character hides no address.
+            (
+                "at http:\u{200E}//bot:kd-witness@one.test",
+                "at http://one.test",
+            ),
+            (
+                "clone git@git.test:shop/web.git: denied",
+                "clone git@git.test:shop/web.git: denied",
+            ),
+        ] {
+            let message = RawMessage::sanitized(text);
+            assert_eq!(message.as_str(), expected, "{text:?}");
+            // The store reads it through the sanitizer again.
+            assert_eq!(RawMessage::sanitized(expected), message, "{text:?}");
         }
     }
 

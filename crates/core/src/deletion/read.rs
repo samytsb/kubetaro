@@ -23,6 +23,7 @@ use super::says::{api_service_name, failing_groups, only_waits, remaining};
 use crate::decode_meta::METADATA_MEDIA_TYPE;
 use crate::issues::issue_message;
 use crate::live::{ApiTransport, HasCode, ResourceSpec, code_for_status};
+use crate::model::text::clean_message;
 use crate::model::time::parse_rfc3339_millis;
 use crate::reach::{Refusals, Step, count, forbidden, resource_name, text};
 use crate::watch::{GetOutcome, get_metadata, get_object, media};
@@ -296,16 +297,20 @@ fn message_when_true<'v>(object: &'v Value, name: &str) -> Option<&'v str> {
         .and_then(Value::as_str)
 }
 
+/// A message of a controller, as an issue carries it; empty without one.
+fn message(value: Option<&Value>) -> String {
+    value
+        .and_then(Value::as_str)
+        .and_then(|text| issue_message(&clean_message(text)))
+        .unwrap_or_default()
+}
+
 /// What a condition says.
 fn said(condition: &Value) -> Said {
     Said {
         source: text(condition, "/type").unwrap_or_default(),
         reason: text(condition, "/reason").unwrap_or_default(),
-        message: condition
-            .get("message")
-            .and_then(Value::as_str)
-            .and_then(issue_message)
-            .unwrap_or_default(),
+        message: message(condition.get("message")),
         at: time(condition.get("lastTransitionTime")),
     }
 }
@@ -748,11 +753,7 @@ fn volume(found: &Value) -> Behind {
         failed: (phase == Some("Failed")).then(|| Said {
             source: "Failed".to_string(),
             reason: text(found, "/status/reason").unwrap_or_default(),
-            message: found
-                .pointer("/status/message")
-                .and_then(Value::as_str)
-                .and_then(issue_message)
-                .unwrap_or_default(),
+            message: message(found.pointer("/status/message")),
             at: time(found.pointer("/status/lastPhaseTransitionTime")),
         }),
     }

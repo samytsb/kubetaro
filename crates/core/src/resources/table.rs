@@ -34,7 +34,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use thiserror::Error;
 
-use crate::kinds::{RowCells, StatusColumn, cert_manager, enricher_for, value_at};
+use crate::kinds::{RowCells, StatusColumn, enricher_for, value_at};
 use crate::model::text::clean_message;
 use crate::model::time::parse_rfc3339_millis;
 use crate::model::wire::WireMeta;
@@ -641,7 +641,7 @@ impl TableConverter {
                             .map_or(CellValue::Empty, CellValue::Date);
                     }
                     match raw.cells.get(*index) {
-                        Some(Value::String(text)) if is_message(&self.kind, column) => {
+                        Some(Value::String(text)) if can_quote(column, text) => {
                             cell_of(&json!(clean_message(text)), column.column_type)
                         }
                         Some(value) => cell_of(value, column.column_type),
@@ -693,16 +693,13 @@ fn is_age(column: &ColumnDef) -> bool {
     column.name.eq_ignore_ascii_case("age")
 }
 
-/// Whether a column holds the messages of a controller, which can quote a token or an address:
-/// the ones of the Events, and those of cert-manager.
-fn is_message(kind: &ResourceKind, column: &ColumnDef) -> bool {
-    match column.name.as_str() {
-        "Message" => true,
-        cert_manager::columns::STATUS | cert_manager::columns::REASON => {
-            kind.group.ends_with(cert_manager::GROUP)
-        }
-        _ => false,
-    }
+/// Whether a cell can hold the words of a controller, which can quote a token or an address. A
+/// kind calls its column as it likes (`Status` for Flux and cert-manager): a sentence or an
+/// address is one in any column.
+fn can_quote(column: &ColumnDef, text: &str) -> bool {
+    matches!(column.name.as_str(), "Message" | "Status" | "Reason")
+        || text.contains(char::is_whitespace)
+        || text.contains("://")
 }
 
 /// One cell of the server, read for the type of its column.
