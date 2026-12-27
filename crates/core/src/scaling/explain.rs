@@ -869,6 +869,10 @@ fn quiet(step: Step, facts: &ScalingFacts, verdict: Verdict, pods_are_live: bool
                 .as_ref()
                 .is_some_and(|target| target.hop.exists),
         ),
+        // One that was not read may be there, and count.
+        Step::Metric | Step::Count | Step::Bounds | Step::Pace if facts.autoscaler_unread => {
+            StepState::Unknown
+        }
         Step::Metric | Step::Count | Step::Bounds | Step::Pace if facts.autoscaler.is_none() => {
             StepState::NotReached
         }

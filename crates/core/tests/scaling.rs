@@ -1476,6 +1476,37 @@ async fn a_scaled_job_says_what_keda_says_of_it() {
 
 // ---- what cannot be known ----
 
+/// An autoscaler of KEDA that was not read may be there and count: only one that is not there
+/// leaves its steps without anything that goes through them.
+#[tokio::test]
+async fn the_steps_of_an_autoscaler_of_keda_that_is_not_read_are_unknown() {
+    let object = scaled(&json!({}));
+    let web = web(&json!({}));
+    let keda = key("keda.sh", "scaledobjects", "web");
+    let cases = [
+        (&keda, KEDA_HPA, refused(), StepState::Unknown),
+        (&web_key(), HPAS, refused(), StepState::Unknown),
+        (&web_key(), HPAS, first_of(&[]), StepState::Unknown),
+        (&web_key(), HPAS, list(&[]), StepState::NotReached),
+    ];
+    for (start, path, answer, expected) in cases {
+        let routes = vec![
+            (SCALED_WEB, ok(&object)),
+            (SCALED, list(std::slice::from_ref(&object))),
+            (WEB, ok(&web)),
+            (EVENTS, list(&[])),
+            (path, answer),
+        ];
+        let scaling = road_of(routes, start, &with_keda(), &three_pods()).await;
+        assert_eq!(scaling.autoscaler, None);
+        assert_eq!(scaling.step(Step::Target), Some(StepState::Passed));
+        for step in [Step::Metric, Step::Count, Step::Bounds, Step::Pace] {
+            let state = scaling.step(step);
+            assert_eq!(state, Some(expected), "{} {step:?}", start.name);
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_start_that_is_gone_or_refused_is_said() {
     let gone = server(Vec::new());

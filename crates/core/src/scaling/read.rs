@@ -53,6 +53,8 @@ pub struct ScalingFacts {
     pub(super) start: ObjectKey,
     pub(super) keda: Option<KedaFacts>,
     pub(super) autoscaler: Option<AutoscalerFacts>,
+    /// An autoscaler may be there: it could not be read.
+    pub(super) autoscaler_unread: bool,
     /// The other autoscalers that name the same workload.
     pub(super) others: Vec<String>,
     pub(super) target: Option<TargetFacts>,
@@ -77,6 +79,7 @@ impl ScalingFacts {
             start: start.clone(),
             keda: None,
             autoscaler: None,
+            autoscaler_unread: false,
             others: Vec::new(),
             target: None,
             api: None,
@@ -638,6 +641,7 @@ impl Road<'_> {
             .reader
             .object(&self.autoscalers(), Some(self.namespace), &name)
             .await;
+        facts.autoscaler_unread = step.is_err();
         match notes.take(step, Some(self.namespace)).flatten() {
             Some(autoscaler) => {
                 self.follow(&autoscaler, &named, &hidden, &mut facts, notes)
@@ -675,6 +679,7 @@ impl Road<'_> {
         )
         .await;
         let object = object?;
+        let refused = listed.is_err();
         let listed = notes.take(listed, Some(self.namespace)).unwrap_or_default();
         let mut mine = listed
             .items
@@ -687,6 +692,7 @@ impl Road<'_> {
             let hidden = self.owner(scaler, &mut facts, notes).await;
             self.read_metrics(scaler, &hidden, &mut facts, notes).await;
         } else {
+            facts.autoscaler_unread = refused || listed.cut.is_some();
             notes.cut(listed.cut);
             if self.kinds.get(scaled_objects()).is_some() {
                 // KEDA removes the autoscaler of a ScaledObject that is paused.
