@@ -132,7 +132,8 @@
   font-size: 11.5px; font-weight: 560; font-stretch: 95%; line-height: 16px; color: var(--text-3);
 }
 .nav-title:hover { color: var(--text); }
-.nav-title .nl, .nav .nl { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Cut inside a ligature, a name would lose the end of its ellipsis. */
+.nav-title .nl, .nav .nl { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-ligatures: no-common-ligatures; }
 .nav-title .arrow { flex: none; display: flex; opacity: 0; }
 .nav-title:hover .arrow, .nav-title.folded .arrow, .side.has-focus .nav-title.cursor .arrow { opacity: 1; }
 .nav-title .n { order: 1; margin-left: auto; }
