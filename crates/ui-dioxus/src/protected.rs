@@ -325,6 +325,8 @@ pub enum Toast {
         /// How many.
         count: u32,
     },
+    /// "Copié dans le presse-papiers", of a copy with no place of its own to say it.
+    TextCopied,
     /// "12 noms copiés".
     NamesCopied {
         /// How many.
@@ -424,6 +426,9 @@ pub struct ProtectedData {
     pub gone: Option<ObjectKey>,
     /// The toast or banner of the last action.
     pub notice: Option<ProtectedNotice>,
+    /// The toast of a copy made while a banner shows, and when it was first shown: the banner
+    /// stays, with its command.
+    pub copy_toast: Option<(Toast, Option<UnixMillis>)>,
     /// The object whose delete the host accepted: its detail, if open, goes back to its
     /// list (taken by the next wake-up).
     pub deleted: Option<ObjectKey>,
@@ -767,7 +772,27 @@ impl ProtectedData {
         }
     }
 
+    /// The toast to show.
+    pub fn shown_toast(&self) -> Option<&Toast> {
+        match (&self.copy_toast, &self.notice) {
+            (Some((toast, _)), _) | (None, Some(ProtectedNotice::Toast { toast, .. })) => {
+                Some(toast)
+            }
+            _ => None,
+        }
+    }
+
+    /// How a copy ended.
+    pub(crate) fn copy_said(&mut self, toast: Toast) {
+        if matches!(self.notice, Some(ProtectedNotice::Banner(_))) {
+            self.copy_toast = Some((toast, None));
+        } else {
+            self.toast(toast);
+        }
+    }
+
     pub(crate) fn toast(&mut self, toast: Toast) {
+        self.copy_toast = None;
         self.notice = Some(ProtectedNotice::Toast {
             toast,
             shown_at: None,
@@ -847,7 +872,7 @@ impl ProtectedData {
 
     /// "Copier les noms" copied `count` names.
     pub fn names_copied(&mut self, count: usize) {
-        self.toast(Toast::NamesCopied { count });
+        self.copy_said(Toast::NamesCopied { count });
     }
 
     /// A context switch stopped `count` running port-forwards of `context`.
@@ -857,12 +882,19 @@ impl ProtectedData {
 
     /// Time goes by: a toast gets its first time, then goes after [`TOAST_MILLIS`].
     pub fn tick(&mut self, now: UnixMillis) {
-        if let Some(ProtectedNotice::Toast { shown_at, .. }) = self.notice.as_mut() {
-            match shown_at {
-                None => *shown_at = Some(now),
-                Some(at) if now - *at >= TOAST_MILLIS => self.notice = None,
-                Some(_) => {}
-            }
+        let ends = |shown_at: &mut Option<UnixMillis>| {
+            let since = *shown_at.get_or_insert(now);
+            now - since >= TOAST_MILLIS
+        };
+        if let Some(ProtectedNotice::Toast { shown_at, .. }) = self.notice.as_mut()
+            && ends(shown_at)
+        {
+            self.notice = None;
+        }
+        if let Some((_, shown_at)) = self.copy_toast.as_mut()
+            && ends(shown_at)
+        {
+            self.copy_toast = None;
         }
     }
 }
@@ -1914,6 +1946,28 @@ mod tests {
         assert!(data.notice.is_some());
         data.tick(1_000 + TOAST_MILLIS);
         assert!(data.notice.is_none());
+    }
+
+    /// The banner of a write that failed has its command: a copy does not close it.
+    #[test]
+    fn a_copy_leaves_the_banner_of_a_write_that_failed() {
+        let banner = ProtectedNotice::Banner(exec_banner(Code::DeleteForbidden, Params::new()));
+        let mut data = ProtectedData {
+            notice: Some(banner.clone()),
+            ..ProtectedData::default()
+        };
+        data.names_copied(2);
+        assert_eq!(data.notice, Some(banner.clone()));
+        assert_eq!(data.shown_toast(), Some(&Toast::NamesCopied { count: 2 }));
+        data.tick(1_000);
+        assert!(data.shown_toast().is_some());
+        data.tick(1_000 + TOAST_MILLIS);
+        assert_eq!(data.shown_toast(), None);
+        assert_eq!(data.notice, Some(banner));
+        // One toast at a time.
+        data.names_copied(2);
+        data.toast(Toast::CopyFailed);
+        assert_eq!(data.shown_toast(), Some(&Toast::CopyFailed));
     }
 
     #[test]

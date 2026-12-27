@@ -394,7 +394,7 @@ fn item(
 
 /// "Copier le nom" of the menu of a row: the name of the object (never a value).
 pub(super) fn copy_name(view: &View, name: &str) {
-    super::banner::copy_text(view, NAME_ELEMENT_ID, name, |_| {});
+    super::banner::copy_text(view, NAME_ELEMENT_ID, name, super::banner::say_copied);
 }
 
 #[cfg(test)]

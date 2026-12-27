@@ -323,8 +323,8 @@ impl Catalog {
     }
 
     /// The text of one parameter: `at` as a time (dated when not today), `count` and
-    /// `total` with the thousands separators of the locale, the rest as is. `None` when
-    /// absent.
+    /// `total` with the thousands separators of the locale, a Helm release, which is no kind of
+    /// Kubernetes, in the words of the locale, the rest as is. `None` when absent.
     fn param_value(&self, params: &Params, name: &str, now: UnixMillis) -> Option<String> {
         let value = params.get(name)?;
         let formatted = match name {
@@ -336,6 +336,7 @@ impl Catalog {
                 .parse::<u64>()
                 .map(|count| format::count(count, self.locale))
                 .unwrap_or_else(|_| value.clone()),
+            param::KIND if value == kd_api::helm::KIND_NAME => self.text(compare::keys::RELEASE),
             _ => value.clone(),
         };
         Some(formatted)
@@ -1267,6 +1268,23 @@ mod tests {
             .iter()
             .map(|(name, value)| (name.to_string(), value.to_string()))
             .collect()
+    }
+
+    /// "Helm release" is no kind of Kubernetes: a sentence names it in its language.
+    #[test]
+    fn a_message_names_a_release_in_its_language() {
+        let release = params(&[("kind", kd_api::helm::KIND_NAME), ("name", "web")]);
+        for (locale, said) in [
+            (Locale::En, "Helm release web"),
+            (Locale::Fr, "Release Helm web"),
+            (Locale::Es, "Release de Helm web"),
+            (Locale::De, "Helm-Release web"),
+            (Locale::Pt, "Release do Helm web"),
+        ] {
+            let catalog = catalog().with_locale(locale);
+            let message = catalog.message(Code::ProtectedInvalidTarget, &release, NOW);
+            assert!(message.contains(said), "{locale}: {message}");
+        }
     }
 
     #[test]

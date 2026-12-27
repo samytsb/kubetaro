@@ -11,6 +11,8 @@
 //!   [`READ_INTERVAL_MS`] after the last read, one read at a time;
 //! - nothing is read once the detail shows another object or closes: the read in flight is
 //!   cancelled and its answer dropped;
+//! - a read that the network cuts leaves what is on screen, and is made again after
+//!   [`AGAIN_MS`];
 //! - offline, what was read stays on screen; it is read again when the connection is back.
 
 use std::collections::VecDeque;
@@ -25,6 +27,7 @@ use kd_core::confirmed::WriteObject;
 
 use crate::detail::EventSink;
 use crate::kinds::KindHost;
+use crate::reach::is_cut;
 
 /// The least time between the starts of two reads.
 const READ_INTERVAL_MS: UnixMillis = 3_000;
@@ -69,6 +72,8 @@ struct Open {
     reading: Option<u64>,
     /// No read starts before.
     not_before: UnixMillis,
+    /// The analyses are on screen.
+    read: bool,
 }
 
 impl Open {
@@ -110,6 +115,7 @@ impl ArgoRunsHost {
             again: None,
             reading: None,
             not_before: 0,
+            read: false,
         });
         left.and_then(|left| left.reading)
             .map(|_| ArgoRunsTask::Cancel)
@@ -121,6 +127,11 @@ impl ArgoRunsHost {
             open.reading = None;
             open.stamp = None;
         }
+    }
+
+    /// Whether analyses are on screen, that a read would replace.
+    pub(crate) fn holds(&self) -> bool {
+        self.open.as_ref().is_some_and(|open| open.read)
     }
 
     /// The read to start now, when one is due and the host is `connected`.
@@ -141,7 +152,7 @@ impl ArgoRunsHost {
             .pointer("/metadata/uid")
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default();
-        if open.stamp.is_none() {
+        if !open.read {
             self.outbox
                 .push_back(updated(&open.key, RolloutRunsState::Reading));
         }
@@ -179,6 +190,13 @@ impl ArgoRunsHost {
             return;
         };
         open.reading = None;
+        let refused = input.runs.refused.as_ref();
+        if open.read && refused.is_some_and(|refused| is_cut(refused.code)) {
+            // It says nothing of the analyses: the ones on screen stay.
+            open.again = Some(now.saturating_add(AGAIN_MS));
+            return;
+        }
+        open.read = true;
         open.again = input.runs.moves().then(|| now.saturating_add(AGAIN_MS));
         self.outbox.push_back(updated(
             &open.key,
@@ -220,8 +238,8 @@ fn updated(key: &ObjectKey, state: RolloutRunsState) -> Event {
 mod tests {
     use std::cell::RefCell;
 
-    use kd_api::Kind;
-    use kd_api::argo_rollout::{AnalysisRun, RunMoment, RunPhase};
+    use kd_api::argo_rollout::{AnalysisRun, RunMoment, RunPhase, RunsRefused};
+    use kd_api::{Code, Kind};
 
     use super::*;
 
@@ -313,6 +331,64 @@ mod tests {
             NOW,
         );
         assert!(!due(&host, "a", later));
+    }
+
+    /// Read again when the network is back, and shown until then.
+    #[test]
+    fn what_was_read_holds_through_a_lost_session() {
+        let mut host = reading();
+        assert!(!host.holds());
+        host.apply(
+            ArgoRunsInput {
+                id: 1,
+                runs: runs(RunPhase::Failed),
+            },
+            NOW,
+        );
+        host.session_ended();
+        assert!(host.holds());
+        assert!(due(&host, "a", NOW + READ_INTERVAL_MS));
+    }
+
+    /// An analysis that runs is read every 10 s: the network goes before the app says offline.
+    #[test]
+    fn a_read_that_the_network_cuts_leaves_what_was_read() {
+        let failed = |code: Code| RolloutRuns {
+            refused: Some(RunsRefused {
+                code,
+                params: Default::default(),
+            }),
+            ..RolloutRuns::default()
+        };
+        let mut host = reading();
+        let running = runs(RunPhase::Running);
+        host.apply(
+            ArgoRunsInput {
+                id: 1,
+                runs: running,
+            },
+            NOW,
+        );
+        assert_eq!(sent(&mut host), 1);
+        let mut answers = |id: u64, code: Code| {
+            host.open.as_mut().expect("a Rollout is open").reading = Some(id);
+            let runs = failed(code);
+            host.apply(ArgoRunsInput { id, runs }, NOW);
+            (
+                sent(&mut host),
+                due(&host, "a", NOW + AGAIN_MS - 1),
+                due(&host, "a", NOW + AGAIN_MS),
+            )
+        };
+        assert_eq!(answers(2, Code::WatchUnreachable), (0, false, true));
+        // The cluster answered: it is said.
+        assert_eq!(answers(3, Code::WriteForbidden), (1, false, false));
+
+        // Nothing was read: the page says why.
+        let mut host = reading();
+        let runs = failed(Code::WatchUnreachable);
+        host.apply(ArgoRunsInput { id: 1, runs }, NOW);
+        assert_eq!(sent(&mut host), 1);
     }
 
     #[test]

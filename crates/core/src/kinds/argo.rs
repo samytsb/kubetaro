@@ -31,8 +31,7 @@ use super::{
     KindEnricher, KindRef, RelationContext, RowCells, StatusColumn, field, text_at, value_at,
 };
 use crate::application::syncs_by_itself;
-use crate::model::text::clean_message;
-use crate::operate::without_credentials;
+use crate::model::text::{clean_address, clean_message};
 
 pub use kd_api::resources::argo::{APPLICATIONS, GROUP as ARGO_GROUP, columns, fields};
 
@@ -338,12 +337,12 @@ fn array_at<'a>(object: &'a Value, path: &[&str]) -> impl Iterator<Item = &'a Va
 /// `in-cluster / payments`: the cluster (its name, else its server) and the namespace.
 fn destination(object: &Value) -> Option<String> {
     let cluster = text_at(object, &["spec", "destination", "name"])
-        .or_else(|| text_at(object, &["spec", "destination", "server"]));
+        .map(str::to_string)
+        .or_else(|| text_at(object, &["spec", "destination", "server"]).map(clean_address));
     let namespace = text_at(object, &["spec", "destination", "namespace"]);
     match (cluster, namespace) {
         (Some(cluster), Some(namespace)) => Some(format!("{cluster} / {namespace}")),
-        (Some(only), None) | (None, Some(only)) => Some(only.to_string()),
-        (None, None) => None,
+        (cluster, namespace) => cluster.or(namespace.map(str::to_string)),
     }
 }
 
@@ -360,7 +359,7 @@ fn source(object: &Value) -> Option<String> {
         }
     };
     let repository = text_at(source, &["repoURL"])?;
-    let mut text = without_credentials(repository);
+    let mut text = clean_address(repository);
     if let Some(path) = text_at(source, &["path"]).or_else(|| text_at(source, &["chart"])) {
         text.push_str(&format!(" · {path}"));
     }
@@ -534,6 +533,28 @@ mod tests {
                 format!("SyncError : {clean}"),
                 format!("Deployment api · Degraded : {clean}"),
             ]
+        );
+    }
+
+    #[test]
+    fn the_addresses_of_an_application_have_no_account_and_no_query() {
+        let object = json!({"spec": {
+            "destination": {"server": "https://bot:witness@far.example.com", "namespace": "shop"},
+            "source": {"repoURL": "https://bot:witness@git.example.com/x.git?key=witness",
+                "path": "deploy"},
+        }});
+        let lines = application_fields(&object);
+        let shown = |label: &str| {
+            let mut of = lines.iter().filter(|line| line.label == label);
+            of.next().map(|line| line.value.as_str())
+        };
+        assert_eq!(
+            shown(fields::DESTINATION),
+            Some("https://far.example.com / shop")
+        );
+        assert_eq!(
+            shown(fields::SOURCE),
+            Some("https://git.example.com/x.git?… · deploy")
         );
     }
 

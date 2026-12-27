@@ -29,6 +29,7 @@ use bytes::Bytes;
 use http::{HeaderValue, StatusCode, header};
 use kd_api::Code;
 use kd_api::codes::param;
+use kd_api::deletion::nodes;
 use kd_api::detail::{DetailEvent, EventsRead};
 use kd_api::resources::{
     KIND_PAGE_SIZE, KindMode, KindStatus, ResourceKind, SNAPSHOT_ROW_LIMIT, WATCH_ROW_LIMIT,
@@ -678,6 +679,29 @@ pub async fn read_events(
     uid: &str,
     namespace: Option<&str>,
 ) -> ObjectEvents {
+    list_events(transport, format!("involvedObject.uid={uid}"), namespace).await
+}
+
+/// [`read_events`] for the object `key`, whose uid is `uid`. Those of a Node are asked by its
+/// kind and its name: its kubelet writes the name of the Node as the uid of the object, the
+/// controllers write the uid.
+pub async fn read_events_of(
+    transport: &dyn ApiTransport,
+    key: &ObjectKey,
+    uid: &str,
+) -> ObjectEvents {
+    if key.kind != Kind::Resource(nodes()) {
+        return read_events(transport, uid, key.namespace.as_deref()).await;
+    }
+    let about = format!("involvedObject.kind=Node,involvedObject.name={}", key.name);
+    list_events(transport, about, None).await
+}
+
+async fn list_events(
+    transport: &dyn ApiTransport,
+    about: String,
+    namespace: Option<&str>,
+) -> ObjectEvents {
     let mut read = ObjectEvents::default();
     let spec = ResourceSpec::events();
     let Ok(collection) = spec.collection_path(namespace) else {
@@ -685,7 +709,7 @@ pub async fn read_events(
         return read;
     };
     let mut params = ListParams {
-        field_selector: Some(format!("involvedObject.uid={uid}")),
+        field_selector: Some(about),
         limit: Some(KIND_PAGE_SIZE),
         ..ListParams::default()
     };
@@ -708,13 +732,13 @@ pub async fn read_events(
     read
 }
 
-/// [`read_events`] for a caller that has nothing to say of a failure once some were read.
+/// [`read_events_of`] for a caller that has nothing to say of a failure once some were read.
 pub async fn fetch_events(
     transport: &dyn ApiTransport,
+    key: &ObjectKey,
     uid: &str,
-    namespace: Option<&str>,
 ) -> Result<Vec<DetailEvent>, Code> {
-    let read = read_events(transport, uid, namespace).await;
+    let read = read_events_of(transport, key, uid).await;
     match read.failed {
         Some(code) if read.events.is_empty() => Err(code),
         _ => Ok(read.views()),

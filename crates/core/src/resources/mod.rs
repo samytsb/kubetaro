@@ -30,7 +30,7 @@ pub(crate) use self::detail::tabs_of;
 pub use self::detail::{ObjectState, resource_detail_view};
 pub use self::fetch::{
     ObjectEvents, ObjectOutcome, TABLE_MEDIA_TYPE, fetch_events, fetch_object, read_events,
-    resource_spec, run_table,
+    read_events_of, resource_spec, run_table,
 };
 pub use self::row::compare_cells;
 pub use self::sanitize::sanitize_object;

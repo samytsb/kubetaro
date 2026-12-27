@@ -681,16 +681,50 @@ fn a_condition_of_a_pod_that_is_bad_when_true_is_red_with_its_message() {
         let row = format!("<i class=\"d0 {tone}\" aria-hidden=\"true\"></i>{condition}<");
         assert!(html.contains(&row), "{condition}: {html}");
     }
-    for (message, shown) in [
-        ("evicting", true),
-        ("resized", false),
-        ("serving", false),
-        ("waiting", true),
+    for (condition, message, shown) in [
+        ("DisruptionTarget", "evicting", true),
+        ("PodResizePending", "resized", false),
+        ("Ready", "serving", false),
+        ("Initialized", "waiting", true),
     ] {
         // Its tooltip has the type, which the column may cut, then the message.
-        assert!(html.contains(&format!("\n{message}\"")), "{message}");
+        let title = format!("title=\"{condition}\n{message}\"");
+        assert!(html.contains(&title), "{message}");
         let line = format!("class=\"cmsg\">{message}<");
         assert_eq!(html.contains(&line), shown, "{message}");
+    }
+}
+
+/// A Node that has no room yet tries again by itself; one that can never hold the new size does
+/// not. Both say why.
+#[test]
+fn a_resize_that_is_put_off_is_amber_and_one_that_cannot_be_is_red() {
+    for (reason, tone) in [
+        (Some("Deferred"), "warn"),
+        (Some("Infeasible"), "crit"),
+        (None, "crit"),
+    ] {
+        let mut detail = pod_detail();
+        let DetailSummary::Pod(pod) = &mut detail.summary else {
+            panic!("a Pod");
+        };
+        pod.conditions = vec![ConditionView {
+            condition_type: "PodResizePending".to_string(),
+            status: ConditionState::True,
+            reason: reason.map(str::to_string),
+            message: Some("not enough cpu".to_string()),
+            last_transition_at: None,
+        }];
+        let html = render(
+            detail_fixture(detail),
+            detail_ui(detail_pod(), DetailTab::Overview),
+        );
+        let row = format!("<i class=\"d0 {tone}\" aria-hidden=\"true\"></i>PodResizePending<");
+        assert!(html.contains(&row), "{reason:?}: {html}");
+        assert!(
+            html.contains("class=\"cmsg\">not enough cpu<"),
+            "{reason:?}"
+        );
     }
 }
 

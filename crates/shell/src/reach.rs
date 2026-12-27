@@ -24,7 +24,7 @@ use kd_api::reach::{Reach, ReachState, has_reach};
 use kd_api::resources::KindList;
 use kd_api::resources::cert_manager::ChainRead;
 use kd_api::time::has_come;
-use kd_api::{Event, EventMessage, Generation, ObjectKey, UnixMillis};
+use kd_api::{Code, Event, EventMessage, Generation, ObjectKey, UnixMillis};
 use kd_core::model::State;
 use kd_core::reach::{
     GatewayVersions, ReachFacts, ReadOutcome, Refusals, WorkloadFacts, explain, needs_workloads,
@@ -99,6 +99,7 @@ pub(crate) enum ReachInput {
 struct Shown {
     facts: ReachFacts,
     workloads: Option<WorkloadFacts>,
+    read_at: UnixMillis,
     /// The mark of the Pods it was explained with.
     mark: u64,
 }
@@ -147,22 +148,40 @@ impl Open {
         }
     }
 
-    /// Explains what was read with the Pods of now, and keeps it.
+    /// Explains what was read at `read_at` with the Pods of now, and keeps it.
     fn explain(
         &mut self,
         facts: ReachFacts,
         workloads: Option<WorkloadFacts>,
+        read_at: UnixMillis,
         state: &State,
         now: UnixMillis,
     ) -> Reach {
-        let reach = explain(&facts, workloads.as_ref(), state, now);
+        let reach = Reach {
+            read_at,
+            ..explain(&facts, workloads.as_ref(), state, now)
+        };
         self.shown = Some(Shown {
             mark: pods_mark(&facts, state),
             facts,
             workloads,
+            read_at,
         });
         reach
     }
+}
+
+/// Whether the network cut this read, which says nothing of the cluster.
+pub(crate) fn was_cut(read: &ChainRead) -> bool {
+    matches!(read, ChainRead::Failed { code } if is_cut(*code))
+}
+
+/// Whether a read that failed with `code` never reached the cluster.
+pub(crate) fn is_cut(code: Code) -> bool {
+    matches!(
+        code,
+        Code::WatchUnreachable | Code::WatchProxyFailed | Code::AuthTlsFailed
+    )
 }
 
 /// Whether a later read can say something else on its own.
@@ -240,6 +259,11 @@ impl ReachHost {
         }
     }
 
+    /// Whether a way is on screen, that a read would replace.
+    pub(crate) fn holds(&self) -> bool {
+        self.open.as_ref().is_some_and(|open| open.shown.is_some())
+    }
+
     /// Follows the Pods of the way, and gives the read to start now, when one is due and the
     /// host is `connected`.
     pub(crate) fn tick(
@@ -311,6 +335,11 @@ impl ReachHost {
                     self.say(ReachState::Gone);
                     return None;
                 }
+                ReadOutcome::Unread(read) if open.shown.is_some() && was_cut(&read) => {
+                    open.reading = None;
+                    open.again_at = Some(now.saturating_add(AGAIN_MS));
+                    return None;
+                }
                 ReadOutcome::Unread(read) => {
                     open.reading = None;
                     open.shown = None;
@@ -329,7 +358,7 @@ impl ReachHost {
             }
         };
         open.reading = None;
-        let reach = open.explain(facts, workloads, state, now);
+        let reach = open.explain(facts, workloads, now, state, now);
         open.again_at = unsettled(&reach).then(|| now.saturating_add(AGAIN_MS));
         self.say(ReachState::Read {
             reach: Box::new(reach),
@@ -381,7 +410,7 @@ fn follow_pods(open: &mut Open, state: &State, now: UnixMillis) -> Option<Reach>
         open.shown = Some(shown);
         return None;
     }
-    Some(open.explain(shown.facts, shown.workloads, state, now))
+    Some(open.explain(shown.facts, shown.workloads, shown.read_at, state, now))
 }
 
 #[cfg(test)]

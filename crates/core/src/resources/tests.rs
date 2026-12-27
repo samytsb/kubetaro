@@ -558,6 +558,10 @@ fn rows_key(converter: &TableConverter, page: &TablePage, index: usize) -> kd_ap
     converter.key_of(&page.rows[index].meta)
 }
 
+fn pod_in(namespace: &str) -> kd_api::ObjectKey {
+    kd_api::ObjectKey::namespaced(Kind::Pod, namespace, "web")
+}
+
 /// The Events of any kind read as those of a Pod: the newest first, and what looks like a
 /// token taken out of their message.
 #[tokio::test]
@@ -579,7 +583,7 @@ async fn events_are_read_newest_first_without_their_tokens() {
             ]}"#,
         ),
     );
-    let events = fetch_events(&server, "u-web", Some("shop")).await;
+    let events = fetch_events(&server, &pod_in("shop"), "u-web").await;
     let events = events.expect("the events");
     assert_eq!(events.len(), 2);
     assert_eq!(events[0].reason.as_deref(), Some("BackOff"));
@@ -595,7 +599,7 @@ async fn events_are_read_newest_first_without_their_tokens() {
         FakeResponse::kube_status(403, "Forbidden", "events is forbidden"),
     );
     assert_eq!(
-        fetch_events(&server, "u-web", Some("web")).await,
+        fetch_events(&server, &pod_in("web"), "u-web").await,
         Err(Code::RbacForbidden)
     );
 }
@@ -628,7 +632,7 @@ async fn every_page_of_the_events_is_read() {
         event_page(25..30, ""),
     );
     server.always(RouteMatch::get(events), event_page(0..25, "next+page"));
-    let read = fetch_events(&server, "u-web", Some("shop")).await;
+    let read = fetch_events(&server, &pod_in("shop"), "u-web").await;
     let read = read.expect("the events");
     let reasons: Vec<&str> = (read.iter())
         .filter_map(|event| event.reason.as_deref())
@@ -660,7 +664,7 @@ async fn a_page_of_the_events_that_fails_is_told() {
         (read.events.len(), read.failed),
         (3, Some(Code::WatchError))
     );
-    let held = fetch_events(&server, "u-web", Some("shop")).await;
+    let held = fetch_events(&server, &pod_in("shop"), "u-web").await;
     assert_eq!(held.expect("those read").len(), 3);
 }
 

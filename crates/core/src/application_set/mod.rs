@@ -32,7 +32,7 @@ use serde_json::{Value, json};
 use crate::application::KeyOf;
 use crate::argo_rollout::{array, number, said, text, time};
 use crate::auth::sanitize::REDACTED;
-use crate::operate::{shown, without_credentials};
+use crate::operate::{shown, shown_address};
 
 /// The settings of a generator that are not the generator.
 const SELECTOR: &str = "selector";
@@ -268,8 +268,7 @@ fn generator(entry: &Value, nested: bool, read: &mut Vec<Generator>) {
     }) else {
         return;
     };
-    let source = text(body, "/repoURL")
-        .map(|url| without_credentials(&url))
+    let source = shown_address(body.pointer("/repoURL"))
         .or_else(|| text(body, "/configMapRef/name"))
         .or_else(|| text(body, "/configMapRef"))
         .or_else(|| forge(body));

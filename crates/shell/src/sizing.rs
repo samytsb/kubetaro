@@ -328,6 +328,12 @@ impl SizingHost {
         (opening || reading).then_some(SizingTask::Cancel)
     }
 
+    /// Whether a pass is due over numbers that are on screen.
+    pub(crate) fn holds(&self) -> bool {
+        let kept = self.kept.as_ref().filter(|_| self.due);
+        kept.is_some_and(|kept| !kept.read_at.is_empty())
+    }
+
     /// The readings to start now, when some are due and the host is `connected`. Then works
     /// out what the page must be told.
     pub(crate) fn tick(
@@ -351,7 +357,9 @@ impl SizingHost {
         }
         tasks.extend(self.read_open(connected));
         if std::mem::take(&mut self.changed) {
-            self.outbox = self.report(sees).map(Box::new);
+            // What was read stays, with its time, until it can be read again.
+            let waits = !connected && self.holds();
+            self.outbox = self.report(sees, waits).map(Box::new);
         }
         tasks
     }
@@ -518,7 +526,7 @@ impl SizingHost {
         }
     }
 
-    fn report(&self, sees: Sees<'_>) -> Option<SizingReport> {
+    fn report(&self, sees: Sees<'_>, waits: bool) -> Option<SizingReport> {
         let (kept, asked) = (self.kept.as_ref()?, self.asked.as_ref()?);
         let running = usize::from(self.reading.is_some());
         let budget = if asked.is_empty() {
@@ -530,7 +538,7 @@ impl SizingHost {
         let shown = |namespace: &String| asked.is_empty() || asked.contains(namespace);
         Some(SizingReport {
             target: kept.target.clone(),
-            reading: (self.due || running > 0).then(|| SizingProgress {
+            reading: ((self.due && !waits) || running > 0).then(|| SizingProgress {
                 done: count(self.done),
                 total: count(self.done + running + self.waiting.min(budget)),
             }),

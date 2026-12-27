@@ -65,7 +65,7 @@ use kd_catalog::kinds::keys as kind_keys;
 use kd_catalog::{Catalog, format, keys};
 use kd_tokens::layout;
 
-use super::kinds::condition_tone;
+use super::kinds::{condition_tone, tone_of};
 use super::usage::Subject;
 use super::{View, icons};
 use crate::actions::{ObjectAction, Place};
@@ -123,7 +123,7 @@ pub fn known_detail_chain(view: &View) -> Option<&ChainDocument> {
 }
 
 /// Copies the chain the app holds for the object of the detail, in Markdown, then says
-/// so ("Copié dans le presse-papiers" under the banner). Where the webview copies, the
+/// so ([`say_chain_copied`]). Where the webview copies, the
 /// page holds the copy sources of that chain ([`render`]).
 pub fn copy_known_chain(view: &View) {
     let fresh = view.state.peek().clone();
@@ -141,7 +141,7 @@ pub fn copy_known_chain(view: &View) {
         view.frame.context_name(),
         view.frame.now,
     );
-    super::banner::copy_text(view, format.element_id(), &text, say_copied);
+    super::banner::copy_text(view, format.element_id(), &text, say_chain_copied);
 }
 
 /// Copies the name of the object of the detail (a name, never a value), then says so.
@@ -153,11 +153,24 @@ fn copy_name(view: &View, name: &str) {
         }
         vec![Effect::Focus(FocusTarget::Detail)]
     });
-    super::banner::copy_text(view, NAME_SOURCE_ID, name, say_copied);
+    super::banner::copy_text(view, NAME_SOURCE_ID, name, super::banner::say_copied);
 }
 
-/// "Copié dans le presse-papiers" in the detail.
-fn say_copied(view: &View) {
+/// "Copié dans le presse-papiers" of the chain of the detail: next to its button where the tab
+/// shown draws one (the cause banner, the "Why?"), else in a toast.
+pub(super) fn say_chain_copied(view: &View) {
+    let mut fresh = view.clone();
+    fresh.ui = view.state.peek().clone();
+    let tab = fresh.ui.detail.as_ref().map(|detail| detail.tab);
+    let has_note = match tab {
+        Some(DetailTab::Overview) => known_detail_chain(&fresh)
+            .is_some_and(|document| crate::chain::cause(document).is_some()),
+        Some(DetailTab::Why) => super::why::keyboard(&fresh).shown,
+        _ => false,
+    };
+    if !has_note {
+        return super::banner::say_copied(view);
+    }
     let mut state = view.state;
     state.with_mut(|ui| {
         if let Some(detail) = ui.detail.as_mut() {
@@ -1364,7 +1377,7 @@ fn conditions_part(view: &View, list: &[ConditionView]) -> Element {
         .enumerate()
         .map(|(index, condition)| {
             let kind = display_safe(&condition.condition_type).into_owned();
-            let tone = condition_tone(&condition.condition_type, &condition.status);
+            let tone = tone_of(condition);
             let status = catalog.text(kd_api::catalog::condition_state_key(&condition.status));
             let reason = condition
                 .reason
@@ -2392,7 +2405,7 @@ pub fn yaml_lines(text: &str) -> Vec<YamlLine> {
 /// Copies the YAML text (the element of [`YAML_ELEMENT_ID`]: no cluster text goes into
 /// the script) inside the webview, on every system.
 pub fn copy_yaml(view: &View) {
-    super::banner::copy_element(view, YAML_ELEMENT_ID, |_| {});
+    super::banner::copy_element(view, YAML_ELEMENT_ID, super::banner::say_copied);
 }
 
 #[cfg(test)]

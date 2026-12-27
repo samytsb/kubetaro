@@ -295,7 +295,9 @@ A network that goes away does not end the connection either: the app is offline 
 watches reaches the cluster, each one having failed twice in a row, and it says "Hors ligne · cache
 local" here and in the pill, and the diagnostic report, "Tous mes clusters" and the assistant say
 offline too. What it holds stays on the screen, and the actions that need the
-cluster are off with their reason (L8). One watch that is lost, slow or refused (403) does not make
+cluster are off with their reason (L8). The open detail and the open page keep what they read, with
+its "lu à HH:MM", and a refresh waits for the network: they are read again once it is back. What
+nobody has read yet is asked for, so that the app says why it is empty. One watch that is lost, slow or refused (403) does not make
 the app offline. It is connected again by itself at the first object, list or stream that comes,
 never because a watch starts or stops (another namespace picked, a Pod opened).
 
@@ -784,8 +786,8 @@ détail, puis réessayez", nothing sent).
   `argocd.argoproj.io/refresh` to `normal` or `hard`.
 - The popup of a sync opens at once and reads the Application (one GET): "Lecture de
   l'Application…", "…" in the place of each value, and "Synchroniser" dimmed until the
-  answer. Then it shows, for each source, "Source" (its repository, without the user name
-  and the password a URL can hold), "Révision cible" (what the spec asks for: a sync
+  answer. Then it shows, for each source, "Source" (its repository, as every address:
+  G13), "Révision cible" (what the spec asks for: a sync
   deploys what it names at that moment) and "Dernière comparaison" (the revision Argo CD
   compared last; a commit is cut to 12 characters, whole in its tooltip). A box to tick,
   "Supprimer aussi ce qui n'est plus dans la source (prune)", is off when the popup opens
@@ -1491,8 +1493,10 @@ confirmation popup), "Éditer" opens the detail on its YAML tab in edit mode,
 dialog, its confirmation popup of L8: nothing changes in the cluster before it);
 "Copier le nom" copies the name; "Copier la chaîne" selects the row, shows its chain
 (the Why tab of its detail, the pane of the issue) and copies it once it is there. Everywhere
-in the app, "Copié" and "12 noms copiés" are said once the clipboard has the text; a copy that
-fails says so in a toast.
+in the app, "Copié" and "12 noms copiés" are said once the clipboard has the text: once, next to
+the button when it has a place for it, else in a toast (a name, a YAML, a chain copied from a tab
+that does not show it). A copy that fails says so in a toast. The banner of a write that failed stays
+under these toasts. Only the terminal copies without a word (T3).
 Opening the menu does not select the row; the issue pane lying over the issues (under
 1 280 px, I5) closes (it would cover the end of the rows). One menu is
 open at a time in the app: opening it closes the "⋯" menus of the detail and of the
@@ -1663,6 +1667,8 @@ a Pod have the same rows;
 "Ressources à regarder" and "Dernières versions" of an Application (G7);
 "Conditions" (the type, a status dot, the reason, the time; the message of a
 condition in its bad state under it, True (`DisruptionTarget` of a Pod that is evicted) or False,
+red, but `PodResizePending` for the reason `Deferred`, amber: the Node tries the new size again by
+itself, where `Infeasible` never fits,
 and any other in its tooltip, when the app keeps it: not for the good conditions of a Pod, of an
 ExternalSecret or of a store; "[redacted]" in
 place of what looks like a token, as in the message of an event; a condition that only says where the object is, not how it goes, has no
@@ -1755,7 +1761,9 @@ list of the Secrets of every namespace: only its metadata GET is sent. The Event
 app watches (a Pod, an ExternalSecret, a store, a Secret or a ConfigMap it holds) are read once its
 detail has been open for 250 ms, then again when a watch brings one about it, as those of any other
 kind: one list of its uid (of the hash of its file for a static Pod, by which the kubelet names it),
-all the pages, one at a time, every 2 s at most. "Pourquoi ?", the problems, the assistant and the
+all the pages, one at a time, every 2 s at most. Those of a Node are asked by its kind and its name:
+its kubelet writes that name in place of the uid, the controllers write the uid, and one list has
+both. "Pourquoi ?", the problems, the assistant and the
 incident report do not use them. The object of the
 generic browser open in the detail is read again when its row changes in the watch of its
 list (one GET and its Events, one at a time, every 2 s at most), so that every tab follows
@@ -2722,7 +2730,7 @@ that serves the Applications of Argo CD, "Cherchez-la dans Applications." follow
 
 **H3. A release.** A detail (V4) with its Overview only: no Events, no YAML. Its status in
 the header, and "Release Helm dans <namespace>": a release is no kind of Kubernetes, so its
-name follows the language of the app; its history, the last revision first, each with its number, its status and its
+name follows the language of the app, in a refusal too; its history, the last revision first, each with its number, its status and its
 date (100 at most, then how many are older); then its content. No Edit and no Delete: the
 objects of a release are Helm's. Its two actions are "Mettre à jour…" and "Revenir en
 arrière…" (H5). The app does not install a release, does not uninstall one, and does not add
@@ -3019,7 +3027,8 @@ written in [network.md](network.md), and no new watch. The way is read again whe
 change, when its object changes in its list, after a confirmed action, and every 30 s while
 something is wrong or could not be read (what fixes it is often another object), never twice
 in 3 s. A whole way is not read again on its own. Leaving the detail stops everything. "lu à
-HH:MM" says when it was read. Offline, what was read stays.
+HH:MM" says when it was read: Pods that change explain the way again and leave that time as it is.
+Offline, nothing is read and what was read stays (L3).
 
 **W3. Where it stops.** A break is certain when the cluster proves it:
 - the Ingress names a class that does not exist (its older annotation needs none), sends to a
@@ -3169,8 +3178,8 @@ there, since what keeps it goes elsewhere in the cluster, never twice in 3 s. Of
 ExternalSecret, a store or a Secret that the app watches itself, the change that counts is that
 it went, that another one took its name, or that nobody deletes it any more. Whatever the kind,
 that change drops what was read at once, with the actions it offered, and the object is read
-again without waiting for the 30 s. Leaving the detail stops everything; offline, what was read
-stays, with "lu à HH:MM". Only names, kinds, dates, finalizers and conditions are kept: a Secret
+again without waiting for the 30 s. Leaving the detail stops everything; offline, nothing is read and
+what was read stays, with "lu à HH:MM" (L3). Only names, kinds, dates, finalizers and conditions are kept: a Secret
 and a ConfigMap are read in metadata form. A step that is refused (403) names the missing right
 and its `kubectl auth can-i` command, hides nothing else and is not asked again while the detail
 stays open.
@@ -3288,8 +3297,8 @@ Pods are still there: they are at the minimum, the scale-down is off, the window
 limits written in [network.md](network.md) and no new watch; the Pods are those the app follows. A
 Pod is asked about only once it waits for room. The road is read again when its Pods or one of its
 objects change, after a confirmed action, and every 30 s while an autoscaler drives the workload
-or something blocks, never twice in 3 s. Leaving the detail stops everything; offline, what was
-read stays, with "lu à HH:MM". A list the cluster holds more of than its limit has its line, when
+or something blocks, never twice in 3 s. Leaving the detail stops everything; offline, nothing
+is read and what was read stays, with "lu à HH:MM" (L3). A list the cluster holds more of than its limit has its line, when
 what was looked for is not in what was read: "Seuls les 500 premiers ReplicaSets ont été lus : la
 raison est peut-être dans un autre." Of the lists about new Nodes, it then says that whether
 something adds one could not be read, unless what was read says it. A step that is refused (403) names the missing right and its
@@ -3566,7 +3575,7 @@ sources), when, who started it
 ("Automatique" when Argo CD did) and how long it took.
 - "en place" marks the last one, the one Argo CD deployed.
 - The version chosen is on the right, the one in place at first: its whole revision, its
-  repository (without the user name and the password a URL can hold), its path or its chart,
+  repository (as every address: G13), its path or its chart,
   and what it asked for, for each source.
 - The Helm parameters and values of a source, the variables of a plugin or of Jsonnet, can hold a
   password: the app says "Paramètres Helm enregistrés, non affichés", and never draws, logs or
@@ -3706,11 +3715,14 @@ le message".
 - "Générateurs" has the kind of each, its repository, project or organisation, the paths and
   the revision, how many elements a list has, and whether labels filter it. The parameters, the
   elements, the values and the Helm values of the template are never shown, logged or given to the
-  assistant: they can hold a password. An address loses its user name and its password.
+  assistant: they can hold a password. An address loses what it can hold of one (below).
 - In every message of the cluster (a condition, an event, a cell of a list, a refused deletion or
-  change, a container that cannot start), an address loses its user name, its password and its
-  query, and "[redacted]" is in place of what looks like a token: the list, the detail and the
-  sentence say the same.
+  change, a container that cannot start, what an autoscaler says), an address loses its user name,
+  its password and its query, and "[redacted]" is in place of what looks like a token: the list, the
+  detail and the sentence say the same. So do the addresses written in an object that a page shows:
+  the repositories and the cluster of an Application, the server of an Issuer. When
+  nothing says whether a `?` is of the password or starts the query, the address is "https://…".
+  Only the YAML tab has them whole.
 
 **G14. The Applications it made.** The tab "Applications" and the 5 first in the Overview: sync,
 health, message, the ones to look at first: each goes as in the list of Applications, and one that

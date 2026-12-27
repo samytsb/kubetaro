@@ -133,6 +133,25 @@ fn two_namespaces_of_the_open_cluster_are_read_at_once_and_kept_for_a_while() {
 }
 
 #[test]
+fn offline_two_namespaces_stay_as_they_were_read() {
+    let mut host = CompareHost::new();
+    host.handle(&ask(None), false, NOW);
+    assert!(!host.holds(), "asking replaces nothing");
+    host.tick(true);
+    host.apply(done(1), NOW);
+    host.tick(true);
+    told(&mut host);
+    host.handle(&CompareRequest::Refresh, false, NOW + 1);
+    assert!(host.holds());
+    assert_eq!(host.tick(false), None);
+    let report = told(&mut host).expect("a report");
+    assert_eq!((report.reading, report.read_at), (false, Some(NOW)));
+    assert!(report.answer.is_some());
+    assert_eq!(host.tick(true), Some(read(2, None)));
+    assert!(told(&mut host).expect("a report").reading);
+}
+
+#[test]
 fn another_cluster_waits_for_a_click_and_is_never_read_again_by_itself() {
     let mut host = looked_up();
     let report = told(&mut host).expect("how it would be reached");

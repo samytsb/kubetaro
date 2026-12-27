@@ -582,6 +582,65 @@ fn the_detail_of_a_pod_has_every_event_of_it() {
     host.shutdown().expect("host stops");
 }
 
+/// The kubelet writes the name of its Node as the uid of the object of its Events, the
+/// controllers write the uid: one request brings both.
+#[test]
+fn the_detail_of_a_node_has_the_events_of_its_kubelet_too() {
+    const UID: &str = "0b7c1d4e-0000-4000-8000-0000000000b1";
+    let fixture = Fixture::new();
+    let server = pods_cluster("dev", &[]);
+    let node = json!({"apiVersion": "v1", "kind": "Node", "spec": {},
+        "metadata": {"name": "worker-1", "uid": UID, "resourceVersion": "12",
+            "creationTimestamp": "2026-12-01T08:00:00Z"}});
+    server.always(
+        RouteMatch::get("/api/v1/nodes/worker-1"),
+        FakeResponse::json(200, &node.to_string()),
+    );
+    let event = |name: &str, uid: &str, reason: &str, time: &str| {
+        json!({"metadata": {"name": name, "namespace": "default"}, "type": "Normal",
+            "involvedObject": {"kind": "Node", "name": "worker-1", "uid": uid},
+            "reason": reason, "message": "ok", "count": 1, "lastTimestamp": time})
+    };
+    let events = [
+        event("worker-1.1", "worker-1", "Rebooted", "2026-12-24T09:00:04Z"),
+        event("worker-1.2", UID, "RegisteredNode", "2026-12-24T09:00:01Z"),
+    ];
+    let selector = "involvedObject.kind=Node,involvedObject.name=worker-1";
+    server.always(
+        RouteMatch::get("/api/v1/events").query("fieldSelector", selector),
+        FakeResponse::json(200, &super::tests::list_body("EventList", "v1", &events)),
+    );
+    let host = start_live(fixture.config(Some("token-context")), &server);
+    let kinds = host.kinds();
+    let nodes = kd_api::deletion::nodes();
+    wait_live(&host, |status| {
+        status.connection.identity.is_confirmed() && kinds.load().get(nodes).is_some()
+    });
+    let key = ObjectKey::cluster(Kind::Resource(nodes), "worker-1");
+    send(&host, Command::OpenDetail { key: key.clone() });
+    let mut reasons = Vec::new();
+    read_until(&host, |messages| {
+        if let Some(Event::DetailUpdated { detail }) = messages.last().map(|last| &last.body)
+            && detail.key == key
+            && detail.events_read != kd_api::detail::EventsRead::NotYet
+        {
+            reasons = (detail.events.iter())
+                .filter_map(|event| event.reason.clone())
+                .collect();
+            return true;
+        }
+        false
+    });
+    assert_eq!(reasons, ["Rebooted", "RegisteredNode"]);
+    let about = |request: &kd_core::live::fake::RecordedRequest| {
+        let selector = request.query_value("fieldSelector").unwrap_or_default();
+        selector.starts_with("involvedObject.uid") || selector.contains("name=")
+    };
+    let asked = server.requests_to("/api/v1/events");
+    assert_eq!(asked.iter().filter(|request| about(request)).count(), 1);
+    host.shutdown().expect("host stops");
+}
+
 /// A Pod of the Deployment `api` of `shop`, whose container `app` runs.
 fn api_pod(suffix: &str, number: u64) -> Value {
     json!({

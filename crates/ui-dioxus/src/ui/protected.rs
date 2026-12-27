@@ -1780,10 +1780,7 @@ fn names_object(code: Code) -> bool {
 
 /// Whether the toast of the last action shows ([`toast`]): no other one does then.
 pub(super) fn shows_toast(view: &View) -> bool {
-    matches!(
-        view.data.protected.notice,
-        Some(ProtectedNotice::Toast { .. })
-    )
+    view.data.protected.shown_toast().is_some()
 }
 
 /// The toast of the last action: "Shell ouvert dans Terminal", "Drainage ouvert dans
@@ -1793,7 +1790,7 @@ pub(super) fn shows_toast(view: &View) -> bool {
 /// folder refused ("Ajouter un dossier…"), also say what to do when the code has an
 /// action line ("Ouvrez son détail, puis réessayez").
 pub fn toast(view: &View) -> Element {
-    let Some(ProtectedNotice::Toast { toast, .. }) = &view.data.protected.notice else {
+    let Some(toast) = view.data.protected.shown_toast() else {
         return rsx! {};
     };
     let catalog = view.catalog();
@@ -1927,6 +1924,7 @@ pub fn toast(view: &View) -> Element {
         Toast::Created { count, .. } => {
             catalog.text_count(create_keys::DONE, u64::from(*count), &[])
         }
+        Toast::TextCopied => catalog.text(keys::TOAST_COPIED),
         Toast::NamesCopied { count } => {
             let count = u64::try_from(*count).unwrap_or(u64::MAX);
             catalog.text_count(group_keys::NAMES_COPIED, count, &[])

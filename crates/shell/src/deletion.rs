@@ -43,6 +43,7 @@ use serde_json::Value;
 
 use crate::detail::EventSink;
 use crate::kinds::KindHost;
+use crate::reach::was_cut;
 
 /// The least time between the starts of two reads.
 const READ_INTERVAL_MS: UnixMillis = 3_000;
@@ -317,6 +318,11 @@ impl DeletionHost {
         }
     }
 
+    /// Whether what keeps the object is on screen: a read would replace it.
+    pub(crate) fn holds(&self) -> bool {
+        self.open.as_ref().is_some_and(|open| open.shown.is_some())
+    }
+
     /// Looks at the open object, and gives the read to start now, when one is due and the
     /// host is `connected`.
     pub(crate) fn tick(
@@ -380,6 +386,13 @@ impl DeletionHost {
             return;
         };
         open.reading = None;
+        if let ReadOutcome::Unread(read) = &outcome
+            && open.shown.is_some()
+            && was_cut(read)
+        {
+            open.again_at = Some(now.saturating_add(AGAIN_MS));
+            return;
+        }
         open.shown = None;
         let said = match outcome {
             ReadOutcome::Read(facts) => {

@@ -429,7 +429,8 @@ impl EngineLoop {
             ConnectionState::Offline | ConnectionState::Failed { .. }
         ));
         // Before the engine: its issue list is computed with them.
-        if let Some(task) = self.volume_watch.tick(now, self.session_open) {
+        let connected = self.reaches_cluster();
+        if let Some(task) = self.volume_watch.tick(now, connected) {
             let _ = self.io.send(IoCommand::VolumeWatch(task));
         }
         if let Some(full) = self.volume_watch.take_news() {
@@ -449,10 +450,10 @@ impl EngineLoop {
         if now < self.log_pods_at || now >= self.log_pods_at + LOG_PODS_REFRESH_MS {
             self.sync_log_pods(now);
         }
-        let connected = self.session_open;
         let loaded = self.phase() == HostPhase::Live;
-        self.news.tick(&self.engine, connected, loaded, now);
+        self.news.tick(&self.engine, self.session_open, loaded, now);
         let detail_sent = self.detail.flush(self.engine.generation(), &self.channels);
+        let connected = self.may_read(self.volume_usage.holds());
         // Before the lists: they are published with the numbers.
         let (volumes_task, volumes) =
             self.volume_usage
@@ -484,10 +485,12 @@ impl EngineLoop {
             let _ = self.io.send(IoCommand::PortForward(task));
         }
         let release_sent = self.release.flush(self.engine.generation(), &self.channels);
+        let connected = self.may_read(self.rollout.holds());
         if let Some(task) = self.rollout.tick(now, connected, &self.kinds) {
             let _ = self.io.send(IoCommand::Rollout(task));
         }
         let rollout_sent = self.rollout.flush(self.engine.generation(), &self.channels);
+        let connected = self.may_read(self.argo_runs.holds());
         if let Some(task) = self.argo_runs.tick(now, connected, &self.kinds) {
             let _ = self.io.send(IoCommand::ArgoRuns(task));
         }
@@ -495,21 +498,25 @@ impl EngineLoop {
             .argo_runs
             .flush(self.engine.generation(), &self.channels);
         let kinds = self.kinds.kinds();
+        let connected = self.may_read(self.reach.holds());
         if let Some(task) = self.reach.tick(now, connected, self.engine.state(), kinds) {
             let _ = self.io.send(IoCommand::Reach(task));
         }
         let reach_sent = self.reach.flush(self.engine.generation(), &self.channels);
         let state = self.engine.state();
+        let connected = self.may_read(self.deletion.holds());
         if let Some(task) = self.deletion.tick(now, connected, state, &self.kinds) {
             let _ = self.io.send(IoCommand::Deletion(task));
         }
         let generation = self.engine.generation();
         let deletion_sent = self.deletion.flush(generation, &self.channels);
         let kinds = self.kinds.kinds();
+        let connected = self.may_read(self.scaling.holds());
         if let Some(task) = self.scaling.tick(now, connected, state, kinds) {
             let _ = self.io.send(IoCommand::Scaling(task));
         }
         let scaling_sent = self.scaling.flush(generation, &self.channels);
+        let connected = self.may_read(self.usage_history.holds());
         if let Some(task) = self.usage_history.tick(now, connected, &self.kinds) {
             let _ = self.io.send(IoCommand::UsageHistory(task));
         }
@@ -521,6 +528,7 @@ impl EngineLoop {
             pods: self.engine.pod_index(),
             context_namespace: self.context_namespace.as_deref(),
         };
+        let connected = self.may_read(self.access.holds());
         if let Some(task) = self.access.tick(connected, sees) {
             let _ = self.io.send(IoCommand::Access(task));
         }
@@ -530,6 +538,7 @@ impl EngineLoop {
                 state: self.engine.state(),
                 kinds: &self.kinds,
             };
+            let connected = self.may_read(self.talk.holds(sees));
             if let Some(task) = self.talk.tick(connected, sees, now) {
                 let _ = self.io.send(IoCommand::Talk(task));
             }
@@ -542,11 +551,13 @@ impl EngineLoop {
                 kinds: &self.kinds,
                 offered: self.engine.offered(),
             };
+            let connected = self.may_read(self.sizing.holds());
             for task in self.sizing.tick(connected, sees, now) {
                 let _ = self.io.send(IoCommand::Sizing(task));
             }
         }
         let sizing_sent = self.sizing.flush(self.engine.generation(), &self.channels);
+        let connected = self.may_read(self.upgrade.holds());
         if let Some(task) = self.upgrade.tick(connected) {
             let _ = self.io.send(IoCommand::Upgrade(task));
         }
@@ -557,6 +568,7 @@ impl EngineLoop {
                 holds_pods: self.engine.holds_pods(),
                 kinds: &self.kinds,
             };
+            let connected = self.may_read(self.scans.holds());
             for task in self.scans.tick(connected, sees, now) {
                 let _ = self.io.send(IoCommand::Scans(task));
             }
@@ -568,6 +580,7 @@ impl EngineLoop {
                 holds_pods: self.engine.holds_pods(),
                 kinds: &self.kinds,
             };
+            let connected = self.may_read(self.compliance.holds());
             for task in self.compliance.tick(connected, sees, now) {
                 let _ = self.io.send(IoCommand::Compliance(task));
             }
@@ -575,6 +588,7 @@ impl EngineLoop {
         let compliance_sent = self
             .compliance
             .flush(self.engine.generation(), &self.channels);
+        let connected = self.may_read(self.compare.holds());
         if let Some(task) = self.compare.tick(connected) {
             let _ = self.io.send(IoCommand::Compare(task));
         }
@@ -650,7 +664,7 @@ impl EngineLoop {
                 engine: &self.engine,
                 kinds: &self.kinds,
                 context: self.connection.context.as_deref(),
-                connected: self.session_open && !self.connection.unreachable,
+                connected: self.reaches_cluster(),
                 now: system_now(),
             };
             self.assistant.handle(&message.body, stale, &held);
@@ -658,7 +672,7 @@ impl EngineLoop {
         }
         if is_usage_history_command(&message.body) {
             let stale = message.generation.context_gen != self.engine.context_gen();
-            let connected = self.session_open;
+            let connected = self.reaches_cluster();
             if matches!(message.body, Command::FindPrometheus) && !stale {
                 self.volume_usage.setting_opened(system_now());
             }
@@ -714,7 +728,7 @@ impl EngineLoop {
         }
         if let Some(request) = incident_request(&message.body) {
             let stale = message.generation.context_gen != self.engine.context_gen();
-            let connected = self.session_open;
+            let connected = self.reaches_cluster();
             let state = self.engine.state();
             if let Some(task) = self.incident.handle(request, stale, connected, state) {
                 let _ = self.io.send(IoCommand::Incident(task));
@@ -761,7 +775,7 @@ impl EngineLoop {
             if outcome != CommandOutcome::Stale || matches!(message.body, Command::HideSecretValues)
             {
                 let gate = SecretValuesGate {
-                    connected: self.session_open,
+                    connected: self.reaches_cluster(),
                     context: self.connection.context.as_deref(),
                     open_detail: self.detail.open_key(),
                     engine_held: matches!(&message.body, Command::ShowSecretValues { secret }
@@ -1046,7 +1060,7 @@ impl EngineLoop {
             return;
         }
         let gate = ReleaseGate {
-            connected: self.session_open,
+            connected: self.reaches_cluster(),
             shown: matches!(&message.body, Command::ReadRelease { release, revision }
                 if self.kinds.shows_revision(release, *revision)),
         };
@@ -1254,12 +1268,21 @@ impl EngineLoop {
         self.dispatch_secret_values(tasks);
         let actions = self.release.session_ended();
         self.dispatch_release(actions);
+        self.engine.detail_events_lost();
+        self.incident.session_ended();
+        self.stop_reads();
+        self.reaching.clear();
+        self.note_reach();
+    }
+
+    /// The reads of the open detail and of the pages in flight never answer: they are due again
+    /// ([`EngineLoop::may_read`]).
+    fn stop_reads(&mut self) {
         self.rollout.session_ended();
         self.argo_runs.session_ended();
         self.reach.session_ended();
         self.deletion.session_ended();
         self.scaling.session_ended();
-        self.engine.detail_events_lost();
         self.usage_history.session_ended();
         self.volume_usage.session_ended();
         self.volume_watch.session_ended();
@@ -1267,11 +1290,8 @@ impl EngineLoop {
         self.talk.session_ended();
         self.sizing.session_ended();
         self.upgrade.session_ended();
-        self.incident.session_ended();
         self.scans.session_ended();
         self.compliance.session_ended();
-        self.reaching.clear();
-        self.note_reach();
     }
 
     /// The session the two sides were read in is over: what still reads them stops.
@@ -1446,7 +1466,7 @@ impl EngineLoop {
                     engine: &self.engine,
                     kinds: &self.kinds,
                     context: self.connection.context.as_deref(),
-                    connected: self.session_open && !self.connection.unreachable,
+                    connected: self.reaches_cluster(),
                     now,
                 };
                 self.assistant.apply(input, &held);
@@ -1508,8 +1528,28 @@ impl EngineLoop {
     /// The app is offline while no watch reaches the cluster (rule L3 of
     /// `docs/behaviour.md`). The session and its watches go on.
     fn note_reach(&mut self) {
-        self.connection.unreachable =
+        let unreachable =
             !self.reaching.is_empty() && self.reaching.values().all(|failed| *failed >= LOST_AFTER);
+        let lost = unreachable && !self.connection.unreachable;
+        self.connection.unreachable = unreachable;
+        if lost {
+            // What they would answer now is that the network is away.
+            self.stop_reads();
+            let stopped = self.compare.connection_failed();
+            self.dispatch_compare(stopped);
+        }
+    }
+
+    /// Whether the cluster answers: there is a session, and a watch reaches it.
+    fn reaches_cluster(&self) -> bool {
+        self.session_open && !self.connection.unreachable
+    }
+
+    /// Whether a detail or a page may read now. Offline, a read that would replace what it
+    /// `holds` waits for the network. One that replaces nothing goes, so that the app says why
+    /// there is nothing.
+    fn may_read(&self, holds: bool) -> bool {
+        self.session_open && (!self.connection.unreachable || !holds)
     }
 
     /// Applies one watch delta and follows its list.
@@ -2029,6 +2069,9 @@ mod tests {
     use kd_api::group::{GroupAction, GroupEnd, GroupReport};
     use kd_api::resources::ResourceId;
     use kd_api::view::CheckChange;
+    use kd_core::live::TransportError;
+    use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
+    use serde_json::json;
     use tokio::sync::mpsc;
 
     use super::*;
@@ -2925,6 +2968,476 @@ mod tests {
         assert!(engine_loop.connection.unreachable);
         engine_loop.apply_input(connection(failed()), now);
         assert!(!engine_loop.connection.unreachable);
+    }
+
+    /// The namespace `payments`: a Service that selects no Pod, an autoscaler and a Pod that is
+    /// being deleted.
+    fn chains() -> FakeApiServer {
+        let server = FakeApiServer::new();
+        let pods = json!({"app": "web"});
+        let target = json!({"apiVersion": "apps/v1", "kind": "Deployment", "name": "web"});
+        let namespaced = "/namespaces/payments";
+        for (path, body) in [
+            (
+                format!("/api/v1{namespaced}/services/web"),
+                json!({"kind": "Service", "metadata": {"name": "web"}, "spec": {"selector": pods}}),
+            ),
+            (
+                format!("/apis/autoscaling/v2{namespaced}/horizontalpodautoscalers/web"),
+                json!({"kind": "HorizontalPodAutoscaler",
+                    "metadata": {"name": "web", "namespace": "payments", "uid": "hpa-1"},
+                    "spec": {"scaleTargetRef": target, "maxReplicas": 5}}),
+            ),
+            (
+                format!("/apis/apps/v1{namespaced}/deployments/web"),
+                json!({"kind": "Deployment", "metadata": {"name": "web", "uid": "web-1"},
+                    "spec": {"replicas": 1}, "status": {"replicas": 1}}),
+            ),
+            (
+                format!("/api/v1{namespaced}/pods/api-1"),
+                json!({"kind": "Pod", "metadata": {"name": "api-1", "namespace": "payments",
+                    "uid": "00000000-0000-0000-0000-000000000001",
+                    "deletionTimestamp": "2026-12-26T10:00:00Z",
+                    "finalizers": ["example.com/cleanup"]}}),
+            ),
+        ] {
+            let found = FakeResponse::json(200, &body.to_string());
+            server.always(RouteMatch::get(&path), found);
+        }
+        server
+    }
+
+    /// Answers with `server` the reads of the chains that wait in `io`, and gives how many
+    /// there were.
+    fn answer_chains(
+        engine_loop: &mut EngineLoop,
+        io: &mut mpsc::UnboundedReceiver<IoCommand>,
+        server: &FakeApiServer,
+        now: UnixMillis,
+    ) -> usize {
+        use crate::deletion::{DeletionInput, DeletionTask};
+        use crate::reach::{ReachInput, ReachTask};
+        use crate::scaling::{ScalingInput, ScalingTask};
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .expect("a runtime");
+        let mut answered = 0;
+        while let Ok(command) = io.try_recv() {
+            let input = match command {
+                IoCommand::Reach(ReachTask::Read {
+                    id,
+                    start,
+                    versions,
+                    refused,
+                }) => EngineInput::Reach(ReachInput::Read {
+                    id,
+                    outcome: runtime
+                        .block_on(kd_core::reach::read(server, &start, &versions, &refused)),
+                }),
+                IoCommand::Reach(ReachTask::Workloads {
+                    id,
+                    namespaces,
+                    refused,
+                }) => EngineInput::Reach(ReachInput::Workloads {
+                    id,
+                    workloads: runtime.block_on(kd_core::reach::read_workloads(
+                        server,
+                        &namespaces,
+                        &refused,
+                    )),
+                }),
+                IoCommand::Scaling(ScalingTask::Read {
+                    id,
+                    start,
+                    kinds,
+                    refused,
+                }) => EngineInput::Scaling(ScalingInput::Read {
+                    id,
+                    outcome: runtime
+                        .block_on(kd_core::scaling::read(server, &start, &kinds, &refused)),
+                }),
+                IoCommand::Deletion(DeletionTask::Read {
+                    id,
+                    object,
+                    kind,
+                    kinds,
+                    refused,
+                }) => EngineInput::Deletion(DeletionInput {
+                    id,
+                    outcome: runtime.block_on(kd_core::deletion::read(
+                        server, &object, &kind, &kinds, &refused,
+                    )),
+                }),
+                _ => continue,
+            };
+            engine_loop.apply_input(input, now);
+            answered += 1;
+        }
+        answered
+    }
+
+    /// When each chain that `events` give was read; `None`: it is being read, or it could not
+    /// be.
+    fn chains_told(events: &[Event]) -> Vec<Option<UnixMillis>> {
+        use kd_api::deletion::DeletionState;
+        use kd_api::reach::ReachState;
+        use kd_api::scaling::ScalingState;
+
+        (events.iter())
+            .filter_map(|event| match event {
+                Event::ReachUpdated { state, .. } => Some(match state {
+                    ReachState::Read { reach } => Some(reach.read_at),
+                    _ => None,
+                }),
+                Event::ScalingUpdated { state, .. } => Some(match state {
+                    ScalingState::Read { scaling } => Some(scaling.read_at),
+                    _ => None,
+                }),
+                Event::DeletionUpdated { state, .. } => Some(match state {
+                    DeletionState::Read { deletion } => Some(deletion.read_at),
+                    _ => None,
+                }),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Something is wrong in each: with a network, it is read again every 30 s.
+    #[test]
+    fn offline_a_chain_keeps_what_was_read_and_it_is_read_again_with_the_network() {
+        const AGAIN_MS: i64 = 30_000;
+        for kind in [
+            Kind::Resource(kd_api::reach::services()),
+            Kind::Resource(kd_api::scaling::autoscalers()),
+            Kind::Pod,
+        ] {
+            let name = if kind == Kind::Pod { "api-1" } else { "web" };
+            let (server, cut) = (chains(), FakeApiServer::new());
+            for sent in ["services/web", "pods/api-1"] {
+                let path = format!("/api/v1/namespaces/payments/{sent}");
+                cut.always(RouteMatch::get(&path), no_network());
+            }
+            let hpa = "/apis/autoscaling/v2/namespaces/payments/horizontalpodautoscalers/web";
+            cut.always(RouteMatch::get(hpa), no_network());
+
+            let (mut engine_loop, mut io) = connected_loop();
+            let mut now = system_now();
+            engine_loop.apply_input(signed_in("jane"), now);
+            let everywhere = Scope {
+                kind: Kind::Pod,
+                namespace: None,
+            };
+            engine_loop.apply_input(EngineInput::Watched(everywhere), now);
+            let deleted: Delta = serde_json::from_str(&format!(
+                r#"{{"seq":1,"at_ms":{now},"kind":"Pod","op":"applied","object":
+                    {{"metadata":{{"name":"api-1","namespace":"payments",
+                    "uid":"00000000-0000-0000-0000-000000000001",
+                    "deletionTimestamp":"2026-12-26T10:00:00Z"}},
+                    "spec":{{}},"status":{{"phase":"Running"}}}}}}"#
+            ))
+            .expect("a delta");
+            engine_loop.apply_input(EngineInput::Delta(deleted), now);
+            watch_says(&mut engine_loop, Kind::Pod, DeltaOp::InitDone, None, now);
+
+            let key = ObjectKey::namespaced(kind, "payments", name);
+            let generation = engine_loop.engine.generation();
+            ui(&mut engine_loop, generation, Command::OpenDetail { key });
+            events_of(&mut engine_loop, now);
+            assert!(answer_chains(&mut engine_loop, &mut io, &server, now) > 0);
+            let read_at = now;
+            let told = chains_told(&events_of(&mut engine_loop, now));
+            assert_eq!(told, [Some(read_at)], "{kind:?}");
+
+            // The network goes before the watches tell: this read fails, and says nothing.
+            now += AGAIN_MS;
+            events_of(&mut engine_loop, now);
+            assert_eq!(answer_chains(&mut engine_loop, &mut io, &cut, now), 1);
+            let kept = |told: Vec<Option<UnixMillis>>| told.iter().all(|at| *at == Some(read_at));
+            let told = chains_told(&events_of(&mut engine_loop, now));
+            assert!(kept(told.clone()), "{kind:?}: {told:?}");
+
+            for _ in 0..LOST_AFTER {
+                let lost = Some(Code::WatchUnreachable);
+                watch_says(&mut engine_loop, Kind::Pod, DeltaOp::WatchError, lost, now);
+            }
+            for _ in 0..12 {
+                now += AGAIN_MS / 3;
+                let told = chains_told(&events_of(&mut engine_loop, now));
+                assert!(kept(told.clone()), "{kind:?}: {told:?}");
+                let asked = answer_chains(&mut engine_loop, &mut io, &cut, now);
+                assert_eq!(asked, 0, "{kind:?}: a request without a network");
+            }
+
+            watch_says(&mut engine_loop, Kind::Pod, DeltaOp::Heartbeat, None, now);
+            events_of(&mut engine_loop, now);
+            assert!(answer_chains(&mut engine_loop, &mut io, &server, now) > 0);
+            let told = chains_told(&events_of(&mut engine_loop, now));
+            assert_eq!(told, [Some(now)], "{kind:?}");
+        }
+    }
+
+    fn no_network() -> FakeResponse {
+        FakeResponse::fail(TransportError::Unreachable {
+            server: "https://cluster.test".to_string(),
+            reason: "no route".to_string(),
+        })
+    }
+
+    /// Answers the reads of the pages that wait in `io`; whether there was one.
+    fn answer_page(
+        engine_loop: &mut EngineLoop,
+        io: &mut mpsc::UnboundedReceiver<IoCommand>,
+        now: UnixMillis,
+    ) -> bool {
+        use crate::access::{AccessInput, AccessTask};
+        use crate::upgrade::{UpgradeInput, UpgradePart, UpgradeTask};
+        use crate::usage_history::{UsageHistoryInput, UsageHistoryTask};
+
+        let mut answered = false;
+        while let Ok(command) = io.try_recv() {
+            let input = match command {
+                IoCommand::Access(AccessTask::Read { id, .. }) => {
+                    EngineInput::Access(AccessInput {
+                        id,
+                        reading: Default::default(),
+                    })
+                }
+                IoCommand::Upgrade(UpgradeTask::Read { id }) => {
+                    let cluster = UpgradePart::Cluster(Box::default(), Vec::new());
+                    let calls = UpgradePart::Calls(Ok(Default::default()));
+                    for part in [cluster, calls] {
+                        let input = UpgradeInput { id, part };
+                        engine_loop.apply_input(EngineInput::Upgrade(input), now);
+                    }
+                    answered = true;
+                    continue;
+                }
+                IoCommand::UsageHistory(UsageHistoryTask::Read { id, .. }) => {
+                    let result = Ok(Default::default());
+                    EngineInput::UsageHistory(UsageHistoryInput::Read { id, result })
+                }
+                _ => continue,
+            };
+            engine_loop.apply_input(input, now);
+            answered = true;
+        }
+        answered
+    }
+
+    /// When the page that `events` give last was read, and whether it is being read.
+    fn page_told(events: &[Event]) -> Option<(Option<UnixMillis>, bool)> {
+        use kd_api::usage_history::HistoryState;
+
+        (events.iter().rev()).find_map(|event| match event {
+            Event::AccessUpdated { report } => Some((report.read_at, report.reading)),
+            Event::UpgradeUpdated { report } => {
+                let calls = report
+                    .answer
+                    .as_ref()
+                    .map(|answer| answer.apis.reading_calls);
+                Some((report.read_at, report.reading || calls == Some(true)))
+            }
+            Event::UsageHistoryUpdated { history, .. } => {
+                let read = matches!(history, HistoryState::Read { .. });
+                Some((read.then_some(0), *history == HistoryState::Reading))
+            }
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn offline_a_page_keeps_what_was_read_and_it_is_read_again_with_the_network() {
+        use kd_api::access::{AccessQuery, Account, AccountKind};
+        use kd_api::overview::OverviewRange;
+        use kd_api::usage_history::PrometheusTarget;
+
+        let account = Account {
+            kind: AccountKind::User,
+            namespace: String::new(),
+            name: "alice".to_string(),
+        };
+        let charts = Command::ShowUsageHistory {
+            key: ObjectKey::namespaced(Kind::Pod, "payments", "api-1"),
+            range: OverviewRange::Hour,
+            prometheus: PrometheusTarget::parse("monitoring/prometheus:9090").expect("a Service"),
+        };
+        for (opens, again) in [
+            (
+                Command::AskAccess {
+                    query: AccessQuery::Account {
+                        account,
+                        groups: Vec::new(),
+                    },
+                },
+                Some(Command::RefreshAccess),
+            ),
+            (
+                Command::AskUpgrade { target: None },
+                Some(Command::RefreshUpgrade),
+            ),
+            // Read again on its own.
+            (charts, None),
+        ] {
+            let (mut engine_loop, mut io) = connected_loop();
+            let mut now = system_now();
+            engine_loop.apply_input(signed_in("jane"), now);
+            let everywhere = Scope {
+                kind: Kind::Pod,
+                namespace: None,
+            };
+            engine_loop.apply_input(EngineInput::Watched(everywhere), now);
+            hold_pods(&mut engine_loop, 1, now);
+            let generation = engine_loop.engine.generation();
+            ui(&mut engine_loop, generation, opens.clone());
+            now += 1_000;
+            events_of(&mut engine_loop, now);
+            assert!(answer_page(&mut engine_loop, &mut io, now), "{opens:?}");
+            let read = page_told(&events_of(&mut engine_loop, now));
+            let read_at = match read {
+                Some((Some(at), false)) => at,
+                other => panic!("{opens:?}: {other:?}"),
+            };
+
+            for _ in 0..LOST_AFTER {
+                let lost = Some(Code::WatchUnreachable);
+                watch_says(&mut engine_loop, Kind::Pod, DeltaOp::WatchError, lost, now);
+            }
+            if let Some(again) = again {
+                ui(&mut engine_loop, generation, again);
+            }
+            for _ in 0..20 {
+                now += 60_000;
+                let told = page_told(&events_of(&mut engine_loop, now));
+                assert!(
+                    told.is_none_or(|told| told == (Some(read_at), false)),
+                    "{opens:?}: {told:?}"
+                );
+                assert!(!answer_page(&mut engine_loop, &mut io, now), "{opens:?}");
+            }
+            watch_says(&mut engine_loop, Kind::Pod, DeltaOp::Heartbeat, None, now);
+            events_of(&mut engine_loop, now);
+            assert!(answer_page(&mut engine_loop, &mut io, now), "{opens:?}");
+        }
+    }
+
+    /// Nothing is lost by asking: the page says why it is empty rather than that it is loading.
+    #[test]
+    fn offline_a_page_that_nobody_read_is_asked_for() {
+        let (mut engine_loop, mut io) = connected_loop();
+        let now = system_now();
+        engine_loop.apply_input(signed_in("jane"), now);
+        let everywhere = Scope {
+            kind: Kind::Pod,
+            namespace: None,
+        };
+        engine_loop.apply_input(EngineInput::Watched(everywhere), now);
+        for _ in 0..LOST_AFTER {
+            let lost = Some(Code::WatchUnreachable);
+            watch_says(&mut engine_loop, Kind::Pod, DeltaOp::WatchError, lost, now);
+        }
+        assert!(engine_loop.connection.unreachable);
+        let generation = engine_loop.engine.generation();
+        let opens = Command::AskUpgrade { target: None };
+        ui(&mut engine_loop, generation, opens);
+        events_of(&mut engine_loop, now);
+        assert!(answer_page(&mut engine_loop, &mut io, now));
+    }
+
+    /// What `io` was asked for the page "Compare": the numbers of the look-ups, and whether the
+    /// other cluster was to be read.
+    fn compare_asked(io: &mut mpsc::UnboundedReceiver<IoCommand>) -> (Vec<u64>, bool) {
+        let (mut look_ups, mut reads) = (Vec::new(), false);
+        while let Ok(command) = io.try_recv() {
+            match command {
+                IoCommand::Compare(CompareTask::LookUp { id, .. }) => look_ups.push(id),
+                IoCommand::Compare(CompareTask::Read { .. }) => reads = true,
+                _ => {}
+            }
+        }
+        (look_ups, reads)
+    }
+
+    /// Rule S7: a click is for now, and the page says why nothing is read until the network is
+    /// back.
+    #[test]
+    fn offline_the_page_compare_goes_on_saying_that_the_open_cluster_is_away() {
+        use crate::compare::{CompareInput, ComparePart};
+        use kd_api::compare::{ComparedPlace, OtherAccess};
+
+        let other = ComparedPlace {
+            context: Some("eks-francfort".to_string()),
+            namespace: "shop".to_string(),
+        };
+        // The click comes before the network goes, or after.
+        for clicks_first in [true, false] {
+            let (mut engine_loop, mut io) = connected_loop();
+            let mut now = system_now();
+            engine_loop.apply_input(signed_in("jane"), now);
+            let everywhere = Scope {
+                kind: Kind::Pod,
+                namespace: None,
+            };
+            engine_loop.apply_input(EngineInput::Watched(everywhere), now);
+            hold_pods(&mut engine_loop, 1, now);
+            let generation = engine_loop.engine.generation();
+            let asks = |engine_loop: &mut EngineLoop, request: CompareRequest| {
+                ui(engine_loop, generation, Command::Compare { request });
+            };
+            let ask = CompareRequest::Ask {
+                left: "shop".to_string(),
+                right: other.clone(),
+            };
+            asks(&mut engine_loop, ask);
+            events_of(&mut engine_loop, now);
+            let (look_ups, _) = compare_asked(&mut io);
+            let access = OtherAccess {
+                server: "https://francfort.test".to_string(),
+                plugin: None,
+                approved: true,
+            };
+            for id in look_ups {
+                let part = ComparePart::Access(access.clone());
+                engine_loop.apply_input(EngineInput::Compare(CompareInput { id, part }), now);
+            }
+            let click = CompareRequest::Read {
+                namespace: "shop".to_string(),
+            };
+            if clicks_first {
+                asks(&mut engine_loop, click.clone());
+                events_of(&mut engine_loop, now);
+                assert!(compare_asked(&mut io).1);
+            }
+            for _ in 0..LOST_AFTER {
+                let lost = Some(Code::WatchUnreachable);
+                watch_says(&mut engine_loop, Kind::Pod, DeltaOp::WatchError, lost, now);
+            }
+            if !clicks_first {
+                asks(&mut engine_loop, click);
+            }
+
+            let mut says_why = false;
+            let mut follow = |engine_loop: &mut EngineLoop, now: UnixMillis| {
+                for event in events_of(engine_loop, now) {
+                    if let Event::CompareUpdated { report } = event {
+                        assert!(!report.reading);
+                        says_why = report.not_connected;
+                    }
+                }
+                says_why
+            };
+            for _ in 0..3 {
+                now += 1_000;
+                assert!(follow(&mut engine_loop, now), "first: {clicks_first}");
+            }
+            assert!(!compare_asked(&mut io).1);
+
+            watch_says(&mut engine_loop, Kind::Pod, DeltaOp::Heartbeat, None, now);
+            assert!(!follow(&mut engine_loop, now), "first: {clicks_first}");
+            let (look_ups, reads) = compare_asked(&mut io);
+            assert_eq!((look_ups.len(), reads), (1, false), "only a click reads it");
+        }
     }
 
     /// What the assistant tells the model of the connection is what the window says.

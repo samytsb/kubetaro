@@ -11,7 +11,7 @@
 //! - closing the page stops what is being read, and forgets a click that was not answered.
 
 use kd_api::time::DurationMillis;
-use kd_api::upgrade::{GapWhy, Minor, UpgradeGap, UpgradeReport};
+use kd_api::upgrade::{GapWhy, Minor, UpgradeGap, UpgradeRead, UpgradeReport};
 use kd_api::{Command, Event, EventMessage, Generation, UnixMillis};
 use kd_core::upgrade::{Calls, Known, Manifest, Reading, ReleaseFact, answer};
 
@@ -164,6 +164,15 @@ impl UpgradeHost {
             .is_none_or(|kept| now < kept.at || now - kept.at >= FRESH_MS)
     }
 
+    /// Whether a reading is due over an answer that is on screen.
+    pub(crate) fn holds(&self) -> bool {
+        if self.due {
+            self.kept.is_some()
+        } else {
+            self.manifests_due && self.manifests.is_some()
+        }
+    }
+
     /// What to read now, when something is due and the host is `connected`. Then works out
     /// what the page must be told.
     pub(crate) fn tick(&mut self, connected: bool) -> Option<UpgradeTask> {
@@ -193,7 +202,9 @@ impl UpgradeHost {
         };
         self.changed |= task.is_some();
         if std::mem::take(&mut self.changed) {
-            self.outbox = Some(Box::new(self.report()));
+            // What was read stays, with its time, until it can be read again.
+            let waits = !connected && self.holds();
+            self.outbox = Some(Box::new(self.report(waits)));
         }
         task
     }
@@ -227,6 +238,15 @@ impl UpgradeHost {
     pub(crate) fn session_ended(&mut self) {
         let cluster = self.reading.take().is_some();
         let calls = self.reading_calls.take().is_some();
+        if calls && !cluster {
+            // The cluster read with them stays on the page: nobody counted its calls.
+            self.calls = Some(Err(UpgradeGap {
+                read: UpgradeRead::Calls,
+                why: GapWhy::Failed,
+                command: None,
+                user: None,
+            }));
+        }
         if cluster || calls {
             self.due = true;
             self.changed = true;
@@ -237,15 +257,16 @@ impl UpgradeHost {
         }
     }
 
-    fn report(&self) -> UpgradeReport {
+    fn report(&self, waits: bool) -> UpgradeReport {
+        let due = self.due && !waits;
         let mut report = UpgradeReport {
-            reading: self.due || self.reading.is_some(),
+            reading: due || self.reading.is_some(),
             ..UpgradeReport::default()
         };
         let Some(kept) = &self.kept else {
             return report;
         };
-        let reading_calls = self.due || self.reading_calls.is_some();
+        let reading_calls = due || self.reading_calls.is_some();
         // The counter of the reading before does not speak of this one.
         let calls = self.calls.as_ref().filter(|_| !reading_calls);
         report.read_at = Some(kept.at);
@@ -266,7 +287,7 @@ impl UpgradeHost {
                 .manifests
                 .as_ref()
                 .map(|(manifests, at)| (manifests.as_slice(), *at)),
-            reading_manifests: self.manifests_due || self.reading_manifests.is_some(),
+            reading_manifests: (self.manifests_due && !waits) || self.reading_manifests.is_some(),
         };
         report.answer = answer(known, self.asked.flatten());
         report

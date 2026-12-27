@@ -136,6 +136,13 @@ impl Bench {
         self.host.tick(connected, sees, self.now)
     }
 
+    fn holds(&self) -> bool {
+        self.host.holds(Sees {
+            state: &self.state,
+            kinds: &self.kinds,
+        })
+    }
+
     fn send(&mut self, command: &Command) -> Option<TalkTask> {
         assert_eq!(self.host.handle(command, false, self.now), None);
         self.tick(true)
@@ -281,6 +288,37 @@ fn refresh_reads_again_and_answers_meanwhile() {
     assert_eq!(bench.send(&Command::RefreshTalk), None);
     assert_eq!(bench.run_all(task), 2);
     assert_eq!(bench.report().expect("a report").read_at, Some(bench.now));
+}
+
+#[test]
+fn offline_an_answer_stays_with_its_time_and_a_new_question_is_asked() {
+    let mut bench = Bench::new();
+    let task = bench.send(&between());
+    bench.run_all(task);
+    bench.report();
+    assert!(!bench.holds(), "nothing is due");
+
+    bench.now += 60_000;
+    assert_eq!(
+        bench.host.handle(&Command::RefreshTalk, false, bench.now),
+        None
+    );
+    assert!(bench.holds());
+    assert_eq!(bench.tick(false), None);
+    let report = bench.report().expect("a report");
+    assert_eq!((report.reading, report.read_at), (false, Some(NOW)));
+    assert_eq!(passes(&report), TalkPass::Nothing);
+
+    let task = bench.tick(true);
+    assert!(bench.report().expect("a report").reading);
+    bench.run_all(task);
+    let report = bench.report().expect("a report");
+    assert_eq!(report.read_at, Some(bench.now));
+
+    // What it needs was never read: asking replaces nothing.
+    let elsewhere = around("web", "front");
+    assert_eq!(bench.host.handle(&elsewhere, false, bench.now), None);
+    assert!(!bench.holds());
 }
 
 #[test]

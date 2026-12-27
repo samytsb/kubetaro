@@ -441,7 +441,7 @@ fn a_message_loses_the_secrets_of_its_addresses() {
     );
     assert_eq!(
         said("https://bot:s3cr?t@host/x").as_deref(),
-        Some("https://bot:s3cr?…"),
+        Some("https://…"),
         "what is not an address is cut, never guessed"
     );
     assert_eq!(

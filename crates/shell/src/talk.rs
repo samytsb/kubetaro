@@ -173,6 +173,20 @@ impl TalkHost {
             .is_none_or(|kept| now < kept.at || now - kept.at >= FRESH_MS)
     }
 
+    /// Whether the question has its answer, that a new reading would replace.
+    pub(crate) fn holds(&self, sees: Sees<'_>) -> bool {
+        let query = self.query.as_ref().filter(|_| self.next.is_some());
+        query.is_some_and(|query| self.covers(query, sees))
+    }
+
+    /// Whether what was read answers `query`.
+    fn covers(&self, query: &TalkQuery, sees: Sees<'_>) -> bool {
+        self.kept.as_ref().is_some_and(|kept| {
+            let wanted = kept.facts.missing(Wanted::of(query, sees.state));
+            wanted.is_empty() && kept.facts.missing_pods(query, sees.state).is_empty()
+        })
+    }
+
     /// The reading to start now, when one is due and the host is `connected`. Then works out
     /// what the page must be told.
     pub(crate) fn tick(
@@ -193,7 +207,9 @@ impl TalkHost {
             None
         };
         if std::mem::take(&mut self.changed) {
-            self.outbox = Some(Box::new(self.report(query, sees)));
+            // What was read stays, with its time, until it can be read again.
+            let waits = !connected && self.holds(sees);
+            self.outbox = Some(Box::new(self.report(query, sees, waits)));
         }
         task
     }
@@ -260,9 +276,9 @@ impl TalkHost {
         }
     }
 
-    fn report(&self, query: TalkQuery, sees: Sees<'_>) -> TalkReport {
+    fn report(&self, query: TalkQuery, sees: Sees<'_>, waits: bool) -> TalkReport {
         let mut report = TalkReport {
-            reading: self.due,
+            reading: self.due && !waits,
             read_at: None,
             choices: choices(sees.state),
             answer: None,
@@ -276,15 +292,7 @@ impl TalkHost {
             return report;
         };
         // While a reading runs, only what answers this very question is shown.
-        let covers = kept
-            .facts
-            .missing(Wanted::of(&report.query, sees.state))
-            .is_empty()
-            && kept
-                .facts
-                .missing_pods(&report.query, sees.state)
-                .is_empty();
-        if self.due && !covers {
+        if self.due && !self.covers(&report.query, sees) {
             return report;
         }
         let answered = answer(&report.query, &kept.facts, sees.state);

@@ -18,7 +18,9 @@ use kd_api::{Code, Kind, ObjectKey, Params};
 use kd_core::helm::{ContentOutcome, read_content};
 use kd_core::live::{ApiTransport, params_of};
 use kd_core::overview::ServedCrds;
-use kd_core::resources::{ObjectEvents, ObjectOutcome, fetch_object, read_events, run_table};
+use kd_core::resources::{
+    ObjectEvents, ObjectOutcome, fetch_object, read_events, read_events_of, run_table,
+};
 use kd_core::usage::MetricsServed;
 use kd_core::yaml::yaml_tab_with_base;
 use tokio::sync::{Notify, mpsc, watch};
@@ -106,7 +108,7 @@ impl KindTasks {
                         _ => None,
                     };
                     let events = match uid {
-                        Some(uid) => read_events(&*transport, uid, key.namespace.as_deref()).await,
+                        Some(uid) => read_events_of(&*transport, &key, uid).await,
                         None => ObjectEvents::default(),
                     };
                     let _ = inputs.send(EngineInput::Kinds(KindInput::Detail {
