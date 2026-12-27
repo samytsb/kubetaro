@@ -253,7 +253,10 @@ fn list_rows(view: &View, list: &IssueList) -> Element {
     // tab the host cut (its issues beyond the cut are not known).
     let search = view.ui.issues.search.trim();
     let searching = !search.is_empty();
-    let partly = read_in_part(view);
+    // Nor does a page whose sources did not all answer.
+    let summary = view.data.overview_summary.as_deref();
+    let partly =
+        read_in_part(view) || crate::issues::unanswered(view.data.issues.as_deref(), summary);
     // Nor does a tab whose issues are all in the other namespaces.
     let whole = view.data.issues.as_deref();
     let elsewhere = whole
@@ -1212,7 +1215,7 @@ system:serviceaccount:checkout:eso-reader --context";
     /// sent only: the tab says so, and never shows its all-clear and its check.
     #[test]
     fn a_narrowed_tab_the_host_cut_says_so_and_never_shows_its_all_clear() {
-        let mut dom = app();
+        let mut dom = window(read_view());
         let note = "Seuls les 5 problèmes reçus ont été filtrés";
         // More open issues than the list holds, nothing narrows: no note.
         let html = change(&mut dom, |list| list.more_open = 120, |_| {});
@@ -1304,7 +1307,7 @@ system:serviceaccount:checkout:eso-reader --context";
     /// appears, two merge, one resolves and a group empties: every item is keyed.
     #[test]
     fn the_list_changes_in_place() {
-        let mut dom = app();
+        let mut dom = window(read_view());
         // An issue appears.
         let html = change(
             &mut dom,
@@ -1755,15 +1758,34 @@ system:serviceaccount:checkout:eso-reader --context";
         use kd_api::overview::Reading;
         use kd_api::{Freshness, OverviewSummary};
         type Edit = fn(&mut IssueList, &mut OverviewSummary);
-        let said = |edit: Edit| {
+        let drawn = |edit: Edit, open: bool| {
             let mut fixture = read_view();
             let list = fixture.data.issues.as_mut().expect("the issues");
+            if !open {
+                list.open.clear();
+                list.counts = Default::default();
+            }
             let summary = fixture.data.overview_summary.as_mut().expect("a summary");
             edit(list, summary);
-            let html = page(fixture, fixture::issues_ui());
+            page(fixture, fixture::issues_ui())
+        };
+        let said = |edit: Edit| {
+            let html = drawn(edit, true);
             let strip = html.split("<div class=\"hh\">").nth(1).expect("the strip");
             strip[..strip.find("</div>").expect("its end")].to_string()
         };
+        // Nor does "Ouverts" say that nothing needs the user.
+        let nothing_open = |edit: Edit| {
+            let html = drawn(edit, false);
+            let empty = html.split("class=\"iempty\"").nth(1).unwrap_or_default();
+            empty[..empty.find("</p>").unwrap_or(0)].to_string()
+        };
+        let calm = "Rien ne requiert votre attention pour l&#39;instant";
+        let all_read = nothing_open(|_, _| {});
+        assert!(
+            all_read.contains("<svg") && all_read.contains(calm),
+            "{all_read}"
+        );
         assert!(said(|_, _| {}).contains(">Tout le reste va bien<"));
         let unread: [Edit; 5] = [
             // The skeleton of the first reading, whatever was refused so far.
@@ -1778,6 +1800,8 @@ system:serviceaccount:checkout:eso-reader --context";
         ];
         for edit in unread {
             assert_eq!(said(edit), "<span>Dans tout le cluster</span>");
+            let open = nothing_open(edit);
+            assert!(!open.contains("<svg") && !open.contains(calm), "{open}");
         }
         // A cluster without Argo CD nor cert-manager never answers for them.
         let without: Edit = |_, summary| {
@@ -1785,6 +1809,7 @@ system:serviceaccount:checkout:eso-reader --context";
             summary.kinds.certificates = Reading::Pending;
         };
         assert!(said(without).contains(">Tout le reste va bien<"));
+        assert!(nothing_open(without).contains(calm));
     }
 
     /// A source that was refused may hold problems: the strip does not say that all is well.
@@ -1852,7 +1877,7 @@ system:serviceaccount:checkout:eso-reader --context";
             let empty = html.split("class=\"iempty\"").nth(1).expect("the words");
             empty[..empty.find("</p>").expect("its end")].to_string()
         };
-        let mut dom = app();
+        let mut dom = window(read_view());
         let nothing = |list: &mut IssueList| {
             list.open.clear();
             list.watching.clear();

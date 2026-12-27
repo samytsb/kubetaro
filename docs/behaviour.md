@@ -1943,10 +1943,10 @@ a styled tooltip, ×count, age); a click opens its object on its Events tab; "To
 
 **I2. Empty and quiet states.** No open issue: a check and "Rien ne requiert votre
 attention pour l'instant" above the healthy strip, and no pane; the other tabs say "Rien
-en observation" and "Rien de résolu aujourd'hui". When a source was refused or could not be read,
-none has a check, and "Ouverts" says "Rien ne requiert votre attention dans ce qui a pu être lu". While
-the issues of a tab are all in the namespaces not picked, it says "Rien dans le namespace web",
-without a check. Before the first list (not connected,
+en observation" and "Rien de résolu aujourd'hui". When a source was refused, could not be read
+or has not answered yet (I1), none has a check, and "Ouverts" says "Rien ne requiert votre
+attention dans ce qui a pu être lu". While the issues of a tab are all in the namespaces not
+picked, it says "Rien dans le namespace web", without a check. Before the first list (not connected,
 the Pods not read yet): four skeleton rows, and nothing says that the rest is well (I1). A source refused with a 403 (a watch or a
 reading): one quiet line under the list ("Impossible de lire les Applications Argo CD :
 accès refusé"); its issues are missing. Refused Events are said the same way in "Événements
