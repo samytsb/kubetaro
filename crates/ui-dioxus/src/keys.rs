@@ -1940,6 +1940,21 @@ pub fn opened_tab(ui: &UiState, target: &ObjectKey) -> DetailTab {
     }
 }
 
+/// "Open <kind> ↵" of a "Why?", Enter and a double click on one of its nodes: the detail of
+/// `key` over the list of its kind (V4), on [`opened_tab`]; the cause of `issue`, the problem
+/// highlighted on "Problèmes", on the tab the list opens it on.
+pub fn open_from_chain(
+    ui: &mut UiState,
+    kinds: &kd_api::resources::KindList,
+    issue: Option<&kd_api::issues::Issue>,
+    key: ObjectKey,
+) -> Vec<Effect> {
+    let own = issue.filter(|issue| issue_chain(ui) && issue.cause.key == key);
+    let tab = own.map_or_else(|| opened_tab(ui, &key), crate::issues::opened_on);
+    let list = crate::palette::list_screen(&key, kinds);
+    crate::drawer::open_object(ui, list, key, tab)
+}
+
 /// Where ← or → goes in a chain that stands from left to right: the first stop of the step
 /// beside. `None` past its ends, on "Autres pistes" and on a rail: there the arrows are
 /// those of the tabs.
@@ -2028,11 +2043,8 @@ pub(crate) fn chain_move_key(
                     .map(|(_, key)| key.clone())
                     .filter(|key| Some(key) != shown);
                 if let Some(key) = object {
-                    let list = crate::palette::list_screen(&key, cx.kinds);
-                    let issue = crate::issues::shown(cx.issues, &ui.issues)
-                        .filter(|issue| issue_chain(ui) && issue.cause.key == key);
-                    let tab = issue.map_or_else(|| opened_tab(ui, &key), crate::issues::opened_on);
-                    effects = crate::drawer::open_object(ui, list, key, tab);
+                    let issue = crate::issues::shown(cx.issues, &ui.issues).cloned();
+                    effects = open_from_chain(ui, cx.kinds, issue.as_ref(), key);
                 }
             }
             _ => {}
@@ -2899,6 +2911,63 @@ mod tests {
             Modifiers::SHIFT,
         );
         assert!(shift_r.is_char("R"));
+    }
+
+    /// "Open" on an object of a chain: over the list of its kind, its row selected there (V4),
+    /// and a Secret over the screen shown.
+    #[test]
+    fn a_node_of_a_chain_opens_over_the_list_of_its_kind() {
+        use kd_api::resources::ResourceId;
+        let kinds = crate::fixture::access::kinds();
+        let services = Screen::Kind(ResourceId::of("", "services"));
+        let service = ObjectKey::namespaced(
+            Kind::Resource(ResourceId::of("", "services")),
+            "payments",
+            "late",
+        );
+        // On the "Why?" of a Service, over its list.
+        let on_service = || {
+            let mut ui = UiState {
+                screen: services,
+                ..UiState::default()
+            };
+            let _ = open_detail(&mut ui, TableId::Resources, service.clone(), DetailTab::Why);
+            ui
+        };
+        let shown = |ui: &UiState| {
+            let detail = ui.detail.as_ref().expect("a detail");
+            (ui.screen, detail.key.clone(), detail.tab)
+        };
+
+        let mut ui = on_service();
+        let pod = ObjectKey::namespaced(Kind::Pod, "payments", "late-6476d9f874-gggq6");
+        let effects = open_from_chain(&mut ui, &kinds, None, pod.clone());
+        assert_eq!(shown(&ui), (Screen::Pods, pod.clone(), DetailTab::Why));
+        assert_eq!(
+            ui.show_pending.as_ref().map(|pending| &pending.key),
+            Some(&pod)
+        );
+        assert!(effects.contains(&Effect::Send {
+            table: TableId::Pods,
+            command: Command::OpenDetail { key: pod },
+        }));
+        // One press comes back to the Service.
+        let _ = go_back(&mut ui);
+        assert_eq!(shown(&ui), (services, service.clone(), DetailTab::Overview));
+
+        let mut ui = on_service();
+        let deployments = ResourceId::of("apps", "deployments");
+        let deployment = ObjectKey::namespaced(Kind::Resource(deployments), "payments", "asleep");
+        let _ = open_from_chain(&mut ui, &kinds, None, deployment.clone());
+        assert_eq!(
+            shown(&ui),
+            (Screen::Kind(deployments), deployment, DetailTab::Overview)
+        );
+
+        let mut ui = on_service();
+        let secret = ObjectKey::namespaced(Kind::Secret, "payments", "db-credentials");
+        let _ = open_from_chain(&mut ui, &kinds, None, secret.clone());
+        assert_eq!(shown(&ui), (services, secret, DetailTab::Overview));
     }
 
     /// GTK has a key of its own for Shift+Tab, which WebKitGTK gives without a name.

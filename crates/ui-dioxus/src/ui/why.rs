@@ -57,7 +57,7 @@ use crate::chain::{
 };
 use crate::clipboard;
 use crate::keys::{
-    Effect, chain_click, focus_region, opened_tab, set_chain_cursor, summary_target,
+    Effect, chain_click, focus_region, open_from_chain, set_chain_cursor, summary_target,
     toggle_other_leads,
 };
 use crate::state::{Region, Screen};
@@ -985,19 +985,9 @@ fn node_element(
             // detail (while the drawer's click guard runs, the drawer opens the row's
             // detail instead). On an adapter it does nothing.
             ondoubleclick: move |_| {
-                let Some(key) = object.clone() else {
-                    return;
-                };
-                open_view
-                    .update(move |ui| {
-                        chain_click(
-                            ui,
-                            |ui| {
-                                let table = ui.active_table();
-                                crate::keys::open_detail(ui, table, key, DetailTab::Overview)
-                            },
-                        )
-                    })
+                if let Some(key) = object.clone() {
+                    open_on_click(&open_view, key);
+                }
             },
             span {
                 class: disc, "aria-hidden": "true", {number} }
@@ -1335,10 +1325,6 @@ fn actions(view: &View, surface: Surface, chain: &WhyChain) -> Element {
     let json_view = view.clone();
     let menu_view = view.clone();
     let with_json = chain.json;
-    // The cause of an issue about an object that does not go away: what keeps it.
-    let issue_tab = (surface == Surface::Issue)
-        .then(|| shown_issue(view).map(crate::issues::opened_on))
-        .flatten();
     // ↵ says what Enter does on a node; a quiet "Why?" has no node to take the cursor.
     let enter = chain.nodes().next().is_some();
     rsx! {
@@ -1348,25 +1334,7 @@ fn actions(view: &View, surface: Surface, chain: &WhyChain) -> Element {
                     class: "btn primary",
                     r#type: "button",
                     "aria-label": "{open_label}",
-                    onclick: move |_| {
-                        let target = target.clone();
-                        open_view
-                            .update(move |ui| {
-                                chain_click(
-                                    ui,
-                                    |ui| {
-                                        let table = if surface == Surface::Issue {
-                                            crate::issues::table_of(&target)
-                                        } else {
-                                            ui.active_table()
-                                        };
-                                        let tab = issue_tab
-                                            .unwrap_or_else(|| opened_tab(ui, &target));
-                                        crate::keys::open_detail(ui, table, target, tab)
-                                    },
-                                )
-                            })
-                    },
+                    onclick: move |_| open_on_click(&open_view, target.clone()),
                     // A long kind ("MutatingWebhookConfiguration") ends with an ellipsis;
                     // the ↵ keycap stays.
                     span { class: "open-label", "{open_label}" }
@@ -1545,6 +1513,12 @@ fn issue_document(ui: &crate::state::UiState) -> bool {
 /// The issue highlighted on the Issues screen.
 fn shown_issue(view: &View) -> Option<&kd_api::issues::Issue> {
     crate::issues::shown(view.data.shown_issues(), &view.ui.issues)
+}
+
+/// A click that opens the object `key` of the chain, as Enter on its node.
+fn open_on_click(view: &View, key: ObjectKey) {
+    let kinds = &view.frame.kinds;
+    view.update(move |ui| chain_click(ui, |ui| open_from_chain(ui, kinds, shown_issue(view), key)));
 }
 
 /// The chain of the core of the issue highlighted.
