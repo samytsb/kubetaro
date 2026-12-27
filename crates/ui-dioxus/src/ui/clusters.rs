@@ -651,6 +651,8 @@ fn choice(view: &View) -> Element {
                     button {
                         class: "clu-all",
                         r#type: "button",
+                        // It stands in the label of the field, whose words it would take.
+                        "aria-label": "{all_label}",
                         onmousedown: move |event| event.prevent_default(),
                         onclick: move |event| {
                             event.prevent_default();

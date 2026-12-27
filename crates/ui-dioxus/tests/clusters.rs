@@ -541,6 +541,8 @@ fn the_first_opening_offers_the_contexts() {
         ],
     );
     assert!(!own.contains("Annuler"), "there is nothing to go back to");
+    // Not the label of the field it stands in.
+    assert!(center(&html).contains("aria-label=\"Tout cocher\""));
     assert!(center(&html).contains("disabled"));
     assert_eq!(center(&html).matches("clu-opt off").count(), 1);
 
