@@ -591,7 +591,7 @@
   "clusters.when.at": "Read at {time}",
   "clusters.when.between": "Read between {from} and {to}",
   "clusters.when.never": "Nothing is read before your click",
-  "clusters.when.progress": "Clusters read: {done} of {total}",
+  "clusters.when.progress": "Reading: {done} of {total}",
   "code.access.failed.action": [
     "Refresh"
   ],

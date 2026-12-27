@@ -591,7 +591,7 @@
   "clusters.when.at": "Leídos a las {time}",
   "clusters.when.between": "Leídos entre las {from} y las {to}",
   "clusters.when.never": "Nada se lee antes de su clic",
-  "clusters.when.progress": "Clusters leídos: {done} de {total}",
+  "clusters.when.progress": "Lectura: {done} de {total}",
   "code.access.failed.action": [
     "Actualizar"
   ],
