@@ -525,11 +525,21 @@ fn a_reading_that_the_network_cuts_leaves_the_answer_on_the_page() {
     let kept = bench.report().expect("a report");
     assert_eq!((kept.read_at, kept.reading), (Some(NOW), false));
     assert_eq!(passes(&kept), TalkPass::Nothing);
+    // Hours later, the part that was read is as old as the rest.
+    bench.now += 3 * 3_600_000;
     let task = bench.tick(true);
-    assert!(task.is_some());
+    assert!(matches!(task, Some(TalkTask::Read { .. })), "{task:?}");
     bench.run_all(task);
     let read = bench.report().expect("a report");
     assert_eq!((read.read_at, read.reading), (Some(bench.now), false));
+
+    // So it is when the watches say first that the network is away.
+    let task = bench.send(&Command::RefreshTalk);
+    let task = bench.run(task.expect("a reading"));
+    assert!(matches!(task, Some(TalkTask::ReadPods { .. })), "{task:?}");
+    bench.host.session_ended();
+    let task = bench.tick(true);
+    assert!(matches!(task, Some(TalkTask::Read { .. })), "{task:?}");
 }
 
 #[test]

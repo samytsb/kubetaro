@@ -296,8 +296,7 @@ impl TalkHost {
         }
         let query = self.query.as_ref();
         if query.is_some_and(|query| self.covers(query, sees)) {
-            self.reading = None;
-            self.go_on();
+            self.start_over();
         } else {
             self.apply(input);
             self.cut = true;
@@ -307,9 +306,19 @@ impl TalkHost {
 
     /// The session ended: a reading in flight never answers. The next one reads again.
     pub(crate) fn session_ended(&mut self) {
-        if self.reading.take().is_some() {
-            self.go_on();
+        if self.reading.is_some() || self.next.is_some() {
+            self.start_over();
         }
+    }
+
+    /// Reads again from the start: what was read of an answer not whole yet is of another time.
+    fn start_over(&mut self) {
+        self.reading = None;
+        if self.next.is_some() {
+            self.next = Some(TalkFacts::default());
+            self.cut = false;
+        }
+        self.go_on();
     }
 
     fn report(&self, query: TalkQuery, sees: Sees<'_>, waits: bool) -> TalkReport {
