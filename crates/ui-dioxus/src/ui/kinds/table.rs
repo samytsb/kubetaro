@@ -630,7 +630,8 @@ pub(in crate::ui) fn table(
     let top = window.top_spacer();
     let bottom = window.bottom_spacer();
     let releases = resource.is_some_and(|resource| kd_api::helm::is_release(resource.kind));
-    let empty = (snapshot.row_count() == 0 && !kind_view.unread()).then(|| {
+    let unread = kind_view.unread();
+    let empty = (snapshot.row_count() == 0 && !unread).then(|| {
         if matches!(kind_view.mode, KindMode::Loading { .. }) {
             return ghost_rows();
         }
@@ -656,13 +657,16 @@ pub(in crate::ui) fn table(
     let focus_view = view.clone();
     rsx! {
         div { class: if checking { "table checking" } else { "table" },
-            div {
-                class: "thead grid",
-                role: "row",
-                grid_template_columns: "{template}",
-                {check_all}
-                {headers.into_iter()}
-                div { class: "th static", "aria-hidden": "true" }
+            // A list that could not be read says why, and nothing else (V1).
+            if !unread {
+                div {
+                    class: "thead grid",
+                    role: "row",
+                    grid_template_columns: "{template}",
+                    {check_all}
+                    {headers.into_iter()}
+                    div { class: "th static", "aria-hidden": "true" }
+                }
             }
             div {
                 class: "table-scroll",

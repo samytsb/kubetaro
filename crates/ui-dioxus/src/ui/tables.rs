@@ -522,6 +522,7 @@ pub fn table<T: TableKind>(view: &View) -> Element {
     let top = window.top_spacer();
     let bottom = window.bottom_spacer();
     let empty = (snapshot.row_count() == 0).then(|| empty_state::<T>(view));
+    let unread = crate::live::unread(&view.frame, T::KIND, &snapshot);
     let mut table_handle = view.handles.table;
     let focus_on_mount =
         view.ui.focus == Region::Table && !table_ui.filter_focused && !view.ui.picker.open;
@@ -546,18 +547,21 @@ pub fn table<T: TableKind>(view: &View) -> Element {
         .collect();
     rsx! {
         div { class: if checking { "table checking" } else { "table" },
-            div {
-                class: "thead grid",
-                role: "row",
-                grid_template_columns: "{template}",
-                {check_all}
-                {headers.into_iter()}
-                if let Some(label) = extra_label {
-                    div { class: "th static", role: "columnheader",
-                        span { class: "label", title: "{label}", "{label}" }
+            // A list that could not be read says why, and nothing else (V1).
+            if !unread {
+                div {
+                    class: "thead grid",
+                    role: "row",
+                    grid_template_columns: "{template}",
+                    {check_all}
+                    {headers.into_iter()}
+                    if let Some(label) = extra_label {
+                        div { class: "th static", role: "columnheader",
+                            span { class: "label", title: "{label}", "{label}" }
+                        }
                     }
+                    div { class: "th static", "aria-hidden": "true" }
                 }
-                div { class: "th static", "aria-hidden": "true" }
             }
             div {
                 class: "table-scroll",

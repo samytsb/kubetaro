@@ -1256,8 +1256,11 @@ fn refused() -> KindStatus {
     }
 }
 
-/// Nothing was read and nothing comes: no word of loading, no row on its way, and no zero for
-/// what is not known.
+/// The head of a table.
+const TABLE_HEAD: &str = "class=\"thead grid\"";
+
+/// Nothing was read and nothing comes: no word of loading, no row on its way, no head over rows
+/// that are not there, and no zero for what is not known.
 #[test]
 fn a_refused_list_does_not_say_that_it_is_loading() {
     let counted = "<h1>Certificates</h1><span class=\"count\">";
@@ -1267,6 +1270,10 @@ fn a_refused_list_does_not_say_that_it_is_loading() {
         "list-first",
     );
     assert!(html.contains("Chargement… 0 lignes") && html.contains("class=\"ghosts"));
+    assert!(
+        html.contains(TABLE_HEAD),
+        "a list on its way has its columns"
+    );
     for (name, status) in [
         ("list-refused", refused()),
         ("list-offline", KindStatus::Offline),
@@ -1282,6 +1289,8 @@ fn a_refused_list_does_not_say_that_it_is_loading() {
             counted,
             "<span class=\"c\">0</span>",
             "Aucun objet",
+            TABLE_HEAD,
+            "Sélectionner toutes les lignes affichées",
         ] {
             assert!(!html.contains(wrong), "{name}: {wrong}");
         }
@@ -1290,6 +1299,7 @@ fn a_refused_list_does_not_say_that_it_is_loading() {
     let html = render(first_list(refused(), 4), certificates_ui(), "list-partly");
     assert!(html.contains(&format!("{counted}4</span>")));
     assert!(html.contains("Chargement… 4 lignes"));
+    assert!(html.contains(TABLE_HEAD));
 }
 
 /// As the refusal of the Pods (L6): the command names the context, and can be taken away.

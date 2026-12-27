@@ -793,6 +793,7 @@ fn a_list_of_its_own_that_is_refused_everywhere_counts_nothing() {
         let counted = format!("<h1>{title}</h1><span class=\"count\"");
         let html = page(Vec::new(), screen, false);
         assert!(html.contains(&counted) && html.contains(nothing), "{title}");
+        assert!(html.contains("class=\"thead grid\""), "{title}");
 
         let html = page(vec![unreadable(kind)], screen, false);
         assert!(html.contains("<b>non lisible : droits insuffisants</b>"));
@@ -802,6 +803,8 @@ fn a_list_of_its_own_that_is_refused_everywhere_counts_nothing() {
             nothing,
             "class=\"ghosts",
             "<span class=\"c\">0</span>",
+            "class=\"thead grid\"",
+            "Sélectionner toutes les lignes affichées",
         ] {
             assert!(!html.contains(wrong), "{title}: {wrong}");
         }
