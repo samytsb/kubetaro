@@ -234,7 +234,7 @@ button:disabled { cursor: default; }
 .st.done { color: var(--text-3); }
 .st.done i { background: var(--text-3); }
 /* A list without a row: a title, one sentence, the button that brings the rows back. */
-.empty { display: flex; flex-direction: column; align-items: center; padding: 72px 24px; text-align: center; color: var(--text-2); }
+.empty { display: flex; flex-direction: column; align-items: center; padding: 72px 24px; text-align: center; text-wrap: balance; color: var(--text-2); }
 .empty-title { margin: 0; max-width: 560px; font: 590 18px/1.35 var(--r-font); font-stretch: 95%; letter-spacing: -0.012em; color: var(--text); overflow-wrap: anywhere; }
 .empty-note { max-width: 460px; margin: 6px 0 0; line-height: var(--lh); }
 .empty .btn { margin-top: 18px; }
@@ -405,7 +405,7 @@ button:disabled { cursor: default; }
   from { opacity: 0; transform: translateX(16px); }
   to { opacity: 1; transform: none; }
 }
-.chain-state { padding: var(--space-8) var(--space-2); text-align: center; font-size: var(--fs-sm); color: var(--text-3); }
+.chain-state { padding: var(--space-8) var(--space-2); text-align: center; text-wrap: balance; font-size: var(--fs-sm); color: var(--text-3); }
 /* The one scroller of the "Why?". Its last 24 px fade above the actions row: an opacity
    mask (alpha only, nothing painted; its colour stop is an opaque token), the one exception
    to "no gradient". Each scroller pads its end by the same 24 px, so at the end of the
@@ -805,7 +805,7 @@ button:disabled { cursor: default; }
   font-size: 12.8px; scroll-behavior: smooth;
 }
 .detail-body.logs-body { padding: 0; overflow: hidden; }
-.detail-state { padding: var(--space-8) var(--space-2); text-align: center; font-size: var(--fs-sm); color: var(--text-3); }
+.detail-state { padding: var(--space-8) var(--space-2); text-align: center; text-wrap: balance; font-size: var(--fs-sm); color: var(--text-3); }
 .detail-state.failed { margin-top: var(--space-4); text-align: left; padding: var(--space-4); border-radius: var(--r-radius-table); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--critical) 28%, transparent); background: var(--critical-wash); color: var(--text-2); }
 .detail-state p { margin: 0 0 var(--space-1); }
 .detail-state .fail-title { color: var(--critical-text); font-weight: var(--fw-medium); font-size: var(--fs-md); }
@@ -1199,7 +1199,7 @@ p.warns { color: var(--warning-text); }
 .log-scroll.wrap .ll .tx { white-space: break-spaces; word-break: break-all; overflow-wrap: anywhere; }
 .log-scroll .ll.probe { position: absolute; top: 0; left: 0; right: 0; visibility: hidden; pointer-events: none; -webkit-user-select: none; user-select: none; }
 .log-scroll .ll.probe .adv { display: inline-block; white-space: pre; word-break: normal; }
-.log-empty { padding: var(--space-6) var(--space-2); text-align: center; font-size: var(--fs-sm); color: var(--text-3); font-family: var(--ui); }
+.log-empty { padding: var(--space-6) var(--space-2); text-align: center; text-wrap: balance; font-size: var(--fs-sm); color: var(--text-3); font-family: var(--ui); }
 /* "12 new lines · resume End": the bottom right of the lines while they are not followed */
 .newlines {
   position: absolute; right: var(--space-6); bottom: var(--space-4); z-index: 2; display: inline-flex; align-items: center; gap: var(--space-2);
