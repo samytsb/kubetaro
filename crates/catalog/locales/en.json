@@ -3001,7 +3001,7 @@
   "detail.field.ready": "Ready",
   "detail.keys": "Keys",
   "detail.keys_none": "no keys",
-  "detail.keys_unknown": "keys unknown",
+  "detail.keys_unknown": "key names not read",
   "detail.labels": "Labels",
   "detail.last_sync": "Last successful sync",
   "detail.last_terminated": "Last terminated: {reason} (exit code {exit_code}) at {time}",

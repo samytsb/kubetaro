@@ -3001,7 +3001,7 @@
   "detail.field.ready": "Prontos",
   "detail.keys": "Chaves",
   "detail.keys_none": "nenhuma chave",
-  "detail.keys_unknown": "chaves desconhecidas",
+  "detail.keys_unknown": "nomes das chaves não lidos",
   "detail.labels": "Labels",
   "detail.last_sync": "Última sincronização bem-sucedida",
   "detail.last_terminated": "Último encerramento: {reason} (código {exit_code}) às {time}",

@@ -139,8 +139,8 @@ fn hide_values(view: &View) {
 }
 
 /// What the detail knows of the keys without their values: their names (drawn as the
-/// rows of the values are, so nothing moves when they show), "aucune clé" or "clés
-/// inconnues".
+/// rows of the values are, so nothing moves when they show), "aucune clé" or "noms des
+/// clés non lus".
 fn key_names(view: &View, keys_known: &KeyList) -> Element {
     let catalog = view.catalog();
     let names = match keys_known {

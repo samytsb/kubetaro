@@ -269,7 +269,7 @@ fn the_other_kinds_have_their_own_summary() {
     assert!(!html.contains(">Logs</button>"));
     let unknown = secret_detail(KeyList::Unknown);
     let html = render(detail_fixture(unknown), detail_ui(key, DetailTab::Overview));
-    assert!(html.contains(">clés inconnues<"));
+    assert!(html.contains(">noms des clés non lus<"));
 }
 
 /// The page of an object of a generic kind, its fields as the host reads them.

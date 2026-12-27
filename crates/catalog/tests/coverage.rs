@@ -710,7 +710,7 @@ fn log_states_and_errors_read_as_the_plan() {
     );
     assert_eq!(
         catalog.text(kd_catalog::keys::DETAIL_KEYS_UNKNOWN),
-        "clés inconnues"
+        "noms des clés non lus"
     );
     assert_eq!(
         catalog.message(Code::DetailOffline, &Params::new(), NOW),

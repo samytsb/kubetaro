@@ -447,7 +447,7 @@ pub mod keys {
     pub const DETAIL_PROVIDER: &str = "detail.provider";
     /// "Clés".
     pub const DETAIL_KEYS: &str = "detail.keys";
-    /// "clés inconnues": `managedFields` gives no key name.
+    /// "noms des clés non lus": `managedFields` gives no key name.
     pub const DETAIL_KEYS_UNKNOWN: &str = "detail.keys_unknown";
     /// "aucune clé".
     pub const DETAIL_KEYS_NONE: &str = "detail.keys_none";

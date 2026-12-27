@@ -1028,7 +1028,7 @@ detail drawn is `HostData::detail` only when its key is the one opened.
   while it is the tab shown): Résumé (phase and node, conditions, containers with
   their role, state, restarts, last termination and kubelet message; ExternalSecret
   store, target, refresh, keys requested; store provider; Secret key names with
-  "Afficher les valeurs", ConfigMap key names, or "clés inconnues"; then created, owner, labels and annotations of the allowlist),
+  "Afficher les valeurs", ConfigMap key names, or "noms des clés non lus"; then created, owner, labels and annotations of the allowlist),
   Événements (newest first, Warning in amber), Pourquoi (the chain content for
   the object: `select_tab` asks for its chain and keeps the list's to put back; the
   relations of a generic kind are in "Liés", never in a tab), YAML

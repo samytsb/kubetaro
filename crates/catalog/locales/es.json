@@ -3001,7 +3001,7 @@
   "detail.field.ready": "Listos",
   "detail.keys": "Claves",
   "detail.keys_none": "sin claves",
-  "detail.keys_unknown": "claves desconocidas",
+  "detail.keys_unknown": "nombres de las claves no leídos",
   "detail.labels": "Etiquetas",
   "detail.last_sync": "Última sincronización correcta",
   "detail.last_terminated": "Última terminación: {reason} (código {exit_code}), {time}",

@@ -3001,7 +3001,7 @@
   "detail.field.ready": "Bereit",
   "detail.keys": "Schlüssel",
   "detail.keys_none": "keine Schlüssel",
-  "detail.keys_unknown": "Schlüssel unbekannt",
+  "detail.keys_unknown": "Namen der Schlüssel nicht gelesen",
   "detail.labels": "Labels",
   "detail.last_sync": "Letzter erfolgreicher Sync",
   "detail.last_terminated": "Zuletzt beendet: {reason} (Code {exit_code}) um {time}",
