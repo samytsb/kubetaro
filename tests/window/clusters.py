@@ -625,7 +625,9 @@ def compare_clusters(many, two):
             many.see(answer, timeout=60)
         with silent(two):
             many.key("r")
-            many.press("Annuler", timeout=30)
+            many.wait_for("it does not read", lambda: many.find("Annuler", role="push button"), timeout=30)
+            many.shot("the other cluster is being read")
+            many.press("Annuler")
             many.wait_for("it still reads", lambda: many.find("Annuler", role="push button") is None)
             many.see(answer)
             # Down to the last line, which has what is the same on both sides, then unfold it.

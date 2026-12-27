@@ -731,11 +731,16 @@ def offline(other, relay):
     def shown():
         return {row[0] for row in other.rows() if len(row) > 1}
 
+    def unreachable():
+        """The foot says that a server does not answer. It is in the sidebar, which `see` leaves out."""
+        return "Serveur injoignable" in other.said(sidebar=True)
+
     with other.step("the network goes away under an open list: its rows stay, and the window says offline"):
         other.go("Pods")
         before = other.wait_for("no Pod in the list", shown)
         without_a_server()
-        other.see(words)
+        other.see(words, "watches périmées")
+        other.wait_for("the foot does not say what is out of reach", unreachable)
         assert shown() == before, f"the rows changed: {before ^ shown()}"
 
     with other.step("offline, a namespace that is picked and a Pod that is opened do not say connected"):
@@ -745,9 +750,11 @@ def offline(other, relay):
         other.wait_for("the Pods of the other namespaces stay",
                        lambda: (found := shown()) and f"kube-apiserver-{NODE}" not in found)
         assert is_offline(), "a namespace that is picked says that the app is connected"
+        other.shot("offline, a namespace is picked")
         other.open_object("Pods", min(shown()))
         other.see(words)
         assert is_offline(), "a Pod that is opened says that the app is connected"
+        other.shot("offline, a Pod is open")
         other.go("Pods")
         every_namespace(other)
 
@@ -757,6 +764,7 @@ def offline(other, relay):
         other.click(menu(other, "Rapport de diagnostic…"))
         report = other.popup("Rapport de diagnostic", "[connection]", "state: offline")
         assert "state: connected" not in report.said(), "the report says that the app is connected"
+        other.shot("offline, the diagnostic report")
         other.press("Fermer", within=report)
 
     with other.step("offline, a list that nobody has read says why it is empty, and not that it is loading"):
@@ -779,6 +787,9 @@ def offline(other, relay):
         other.see(re.compile(r"live · \d\d:\d\d"), timeout=60)
         other.gone("Hors ligne")
         other.row("kube-proxy", timeout=60)
+        # What was said of the watches that were lost goes with the cut: in the top bar, and in the foot.
+        other.gone("watches périmées", timeout=60)
+        other.wait_for("the foot still says that a server does not answer", lambda: not unreachable(), timeout=60)
 
 
 def told_before(other, asked, settings, old):
@@ -836,10 +847,10 @@ def key_of_the_assistant(other, asked, settings):
             open_settings()
             # Under the two buttons. The words beside them ("Gardée en mémoire…") have no element of their own.
             other.popup(title, "Elle n'est écrite nulle part")
+            other.shot(f"a key that is kept until the app closes, before {button}")
             other.press(button)
             # Both buttons go away for the field of the key, which has the keys then.
             other.wait_for(f"after {button!r} the field of the key does not have the keys", types_a_key)
-            other.shot(f"the field of the key after {button}")
             other.press("Annuler", within=other.popup(title))
             other.closed(title)
         shown = open_settings()

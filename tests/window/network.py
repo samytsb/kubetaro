@@ -517,9 +517,10 @@ def links(window):
 
 def offline(window, cluster):
     """What stays of an answer without a network."""
+    away = "Hors ligne · cache local"
     with app_behind_relay(window, cluster, "offline", "open the app on a network that goes down") as (second, relay):
-        with second.step("the network goes down: a chain and the overview keep what they read (W2, L3)"):
-            sentence, away = "Le sélecteur de nobody ne correspond à aucun Pod", "Hors ligne · cache local"
+        with second.step("the network goes down: a chain keeps what it read (W2)"):
+            sentence = "Le sélecteur de nobody ne correspond à aucun Pod"
 
             def read_at():
                 found = re.search(r"\blu à (\d\d:\d\d)", second.said())
@@ -536,10 +537,11 @@ def offline(window, cluster):
             time.sleep(35)
             second.see(sentence, "Cause racine", f"Service {HERE}/nobody")
             assert read_at() == before, f"read at {before}, and offline at {read_at()}"
-            second.shot("a chain without a network")
+
+        with second.step("without a network the overview keeps what it read too (L3)"):
+            relay.cut()
             second.go("Vue d'ensemble")
-            second.see(away)
+            second.see(away, timeout=90)
             second.wait_for("the overview lost its Node", lambda: second.find(
                 re.compile(r"\b1 Node prêt sur 1$"), role="push button"))
             says_not(second, "Lecture du cluster…")
-            second.shot("the overview without a network")

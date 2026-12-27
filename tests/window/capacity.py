@@ -725,20 +725,21 @@ def unread(window, cluster):
             return
         with app_behind_relay(window, cluster, "small-account", "open the app with that account",
                               token) as (second, relay):
-            with second.step("that account does not know whether something adds a Node, then it has no network"):
+            with second.step("an account that may not read whether something adds a Node (A5)"):
                 why(second, "Deployments", "huge", title)
                 second.see("Impossible de lire si quelque chose ajoute un Node", "Pas assez de CPU libre",
-                           "configmaps : pas vérifié, get est refusé sur configmaps",
-                           "kubectl auth can-i get configmaps --namespace kube-system")
+                           "Pas vérifié : get est refusé sur configmaps.",
+                           "kubectl auth can-i get configmaps --namespace kube-system --context=kind-kd-it")
                 assert "L'app ne voit rien qui ajoute des Nodes" not in second.said(), second.said()
-                second.shot("nobody knows whether something adds a Node")
+
+            with second.step("without a network, what was read of a scale-up stays (A8)"):
+                why(second, "Deployments", "huge", title)
                 relay.cut()
                 second.see(away, timeout=90)
                 # The time of one more read (30 s): it fails, and must not take the place of the answer.
                 time.sleep(35)
                 answer(second, title)
                 second.see("Le chemin", "Pas assez de CPU libre", "lu à ")
-                second.shot("a scale-up without a network")
     finally:
         for kind in ("clusterrolebinding", "clusterrole"):
             cluster.kubectl("delete", kind, READER, "--ignore-not-found", check=False)

@@ -305,7 +305,8 @@ def applications(window, cluster):
     with window.step("the Overview says where it comes from and what drifts"):
         window.open_object("Applications", SHOP)
         pair(window, "Projet", f"^{PROJECT}$")
-        pair(window, "Source", re.escape(f"{REPO} · tests/kind/argo/one @ {COMMIT}"))
+        # G5: 12 characters of a commit, as everywhere.
+        pair(window, "Source", re.escape(f"{REPO} · tests/kind/argo/one @ {COMMIT[:12]}") + r"(?![0-9a-f])")
         pair(window, "Destination", f"/ {HOME}$")
         pair(window, "Synchronisation automatique", "^manuelle$")
         # G7: the first resources to look at, and no version before the first sync.
@@ -554,15 +555,16 @@ def failing(window, cluster):
         # G5: only the syncs that succeeded are there.
         window.see("L'historique est vide : aucune synchronisation complète n'a encore réussi")
 
-    with window.step("the health of a resource quotes an address and a token: neither is shown"):
-        # Argo CD 3 keeps the health of the resources for itself. This is what an older one writes, in an
-        # Application that the one of the cluster leaves alone.
-        old = application(OLD, HOME, source=source("one"))
-        old["metadata"]["annotations"] = {"argocd.argoproj.io/skip-reconcile": "true"}
-        message = f"cannot pull https://reader:{ADDRESS_WITNESS}@kd-it.invalid/shop with Bearer {ADDRESS_WITNESS}"
-        broken = {"group": "apps", "version": "v1", "kind": "Deployment", "namespace": HOME, "name": "web",
-                  "status": "Synced", "health": {"status": "Degraded", "message": message}}
-        try:
+    # Around the step: its picture and its text are those of an Application that is still there.
+    try:
+        with window.step("the health of a resource quotes an address and a token: neither is shown"):
+            # Argo CD 3 keeps the health of the resources for itself. This is what an older one writes, in an
+            # Application that the one of the cluster leaves alone.
+            old = application(OLD, HOME, source=source("one"))
+            old["metadata"]["annotations"] = {"argocd.argoproj.io/skip-reconcile": "true"}
+            message = f"cannot pull https://reader:{ADDRESS_WITNESS}@kd-it.invalid/shop with Bearer {ADDRESS_WITNESS}"
+            broken = {"group": "apps", "version": "v1", "kind": "Deployment", "namespace": HOME, "name": "web",
+                      "status": "Synced", "health": {"status": "Degraded", "message": message}}
             apply(cluster, old)
             cluster.kubectl("-n", "argocd", "patch", APPS, OLD, "--type=merge", "-p", json.dumps({"status": {
                 "sync": {"status": "Synced"}, "health": {"status": "Degraded"}, "resources": [broken]}}))
@@ -577,8 +579,8 @@ def failing(window, cluster):
                                 for text in (node.name, node.text, node.value, node.tip) if text)
                 assert "[redacted]" in said, f"« {tab} » does not have the message: this proves nothing"
                 assert ADDRESS_WITNESS not in said and "reader:" not in said, f"« {tab} » shows a password"
-        finally:
-            cluster.kubectl("-n", "argocd", "delete", APPS, OLD, "--ignore-not-found")
+    finally:
+        cluster.kubectl("-n", "argocd", "delete", APPS, OLD, "--ignore-not-found", check=False)
 
 
 def sets(window, cluster):

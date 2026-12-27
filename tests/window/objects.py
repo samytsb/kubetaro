@@ -391,6 +391,7 @@ def edits(window, cluster):
         window.wait_for("the editor does not have the keys", writing)
         window.type("typed at once ")
         window.wait_for("the keys went elsewhere", lambda: "typed at once" in field(window, "YAML").value)
+        window.shot("the editor, from the menu of a row")
         window.click("Annuler", role="push button")
         no_editor(window)
 
@@ -659,7 +660,7 @@ def workloads(window, cluster):
         # Its old version comes back under a new number.
         window.see("Version 3")
 
-    with window.step("the ReplicaSets of old versions, at zero, are not listed before those that work"):
+    with window.step("the ReplicaSets of old versions, at zero, are listed by name, not first as if they were wrong"):
         found = json.loads(cluster.kubectl("-n", NAMESPACE, "get", "replicasets", "-o", "json"))["items"]
         wanted = {each["metadata"]["name"]: each["spec"]["replicas"] for each in found}
         old, working = ({name for name, count in wanted.items() if (count == 0) is empty} for empty in (True, False))

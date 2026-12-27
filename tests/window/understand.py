@@ -177,9 +177,10 @@ def problems(window):
 
 
 def problem(window, title, timeout=20):
-    """Clicks the problem `title`: the pane explains it."""
-    window.click(re.compile("^" + re.escape(title)), role="list item", timeout=timeout)
-    opened(window, title)
+    """Clicks the problem whose title begins so: the pane explains it."""
+    begins = re.compile("^" + re.escape(title))
+    window.click(begins, role="list item", timeout=timeout)
+    opened(window, begins)
 
 
 def change(window, pattern, timeout=45):
@@ -287,7 +288,7 @@ def listed(window):
 
     with window.step("a problem of one Pod names the cause that its chain tags (I5)"):
         window.go(PROBLEMS)
-        problem(window, "api-s2 ne peut pas démarrer")
+        problem(window, "api-s2 ne peut pas démarrer : CreateContainerConfigError")
         window.see("Cause racine", "ExternalSecret kd-it-app/api-keys")
         window.click("Ouvrir l'ExternalSecret", role="push button", whole=False)
         opened(window, "api-keys")

@@ -325,9 +325,13 @@ class Window:
             return False
         x, y, width, height = first.box
         # Without its arrow, at the right end, which is not a word.
-        part = f"{width * 3 // 4}x{height}+{x}+{y}"
-        dots = run("import", "-window", "root", "-crop", part, "-depth", "8", "txt:-")
-        return len(set(re.findall(r"#[0-9A-F]{6}", dots))) > 10
+        return len(self.colours(x, y, width * 3 // 4, height)) > 10
+
+    @staticmethod
+    def colours(x, y, width=1, height=1):
+        """The colours of a part of the screen, as "#12A3FF". The tree has none of them."""
+        dots = run("import", "-window", "root", "-crop", f"{width}x{height}+{x}+{y}", "-depth", "8", "txt:-")
+        return set(re.findall(r"#[0-9A-F]{6}", dots))
 
     def front(self):
         """This window gets the keys (a scenario may open a second one)."""
