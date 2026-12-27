@@ -917,7 +917,6 @@ def play_forwards(window, cluster):
 
 def play(window, cluster):
     with window.step("Prepare the Pods"):
-        DOWNLOADS.mkdir(exist_ok=True)
         cluster.apply(OBJECTS, NS)
         kubectl(cluster, "wait", "--for=condition=Ready", "pod/box", "pod/levels", "pod/wide", "--timeout=150s")
         cluster.ready("deployment", "talk", NS)

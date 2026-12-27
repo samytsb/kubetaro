@@ -348,7 +348,8 @@ def changed(window, cluster):
         # The Pods of the fixtures that failed are in the tab of the Pods only.
         assert not items(window, "est en échec"), "a failure is in the tab of the versions"
         window.tab("Pods")
-        change(window, r"crash-loop-back-off est en échec")
+        # Not one of a crash loop: the last crash of the fixtures is older than what the app followed.
+        change(window, r"\bimage-pull-back-off est en échec")
         assert not items(window, version), "a version is in the tab of the Pods"
         window.key("3")
         on_tab(window, "Argo CD")
@@ -433,8 +434,6 @@ def report(window):
             assert wanted in text, f"{wanted!r} is not in the report: {text}"
 
     with window.step("save a report: a file for its owner only, with the text that is copied (Y9)"):
-        # The home of the run is empty, and the app does not make this folder.
-        downloads.mkdir(exist_ok=True)
         # The dialog is still open, unless the step before failed.
         if not window.dialog(REPORT):
             ask()
@@ -647,8 +646,9 @@ def overview(window, cluster):
         ("the syncs", r"^[\d ]+ synchros? (réussies?|en échec)$", "External Secrets", "En échec"),
         ("the Nodes that are not available", r"^[\d ]+ Nodes? indisponibles?$", "Nodes", None),
         ("the Nodes that are ready", r"[\d ]+ Nodes? prêts? sur \d+$", "Nodes", None),
-        ("the Services", r"^[\d ]+ Services?$", "Services", None),
-        ("the volumes", r"^[\d ]+ volumes? liés?$", "PersistentVolumeClaims", None),
+        # These two say when they were read, once it is some minutes ago.
+        ("the Services", r"^[\d ]+ Services?( · relevé à .+)?$", "Services", None),
+        ("the volumes", r"^[\d ]+ volumes? liés?( · relevé à .+)?$", "PersistentVolumeClaims", None),
         ("all the problems", r"^Voir les [\d ]+ problèmes$", PROBLEMS, "Ouverts"),
     ]:
         with window.step(f"the overview opens {name}"):

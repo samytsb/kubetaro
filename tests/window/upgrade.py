@@ -530,8 +530,10 @@ def assistant(window):
         window.fill("Modèle", "witness-model", role="entry")
         window.click("Enregistrer et tester", role="push button")
         assert window.dialog(settings), "the settings closed without a key"
-        # A test that is on its way, then its result, have a line of their own there.
-        assert not window.find(re.compile(r"\S"), role="status bar"), "a test was sent"
+        window.see(no_key)
+        # A test that is on its way says so, then what the server answered.
+        said = window.said()
+        assert "Test en cours" not in said and "a répondu" not in said, said
         dropped()
 
 
