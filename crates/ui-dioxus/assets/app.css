@@ -133,6 +133,8 @@ button:disabled { cursor: default; }
 .use-line .nm, .use-line .of { color: var(--text-3); }
 .use-line b { font-weight: var(--fw-medium); color: var(--text); }
 .use-line .use-bar { width: 64px; }
+/* No column to keep there: the number follows its name. */
+.use-line .use-bar.none { display: none; }
 .use-line.hot b { color: var(--critical-text); }
 /* The two charts of a detail, side by side when both fit. */
 .use-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px 24px; }
