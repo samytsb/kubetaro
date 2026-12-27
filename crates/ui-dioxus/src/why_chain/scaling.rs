@@ -406,8 +406,8 @@ impl Drawn<'_> {
             Verdict::Growing => {
                 let ready = hop.map_or(0, |hop| hop.ready);
                 let asked = (scaling.autoscaler.as_ref()).map_or(wanted, |hop| hop.desired);
-                target(words::FINE_GROWING)
-                    .with("ready", self.catalog.count(u64::from(ready)))
+                counted(words::FINE_GROWING, ready)
+                    .code("target", self.target())
                     .with("wanted", self.catalog.count(u64::from(asked.max(wanted))))
             }
             Verdict::Idle => counted(words::FINE_IDLE, wanted).code("target", self.target()),

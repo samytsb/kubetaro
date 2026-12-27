@@ -3,13 +3,15 @@
 //! each log state, the search, the "Reprendre ↓ (n)" pill, the window of 10 000 lines,
 //! and cluster text drawn as text.
 
+use std::sync::Arc;
+
 use dioxus::prelude::*;
 use kd_api::codes::param;
 use kd_api::detail::{
     ContainerRole, DetailPresence, DetailSummary, DetailTab, DetailView, KeyList, LogLine, LogPods,
     LogPodsChange, LogState, WorkloadContainer, WorkloadPod, WorkloadPods,
 };
-use kd_api::resources::ResourceId;
+use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind, SummaryField};
 use kd_api::{Code, Kind, ObjectKey, Params};
 use kd_catalog::Catalog;
 use kd_tokens::room::Light;
@@ -264,6 +266,61 @@ fn the_other_kinds_have_their_own_summary() {
     let unknown = secret_detail(KeyList::Unknown);
     let html = render(detail_fixture(unknown), detail_ui(key, DetailTab::Overview));
     assert!(html.contains(">clés inconnues<"));
+}
+
+/// The page of an object of a generic kind, its fields as the host reads them.
+fn generic_page(plural: &str, group: &str, name: &str, fields: &[(&str, &str)]) -> String {
+    let id = ResourceId::of(group, plural);
+    let key = ObjectKey::namespaced(Kind::Resource(id), "payments", "api");
+    let fields = fields
+        .iter()
+        .map(|(label, value)| SummaryField {
+            label: (*label).to_string(),
+            value: (*value).to_string(),
+        })
+        .collect();
+    let mut detail = fixture::resource_detail(key.clone(), fields, None);
+    if let DetailSummary::Resource(summary) = &mut detail.summary {
+        summary.kind_name = name.to_string();
+    }
+    let mut fixture = detail_fixture(detail);
+    fixture.kinds = Arc::new(KindList {
+        kinds: vec![generic_kind(group, plural, name)],
+        ..KindList::default()
+    });
+    render(fixture, detail_ui(key, DetailTab::Overview))
+}
+
+fn generic_kind(group: &str, plural: &str, name: &str) -> ResourceKind {
+    let id = ResourceId::of(group, plural);
+    ResourceKind {
+        id,
+        kind: Kind::Resource(id),
+        name: name.to_string(),
+        group: group.to_string(),
+        version: "v1".to_string(),
+        plural: plural.to_string(),
+        namespaced: name != "Node",
+        can_list: true,
+        can_watch: true,
+        category: KindCategory::Workloads,
+        dedicated_page: false,
+    }
+}
+
+#[test]
+fn the_pods_of_a_workload_agree_with_their_number() {
+    let page = |ready: &str, desired: &str| {
+        let fields = [
+            ("kinds.field.desired", desired),
+            ("kinds.field.ready", ready),
+        ];
+        generic_page("deployments", "apps", "Deployment", &fields)
+    };
+    let one = page("1", "1");
+    assert!(one.contains(">1 Pod prêt sur 1<"), "{one}");
+    assert!(page("2", "3").contains(">2 Pods prêts sur 3<"));
+    assert!(page("0", "1").contains(">0 Pod prêt sur 1<"));
 }
 
 #[test]

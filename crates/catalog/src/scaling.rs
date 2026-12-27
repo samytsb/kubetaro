@@ -139,7 +139,7 @@ pub mod keys {
     /// "{now} for a target of {target}: the autoscaler tolerates this gap": a metric over its
     /// target by less than the tolerance.
     pub const FINE_TOLERATED: &str = "scaling.fine.tolerated";
-    /// "{target} is going up: {ready} Pods ready out of {wanted}": a scale-up under way.
+    /// "{target} is going up: {count} Pods ready out of {wanted}": counted: a scale-up under way.
     pub const FINE_GROWING: &str = "scaling.fine.growing";
     /// "KEDA sees nothing to do: {target} stays at {count} Pods": counted: KEDA sees nothing to do.
     pub const FINE_IDLE: &str = "scaling.fine.idle";

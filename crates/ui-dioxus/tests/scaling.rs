@@ -319,7 +319,7 @@ fn a_quota_that_is_used_up() {
             "Pas atteint",
             "Quota",
             "requests.cpu",
-            "8 utilisés sur 8",
+            "8 pris sur 8",
         ],
     );
     assert_eq!(marks(&html)[5..], ["crit cut", "off"]);

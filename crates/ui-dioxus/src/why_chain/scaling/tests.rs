@@ -662,6 +662,20 @@ fn several_metrics_are_listed_and_the_one_that_asks_for_the_most_is_named() {
     );
 }
 
+/// The word follows the number of the Pods that are ready.
+#[test]
+fn a_scale_up_under_way_counts_its_pods() {
+    let title_at = |ready| {
+        let mut scaling = enough();
+        scaling.verdict = Verdict::Growing;
+        let hop = scaling.target.as_mut().expect("the workload");
+        (hop.ready, hop.wanted) = (ready, 4);
+        title(&draw(scaling))
+    };
+    assert!(title_at(1).ends_with("monte : 1 Pod prêt sur 4"));
+    assert!(title_at(2).ends_with("monte : 2 Pods prêts sur 4"));
+}
+
 /// Why it does not go down either.
 #[test]
 fn a_low_metric_says_what_keeps_the_pods() {
