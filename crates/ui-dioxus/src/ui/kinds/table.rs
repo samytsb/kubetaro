@@ -199,16 +199,19 @@ pub(in crate::ui) fn banner(
     if lines.is_empty() {
         return rsx! {};
     }
-    let refused = matches!(kind_view.status, KindStatus::Forbidden { .. });
+    let icon = match (&kind_view.status, &kind_view.mode) {
+        (KindStatus::Forbidden { .. }, _) => icons::lock(14),
+        (KindStatus::Offline | KindStatus::Failed { .. }, _) => icons::alert_circle(14),
+        (KindStatus::Ok, KindMode::Loading { .. }) => icons::sync(14),
+        (KindStatus::Ok, KindMode::Snapshot { .. }) => icons::clock(14),
+        // The columns the cluster could not give.
+        (KindStatus::Ok, _) => icons::alert_circle(14),
+    };
     let refresh_label = catalog.text(kind_keys::REFRESH);
     let refresh_view = view.clone();
     rsx! {
         div { class: "fresh kind-banner", role: "status",
-            if refused {
-                {icons::lock(14)}
-            } else {
-                {icons::sync(14)}
-            }
+            {icon}
             for (index , (text , command)) in lines.into_iter().enumerate() {
                 Fragment { key: "{index}",
                     span { "{text}" }

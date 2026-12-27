@@ -422,7 +422,11 @@ pub fn freshness_header<T: TableKind>(view: &View) -> Element {
     let percent = loading.map(|totals| totals.fraction() * 100.0);
     rsx! {
         div { class: "fresh", role: "status",
-            {icons::sync(14)}
+            if percent.is_some() {
+                {icons::sync(14)}
+            } else {
+                {icons::clock(14)}
+            }
             span {
                 if let Some(dated) = dated {
                     b { "{dated}" }

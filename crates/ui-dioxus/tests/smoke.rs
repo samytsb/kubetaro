@@ -1221,7 +1221,8 @@ fn row_of<'h>(html: &'h str, name: &str) -> &'h str {
     &html[start..start + end.expect("the menu of the row")]
 }
 
-/// The strip over a list that was refused has the padlock of a refusal: nothing runs.
+/// The strip over a list has the padlock of a refusal, the exclamation mark of a failure and
+/// the clock of what was read once: the arrows are for what is being read.
 #[test]
 fn a_refused_list_has_the_icon_of_a_refusal() {
     let icon = |status: KindStatus, name: &str| {
@@ -1232,7 +1233,27 @@ fn a_refused_list_has_the_icon_of_a_refusal() {
     };
     let lock = "<rect x=\"3.5\" y=\"7\"";
     assert!(icon(refused(), "strip-refused").contains(lock));
-    assert!(!icon(KindStatus::Ok, "strip-loading").contains(lock));
+    let loading = icon(KindStatus::Ok, "strip-loading");
+    assert!(!loading.contains(lock));
+    let failed = KindStatus::Failed {
+        code: kd_api::Code::DetailTooLarge,
+    };
+    for (status, name) in [
+        (KindStatus::Offline, "strip-offline"),
+        (failed, "strip-failed"),
+    ] {
+        let icon = icon(status, name);
+        assert!(!icon.contains(lock), "{name}");
+        assert_ne!(icon, loading, "{name}: nothing is being read");
+    }
+    let mut taken = first_list(KindStatus::Ok, 2);
+    std::sync::Arc::make_mut(&mut taken.kind_view).mode = KindMode::Snapshot {
+        taken_at: fixture::NOW,
+        truncated: false,
+    };
+    let html = render(taken, certificates_ui(), "strip-snapshot");
+    assert!(html.contains("Rafraîchir</button>"));
+    assert!(!html.contains(&loading), "a snapshot is not being read");
 }
 
 /// The table of `list_of` for another kind: the one of `plural` in `group`.

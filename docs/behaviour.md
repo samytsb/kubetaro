@@ -1311,7 +1311,9 @@ hidden. Where only the namespaces picked could be read, it speaks of them.
 While the first rows are read, the line over the table says how far it is and the rows to
 come are drawn without a word. A list that could not be read (refused, offline, failed)
 says why and nothing else: no word of loading, no row to come, and no count where a zero
-would be a guess. A refusal has a padlock before it, not the arrows of a reading that runs. When the list of a generic kind loses its watch, its failure
+would be a guess. The line over the table has the arrows of a reading while one runs, and only
+then: a refusal has a padlock, a cluster out of reach or a failure an exclamation mark, what was
+read once and is not followed a clock. When the list of a generic kind loses its watch, its failure
 shows over the rows it holds, until a watch opens again.
 
 **V2. Saved views.** The tabs of the top bar, "Tous" first, each with the count of
