@@ -639,10 +639,16 @@ impl<'a> LastLine<'a> {
     }
 }
 
-/// The lanes of `series` that say something: that of the syncs goes away in a cluster
-/// without an ExternalSecret, that of the Nodes while they were never read.
+/// The lanes of `series` that say something: that of the warnings goes away when the Events
+/// are refused and none was ever counted, that of the syncs in a cluster without an
+/// ExternalSecret, that of the Nodes while they were never read.
 fn lanes(summary: Option<&OverviewSummary>, series: &OverviewSeries) -> Vec<Lane> {
-    let mut lanes = vec![Lane::Restarts, Lane::Warnings];
+    let mut lanes = vec![Lane::Restarts];
+    let refused = summary
+        .is_some_and(|summary| matches!(summary.warnings.freshness, Freshness::Forbidden { .. }));
+    if !refused || series.buckets.iter().any(|bucket| bucket.warnings > 0) {
+        lanes.push(Lane::Warnings);
+    }
     let synced = |bucket: &OverviewBucket| bucket.syncs_succeeded + bucket.syncs_failed > 0;
     if summary.is_none_or(|summary| summary.external_secrets.total > 0)
         || series.buckets.iter().any(synced)

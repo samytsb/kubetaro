@@ -21,6 +21,7 @@ use std::sync::Arc;
 
 use dioxus::html::geometry::PixelsVector2D;
 use dioxus::prelude::*;
+use kd_api::Freshness;
 use kd_api::detail::DetailTab;
 use kd_api::issues::{Issue, IssueList, IssueSeverity, ResolvedIssue};
 use kd_api::overview::OverviewWarning;
@@ -581,16 +582,19 @@ fn target_available(view: &View, target: &Target) -> bool {
 
 /// "Recent events": the latest Warning Events (at most six); a click opens the object
 /// of an event (its Events tab, as the dashboard does); "All events" opens the Events
-/// list.
+/// list. An account that may not read them is told so, never that there is none.
 fn events(view: &View) -> Element {
     let catalog = view.catalog();
     let title = catalog.text(ov_keys::EVENTS_TITLE);
     let all = catalog.text(keys::ALL_EVENTS);
-    let latest: &[OverviewWarning] = view
+    let warnings = view
         .data
         .overview_summary
         .as_deref()
-        .map_or(&[], |summary| &summary.warnings.latest);
+        .map(|summary| &summary.warnings);
+    let latest: &[OverviewWarning] = warnings.map_or(&[], |warnings| &warnings.latest);
+    let refused =
+        warnings.is_some_and(|warnings| matches!(warnings.freshness, Freshness::Forbidden { .. }));
     // The events of the namespaces picked for every list (a Node event has none).
     let namespace = &view.ui.namespace;
     let rows: Vec<Element> = latest
@@ -600,7 +604,14 @@ fn events(view: &View) -> Element {
         .enumerate()
         .map(|(index, warning)| event_row(view, index, warning))
         .collect();
-    let empty = rows.is_empty().then(|| catalog.text(ov_keys::EVENTS_EMPTY));
+    let empty = rows.is_empty().then(|| {
+        if refused {
+            let events = catalog.text(keys::SOURCE_EVENTS);
+            catalog.text_with(keys::UNREADABLE, &[("source", &events)])
+        } else {
+            catalog.text(ov_keys::EVENTS_EMPTY)
+        }
+    });
     let events_served = view
         .frame
         .kinds
@@ -945,6 +956,39 @@ mod tests {
         dom.mark_dirty(ScopeId::APP);
         let _ = dom.render_immediate_to_vec();
         dioxus_ssr::render(dom)
+    }
+
+    /// The Issues screen of `fixture`, in `ui`.
+    fn page(fixture: crate::source::Fixture, ui: UiState) -> String {
+        let context = AppContext {
+            source: Source::fixture(fixture),
+            catalog: Catalog::french_utc(),
+            preferences: None,
+            initial: ui,
+            downloads: None,
+        };
+        let mut dom = VirtualDom::new(App).with_root_context(context);
+        let _ = dom.rebuild_to_vec();
+        dioxus_ssr::render(&dom)
+    }
+
+    /// "Can't read" is not "there is none".
+    #[test]
+    fn refused_events_are_not_called_none() {
+        let with = |freshness: kd_api::Freshness| {
+            let mut fixture = fixture::issues_view();
+            let now = fixture.now;
+            fixture::overview_data(&mut fixture.data, now, kd_api::OverviewRange::Day);
+            let summary = fixture.data.overview_summary.as_mut().expect("a summary");
+            summary.warnings.freshness = freshness;
+            summary.warnings.latest.clear();
+            page(fixture, fixture::issues_ui())
+        };
+        let none = ">Aucun avertissement récent<";
+        assert!(with(kd_api::Freshness::Live).contains(none));
+        let refused = with(kd_api::Freshness::Forbidden { at: 0 });
+        assert!(!refused.contains(none));
+        assert!(refused.contains(">Impossible de lire les Events\u{a0}: accès refusé<"));
     }
 
     /// How many rows the list draws.

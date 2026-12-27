@@ -558,6 +558,7 @@ def what_it_sees(small, reader):
         small.go("Problèmes")
         small.see("Événements récents")
         small.gone("Aucun avertissement récent", timeout=5)
+        small.see("Impossible de lire les Events : accès refusé")
 
     with small.step("a small account: the page of the rights never says that nobody has a right"):
         small.go(PAGE)

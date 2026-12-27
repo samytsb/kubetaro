@@ -3376,6 +3376,7 @@
   "issues.source.certificates": "les Certificates cert-manager",
   "issues.source.claims": "les PersistentVolumeClaims",
   "issues.source.deployments": "les Deployments",
+  "issues.source.events": "les Events",
   "issues.source.external_secrets": "les ExternalSecrets",
   "issues.source.nodes": "les Nodes",
   "issues.source.pods": "les Pods",

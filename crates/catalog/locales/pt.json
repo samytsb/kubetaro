@@ -3376,6 +3376,7 @@
   "issues.source.certificates": "os Certificates do cert-manager",
   "issues.source.claims": "os PersistentVolumeClaims",
   "issues.source.deployments": "os Deployments",
+  "issues.source.events": "os Events",
   "issues.source.external_secrets": "os ExternalSecrets",
   "issues.source.nodes": "os Nodes",
   "issues.source.pods": "os Pods",

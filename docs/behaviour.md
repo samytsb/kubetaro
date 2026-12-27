@@ -1847,7 +1847,8 @@ attention pour l'instant" above the healthy strip, and no pane; the other tabs s
 en observation" and "Rien de résolu aujourd'hui". Before the first list (not connected,
 the Pods not read yet): four skeleton rows. A source refused with a 403 (a watch or a
 reading): one quiet line under the list ("Impossible de lire les Applications Argo CD :
-accès refusé"); its issues are missing.
+accès refusé"); its issues are missing. Refused Events are said the same way in "Événements
+récents", which never says then that there is no recent warning.
 
 **I3. Where the issues come from.** The host computes the list from what it already
 holds, and from one small question to the Prometheus of the context when one is picked
@@ -2119,7 +2120,7 @@ wrong, and since when. From top to bottom:
   status over the period (`1` `2` `3`: 1 h, 24 h, 7 j), the start of the first issues, and
   under them, on the same time axis, the lanes: restarts, Warning Events, ExternalSecret
   syncs (the failed ones point down; the lane is absent in a cluster without an
-  ExternalSecret), Nodes not ready or cordoned (the history counts these two together, and
+  ExternalSecret, and the one of the Events when they are refused and none was counted), Nodes not ready or cordoned (the history counts these two together, and
   the lane says so). A click on a lane opens its list: the Pods by restarts, the Events, the
   External Secrets on "En échec", the Nodes.
 - "Problèmes", at its right: the first five open issues, in the order and with the numbers of
