@@ -3606,7 +3606,7 @@ neither.
   in time. What the controller says comes under it, word for word, when it is degraded.
 - *An abort.* The controller goes back to the first step, so the step where it stopped comes from the
   analysis that failed. While the app does not know it, no step is said. "Réessayer…" and "Voir
-  l'analyse" are under the sentence.
+  l'analyse" are under the sentence. The list never knows it: its column "Step" is empty then.
 - *"Étapes"* is one column a step, as high as the weight it leaves, then the end. What is done
   is a full line, what comes a dashed one, the current step a full disc, the one where it was aborted
   a cross. The weight wanted and the weight in place are above it. More steps than fit scroll

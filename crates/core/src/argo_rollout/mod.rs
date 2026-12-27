@@ -236,10 +236,11 @@ fn share_of_pods(rollout: &Value) -> Option<u32> {
     Some(new.min(pods).saturating_mul(100) / pods)
 }
 
-/// The cell "Step" of the list: `5/8`; none without a step.
+/// The cell "Step" of the list: `5/8`; none without a step, nor after an abort: the controller
+/// goes back to the first step, and the list does not read where it stopped.
 pub(crate) fn step_cell(rollout: &Value) -> Value {
     let place = Place::of(rollout);
-    if place.steps.is_empty() {
+    if place.steps.is_empty() || (place.in_progress && place.aborted) {
         return Value::Null;
     }
     let count = place.steps.len();
