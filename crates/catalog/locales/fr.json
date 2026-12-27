@@ -3020,7 +3020,7 @@
   "detail.event_count.one": "{count} fois",
   "detail.event_count.other": "{count} fois",
   "detail.events_failed": "Impossible de lire les Events ({code})",
-  "detail.events_unread": "Les événements n'ont pas été lus",
+  "detail.events_unread": "Les événements n'ont pas encore été lus",
   "detail.field.last_sync": "Dernière synchro",
   "detail.field.ready": "Prêts",
   "detail.keys": "Clés",

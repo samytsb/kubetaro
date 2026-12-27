@@ -1661,7 +1661,7 @@ opened (D6), and those a watch brought since. Until they are read, it shows the 
 knows (the warnings, and the events of an ExternalSecret). A read that failed keeps the ones known
 and says so over them: "Impossible de lire les Events : accès refusé" for a refusal, "Impossible de
 lire les Events (watch.error)" for anything else. "Aucun événement" is said only once they were read;
-before, "Les événements n'ont pas été lus". The key fields of a generic kind leave out what the detail shows elsewhere (its
+before, "Les événements n'ont pas encore été lus". The key fields of a generic kind leave out what the detail shows elsewhere (its
 kind, in the line of facts; the sync and health of an Application in the
 line of facts; a condition in the Conditions section; the ports of a Service in its
 Ports section; the API version of a Rollout or of an ApplicationSet, which have no other key

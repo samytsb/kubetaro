@@ -564,7 +564,7 @@ fn an_events_tab_says_none_only_once_they_were_read() {
             (EventsRead::Done, none),
             (
                 EventsRead::NotYet,
-                "Les événements n&#39;ont pas été lus",
+                "Les événements n&#39;ont pas encore été lus",
             ),
             (
                 failed(Code::RbacForbidden),
