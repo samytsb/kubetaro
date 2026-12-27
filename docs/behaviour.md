@@ -1618,7 +1618,10 @@ each with its count, before "Événements" (G1); a Rollout has "Analyses" there 
 ApplicationSet "Applications" (G14). "Pourquoi" is there only while the object fails, and only on a Pod, an
 ExternalSecret, an Application or a Certificate: a Pod or an ExternalSecret that the
 app rates failing, or whose chain held by the app has a cause; an Application or a
-Certificate whose "Why?" has a cause. It then carries a red dot, named "En échec". A
+Certificate whose "Why?" has a cause. A Pod between two crashes fails too: one of its containers
+runs again, not ready, less than 15 minutes after a crash, as in its "Why?" and in the problems.
+The tab and its dot stay then, while the Status keeps the word of the cluster, "Running". It then
+carries a red dot, named "En échec". A
 Service, an Ingress and an HTTPRoute always have it, since only following a request says
 whether it stops; its dot is lit by a proven problem only (W4). An object that is being
 deleted has it too, whatever its kind; its dot is lit when something broken keeps it (B3). A

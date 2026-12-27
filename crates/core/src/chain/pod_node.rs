@@ -8,7 +8,7 @@ use kd_api::codes::param;
 use kd_api::rows::Severity;
 use kd_api::{Code, Freshness, Kind, ObjectKey, Params, Scope, UnixMillis};
 
-use crate::issues::is_crash_looping;
+use crate::issues::{CRASH_LOOP_WINDOW_MS, is_crash_looping};
 use crate::model::pod::{ContainerState, ContainerStatus, LastTerminated, Pod};
 use crate::model::{ConditionStatus, OwnerRef, State, Sym, display_status};
 
@@ -66,7 +66,7 @@ pub(crate) fn pod_facts(state: &State, key: &ObjectKey, pod: &Pod, now: UnixMill
     let healthy = display.severity == Severity::Healthy;
     let fails = display.severity == Severity::Failing;
     // The list says "Running": the kubelet has just started the container again.
-    let rerun = between_two_crashes(pod, now).filter(|_| !healthy && !fails);
+    let rerun = between_two_crashes(pod, display.severity, now).next();
     let image_pull = waiting_with(pod, IMAGE_PULL_REASONS);
     let image_pull_message = image_pull.and_then(|status| raw_text(waiting_message(status)));
     let mut facts = PodFacts {
@@ -141,18 +141,36 @@ impl PodFacts {
     }
 }
 
-/// The first container (init containers first) that runs again, not ready, soon after a crash,
-/// and that crash: its Pod is still in its crash loop, as in the problems.
-fn between_two_crashes(pod: &Pod, now: UnixMillis) -> Option<(&ContainerStatus, &LastTerminated)> {
-    if pod.meta.deleted_at.is_some() {
-        return None;
-    }
+/// The containers (init containers first) that run again, not ready, soon after a crash, and
+/// that crash: their Pod is still in its crash loop, as in the problems. None for a Pod that is
+/// deleted, or whose Status of `severity` already says that it is well or that it fails.
+fn between_two_crashes(
+    pod: &Pod,
+    severity: Severity,
+    now: UnixMillis,
+) -> impl Iterator<Item = (&ContainerStatus, &LastTerminated)> {
+    let says = matches!(severity, Severity::Healthy | Severity::Failing);
+    let looks = !says && pod.meta.deleted_at.is_none();
     pod.init_container_statuses
         .iter()
         .chain(pod.container_statuses.iter())
+        .filter(move |_| looks)
         .filter(|status| matches!(status.state, ContainerState::Running) && !status.ready)
-        .filter(|status| is_crash_looping(status, now))
-        .find_map(|status| Some((status, status.last_terminated.as_ref()?)))
+        .filter(move |status| is_crash_looping(status, now))
+        .filter_map(|status| Some((status, status.last_terminated.as_ref()?)))
+}
+
+/// Until when a Pod whose Status is of `severity` fails all the same: a container of it runs
+/// [`between_two_crashes`]. `None`: none does.
+pub(crate) fn crash_loop_until(
+    pod: &Pod,
+    severity: Severity,
+    now: UnixMillis,
+) -> Option<UnixMillis> {
+    between_two_crashes(pod, severity, now)
+        .filter_map(|(_, last)| last.finished_at)
+        .max()
+        .map(|crashed| crashed + CRASH_LOOP_WINDOW_MS)
 }
 
 /// The first container status (init containers first) waiting with one of `reasons`.

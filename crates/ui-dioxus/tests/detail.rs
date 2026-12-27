@@ -1325,6 +1325,29 @@ fn the_why_tab_shows_only_while_the_object_fails() {
     assert!(html.contains(">Vue d&#39;ensemble<"));
     assert!(!html.contains(">Pourquoi"), "a running Pod has no Why tab");
 
+    // Between two crashes its Status says "Running": it fails until the last one is old.
+    let after = |crash_loop_until: i64| {
+        let mut started = pod_detail();
+        started.header.status = DetailStatus::Pod {
+            status: "Running".to_string(),
+            severity: Severity::Warning,
+            ready: ReadyCount { ready: 1, total: 2 },
+            restarts: 4,
+        };
+        if let DetailSummary::Pod(pod) = &mut started.summary {
+            pod.crash_loop_until = Some(crash_loop_until);
+        }
+        let ui = detail_ui(detail_pod(), DetailTab::Overview);
+        render(detail_fixture(started), ui)
+    };
+    let html = after(fixture::NOW + 60_000);
+    assert!(html.contains(">Pourquoi<i class=\"wdot\""));
+    assert!(
+        html.contains(">Running · 4 redémarrages<"),
+        "as the cluster says"
+    );
+    assert!(!after(fixture::NOW - 1).contains(">Pourquoi"));
+
     // A Deployment, failing or not: no Why tab; its ReplicaSet is in "Liés".
     let key = ObjectKey::namespaced(
         Kind::Resource(ResourceId::of("apps", "deployments")),

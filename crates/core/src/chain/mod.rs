@@ -34,6 +34,7 @@ mod evidence;
 mod lookup;
 mod pod_chain;
 mod pod_node;
+pub(crate) use pod_node::crash_loop_until;
 mod references;
 
 use std::collections::BTreeSet;

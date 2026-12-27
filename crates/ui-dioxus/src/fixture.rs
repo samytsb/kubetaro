@@ -1639,6 +1639,7 @@ pub fn pod_detail() -> DetailView {
             ],
             service_account: Some("api".to_string()),
             meters: Default::default(),
+            crash_loop_until: None,
         }),
         events: vec![
             DetailEvent {

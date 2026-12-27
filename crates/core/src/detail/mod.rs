@@ -24,6 +24,7 @@ use kd_api::detail::{
 use kd_api::rows::{EsoSyncState, Severity, StoreRefRow};
 use kd_api::{Code, Kind, ObjectKey, UnixMillis};
 
+use crate::chain::crash_loop_until;
 use crate::model::condition::{Condition, ConditionStatus, find_condition};
 use crate::model::eso::{StoreKind, StoreRef};
 use crate::model::event::EventType;
@@ -42,7 +43,7 @@ pub fn detail_view(state: &State, key: &ObjectKey, now: UnixMillis) -> DetailVie
     };
     let (meta, status, summary) = found.unwrap_or((None, DetailStatus::None, DetailSummary::Empty));
     let metadata = meta.map(metadata_view).unwrap_or_default();
-    let tabs = tabs_of(key.kind, fails(&status), &metadata);
+    let tabs = tabs_of(key.kind, fails(&status, &summary), &metadata);
     DetailView {
         key: key.clone(),
         presence,
@@ -68,9 +69,15 @@ pub fn detail_view(state: &State, key: &ObjectKey, now: UnixMillis) -> DetailVie
     }
 }
 
-/// Whether the status says the object fails: a failing Pod, an ExternalSecret whose
-/// `Ready` is false. Its Why tab shows only then ([`DetailTab::for_object`]).
-fn fails(status: &DetailStatus) -> bool {
+/// Whether the object fails: a failing Pod, or one that runs between two crashes, an
+/// ExternalSecret whose `Ready` is false. Its Why tab shows only then
+/// ([`DetailTab::for_object`]).
+fn fails(status: &DetailStatus, summary: &DetailSummary) -> bool {
+    if let DetailSummary::Pod(pod) = summary
+        && pod.crash_loop_until.is_some()
+    {
+        return true;
+    }
     match status {
         DetailStatus::Pod { severity, .. } => *severity == Severity::Failing,
         DetailStatus::ExternalSecret { state } => *state == EsoSyncState::Failing,
@@ -89,17 +96,15 @@ fn summary_of<'s>(
         Kind::Pod => {
             let pod = state.pods.get(key)?;
             let display = display_status(pod);
+            let mut summary = pod_summary(state, key, pod);
+            summary.crash_loop_until = crash_loop_until(pod, display.severity, now);
             let status = DetailStatus::Pod {
                 status: display.status,
                 severity: display.severity,
                 ready: display.ready,
                 restarts: display.restarts,
             };
-            Some((
-                Some(&pod.meta),
-                status,
-                DetailSummary::Pod(pod_summary(state, key, pod)),
-            ))
+            Some((Some(&pod.meta), status, DetailSummary::Pod(summary)))
         }
         Kind::ExternalSecret => {
             let external_secret = state.external_secrets.get(key)?;
@@ -224,6 +229,7 @@ fn pod_summary(state: &State, key: &ObjectKey, pod: &Pod) -> PodSummary {
             .as_ref()
             .map(|account| account.to_string()),
         meters: pod.meters(),
+        crash_loop_until: None,
     }
 }
 
@@ -798,6 +804,45 @@ mod tests {
                 DetailTab::Yaml
             ]
         );
+    }
+
+    /// The kubelet starts the container again after each crash: the Why tab stays there for the
+    /// last one, as in the "Why?", while the Status says what the cluster says.
+    #[test]
+    fn a_pod_that_runs_between_two_crashes_keeps_its_why_tab() {
+        const MINUTE: i64 = 60_000;
+        let view = |ready: bool, deleted: bool, now: UnixMillis| {
+            let mut state = State::new();
+            let mut api = pod("api-0");
+            api.phase = Some(crate::model::pod::PodPhase::Running);
+            api.containers = vec![spec("app")];
+            api.container_statuses = vec![status("app", ready, 2, ContainerState::Running)];
+            api.meta.deleted_at = deleted.then_some(now);
+            let key = state.upsert_pod(api);
+            detail_view(&state, &key, now)
+        };
+        let why = |view: &DetailView| view.tabs.contains(&DetailTab::Why);
+        let running = view(false, false, 14 * MINUTE);
+        let DetailStatus::Pod {
+            status, severity, ..
+        } = &running.header.status
+        else {
+            panic!("a Pod status");
+        };
+        assert_eq!((status.as_str(), *severity), ("Running", Severity::Warning));
+        assert!(why(&running));
+        assert!(!why(&view(false, false, 16 * MINUTE)), "an old crash");
+        assert!(!why(&view(true, false, 14 * MINUTE)), "it is ready");
+        let leaving = view(false, true, 14 * MINUTE);
+        assert_eq!(until(&leaving), None);
+        assert_eq!(until(&running), Some(15 * MINUTE + 5));
+    }
+
+    fn until(view: &DetailView) -> Option<UnixMillis> {
+        match &view.summary {
+            DetailSummary::Pod(summary) => summary.crash_loop_until,
+            _ => None,
+        }
     }
 
     /// Whatever its kind, and fine or not: what keeps it is one of its tabs.

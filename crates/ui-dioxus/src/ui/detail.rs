@@ -797,11 +797,12 @@ fn drawn_tab(state: &DetailUi, explained: bool) -> DetailTab {
 }
 
 /// Whether the object of the detail fails, so that its Why tab shows with its red dot
-/// (only for the kinds with a cause analysis, [`DetailTab::has_why`]): a failing Pod,
-/// an ExternalSecret in error, an Application or a Certificate whose "Why?" has a
-/// cause, or an object whose chain the app already holds has a cause. An object that is being
-/// deleted: something broken keeps it. An autoscaler, a workload whose scale-up is followed or a
-/// Pod that waits for room: something broken stops it, which a lack of room is not (rule A5).
+/// (only for the kinds with a cause analysis, [`DetailTab::has_why`]): a failing Pod, or one
+/// that runs between two crashes, an ExternalSecret in error, an Application or a Certificate
+/// whose "Why?" has a cause, or an object whose chain the app already holds has a cause. An
+/// object that is being deleted: something broken keeps it. An autoscaler, a workload whose
+/// scale-up is followed or a Pod that waits for room: something broken stops it, which a lack
+/// of room is not (rule A5).
 pub fn why_failing(view: &View, detail: Option<&DetailView>) -> bool {
     if leaving(view) {
         return (view.ui.detail.as_ref())
@@ -815,6 +816,12 @@ pub fn why_failing(view: &View, detail: Option<&DetailView>) -> bool {
     if let Some(cause) = super::why::summary_has_cause(view) {
         return cause;
     }
+    let loops = detail.is_some_and(|detail| match &detail.summary {
+        DetailSummary::Pod(pod) => {
+            (pod.crash_loop_until).is_some_and(|until| view.frame.now <= until)
+        }
+        _ => false,
+    });
     let failing = detail.is_some_and(|detail| match &detail.header.status {
         DetailStatus::Pod { severity, .. } => *severity == Severity::Failing,
         DetailStatus::ExternalSecret { state } => {
@@ -823,6 +830,7 @@ pub fn why_failing(view: &View, detail: Option<&DetailView>) -> bool {
         _ => false,
     });
     failing
+        || loops
         || known_detail_chain(view)
             .and_then(crate::chain::cause)
             .is_some()

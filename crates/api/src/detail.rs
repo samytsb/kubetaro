@@ -442,6 +442,11 @@ pub struct PodSummary {
     /// [`crate::usage::UsageSnapshot`].
     #[serde(default, skip_serializing_if = "Meters::is_empty")]
     pub meters: Meters,
+    /// A container runs again, not ready, soon after a crash: until when its Pod still counts
+    /// as in its crash loop (the rule of its "Why?" and of the problems), while its Status is
+    /// `Running`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crash_loop_until: Option<UnixMillis>,
 }
 
 /// A Secret or a ConfigMap a Pod references, in the namespace of the Pod.
