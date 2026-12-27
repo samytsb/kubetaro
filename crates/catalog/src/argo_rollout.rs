@@ -181,6 +181,8 @@ pub mod keys {
     pub const SAY_NOT_OBSERVED: &str = "argo_rollout.say.not_observed";
     /// "The Pods of the new version are coming: {ready} of {pods} ready.".
     pub const SAY_PODS: &str = "argo_rollout.say.pods";
+    /// "Its Pods are coming: {ready} of {pods} ready.": no new version comes.
+    pub const SAY_PODS_SAME: &str = "argo_rollout.say.pods_same";
     /// "Step {step} of {count}: the Pods of the new version are coming, {ready} of {pods}
     /// ready.".
     pub const SAY_PODS_STEP: &str = "argo_rollout.say.pods_step";
@@ -367,6 +369,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::SAY_INVALID,
     keys::SAY_NOT_OBSERVED,
     keys::SAY_PODS,
+    keys::SAY_PODS_SAME,
     keys::SAY_PODS_STEP,
     keys::SAY_POST_PROMOTION,
     keys::SAY_PRE_PROMOTION,

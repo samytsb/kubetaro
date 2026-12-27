@@ -3498,7 +3498,8 @@ Its Overview begins with one sentence, then what it means for the traffic; a hea
 neither.
 - *The sentence* says the step, how many there are, since when, and what ends the wait: a promotion,
   or the time when a pause ends by itself. It also says an analysis or an experiment that runs, the
-  Pods it waits for, `spec.paused`, a spec the controller refuses, a new version that did not come
+  Pods it waits for (of the new version, or its own when no version comes, as after a restart),
+  `spec.paused`, a spec the controller refuses, a new version that did not come
   in time. What the controller says comes under it, word for word, when it is degraded.
 - *An abort.* The controller goes back to the first step, so the step where it stopped comes from the
   analysis that failed. While the app does not know it, no step is said. "Réessayer…" and "Voir

@@ -243,6 +243,7 @@
   "argo_rollout.say.invalid": "Argo Rollouts lehnt dieses Manifest ab: Nichts geht weiter.",
   "argo_rollout.say.not_observed": "Argo Rollouts hat die letzte Änderung noch nicht gelesen. Dauert das an, läuft sein Controller vielleicht nicht.",
   "argo_rollout.say.pods": "Die Pods der neuen Version kommen: {ready} von {pods} bereit.",
+  "argo_rollout.say.pods_same": "Seine Pods kommen: {ready} von {pods} bereit.",
   "argo_rollout.say.pods_step": "Schritt {step} von {count}: Die Pods der neuen Version kommen, {ready} von {pods} bereit.",
   "argo_rollout.say.post_promotion": "Eine Analyse prüft die neue Version, die bereits den gesamten Traffic hat.",
   "argo_rollout.say.pre_promotion": "Eine Analyse prüft die neue Version vor dem Hochstufen.",

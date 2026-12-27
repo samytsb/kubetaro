@@ -182,7 +182,8 @@ def wait_runs(window, *wanted):
 
 def settled(window):
     """The page has caught up with a Rollout that is healthy: no sentence is left at its top (G9)."""
-    window.gone("En pause à l'étape", "est prête en preview", "la nouvelle version arrivent", timeout=60)
+    window.gone("En pause à l'étape", "est prête en preview", "la nouvelle version arrivent",
+                "Ses Pods arrivent", timeout=60)
 
 
 def header(window):

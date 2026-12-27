@@ -190,6 +190,26 @@ fn every_reason_has_its_sentence_in_every_language() {
     }
 }
 
+/// After a restart, a scale, or for its first version: its Pods come, no version does.
+#[test]
+fn the_pods_that_come_are_those_of_a_new_version_only_while_one_comes() {
+    let why = Some(Why::Pods {
+        step: None,
+        ready: 1,
+        pods: 4,
+    });
+    let mut depth = RolloutDepth { why, ..canary() };
+    assert_eq!(
+        sentence(&depth, None).lede,
+        "Les Pods de la nouvelle version arrivent : 1 prêts sur 4."
+    );
+    depth.in_progress = false;
+    assert_eq!(
+        sentence(&depth, None).lede,
+        "Ses Pods arrivent : 1 prêts sur 4."
+    );
+}
+
 #[test]
 fn the_steps_stand_where_the_rollout_is() {
     use StairState::{Done, Next, Now, Stopped};
