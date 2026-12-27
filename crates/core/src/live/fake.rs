@@ -60,6 +60,7 @@ use futures_util::{StreamExt, stream};
 use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use kd_api::UnixMillis;
 use secrecy::{ExposeSecret, SecretString};
+use tokio::sync::watch;
 
 use super::BoxFuture;
 use super::api::{ApiRequest, ApiResponse, ApiTransport, BodyStream, TransportError};
@@ -135,6 +136,11 @@ enum BodyStep {
     },
     Fail {
         after: Duration,
+        error: TransportError,
+    },
+    /// Fails once `cut` says `true`.
+    FailOn {
+        cut: watch::Receiver<bool>,
         error: TransportError,
     },
 }
@@ -330,6 +336,13 @@ impl FakeResponse {
         self
     }
 
+    /// After the body steps, the body stays open until `cut` says `true`, then fails with
+    /// `error`: a connection that the test cuts when it wants.
+    pub fn then_fail_on(mut self, cut: watch::Receiver<bool>, error: TransportError) -> Self {
+        self.steps.push(BodyStep::FailOn { cut, error });
+        self
+    }
+
     /// After the body steps, the body stays open forever without data (a quiet watch,
     /// or a half-open connection once headers were sent).
     pub fn then_hang(mut self) -> Self {
@@ -346,6 +359,11 @@ impl FakeResponse {
                 }
                 BodyStep::Fail { after, error } => {
                     tokio::time::sleep(after).await;
+                    Err(error)
+                }
+                BodyStep::FailOn { mut cut, error } => {
+                    // A test that ended cuts it too.
+                    let _ = cut.wait_for(|cut| *cut).await;
                     Err(error)
                 }
             }
