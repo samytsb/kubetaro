@@ -606,6 +606,20 @@ fn summary_with(
     summary
 }
 
+#[test]
+fn the_conditions_of_an_application_set_lose_the_secrets_of_their_addresses() {
+    let set = serde_json::json!({
+        "metadata": {"name": "web", "namespace": "shop"},
+        "status": {"conditions": [{"type": "ParametersGenerated", "status": "False",
+            "message": "Get \"https://bot:witness@git.example.com/envs.git?x=1\": 401"}]},
+    });
+    let summary = summary_with(&argo_kind("applicationsets", "ApplicationSet"), &set, &[]);
+    assert_eq!(
+        summary.conditions[0].message.as_deref(),
+        Some("Get \"https://git.example.com/envs.git?…\": 401")
+    );
+}
+
 /// The Applications the app holds tell an Argo CD that lists none.
 #[test]
 fn an_application_set_without_a_list_is_read_with_the_applications_the_app_holds() {
@@ -631,6 +645,37 @@ fn an_application_set_without_a_list_is_read_with_the_applications_the_app_holds
     };
     assert!(listed(&[]));
     assert!(!listed(&rows));
+}
+
+/// The list says what the detail says: without a token, nor the password of an address.
+#[test]
+fn the_messages_of_a_list_lose_their_tokens() {
+    let raw = "Bearer kd-witness-token refused by https://bot:witness@example.com/x?token=witness";
+    for (kind, column) in [
+        (KindRef::namespaced("", "v1", "events", "Event"), "Message"),
+        (crate::kinds::cert_manager::KINDS[0], "Status"),
+    ] {
+        let kind = resource_kind(&kind, kd_api::resources::KindCategory::Custom);
+        let table = serde_json::json!({
+            "kind": "Table", "apiVersion": "meta.k8s.io/v1",
+            "columnDefinitions": [
+                {"name": "Name", "type": "string", "format": "name", "priority": 0},
+                {"name": column, "type": "string", "priority": 0}],
+            "rows": [{"cells": ["web", raw], "object": {"metadata": {
+                "name": "web", "namespace": "shop"}}}],
+        });
+        let page = parse_table(table.to_string().as_bytes()).expect("table");
+        let mut converter = TableConverter::new(kind);
+        converter.set_columns(page.columns.clone().expect("columns"));
+        let rows = converter.rows(&page);
+        assert_eq!(
+            rows[0].cell_named(converter.columns(), column),
+            Some(&CellValue::Text(
+                "Bearer [redacted] refused by https://example.com/x?…".to_string()
+            )),
+            "{column}"
+        );
+    }
 }
 
 /// The names of RBAC hold `:` and capitals: they are read as they are. A name that would make

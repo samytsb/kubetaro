@@ -439,6 +439,10 @@ fn a_message_loses_the_secrets_of_its_addresses() {
         Some("https://bot:s3cr?…"),
         "what is not an address is cut, never guessed"
     );
+    assert_eq!(
+        said("https://bot:witness@host/x refused Bearer kd-witness-token").as_deref(),
+        Some("https://host/x refused Bearer [redacted]")
+    );
     assert_eq!(said("  "), None);
 }
 

@@ -184,7 +184,7 @@ fn applications(set: &Value) -> Vec<MadeApplication> {
                 namespace: text(held, "/namespace"),
                 sync: text(held, "/status"),
                 health: text(held, "/health/status"),
-                message: text(held, "/health/message"),
+                message: said(held.pointer("/health/message")),
                 ..MadeApplication::default()
             })
         })

@@ -34,7 +34,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use thiserror::Error;
 
-use crate::kinds::{RowCells, StatusColumn, enricher_for, value_at};
+use crate::kinds::{RowCells, StatusColumn, cert_manager, enricher_for, value_at};
+use crate::model::text::clean_message;
 use crate::model::time::parse_rfc3339_millis;
 use crate::model::wire::WireMeta;
 
@@ -632,9 +633,13 @@ impl TableConverter {
                             .created_at
                             .map_or(CellValue::Empty, CellValue::Date);
                     }
-                    raw.cells
-                        .get(*index)
-                        .map_or(CellValue::Empty, |value| cell_of(value, column.column_type))
+                    match raw.cells.get(*index) {
+                        Some(Value::String(text)) if is_message(&self.kind, column) => {
+                            cell_of(&json!(clean_message(text)), column.column_type)
+                        }
+                        Some(value) => cell_of(value, column.column_type),
+                        None => CellValue::Empty,
+                    }
                 })
                 .collect()
         };
@@ -675,6 +680,18 @@ impl TableConverter {
 /// Whether a column is the age of the object (`Age`, computed by the server).
 fn is_age(column: &ColumnDef) -> bool {
     column.name.eq_ignore_ascii_case("age")
+}
+
+/// Whether a column holds the messages of a controller, which can quote a token or an address:
+/// the ones of the Events, and those of cert-manager.
+fn is_message(kind: &ResourceKind, column: &ColumnDef) -> bool {
+    match column.name.as_str() {
+        "Message" => true,
+        cert_manager::columns::STATUS | cert_manager::columns::REASON => {
+            kind.group.ends_with(cert_manager::GROUP)
+        }
+        _ => false,
+    }
 }
 
 /// One cell of the server, read for the type of its column.

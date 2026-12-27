@@ -27,6 +27,7 @@ use serde_json::Value;
 
 use super::{KindEnricher, KindRef, RowCells, StatusColumn, field, text_at, value_at};
 use crate::application::syncs_by_itself;
+use crate::model::text::clean_message;
 use crate::operate::without_credentials;
 
 pub use kd_api::resources::argo::{APPLICATIONS, GROUP as ARGO_GROUP, columns, fields};
@@ -226,7 +227,7 @@ fn application_fields(object: &Value) -> Vec<SummaryField> {
     );
     push(
         fields::HEALTH_MESSAGE,
-        text_at(object, &["status", "health", "message"]).map(str::to_string),
+        text_at(object, &["status", "health", "message"]).map(clean_message),
     );
     push(fields::AUTO_SYNC, auto_sync(object));
     push(
@@ -235,7 +236,7 @@ fn application_fields(object: &Value) -> Vec<SummaryField> {
     );
     push(
         fields::OPERATION_MESSAGE,
-        text_at(object, &["status", "operationState", "message"]).map(str::to_string),
+        text_at(object, &["status", "operationState", "message"]).map(clean_message),
     );
     push(
         fields::OPERATION_FINISHED,
@@ -243,7 +244,7 @@ fn application_fields(object: &Value) -> Vec<SummaryField> {
     );
     for condition in array_at(object, &["status", "conditions"]) {
         let kind = text_at(condition, &["type"]).unwrap_or("Condition");
-        let message = text_at(condition, &["message"]).unwrap_or_default();
+        let message = clean_message(text_at(condition, &["message"]).unwrap_or_default());
         push(fields::CONDITION, Some(format!("{kind} : {message}")));
     }
     let drifted: Vec<String> = array_at(object, &["status", "resources"])
@@ -367,7 +368,7 @@ fn drifted_resource(resource: &Value) -> Option<String> {
         text.push_str(&format!(" · {status}"));
     }
     if let Some(message) = text_at(resource, &["health", "message"]) {
-        text.push_str(&format!(" : {message}"));
+        text.push_str(&format!(" : {}", clean_message(message)));
     }
     Some(text)
 }
@@ -438,6 +439,35 @@ mod tests {
             ]
         );
         assert!(value(fields::MORE_RESOURCES).is_empty());
+    }
+
+    #[test]
+    fn its_messages_lose_their_tokens_and_the_secrets_of_their_addresses() {
+        let raw = "git https://bot:witness@git.example.com/x.git?a=1: Bearer kd-witness-token";
+        let object = json!({
+            "status": {
+                "health": {"status": "Degraded", "message": raw},
+                "operationState": {"phase": "Failed", "message": raw},
+                "conditions": [{"type": "SyncError", "message": raw}],
+                "resources": [{"kind": "Deployment", "name": "api", "status": "Synced",
+                    "health": {"status": "Degraded", "message": raw}}],
+            },
+        });
+        let clean = "git https://git.example.com/x.git?… Bearer [redacted]";
+        let said: Vec<String> = application_fields(&object)
+            .into_iter()
+            .filter(|line| line.value.contains("git.example.com"))
+            .map(|line| line.value)
+            .collect();
+        assert_eq!(
+            said,
+            [
+                clean.to_string(),
+                clean.to_string(),
+                format!("SyncError : {clean}"),
+                format!("Deployment api · Degraded : {clean}"),
+            ]
+        );
     }
 
     #[test]

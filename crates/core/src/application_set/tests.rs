@@ -124,6 +124,18 @@ fn a_set_without_a_list_made_nothing_unless_the_app_holds_one_of_its_application
 }
 
 #[test]
+fn the_message_of_an_application_loses_the_secrets_of_its_addresses() {
+    let mut shop = made("shop-prod", "Unknown", "Unknown");
+    shop["health"]["message"] =
+        json!("git https://bot:witness@git.example.com/x.git?a=1: Bearer kd-witness-token");
+    let read = read(&set(json!({"conditions": fine(), "resources": [shop]})));
+    assert_eq!(
+        read.applications[0].message.as_deref(),
+        Some("git https://git.example.com/x.git?… Bearer [redacted]")
+    );
+}
+
+#[test]
 fn its_applications_come_the_worst_first_with_a_key() {
     let read = read(&set(json!({
         "conditions": fine(),
