@@ -1647,7 +1647,9 @@ them "Reconnecting 42s" and the last reason; the ports of a container of
 a Pod have the same rows;
 "Ressources à regarder" and "Dernières versions" of an Application (G7);
 "Conditions" (the type, a status dot, the reason, the time; the message of a
-condition in its bad state under it, True or False, and any other in its tooltip; "[redacted]" in
+condition in its bad state under it, True (`DisruptionTarget` of a Pod that is evicted) or False,
+and any other in its tooltip, when the app keeps it: not for the good conditions of a Pod, of an
+ExternalSecret or of a store; "[redacted]" in
 place of what looks like a token, as in the message of an event; a condition that only says where the object is, not how it goes, has no
 tone and its message in its tooltip: `Paused` and `Active` of KEDA, `Unused` of a claim,
 `Suspended` of a Job, `Issuing` of a Certificate, `ScalingLimited` of an autoscaler; no section

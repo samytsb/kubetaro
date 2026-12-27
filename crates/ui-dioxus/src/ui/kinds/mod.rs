@@ -26,7 +26,7 @@ use dioxus::prelude::*;
 use kd_api::Kind;
 use kd_api::catalog::condition_state_key;
 use kd_api::compliance::ComplianceTools;
-use kd_api::detail::{ConditionState, ConditionView};
+use kd_api::detail::{ConditionState, ConditionView, true_is_bad};
 use kd_api::resources::argo::fields::AUTO_SYNC;
 use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind, ResourceSummary};
 use kd_api::scans::ScanTools;
@@ -474,28 +474,9 @@ fn group_summary(view: &View, kind: &ResourceKind, summary: &ResourceSummary) ->
     }
 }
 
-/// Whether `True` is the bad state of a condition type: the pressure conditions of a
-/// Node (`MemoryPressure`, `DiskPressure`, `PIDPressure`), `NetworkUnavailable`,
-/// `ReplicaFailure` of a Deployment, `Failed` and `FailureTarget` of a Job, `ErrorOccurred` and
-/// `InvalidRolloutConfig` of an ApplicationSet, `InvalidSpec` of a Rollout, `Fallback` of KEDA.
-fn true_is_bad(condition_type: &str) -> bool {
-    condition_type.ends_with("Pressure")
-        || matches!(
-            condition_type,
-            "NetworkUnavailable"
-                | "ReplicaFailure"
-                | "Failed"
-                | "FailureTarget"
-                | "ErrorOccurred"
-                | "InvalidRolloutConfig"
-                | "InvalidSpec"
-                | "Fallback"
-        )
-}
-
 /// The tone of a condition: `True` is good, `False` is critical, except for the
 /// conditions where `True` is the bad state ([`true_is_bad`]).
-fn condition_tone(condition_type: &str, status: &ConditionState) -> StatusTone {
+pub(super) fn condition_tone(condition_type: &str, status: &ConditionState) -> StatusTone {
     match (status, true_is_bad(condition_type)) {
         (ConditionState::True, false) | (ConditionState::False, true) => StatusTone::Good,
         (ConditionState::True, true) | (ConditionState::False, false) => StatusTone::Critical,

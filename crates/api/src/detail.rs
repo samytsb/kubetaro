@@ -351,6 +351,29 @@ pub enum ConditionState {
     Unknown,
 }
 
+/// Whether `True` is the bad state of a condition type: the pressure conditions of a
+/// Node (`MemoryPressure`, `DiskPressure`, `PIDPressure`), `NetworkUnavailable`,
+/// `DisruptionTarget` of a Pod that is evicted and `PodResizePending` of one whose Node has no
+/// room for its new size, `ReplicaFailure` of a Deployment, `Failed` and `FailureTarget` of a
+/// Job, `ErrorOccurred` and `InvalidRolloutConfig` of an ApplicationSet, `InvalidSpec` of a
+/// Rollout, `Fallback` of KEDA.
+pub fn true_is_bad(condition_type: &str) -> bool {
+    condition_type.ends_with("Pressure")
+        || matches!(
+            condition_type,
+            "NetworkUnavailable"
+                | "DisruptionTarget"
+                | "PodResizePending"
+                | "ReplicaFailure"
+                | "Failed"
+                | "FailureTarget"
+                | "ErrorOccurred"
+                | "InvalidRolloutConfig"
+                | "InvalidSpec"
+                | "Fallback"
+        )
+}
+
 /// One status condition.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConditionView {
@@ -360,8 +383,8 @@ pub struct ConditionView {
     pub status: ConditionState,
     /// `reason`, a Kubernetes word.
     pub reason: Option<String>,
-    /// `message`, sanitized. A Pod, an ExternalSecret and a store have it only for the
-    /// conditions that are not `True`.
+    /// `message`, sanitized. A Pod, an ExternalSecret and a store have none for a condition
+    /// that is `True`, except where that is its bad state ([`true_is_bad`]).
     pub message: Option<String>,
     /// `lastTransitionTime`.
     pub last_transition_at: Option<UnixMillis>,

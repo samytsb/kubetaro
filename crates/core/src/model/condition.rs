@@ -23,8 +23,8 @@ pub enum ConditionStatus {
 
 /// One status condition (`type`, `status`, `reason`, `message`, `lastTransitionTime`).
 ///
-/// The message is kept only when the status is not `True`: decoders
-/// set `message: None` for `True` conditions.
+/// Decoders set `message: None` for a `True` condition, which has nothing to explain, except on
+/// a Pod for the types where `True` is the bad state ([`kd_api::detail::true_is_bad`]).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Condition {
@@ -34,7 +34,7 @@ pub struct Condition {
     pub status: ConditionStatus,
     /// The condition `reason`.
     pub reason: Option<Sym>,
-    /// The condition `message`, sanitized; `None` for `True` conditions.
+    /// The condition `message`, sanitized; `None` for a good `True`.
     pub message: Option<RawMessage>,
     /// `lastTransitionTime`.
     pub last_transition_at: Option<UnixMillis>,

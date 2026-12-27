@@ -65,6 +65,7 @@ use kd_catalog::kinds::keys as kind_keys;
 use kd_catalog::{format, keys};
 use kd_tokens::layout;
 
+use super::kinds::condition_tone;
 use super::usage::Subject;
 use super::{View, icons};
 use crate::actions::{ObjectAction, Place};
@@ -507,7 +508,7 @@ fn status_badge(view: &View, detail: &DetailView) -> Element {
         ),
         DetailStatus::Store { ready } => {
             let text = catalog.text(kd_api::catalog::condition_state_key(ready));
-            super::badges::badge(condition_tone(ready), &format!("Ready · {text}"))
+            super::badges::badge(condition_tone("Ready", ready), &format!("Ready · {text}"))
         }
         DetailStatus::None => match &detail.summary {
             DetailSummary::Resource(summary) => generic_badge(view, detail, summary),
@@ -558,7 +559,7 @@ fn generic_badge(view: &View, detail: &DetailView, summary: &ResourceSummary) ->
                 let tone = match summary.severity {
                     Severity::Failing => StatusTone::Critical,
                     Severity::Warning => StatusTone::Warning,
-                    _ => condition_tone(&ready.status),
+                    _ => condition_tone("Ready", &ready.status),
                 };
                 return super::badges::badge(tone, &word);
             }
@@ -568,20 +569,11 @@ fn generic_badge(view: &View, detail: &DetailView, summary: &ResourceSummary) ->
             let tone = match summary.severity {
                 Severity::Failing => StatusTone::Critical,
                 Severity::Warning => StatusTone::Warning,
-                _ => condition_tone(&ready.status),
+                _ => condition_tone("Ready", &ready.status),
             };
             super::badges::badge(tone, &format!("Ready · {text}"))
         }
         None => rsx! {},
-    }
-}
-
-/// The tone of a condition status.
-fn condition_tone(state: &ConditionState) -> StatusTone {
-    match state {
-        ConditionState::True => StatusTone::Good,
-        ConditionState::False => StatusTone::Critical,
-        ConditionState::Unknown => StatusTone::Done,
     }
 }
 
@@ -1342,7 +1334,7 @@ fn container_element(view: &View, pod: &ObjectKey, container: &ContainerView) ->
 }
 
 /// "Conditions": the type after its dot, the state, the reason, the time; the message of a
-/// condition that is not true under it (its tooltip otherwise).
+/// condition that is not in its good state under it (its tooltip otherwise).
 fn conditions_part(view: &View, list: &[ConditionView]) -> Element {
     let catalog = view.catalog();
     let title = catalog.text(keys::DETAIL_CONDITIONS);
@@ -1361,7 +1353,7 @@ fn conditions_part(view: &View, list: &[ConditionView]) -> Element {
         .enumerate()
         .map(|(index, condition)| {
             let kind = display_safe(&condition.condition_type).into_owned();
-            let tone = condition_tone(&condition.status).code();
+            let tone = condition_tone(&condition.condition_type, &condition.status);
             let status = catalog.text(kd_api::catalog::condition_state_key(&condition.status));
             let reason = condition
                 .reason
@@ -1371,9 +1363,8 @@ fn conditions_part(view: &View, list: &[ConditionView]) -> Element {
                 .message
                 .as_deref()
                 .map(|message| display_safe(message).into_owned());
-            let shown_message = message
-                .clone()
-                .filter(|_| condition.status != ConditionState::True);
+            let shown_message = message.clone().filter(|_| tone != StatusTone::Good);
+            let tone = tone.code();
             let at = condition
                 .last_transition_at
                 .map_or_else(String::new, |at| catalog.date_time(at, view.frame.now));

@@ -5,6 +5,7 @@
 //! UIDs; each one reports the JSON path of the field, in the same form as
 //! `serde_path_to_error` (`status.containerStatuses[0].lastState.terminated.finishedAt`).
 
+use kd_api::detail::true_is_bad;
 use kd_api::{Code, UnixMillis};
 
 use super::wire::{
@@ -379,8 +380,8 @@ fn item_keys(items: Vec<WireKeyToPath>, interner: &mut Interner) -> Vec<Sym> {
 
 // ---- status ----
 
-/// `status.conditions`, every condition kept, messages only when the status is not
-/// `True`.
+/// `status.conditions`, every condition kept, without the message of a good `True`
+/// ([`true_is_bad`]).
 fn conditions(
     wire: Vec<WireCondition>,
     interner: &mut Interner,
@@ -391,7 +392,8 @@ fn conditions(
             format!("status.conditions[{index}].lastTransitionTime")
         })?;
         let status = condition_status(&condition.status, interner);
-        let message = if status == ConditionStatus::True {
+        let is_good = status == ConditionStatus::True && !true_is_bad(&condition.condition_type);
+        let message = if is_good {
             None
         } else {
             sanitized_message(condition.message.as_deref())

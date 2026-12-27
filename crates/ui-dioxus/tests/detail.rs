@@ -8,8 +8,9 @@ use std::sync::Arc;
 use dioxus::prelude::*;
 use kd_api::codes::param;
 use kd_api::detail::{
-    ContainerRole, DetailPresence, DetailSummary, DetailTab, DetailView, EventsRead, KeyList,
-    LogLine, LogPods, LogPodsChange, LogState, WorkloadContainer, WorkloadPod, WorkloadPods,
+    ConditionState, ConditionView, ContainerRole, DetailPresence, DetailSummary, DetailTab,
+    DetailView, EventsRead, KeyList, LogLine, LogPods, LogPodsChange, LogState, WorkloadContainer,
+    WorkloadPod, WorkloadPods,
 };
 use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind, SummaryField};
 use kd_api::rows::Severity;
@@ -496,6 +497,51 @@ fn the_events_tab_lists_events_newest_first() {
     );
 }
 
+/// A Pod that is evicted: `True` is the bad state of that condition, and its message says why.
+#[test]
+fn a_condition_of_a_pod_that_is_bad_when_true_is_red_with_its_message() {
+    let mut detail = pod_detail();
+    let DetailSummary::Pod(pod) = &mut detail.summary else {
+        panic!("a Pod");
+    };
+    let said = |condition_type: &str, status: ConditionState, message: &str| ConditionView {
+        condition_type: condition_type.to_string(),
+        status,
+        reason: None,
+        message: Some(message.to_string()),
+        last_transition_at: None,
+    };
+    pod.conditions = vec![
+        said("DisruptionTarget", ConditionState::True, "evicting"),
+        said("PodResizePending", ConditionState::False, "resized"),
+        said("Ready", ConditionState::True, "serving"),
+        said("Initialized", ConditionState::False, "waiting"),
+    ];
+    let html = render(
+        detail_fixture(detail),
+        detail_ui(detail_pod(), DetailTab::Overview),
+    );
+    for (condition, tone) in [
+        ("DisruptionTarget", "crit"),
+        ("PodResizePending", "ok"),
+        ("Ready", "ok"),
+        ("Initialized", "crit"),
+    ] {
+        let row = format!("<i class=\"d0 {tone}\" aria-hidden=\"true\"></i>{condition}<");
+        assert!(html.contains(&row), "{condition}: {html}");
+    }
+    for (message, shown) in [
+        ("evicting", true),
+        ("resized", false),
+        ("serving", false),
+        ("waiting", true),
+    ] {
+        assert!(html.contains(&format!("title=\"{message}\"")), "{message}");
+        let line = format!("class=\"cmsg\">{message}<");
+        assert_eq!(html.contains(&line), shown, "{message}");
+    }
+}
+
 /// "None" is said of what was read, for a Pod as for any other kind. A read that failed says so,
 /// over the events known before it.
 #[test]
@@ -516,7 +562,10 @@ fn an_events_tab_says_none_only_once_they_were_read() {
     ] {
         for (read, said) in [
             (EventsRead::Done, none),
-            (EventsRead::NotYet, "Les événements n&#39;ont pas été lus"),
+            (
+                EventsRead::NotYet,
+                "Les événements n&#39;ont pas été lus",
+            ),
             (
                 failed(Code::RbacForbidden),
                 "Impossible de lire les Events\u{a0}: accès refusé",
