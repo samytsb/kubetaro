@@ -22,11 +22,12 @@ use std::time::Instant;
 use dioxus::desktop::DesktopContext;
 use dioxus::desktop::tao::event::{Event as WindowLoopEvent, WindowEvent};
 use dioxus::prelude::*;
+use kd_api::catalog::{exec_shell_key, protected_action_key};
 use kd_api::edit::{EditChange, EditChangeKind};
 use kd_api::group::GroupAction;
 use kd_api::protected::{
-    ConfirmationRequest, DRAIN_FLAGS, DeleteConsequence, MAX_REPLICAS, ProtectedAction, WriteFacts,
-    WriteNote,
+    ConfirmationRequest, DRAIN_FLAGS, DeleteConsequence, ExecShellChoice, MAX_REPLICAS,
+    ProtectedAction, WriteFacts, WriteNote,
 };
 use kd_api::view::TableId;
 use kd_api::{Code, Command, ObjectKey, Params};
@@ -587,6 +588,24 @@ fn object_text(object: &ObjectKey) -> (String, String) {
     )
 }
 
+/// What the popup says it will do. A shell names the program the host found for it; without
+/// one, the template of the settings opens a `kubectl debug`.
+fn action_text(view: &View, request: &ConfirmationRequest) -> String {
+    let catalog = view.catalog();
+    let (ProtectedAction::Exec { container, .. }, Some(facts)) = (&request.action, &request.exec)
+    else {
+        return catalog.protected_action(&request.action);
+    };
+    let program = facts
+        .program
+        .clone()
+        .unwrap_or_else(|| catalog.text(exec_shell_key(ExecShellChoice::KubectlDebug)));
+    catalog.text_with(
+        protected_action_key(&request.action),
+        &[("container", container), ("shell", &program)],
+    )
+}
+
 /// The confirmation popup of the host: the action, the context, namespace, object and
 /// identity, then "Annuler" and the action button ("Ouvrir le shell").
 ///
@@ -622,7 +641,7 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
     let debug = super::debug_shell::popup(view, request);
     let action = match &debug {
         Some(debug) => debug.title.clone(),
-        None => display_safe(&catalog.protected_action(&request.action)).into_owned(),
+        None => display_safe(&action_text(view, request)).into_owned(),
     };
     // What an operator carries out has its own texts, and may have a box to tick.
     let operated = kd_catalog::operate::texts(&request.action);

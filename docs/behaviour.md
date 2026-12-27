@@ -2715,9 +2715,10 @@ neither open these pages nor propose any of this.
 ## T1 to T12: the shells
 
 **T1. Opening one.** `s` on a Pod, and every "Shell" button, start the same flow (L8):
-the container, then the popup. "Ouvrir le shell" opens the shell in the app; "Dans mon
-terminal", beside it, opens `kubectl exec` in the terminal of the system, and is there
-only when kubectl was found. Tab goes round the three buttons. When the app cannot open
+the container, then the popup, which names the program that will run and not where it was
+chosen: "Ouvrir un shell sh dans le conteneur main". "Ouvrir le shell" opens the shell in
+the app; "Dans mon terminal", beside it, opens `kubectl exec` in the terminal of the
+system, and is there only when kubectl was found. Tab goes round the three buttons. When the app cannot open
 it itself, "Ouvrir le shell" opens the terminal and one line says why: the app is not
 connected, or `settings.toml` has a `kubectl debug` template. The popup closes as the shell
 opens, which has the keyboard.
