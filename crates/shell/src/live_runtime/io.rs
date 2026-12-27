@@ -747,9 +747,13 @@ impl Io {
             self.inputs.clone(),
             REVIEW_AGAIN,
         );
-        let transport_for_session = Arc::clone(&transport);
+        let cluster_session = ClusterSession {
+            transport: Arc::clone(&transport),
+            context: target.name.clone(),
+            user: identity.as_ref().map(|identity| identity.username.clone()),
+        };
         let mut detail = DetailTasks::new(
-            Arc::clone(&transport),
+            cluster_session.clone(),
             self.inputs.clone(),
             self.stream_news.clone(),
             eso_version(&eso),
@@ -799,18 +803,10 @@ impl Io {
             self.usage_namespaces.subscribe(),
             self.inputs.clone(),
         );
-        let assistant_transport = Arc::clone(&transport_for_session);
+        let assistant_transport = Arc::clone(&cluster_session.transport);
         self.assistant_session
             .send_modify(|session| session.transport = Some(assistant_transport));
-        self.cluster_session = Some(ClusterSession {
-            transport: Arc::clone(&transport_for_session),
-            context: target.name.clone(),
-            user: self
-                .decided
-                .as_ref()
-                .and_then(|decided| decided.identity.as_ref())
-                .map(|identity| identity.username.clone()),
-        });
+        self.cluster_session = Some(cluster_session);
         self.files_session
             .send_replace(self.cluster_session.clone());
         self.helm_session

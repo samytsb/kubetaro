@@ -164,8 +164,9 @@ pub fn code_params(code: Code) -> ParamSpec {
         Code::AuthTlsFailed => (&[], &[SERVER]),
         Code::AuthTlsVerificationDisabled => (&[], &[CONTEXT]),
         // Watch failures carry the scope (`kind`, `namespace` of a per-namespace watch);
-        // an RBAC review adds the verb, the resource and the user.
-        Code::RbacForbidden => (&[KIND], &[NAMESPACE, VERB, RESOURCE, USER]),
+        // an RBAC review adds the verb, the resource and the user, a refused read of logs
+        // the command that checks it.
+        Code::RbacForbidden => (&[KIND], &[NAMESPACE, VERB, RESOURCE, USER, COMMAND]),
         Code::RbacRulesIncomplete => (&[], &[NAMESPACE]),
         Code::RbacNamespaceCap => (&[], &[COUNT, TOTAL]),
         Code::WatchMetadataUnsupported | Code::WatchRelist | Code::WatchError => {

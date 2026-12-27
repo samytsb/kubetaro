@@ -592,6 +592,29 @@ fn a_refused_log_read_names_the_permission() {
     assert!(html.contains("get pods/log"));
     assert!(html.contains(">rbac.forbidden<"));
     assert!(!html.contains(&esc("Aucune ligne pour l'instant")));
+    assert!(!html.contains(">Copier la commande<"), "none is known");
+
+    // The command that checks it, alone in its element, with its button.
+    let command = "kubectl auth can-i get pods --namespace=payments --context=prod \
+                   --subresource=log";
+    let html = logs_page(
+        LogState::Failed {
+            code: Code::RbacForbidden,
+            params: params(&[
+                (param::VERB, "get"),
+                (param::RESOURCE, "pods/log"),
+                (param::NAMESPACE, "payments"),
+                (param::COMMAND, command),
+            ]),
+        },
+        Vec::new(),
+        |_| {},
+    );
+    assert!(html.contains(&format!(
+        "<code id=\"kd-logs-command\" class=\"selectable log-action\">{command}</code>"
+    )));
+    assert_eq!(count(&html, "kubectl auth can-i"), 1, "said once");
+    assert_eq!(count(&html, ">Copier la commande</button>"), 1);
 
     let html = logs_page(
         LogState::Failed {

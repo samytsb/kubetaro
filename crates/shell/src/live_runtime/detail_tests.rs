@@ -54,6 +54,14 @@ fn pod_key(pod: &Value) -> ObjectKey {
     ObjectKey::namespaced(Kind::Pod, &namespace_of(pod), &name_of(pod))
 }
 
+/// The command that checks the refused reading of the logs of a Pod of `namespace`.
+fn logs_check(namespace: &str) -> String {
+    format!(
+        "kubectl auth can-i get pods --namespace={namespace} --context=token-context \
+         --subresource=log"
+    )
+}
+
 fn send(host: &LiveHost, command: Command) {
     let generation: Generation = generation_of(&host.pods().load());
     host.send(generation, command).expect("command sent");
@@ -416,6 +424,9 @@ fn yaml_and_logs_of_the_live_host_follow_the_plan() {
         params.get(param::RESOURCE).map(String::as_str),
         Some("pods/log")
     );
+    // The command checks this permission: `pods/log` would be a Pod named "log".
+    let check = logs_check(&namespace_of(&pods[1]));
+    assert_eq!(params.get(param::COMMAND), Some(&check));
 
     // --previous without a previous instance.
     send(&host, start_logs(&pods[2], true));
@@ -599,6 +610,7 @@ fn the_logs_of_a_deployment_are_those_of_its_pods_through_a_rollout() {
         params.get(param::RESOURCE).map(String::as_str),
         Some("pods/log")
     );
+    assert_eq!(params.get(param::COMMAND), Some(&logs_check("shop")));
 
     // A workload without a Pod.
     host.events().drain();

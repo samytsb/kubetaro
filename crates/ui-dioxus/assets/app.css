@@ -1139,7 +1139,7 @@ p.warns { color: var(--warning-text); }
 .log-state.warning > i { background: var(--warning); }
 .log-state.critical { margin: var(--space-2) var(--space-6) 0; padding: 6px var(--space-3); border-radius: var(--r-radius-table); background: var(--critical-wash); color: var(--critical-text); }
 .log-state.critical > i { background: var(--critical); }
-.log-state .log-action { color: var(--text); font-family: var(--mono); }
+.log-state .log-action { color: var(--text); font-family: var(--mono); overflow-wrap: anywhere; }
 .log-state .log-code { color: var(--text-3); font-size: var(--fs-xs); }
 .log-state .log-note { color: var(--text-2); }
 /* The dot between two notes ends the first one: a line never starts with it */

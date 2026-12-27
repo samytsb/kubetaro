@@ -1484,6 +1484,7 @@
     "Die App kennt die UID dieses Objekts noch nicht: nichts wurde gesendet"
   ],
   "code.rbac.forbidden.action": [
+    "Berechtigungen prüfen: {command}",
     "Berechtigungen mit kubectl auth can-i prüfen"
   ],
   "code.rbac.forbidden.cluster_scope.action": [

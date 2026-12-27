@@ -629,6 +629,20 @@ fn an_action_the_app_cannot_send_names_what_can_in_every_language() {
 }
 
 #[test]
+fn a_refused_reading_gives_the_command_the_host_knows_in_every_language() {
+    let command = "kubectl auth can-i get pods --namespace=payments";
+    let refused = params_of(&[("kind", "Pod"), ("command", command)]);
+    for locale in Locale::ALL {
+        let catalog = Catalog::french_utc().with_locale(locale);
+        let action = catalog.action(Code::RbacForbidden, &refused, NOW);
+        assert!(
+            action.is_some_and(|action| action.contains(command)),
+            "{locale}"
+        );
+    }
+}
+
+#[test]
 fn log_states_and_errors_read_as_the_plan() {
     use kd_api::detail::LogState;
     let catalog = Catalog::french_utc();

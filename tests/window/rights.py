@@ -587,7 +587,8 @@ def what_it_tries(small, cluster):
         refused("get", "--subresource", "log")
         open_object(small, "Pods", POD)
         small.click("Logs", role="page tab", whole=False)
-        small.see("Accès refusé (403)", "pods/log")
+        small.see("Accès refusé (403)", "pods/log",
+                  f"kubectl auth can-i get pods --namespace={SMALL_NAMESPACE} --context=kind-kd-it --subresource=log")
 
     with small.step("a small account: a shell is refused, and the app says which right is missing"):
         refused("create", "--subresource", "exec")

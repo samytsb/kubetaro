@@ -1709,7 +1709,8 @@ state: "Horodatage", "Retour à la ligne" and "Suivre" drawn as their icon, on a
 they are on (their name in their tooltip and for assistive technologies), "En pause" (on while the
 stream is paused; a click pauses or resumes it), and the download. The state line under the toolbar shows only what needs
 words: connecting, not started yet, paused, cut ("Reprendre"), the current run ended
-("Reprendre"), a failure with its action and code, and the lines a full buffer dropped;
+("Reprendre"), a failure with its action and code (a refusal: the `kubectl auth can-i`
+command that checks it, with "Copier la commande"), and the lines a full buffer dropped;
 a live stream and a previous run read to its end draw none (a previous run always
 ends: no "Reprendre", nothing to follow or pause). The level of a line is read once,
 when it arrives: its own level first (a padded level column, ` WARN` after an `ERROR`,
