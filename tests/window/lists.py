@@ -791,7 +791,7 @@ def the_custom_resources(window):
         window.go("CRD")
         window.click(window.row("secretstores.external-secrets.io"))
         opened(window, "secretstores.external-secrets.io")
-        window.click("Ouvrir le tableau des SecretStore", "push button")
+        window.click("Ouvrir le tableau des SecretStores", "push button")
         on_page(window, "SecretStores")
         window.wait_for("the SecretStores are not there", lambda: sorted(names(window)) == ["source", "vault"])
         window.click(window.row("vault"))

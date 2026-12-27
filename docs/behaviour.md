@@ -1661,7 +1661,8 @@ Ports section; the API version of a Rollout or of an ApplicationSet, which have 
 field, in "Propriétés") and set prose (a message) in the
 UI font, names, versions and dates in mono; a flag says "oui" or "non" and a time is written
 as everywhere in the app, as in the conditions. The type and the number of keys of a Secret are
-among them. Then (on the right in two columns): "Liés", "Propriétés" (the fields
+among them. A CustomResourceDefinition has a button to the table of its kind, by the name of its
+entry in the sidebar ("Ouvrir le tableau des SecretStores"). Then (on the right in two columns): "Liés", "Propriétés" (the fields
 shown nowhere else: the creation is in the meta line, its date in its tooltip; no
 section when none is left), "Labels" (mono chips) and the annotations, each only when
 there are some.

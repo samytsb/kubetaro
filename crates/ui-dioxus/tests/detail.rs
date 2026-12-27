@@ -1840,3 +1840,51 @@ fn the_facts_of_a_secret_are_one_list() {
         last += at;
     }
 }
+
+/// The button of a CustomResourceDefinition names the table as its entry of the sidebar does.
+#[test]
+fn the_table_of_a_definition_has_the_name_of_its_entry() {
+    let group = "external-secrets.io";
+    for (plural, name, label) in [
+        ("secretstores", "SecretStore", "SecretStores"),
+        ("externalsecrets", "ExternalSecret", "External Secrets"),
+        // The catalog has no word for it: its Kubernetes kind.
+        ("widgets", "Widget", "Widget"),
+    ] {
+        let fields = [
+            ("kinds.field.crd_group", group),
+            ("kinds.field.crd_kind", name),
+            ("kinds.field.crd_plural", plural),
+        ]
+        .map(|(label, value)| SummaryField {
+            label: label.to_string(),
+            value: value.to_string(),
+        });
+        let definitions = ResourceKind {
+            namespaced: false,
+            category: KindCategory::Cluster,
+            ..generic_kind(
+                "apiextensions.k8s.io",
+                "customresourcedefinitions",
+                "CustomResourceDefinition",
+            )
+        };
+        let key = ObjectKey::cluster(definitions.kind, &format!("{plural}.{group}"));
+        let detail = fixture::resource_detail(key.clone(), fields.to_vec(), None);
+        let mut served = ResourceKind {
+            category: KindCategory::Custom,
+            ..generic_kind(group, plural, name)
+        };
+        if name == "ExternalSecret" {
+            served.kind = Kind::ExternalSecret;
+        }
+        let mut fixture = detail_fixture(detail);
+        fixture.kinds = Arc::new(KindList {
+            kinds: vec![definitions, served],
+            ..KindList::default()
+        });
+        let html = render(fixture, detail_ui(key, DetailTab::Overview));
+        let button = format!(">Ouvrir le tableau des {label}</button>");
+        assert!(html.contains(&button), "{button}: {html}");
+    }
+}
