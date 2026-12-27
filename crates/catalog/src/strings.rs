@@ -444,7 +444,7 @@ pub mod keys {
     pub const DETAIL_TARGET_SECRET: &str = "detail.target_secret";
     /// "Intervalle de synchro".
     pub const DETAIL_REFRESH_INTERVAL: &str = "detail.refresh_interval";
-    /// "toutes les {duration}": the refresh interval, `duration` formatted like an age.
+    /// "toutes les {duration}": the refresh interval, `duration` as somebody chose it (`1h`).
     pub const DETAIL_REFRESH_EVERY: &str = "detail.refresh_every";
     /// "pas de synchro périodique" (`refreshInterval: 0`).
     pub const DETAIL_NO_PERIODIC_REFRESH: &str = "detail.no_periodic_refresh";
