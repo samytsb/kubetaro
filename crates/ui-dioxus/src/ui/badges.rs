@@ -186,10 +186,9 @@ pub(crate) fn linked_message(view: &View, owner: &ObjectKey, message: &str) -> E
                 span { key: "{index}", "{text}" }
             },
             Segment::Link { text, key } => {
-                let title = catalog.text_with(
-                    dkeys::LINK_TITLE,
-                    &[("object", &format!("{} {}", key.kind.as_str(), text))],
-                );
+                let kind = super::kinds::kind_name(view, key.kind);
+                let title =
+                    catalog.text_with(dkeys::LINK_TITLE, &[("object", &format!("{kind} {text}"))]);
                 let open_view = view.clone();
                 let list = crate::palette::list_screen(&key, &view.frame.kinds);
                 rsx! {

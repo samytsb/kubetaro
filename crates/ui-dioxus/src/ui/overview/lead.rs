@@ -203,7 +203,7 @@ fn chart(page: &Page<'_>) -> Element {
                     }
                 }
             }
-            {holes(page, plot, series, &curves)}
+            {holes(page, plot, series, &curves, words)}
             {grid(page, plot, &curves, words)}
             g { mask,
                 {lanes(page, plot, series)}
@@ -260,14 +260,34 @@ fn legend_whole(page: &Page<'_>) -> f64 {
 }
 
 /// The times without a count, hatched over every row, with the Pods that must have
-/// been failing already.
-fn holes(page: &Page<'_>, plot: &Plot, series: &OverviewSeries, curves: &Curves) -> Element {
-    // Over what runs, no curve has its peak there: the hatching has the whole height.
-    let top = match curves {
-        Curves::Threads(_) => plot.lead.y0,
-        Curves::Flow(_) => 8.0,
+/// been failing already. One that starts under the words of the chart is hatched from their
+/// foot: they stay on a clean ground.
+fn holes(
+    page: &Page<'_>,
+    plot: &Plot,
+    series: &OverviewSeries,
+    curves: &Curves,
+    words: Words,
+) -> Element {
+    let head = head_right(page, plot);
+    // Over what runs, no curve has its peak there: the hatching has the whole height, and there
+    // is no legend under the number and its sentence.
+    let (top, covered) = match curves {
+        Curves::Threads(_) => (
+            plot.lead.y0,
+            Words {
+                right: words.right.max(head),
+                ..words
+            },
+        ),
+        Curves::Flow(_) => (
+            8.0,
+            Words {
+                right: head,
+                foot: plot.legend,
+            },
+        ),
     };
-    let height = plot.base() - top;
     let starts: Vec<UnixMillis> = match (page.fleet, curves) {
         (Some(fleet), Curves::Threads(_)) => fleet
             .unwell
@@ -278,6 +298,12 @@ fn holes(page: &Page<'_>, plot: &Plot, series: &OverviewSeries, curves: &Curves)
     };
     let holes = page.gaps.iter().enumerate().map(|(index, gap)| {
         let (left, right) = (plot.x(gap.from), plot.x(gap.to));
+        let top = if left < covered.right {
+            covered.foot
+        } else {
+            top
+        };
+        let height = plot.base() - top;
         let floor = match curves {
             Curves::Threads(threads) if !starts.is_empty() => {
                 Some(threads.at_least(plot, *gap, &starts))
@@ -299,9 +325,10 @@ fn holes(page: &Page<'_>, plot: &Plot, series: &OverviewSeries, curves: &Curves)
 }
 
 /// The lines of the scale and their numbers. A line starts at the foot of the first hole,
-/// where nothing is written, else after the words. A number that would lie on the threads is left
-/// out: its line is there, and the others say the scale. The flow of a calm cluster has no
-/// scale: its sentence says what one line stands for.
+/// where nothing is written, else after the words. A number that would lie on the threads, or
+/// stand beside the legend as one of its values, is left out: its line is there, and the others
+/// say the scale. The flow of a calm cluster has no scale: its sentence says what one line
+/// stands for.
 fn grid(page: &Page<'_>, plot: &Plot, curves: &Curves, words: Words) -> Element {
     let (x0, x1) = (plot.x0, plot.x1);
     let base = rsx! {
@@ -330,12 +357,12 @@ fn grid(page: &Page<'_>, plot: &Plot, curves: &Curves, words: Words) -> Element 
     };
     let lines = ticks(threads.max, wanted).into_iter().map(|value| {
         let y = threads.y(value);
-        let free = if y > words.foot + 8.0 {
-            x0
+        let (free, legend) = if y > words.foot + 8.0 {
+            (x0, false)
         } else if y < plot.legend - 4.0 {
-            head
+            (head, false)
         } else {
-            words.right.min(x1)
+            (words.right.min(x1), true)
         };
         let text = catalog.count(value as u64);
         // After the hole, else before it: beside the words it would read as one of them.
@@ -346,20 +373,19 @@ fn grid(page: &Page<'_>, plot: &Plot, curves: &Curves, words: Words) -> Element 
             .filter(|(from, _)| from - free > 44.0)
             .map(|(from, _)| (from, from - 5.0, "end", 3.5));
         // Without a hole, at the end of the line, as far as can be from the words.
-        let end = hole
-            .is_none()
+        let end = (hole.is_none() && x1 - free > 44.0)
             .then_some((free + 8.0, x1 - 2.0, "end", -3.0));
-        let alone = Some((free + 8.0, free + 10.0, "start", -3.0));
+        let alone = (!legend).then_some((free + 8.0, free + 10.0, "start", -3.0));
         let clear = |&(_, x, anchor, dy): &(f64, f64, &str, f64)| {
             y + dy < crest(x) - 3.0 && (anchor == "end" || x + 7.0 * text.len() as f64 <= x1)
         };
         let places: Vec<_> = [after, before, end, alone].into_iter().flatten().collect();
         let place = places.iter().copied().find(clear);
-        let (start, x, anchor, dy) = place.unwrap_or(places[0]);
-        let clear = place.is_some();
+        let start = place.or(places.first().copied());
+        let start = start.map_or(free + 8.0, |(start, ..)| start);
         rsx! {
             path { key: "{text}", class: "grid", d: "M{round1(start)} {round1(y)}H{x1}" }
-            if clear {
+            if let Some((_, x, anchor, dy)) = place {
                 text { class: "tick halo", x: "{round1(x)}", y: "{round1(y + dy)}", "text-anchor": anchor, "{text}" }
             }
         }
@@ -708,6 +734,11 @@ fn head_room(page: &Page<'_>, plot: &Plot) -> f64 {
     legend_width(plot, &page.gaps).min(plot.x1 - plot.x0 - 4.0)
 }
 
+/// Where the number and its sentence end.
+fn head_right(page: &Page<'_>, plot: &Plot) -> f64 {
+    plot.x0 + 2.0 + head_width(page).min(head_room(page, plot))
+}
+
 /// The number, and its sentence.
 fn head(page: &Page<'_>, plot: &Plot, curves: Option<&Curves>) -> Element {
     let catalog = page.catalog();
@@ -851,8 +882,9 @@ fn hole_words(page: &Page<'_>, plot: &Plot, flows: bool) -> Element {
     let catalog = page.catalog();
     let nothing = catalog.text(keys::APP_CLOSED);
     // In the middle of the free height; over what runs, where its line would go on.
+    let covered = words(page, plot, flows);
     let top = if flows {
-        words(page, plot, flows).foot - page.deck.size.pick(10.0, 14.0)
+        covered.foot - page.deck.size.pick(10.0, 14.0)
     } else {
         plot.lead.y0 + plot.lead.height() * 0.394
     };
@@ -869,6 +901,12 @@ fn hole_words(page: &Page<'_>, plot: &Plot, flows: bool) -> Element {
                 ("end", &clock(page, gap.to)),
             ],
         );
+        // Never on the legend, which a small window has at that height.
+        let top = if !flows && left < covered.right {
+            top.max(covered.foot)
+        } else {
+            top
+        };
         let font = page.deck.size.pick(11.0, 12.0);
         let fits = ui_text_width(&hours, font, Weight::Regular) * 0.95 < width + 8.0;
         Some(rsx! {
@@ -1035,7 +1073,7 @@ impl Main {
         let x = causes.iter().find(|cause| cause.index == 0)?.x;
         let since = page.issues.first()?.since?;
         // The number, its sentence and the legend are never crossed.
-        let head = plot.x0 + 2.0 + head_width(page).min(head_room(page, plot));
+        let head = head_right(page, plot);
         if x < head.max(words.right) + 6.0 {
             return Some(Main {
                 x,

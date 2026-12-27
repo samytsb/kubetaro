@@ -48,12 +48,10 @@ pub fn summary(view: &View, kind: &ResourceKind, summary: &ResourceSummary) -> O
     let text = catalog.text(key);
     let class = tone.css_class();
     let pods = match (field_number(summary, READY), field_number(summary, DESIRED)) {
-        (Some(ready), Some(desired)) if desired > 0 => Some(catalog.text_with(
+        (Some(ready), Some(desired)) if desired > 0 => Some(catalog.text_count(
             PODS_READY,
-            &[
-                ("ready", &ready.to_string()),
-                ("desired", &desired.to_string()),
-            ],
+            u64::try_from(ready).unwrap_or(0),
+            &[("desired", &desired.to_string())],
         )),
         _ => None,
     };

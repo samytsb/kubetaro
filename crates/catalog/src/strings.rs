@@ -426,7 +426,7 @@ pub mod keys {
     pub const DETAIL_CONTAINERS: &str = "detail.containers";
     /// "Phase".
     pub const DETAIL_PHASE: &str = "detail.phase";
-    /// "Nœud".
+    /// "Node".
     pub const DETAIL_NODE: &str = "detail.node";
     /// "non planifié": a Pod without node.
     pub const DETAIL_NOT_SCHEDULED: &str = "detail.not_scheduled";
@@ -450,7 +450,7 @@ pub mod keys {
     pub const DETAIL_NO_PERIODIC_REFRESH: &str = "detail.no_periodic_refresh";
     /// "Dernière synchro réussie" (with [`TABLE_NEVER`] when there is none).
     pub const DETAIL_LAST_SYNC: &str = "detail.last_sync";
-    /// "Clés écrites": `spec.data[].secretKey`.
+    /// "Clés demandées": `spec.data[].secretKey`, whether they were ever written or not.
     pub const DETAIL_DATA_KEYS: &str = "detail.data_keys";
     /// "avec dataFrom".
     pub const DETAIL_DATA_FROM: &str = "detail.data_from";
@@ -460,7 +460,7 @@ pub mod keys {
     pub const DETAIL_PROVIDER: &str = "detail.provider";
     /// "Clés".
     pub const DETAIL_KEYS: &str = "detail.keys";
-    /// "clés inconnues": `managedFields` gives no key name.
+    /// "noms des clés non lus": `managedFields` gives no key name.
     pub const DETAIL_KEYS_UNKNOWN: &str = "detail.keys_unknown";
     /// "aucune clé".
     pub const DETAIL_KEYS_NONE: &str = "detail.keys_none";
@@ -995,8 +995,7 @@ pub mod keys {
     /// locale ([`crate::Catalog::percent`]).
     pub const FORMAT_PERCENT: &str = "format.percent";
     // ---- command palette (⌘K) ----
-    /// "Rechercher des objets, des écrans et des actions…": the placeholder of the
-    /// palette field.
+    /// "Objets, écrans, actions…": the placeholder of the palette field.
     pub const PALETTE_PLACEHOLDER: &str = "palette.placeholder";
     /// "Filtrer les namespaces…": the placeholder of the palette in namespace mode.
     pub const PALETTE_NAMESPACE_PLACEHOLDER: &str = "palette.namespace_placeholder";

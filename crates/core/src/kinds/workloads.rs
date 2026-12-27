@@ -86,7 +86,7 @@ pub mod field_keys {
     pub const POD_MANAGEMENT: &str = "kinds.field.pod_management";
     /// "Modèles de volumes".
     pub const CLAIM_TEMPLATES: &str = "kinds.field.claim_templates";
-    /// "Sélecteur de nœuds".
+    /// "Sélecteur de Nodes".
     pub const NODE_SELECTOR: &str = "kinds.field.node_selector";
     /// "Complétions".
     pub const COMPLETIONS: &str = "kinds.field.completions";

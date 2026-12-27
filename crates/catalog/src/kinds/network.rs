@@ -51,7 +51,8 @@ pub const KEYS: &[&str] = &[
     "kinds.relation.ingress_class",
     "kinds.relation.policy_pod",
     // The extra "Résumé" part of the Dioxus UI.
-    "kinds.network.endpoints",
+    "kinds.network.endpoints.one",
+    "kinds.network.endpoints.other",
     "kinds.network.endpoints_none",
     "kinds.network.endpoints_more",
     "kinds.network.policy_all_pods",

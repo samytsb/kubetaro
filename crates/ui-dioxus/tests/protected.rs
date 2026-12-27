@@ -109,13 +109,12 @@ fn the_popup_recalls_the_context_the_object_the_action_and_the_identity() {
         html.contains("Pod <code>payments/api-7d9f8c6b5-x2k8q</code>"),
         "object"
     );
-    let action = catalog.protected_action(&ProtectedAction::Exec {
-        pod: detail_pod(),
-        container: DETAIL_APP_CONTAINER.to_string(),
-        shell: ExecShellChoice::Settings,
-        language: "fr".to_string(),
-    });
-    assert!(html.contains(&esc(&action)), "action");
+    let action = "Ouvrir un shell sh dans le conteneur app";
+    assert_eq!(
+        html.matches(action).count(),
+        2,
+        "under the title and in its line"
+    );
     assert!(
         html.contains(&format!("<code>{IDENTITY}</code>")),
         "identity"
@@ -267,19 +266,28 @@ fn the_popup_opens_on_annuler_and_its_action_waits_for_the_guard_then_sends_once
     assert_eq!(ui.protected.popup.request, None);
 }
 
+/// The program that will run, not where it was chosen: `None` when a template of the
+/// settings makes it a `kubectl debug`.
 #[test]
-fn the_exec_popup_names_the_container() {
-    let mut fixture = live_fixture(pod_detail());
-    fixture.data.protected.confirmation = Some(Box::new(exec_confirmation(4)));
-    let html = render(fixture, detail_ui(detail_pod(), DetailTab::Overview));
-    let action = catalog().protected_action(&ProtectedAction::Exec {
-        pod: detail_pod(),
-        container: DETAIL_APP_CONTAINER.to_string(),
-        shell: ExecShellChoice::Settings,
-        language: "fr".to_string(),
-    });
-    assert!(html.contains(&esc(&action)), "{action}");
-    assert!(html.contains("Pod <code>payments/api-7d9f8c6b5-x2k8q</code>"));
+fn the_exec_popup_names_the_program_and_the_container() {
+    let page = |program: Option<&str>| {
+        let mut request = exec_confirmation(4);
+        let facts = request.exec.as_mut().expect("the facts of a shell");
+        facts.program = program.map(str::to_string);
+        let mut fixture = live_fixture(pod_detail());
+        fixture.data.protected.confirmation = Some(Box::new(request));
+        render(fixture, detail_ui(detail_pod(), DetailTab::Overview))
+    };
+    for (program, action) in [
+        (Some("sh"), "Ouvrir un shell sh dans le conteneur app"),
+        (Some("bash"), "Ouvrir un shell bash dans le conteneur app"),
+        (None, "Ouvrir un shell kubectl debug dans le conteneur app"),
+    ] {
+        let html = page(program);
+        assert!(html.contains(action), "{action}");
+        assert!(!html.contains("des réglages"));
+        assert!(html.contains("Pod <code>payments/api-7d9f8c6b5-x2k8q</code>"));
+    }
 }
 
 // ------------------------------------------------------------------ exec

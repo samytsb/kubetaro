@@ -180,7 +180,7 @@ fn screen_two_shows_the_pods_table_like_the_reference() {
         "Ready",
         "Statut",
         "Redémarrages",
-        "Nœud",
+        "Node",
         "Âge",
     ];
     let mut last = 0;
@@ -304,7 +304,7 @@ fn the_column_chooser_hides_columns_of_the_pods_table() {
     ui.columns.menu = Some(2);
     let html = render(fixture::screen_two(), ui, "pods-columns");
     let table = &html[html.find("class=\"table\"").expect("the table")..];
-    assert!(!table.contains("title=\"Nœud\""));
+    assert!(!table.contains("title=\"Node\""));
     assert!(!table.contains("title=\"Redémarrages\""));
     assert!(!table.contains("ip-10-0-12-41"), "no Node cell");
     for header in ["Nom", "Namespace", "Ready", "Statut", "Âge"] {
@@ -337,7 +337,7 @@ fn the_column_chooser_hides_columns_of_the_pods_table() {
     };
     assert!(row("Nom").contains("aria-selected=\"true\""));
     assert!(row("Nom").contains("aria-disabled=\"true\""));
-    assert!(row("Nœud").contains("aria-selected=\"false\""));
+    assert!(row("Node").contains("aria-selected=\"false\""));
     assert!(row("Statut").contains("aria-selected=\"true\""));
     assert!(row("Colonnes par défaut").contains("aria-selected=\"false\""));
 }

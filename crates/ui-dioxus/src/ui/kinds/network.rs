@@ -82,9 +82,10 @@ fn service_lines(view: &View, summary: &ResourceSummary) -> Vec<String> {
     if total == 0 {
         return vec![catalog.text("kinds.network.endpoints_none")];
     }
-    let mut lines = vec![catalog.text_with(
+    let mut lines = vec![catalog.text_count(
         "kinds.network.endpoints",
-        &[("ready", &ready.to_string()), ("total", &total.to_string())],
+        ready as u64,
+        &[("total", &catalog.count(total as u64))],
     )];
     if total >= MAX_SELECTED_PODS {
         lines.push(catalog.text_with(

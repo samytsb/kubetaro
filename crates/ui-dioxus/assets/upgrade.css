@@ -1,7 +1,7 @@
 /* The page "Before an upgrade" (U1 to U9 of docs/behaviour.md): the answer in one sentence, the
    versions on a line, then one row per thing to settle or to check. */
 .center.upg {
-  --upg-cols: 17px minmax(0, 0.78fr) minmax(0, 1.55fr) 186px 96px 104px;
+  --upg-cols: 17px minmax(0, 0.78fr) minmax(0, 1.55fr) 126px 96px 104px;
   display: block; padding: 0 0 28px; overflow-x: hidden; overflow-y: auto; container-type: inline-size; scroll-padding-top: var(--fbar-h);
 }
 .center.upg > .fbar { position: sticky; top: 0; z-index: 2; background: var(--app); }

@@ -333,8 +333,8 @@ fn version_row(
     } else {
         catalog.text_count(
             keys::VERSION_PODS,
-            u64::from(side.pod_count),
-            &[("ready", &side.ready.to_string())],
+            u64::from(side.ready),
+            &[("total", &catalog.count(u64::from(side.pod_count)))],
         )
     };
     let discs: Vec<Element> = side

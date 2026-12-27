@@ -50,6 +50,7 @@ use kd_catalog::TextSegment;
 use kd_catalog::keys;
 use kd_catalog::why::keys as why_keys;
 
+use super::icons::frame::FrameIcon;
 use super::{View, icons, remember_chain_item};
 use crate::chain::{
     ChainFocus, CopyFormat, MEMBER_INDENT, RAW_TEXT_WIDTH, focused_item, raw_box_is_clamped,
@@ -870,9 +871,9 @@ fn reveal_delay(index: usize) -> String {
     format!("calc(var(--dur-chain-stagger) * {index})")
 }
 
-/// The icon of a node.
-fn node_icon(icon: NodeIcon) -> Element {
-    match icon {
+/// The icon of a node: its own, else the one its kind has in the sidebar.
+fn node_icon(view: &View, node: &WhyNode) -> Element {
+    match node.icon {
         NodeIcon::Pod => icons::pod(13),
         NodeIcon::ExternalSecret => icons::sync_object(13),
         NodeIcon::Secret => icons::key(13),
@@ -885,8 +886,24 @@ fn node_icon(icon: NodeIcon) -> Element {
         NodeIcon::Acme => icons::file_text(13),
         NodeIcon::Finalizer => icons::lock(13),
         NodeIcon::Scaler => icons::scale(13),
-        NodeIcon::Other => icons::layers(13),
+        NodeIcon::Other => kind_icon(view, node).draw(13),
     }
+}
+
+/// The icon of the kind of `node` in the sidebar, by its object, else by the name of its kind;
+/// the one of a custom resource for a kind the app does not know.
+fn kind_icon(view: &View, node: &WhyNode) -> FrameIcon {
+    let kinds = &view.frame.kinds;
+    let known = node.object.as_ref().map(|object| object.kind);
+    let named = || {
+        let mut named = kinds.kinds.iter();
+        named
+            .find(|kind| kind.name == node.kind)
+            .map(|kind| kind.kind)
+    };
+    known
+        .or_else(named)
+        .map_or(FrameIcon::Custom, |kind| FrameIcon::of_object(kind, kinds))
 }
 
 /// Moves the keyboard cursor of the chain to `focus` (a click), and the focus to the
@@ -994,7 +1011,7 @@ fn node_element(
                 class: disc, "aria-hidden": "true", {number} }
             div { class: "body",
                 div { class: "k",
-                    {node_icon(node.icon)}
+                    {node_icon(view, node)}
                     span { class: "kn", "{kind}" }
                     for (tag_class , text) in tags {
                         span { key: "{text}", class: "tag {tag_class}", "{text}" }

@@ -629,7 +629,7 @@ pub struct KeysSummary {
 pub enum KeyList {
     /// The key names, sorted.
     Known(Vec<String>),
-    /// `managedFields` gives no key name: "clés inconnues".
+    /// `managedFields` gives no key name.
     Unknown,
 }
 

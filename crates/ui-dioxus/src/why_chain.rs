@@ -172,7 +172,8 @@ pub enum NodeIcon {
     Finalizer,
     /// What scales a workload: an autoscaler, an object of KEDA.
     Scaler,
-    /// Anything else (an owner, a resource of an Application).
+    /// Anything else (an owner, a resource of an Application): the icon its kind has in the
+    /// sidebar.
     Other,
 }
 
@@ -799,10 +800,14 @@ fn icon_of(kind: Kind) -> NodeIcon {
     }
 }
 
-/// The root-cause tag.
-fn root_tag(catalog: &Catalog) -> WhyTag {
+/// The root-cause tag of a step of `tone`: red only when something fails.
+fn root_tag(catalog: &Catalog, tone: Tone) -> WhyTag {
     WhyTag {
-        class: "root",
+        class: if tone == Tone::Critical {
+            "root"
+        } else {
+            "root warn"
+        },
         text: catalog.text(keys::CHAIN_ROOT_CAUSE),
     }
 }
@@ -950,7 +955,7 @@ fn document_node(
     let tags = node_tags(document, found)
         .into_iter()
         .map(|tag| match tag {
-            NodeTag::RootCause => root_tag(catalog),
+            NodeTag::RootCause => root_tag(catalog, node_tone(document, found)),
             NodeTag::ProbableLead if place == Place::Cause || found.role == NodeRole::Cause => {
                 WhyTag {
                     class: "prob",
@@ -1610,11 +1615,11 @@ pub fn node_chain(catalog: &Catalog, input: NodeInput<'_>, context: Option<&str>
         state_parts,
         tone,
         place: Place::Cause,
-        // "Root cause" (a critical tag) only for an object that fails: a watched or a
+        // "Root cause" only for an object that fails or needs attention: a watched or a
         // resolved issue draws its object neutral, with no tag.
         tags: input
             .gravity
-            .map(|_| root_tag(catalog))
+            .map(|_| root_tag(catalog, tone))
             .into_iter()
             .collect(),
         raw,
@@ -2091,7 +2096,7 @@ pub fn argo_chain(
         }
         Some(Cause::App) => {
             app.place = Place::Cause;
-            app.tags.insert(0, root_tag(catalog));
+            app.tags.insert(0, root_tag(catalog, app.tone));
         }
         None => {}
     }
@@ -2258,7 +2263,7 @@ pub fn argo_chain(
 /// twice.
 fn mark_cause(catalog: &Catalog, node: &mut WhyNode, plain: Option<String>) {
     node.place = Place::Cause;
-    node.tags.insert(0, root_tag(catalog));
+    node.tags.insert(0, root_tag(catalog, node.tone));
     if node.raw.is_some()
         && let Some(plain) = plain
     {
@@ -3274,7 +3279,8 @@ pub fn cert_chain(
     }
     if cause == Some(Cause::Certificate) {
         certificate.place = Place::Cause;
-        certificate.tags.insert(0, root_tag(catalog));
+        let tag = root_tag(catalog, certificate.tone);
+        certificate.tags.insert(0, tag);
     }
     let cert_state = certificate.state.clone().unwrap_or_default();
     blocks.push(Block::Node(BlockKind::Certificate, Box::new(certificate)));
@@ -4790,6 +4796,66 @@ mod tests {
         assert_eq!(why.cause().unwrap().kind, "Certificate");
         assert_eq!(headline(&why), "shop-tls a expiré il y a 3d");
         assert_eq!(why.header.gravity, Some(Gravity::Critical));
+    }
+
+    /// "Cause racine" has the tone of its step in every chain: red only when something fails.
+    #[test]
+    fn the_tag_of_a_certain_cause_has_the_tone_of_its_step() {
+        use kd_api::resources::argo::fields as names;
+        let tag = |chain: &WhyChain| {
+            let cause = chain.cause().expect("a cause");
+            assert_eq!(cause.tags[0].text, "Cause racine");
+            (cause.tone, cause.tags[0].class)
+        };
+        let (red, amber) = ((Tone::Critical, "root"), (Tone::Warning, "root warn"));
+
+        let mut lead = fixture::s1_external_secret_chain();
+        assert_eq!(tag(&document(&lead, &BTreeSet::new(), false)), red);
+        lead.tracks[0].severity = kd_api::chain::TrackSeverity::Warning;
+        lead.nodes[0].reason = kd_api::Code::ReasonNotManagedByEso;
+        assert_eq!(tag(&document(&lead, &BTreeSet::new(), false)), amber);
+
+        let stuck = pending_issuance();
+        let why = cert(&first_issuance_fields(), Some(&stuck), 60 * DAY, false);
+        assert_eq!(why.cause().expect("a cause").kind, "Challenge");
+        assert_eq!(tag(&why), amber);
+        let why = cert(
+            &fixture::certificate_renewing_fields(),
+            None,
+            21 * DAY,
+            false,
+        );
+        assert_eq!(why.cause().expect("a cause").kind, "Certificate");
+        assert_eq!(tag(&why), amber);
+
+        let app = |sync: &str, health: &str| {
+            let fields = [field(names::SYNC, sync), field(names::HEALTH, health)];
+            tag(&argo(&fields, false))
+        };
+        assert_eq!(app("Synced", "Degraded"), red);
+        assert_eq!(app("OutOfSync", "Healthy"), amber);
+
+        let key = fixture::certificate("shop-tls");
+        let alone = |gravity| {
+            tag(&node_chain(
+                &catalog(),
+                NodeInput {
+                    key: &key,
+                    kind: "Certificate",
+                    state: Some("False"),
+                    message: None,
+                    message_at: None,
+                    gravity: Some(gravity),
+                    headline: "shop-tls",
+                    affected: None,
+                    since: None,
+                    reveal: "issue",
+                },
+                None,
+            ))
+        };
+        assert_eq!(alone(Gravity::Critical), red);
+        assert_eq!(alone(Gravity::Attention), amber);
     }
 
     #[test]

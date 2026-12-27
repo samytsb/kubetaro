@@ -432,9 +432,8 @@ other layer: no peek, no full page.
   node, not copied), then the text field in `--text` with an `--accent` caret, no wrap,
   no spell check, as tall as its lines (the drawer scrolls); a focused field gives the
   well the accent ring and the focus halo. Why the last check failed sits between the
-  bar and the well: the critical wash with its 2 px `--critical` bar (as the delete
-  consequences), the message in `--critical-text` medium, what to do, the causes of the
-  server (the field in mono), the `kubectl auth can-i patch` command with "Copy command"
+  bar and the well: the critical wash (as the delete consequences), the message in
+  `--critical-text` medium, what to do, the causes of the server (the field in mono), the `kubectl auth can-i patch` command with "Copy command"
   for a 403, "Reload" where a new read helps, and the code on the right in `--text-3`. A
   draft that changes nothing is a plain note (a faint wash, a `--line-strong` bar). **Why tab** (a failing
   object only): the shared "Why?" (below) in a column of 640 px at most, or "See the
@@ -554,8 +553,9 @@ drawer.
   `--text-2`; a probable or absent node dashed. No card and no border around a node.
 - **Node**, 6 px apart: line 1, 8 px gaps: the kind icon 13 px and the kind in 12 px
   `--text-3`, the tag (10.5 px semibold, radius 4: "Root cause" in
-  `--critical-tag-text` on `--critical-tag-bg`, "Probable cause" in `--warning-text` on
-  `--warning-wash`, "Start · +2 Pods" in `--text-2` on white 7 %), the state right
+  `--critical-tag-text` on `--critical-tag-bg`, or as "Probable cause" on an amber node,
+  "Probable cause" in `--warning-text` on `--warning-wash`, "Start · +2 Pods" in
+  `--text-2` on white 7 %), the state right
   aligned (12 px, capitalized, each part in its own tone: `--critical-text` or
   `--warning-text` when it fails, `--text-2` when fine, " · " in `--text-3` between
   two parts: "Synced · Degraded"). The line wraps rather than cut the state: after a
@@ -584,7 +584,8 @@ drawer.
   where Enter has no node; not drawn in the Why tab of the object it would open), "Copy chain y", and "⋯" on the right: the menu ("Copy as
   JSON", "Open a shell s" with its disabled state and reason). The buttons never
   shrink below their label. "Copied to the clipboard" (`--good-text`) floats over the
-  top right of the row, on `--pop` with a `--line-strong` ring, never in the row.
+  top right of the row, on `--pop` with a `--line-strong` ring, never in the row; in the
+  detail Why tab it stands in the row, after the buttons, without a ground.
 - **Detail Why tab**: the same component in a column of 640 px of text, with 12 px
   more at its right for the focus ring, its halo and a node's tooltip; the actions row
   and its rule stop at the 640 px.
@@ -780,12 +781,12 @@ pointer event (`.guarded`) and ignores Enter and Space; once pressed it is disab
 (the dimmed `.btn`) and sends nothing more. A delete changes three things only:
 
 - **A UID row** in the recap (mono), and no Namespace row for a cluster-scoped object.
-- **The consequence box**, under the recap: `--critical-wash` with a
-  2 px `--critical` bar on its left, `--radius-md`, padded `--space-2` `--space-3`; one
-  line per consequence in 12 px (`--fs-sm`) `--text` (a Namespace takes everything it
-  holds, a definition takes its objects, the controller that probably recreates it, its
-  dependents), always ending with "A delete cannot be undone" in `--critical-text`
-  semibold. The lines are fixed slots, not a list.
+- **The consequence box**, under the recap: `--critical-wash`, no bar at its side,
+  `--radius-md`, padded `--space-2` `--space-3`; one line per consequence in 12 px
+  (`--fs-sm`) `--text` (a Namespace takes everything it holds, a definition takes its
+  objects, the controller that probably recreates it, its dependents), always ending with
+  "A delete cannot be undone" in `--critical-text` semibold. The lines are fixed slots,
+  not a list.
 - **The danger button**: "Delete" on `--critical`, its text `--on-critical`, a
   `--critical` ring; hover mixes in a little `--on-critical`, focus adds the focus halo,
   disabled is the dimmed `.btn` (`--text-3` on a faint wash). It is used by the delete

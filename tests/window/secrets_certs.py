@@ -233,7 +233,7 @@ stringData: {{password: {REPAIRED}}}
         window.see("Synchronisé", "ExternalSecret dans", SECRETS)
         # Written "1h" in the object. The app writes it as an age of kubectl: no rule says which one.
         window.see("SecretStore vault", "Secret cible db", re.compile(r"toutes les (1h|60m)\b"),
-                   "Clés écrites", "password")
+                   "Clés demandées", "password")
         assert window.find("Pourquoi", role="page tab", whole=False) is None, "nothing fails here"
         assert FIRST not in window.said(), "the value shows without being asked for"
 

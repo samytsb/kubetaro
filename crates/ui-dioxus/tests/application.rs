@@ -367,7 +367,10 @@ fn the_popup_says_what_comes_back_and_what_a_prune_deletes() {
 
     let html = popup("application-popup-prune", true, true);
     assert!(html.contains("sera supprimé du cluster"));
-    assert!(html.contains("ag-gone") && html.contains("Une suppression ne s'annule pas"));
+    assert!(
+        html.contains("class=\"delete-consequences\"")
+            && html.contains("Une suppression ne s'annule pas")
+    );
     assert!(button(&html, "Revenir et supprimer").contains("btn danger"));
 }
 

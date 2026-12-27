@@ -42,6 +42,8 @@
 .over-page .said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .over-page .cur { outline: var(--focus-ring-width) solid var(--r-focus); outline-offset: 5px; border-radius: 2px; }
 .over-page section:focus-visible { outline-offset: 5px; }
+/* The buttons of its period stand 8 px out of it. */
+.over-page .deck-lead.cur, .over-page .deck-lead:focus-visible { outline-offset: 9px; }
 
 /* ---------- The headline ---------- */
 /* The slot has what the top bar and the slab leave. A banner makes it lower: the cause goes

@@ -133,6 +133,22 @@ fn what_is_broken_is_red_and_what_is_guessed_is_probable() {
     );
 }
 
+/// "Cause racine" has the tone of its step: red only when something is broken.
+#[test]
+fn what_only_waits_has_an_amber_cause() {
+    let tag = |deletion| {
+        let chain = draw(deletion);
+        let cause = chain.cause().expect("a cause");
+        (cause.tone, cause.tags[0].class)
+    };
+    let mut held = silent();
+    held.blocks[0].certain = true;
+    for waits in [claim_held(), namespace_left(), held] {
+        assert_eq!(tag(waits), (Tone::Warning, HELD_CAUSE));
+    }
+    assert_eq!(tag(pod_lost()), (Tone::Critical, "root"));
+}
+
 #[test]
 fn finalizers_that_nothing_explains_are_the_cause_themselves() {
     let chain = draw(silent());

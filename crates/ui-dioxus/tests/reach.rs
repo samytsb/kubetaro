@@ -23,6 +23,7 @@ use kd_ui_dioxus::keys::{Effect, open_drawer, opened_tab};
 use kd_ui_dioxus::protected::fixture::live_fixture;
 use kd_ui_dioxus::source::{Fixture, Source};
 use kd_ui_dioxus::state::{Screen, UiState, WindowSize};
+use kd_ui_dioxus::ui::icons::frame::FrameIcon;
 use kd_ui_dioxus::ui::{App, AppContext};
 
 const WINDOW: WindowSize = WindowSize {
@@ -188,6 +189,38 @@ fn an_ingress_whose_pods_are_not_ready_stands_from_left_to_right() {
         ],
     );
     assert!(html.contains("across s4"), "four steps side by side");
+}
+
+/// The icon of a step is the one of its kind in the sidebar; a kind without an icon of its own
+/// has the one of its section.
+#[test]
+fn a_step_has_the_icon_of_its_kind() {
+    let html = draw(
+        "reach-icons",
+        from_ingress(
+            shop(),
+            vec![asked(not_ready("web"), "80")],
+            vec![stopped(BreakKind::NoPodReady)],
+        ),
+    );
+    let icon = |kind: &str| {
+        let name = html
+            .find(&format!("class=\"kn\">{kind}<"))
+            .unwrap_or_else(|| panic!("no {kind}"));
+        let from = html[..name].rfind("<svg").expect("its icon");
+        let paths = html[from..name].split(" d=\"").skip(1);
+        let paths = paths.filter_map(|rest| rest.split('"').next());
+        paths.map(str::to_string).collect::<Vec<_>>()
+    };
+    let shape = |icon: FrameIcon| {
+        let drawn = dioxus_ssr::render_element(icon.draw(13));
+        let paths = drawn.split(" d=\"").skip(1);
+        let paths = paths.filter_map(|rest| rest.split('"').next());
+        paths.map(str::to_string).collect::<Vec<_>>()
+    };
+    assert_eq!(icon("Service"), shape(FrameIcon::Services));
+    assert_eq!(icon("Ingress"), shape(FrameIcon::Ingresses));
+    assert_eq!(icon("EndpointSlice"), shape(FrameIcon::Network));
 }
 
 #[test]

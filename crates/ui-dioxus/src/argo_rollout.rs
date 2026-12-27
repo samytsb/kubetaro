@@ -315,16 +315,26 @@ pub fn said(
         Why::PostPromotion => catalog.text(keys::SAY_POST_PROMOTION),
         Why::Experiment { step } => step_text(keys::SAY_EXPERIMENT, *step),
         Why::Pods { step, ready, pods } => {
-            let (ready, pods) = (ready.to_string(), pods.to_string());
-            let mut params = vec![("ready", ready.as_str()), ("pods", pods.as_str())];
-            let (step, count) = (step.map(|step| step.to_string()), count.to_string());
-            match &step {
-                Some(step) => {
-                    params.extend([("step", step.as_str()), ("count", count.as_str())]);
-                    catalog.text_with(keys::SAY_PODS_STEP, &params)
+            let ready = u64::from(*ready);
+            let pods = catalog.count(u64::from(*pods));
+            match step {
+                Some(step) => catalog.text_count(
+                    keys::SAY_PODS_STEP,
+                    ready,
+                    &[
+                        ("step", &step.to_string()),
+                        ("steps", &count.to_string()),
+                        ("pods", &pods),
+                    ],
+                ),
+                None => {
+                    let said = if depth.in_progress {
+                        keys::SAY_PODS
+                    } else {
+                        keys::SAY_PODS_SAME
+                    };
+                    catalog.text_count(said, ready, &[("pods", &pods)])
                 }
-                None if depth.in_progress => catalog.text_with(keys::SAY_PODS, &params),
-                None => catalog.text_with(keys::SAY_PODS_SAME, &params),
             }
         }
         Why::Aborted { by_analysis } => {

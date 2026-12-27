@@ -614,7 +614,7 @@ def overview(window, cluster):
         # At least one period has a number that is not 0.
         window.wait_for("the table is empty", lambda: any(
             re.search("[1-9]", cell) for row in window.rows() for cell in row))
-        window.see("Heure", "Redémarrages", "Events Warning", "Nodes non prêts ou isolés")
+        window.see("Heure", "Redémarrages", "Warning Events", "Nodes non prêts ou isolés")
         window.shot("the graph as a table")
         window.key("Escape")
         window.wait_for("Escape does not close the table", lambda: not window.rows())

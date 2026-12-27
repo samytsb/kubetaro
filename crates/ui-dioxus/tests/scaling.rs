@@ -238,7 +238,7 @@ fn pods_without_room_while_karpenter_is_full() {
     in_order(
         &html,
         &[
-            "Critique",
+            "À surveiller",
             "attendent : aucun Node n'a la place, et Karpenter est à sa limite",
             "NodePool",
             "default",
@@ -258,7 +258,9 @@ fn pods_without_room_while_karpenter_is_full() {
             "Ouvrir le NodePool",
         ],
     );
-    assert_eq!(marks(&html).last(), Some(&"crit"));
+    // The Pod is in "À surveiller" of the problems: nothing of it is red here.
+    hides(&html, &["Critique"]);
+    assert_eq!(marks(&html).last(), Some(&"warn"));
     assert!(html.contains("scl-cols wide"), "beside the road");
 }
 
@@ -319,7 +321,7 @@ fn a_quota_that_is_used_up() {
             "Pas atteint",
             "Quota",
             "requests.cpu",
-            "8 utilisés sur 8",
+            "8 pris sur 8",
         ],
     );
     assert_eq!(marks(&html)[5..], ["crit cut", "off"]);
@@ -331,7 +333,7 @@ fn a_pod_that_waits_for_a_node() {
     in_order(
         &html,
         &[
-            "Critique",
+            "À surveiller",
             "attend : aucun Node n'a la place, et Karpenter est à sa limite",
             "NodePool",
             "attend un Node de",
@@ -475,7 +477,7 @@ fn the_tab_and_its_dot() {
             full.start.clone(),
             Some(read(full.clone())),
             true,
-            true,
+            false,
         ),
         (
             "quiet",
@@ -490,7 +492,7 @@ fn the_tab_and_its_dot() {
             waits.start.clone(),
             Some(read(waits.clone())),
             true,
-            true,
+            false,
         ),
         (
             "pod-coming",

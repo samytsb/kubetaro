@@ -1062,7 +1062,7 @@ pub(super) fn times(view: &View, window: Window, axis: Option<&[past::Tick]>) ->
         let left = tick.share * 100.0;
         // The first ones would leave the chart on the left.
         let class = if tick.share < 0.04 {
-            "mark edge"
+            "mark first"
         } else {
             "mark"
         };

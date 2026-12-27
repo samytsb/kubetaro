@@ -311,7 +311,7 @@ pub(super) fn popup_note(view: &View, request: &ConfirmationRequest) -> Element 
     let left = catalog.text(facts.known.map_or(keys::BY_HAND_UNKNOWN, by_hand_key));
     let last = catalog.text(keys::REMOVE_FINAL);
     rsx! {
-        div { class: "ag-gone", role: "note",
+        div { class: "delete-consequences", role: "note",
             p { "{left}" }
             p { class: "final", "{last}" }
         }

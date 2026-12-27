@@ -28,9 +28,9 @@ use kd_api::detail::DetailTab;
 use kd_api::rows::{EsoSyncState, ExternalSecretRow, Severity, StoreRefRow};
 use kd_api::view::{NamespaceFilter, TableId};
 use kd_api::{Code, Command, Kind, ObjectKey, Params};
-use kd_catalog::{Catalog, Locale};
+use kd_catalog::{Catalog, Locale, keys};
 use kd_shell::palette::{PaletteCell, PaletteEntry, PaletteIndex};
-use kd_tokens::room::Light;
+use kd_tokens::room::{Light, size};
 use kd_ui_dioxus::access::AccessTab;
 use kd_ui_dioxus::actions::ObjectAction;
 use kd_ui_dioxus::fixture::fleet::dump_page;
@@ -47,6 +47,7 @@ use kd_ui_dioxus::protected::fixture::{FAKE_VALUE, secret_fixture, secret_key};
 use kd_ui_dioxus::protected::{ActionKind, exec_request, open_pending_exec};
 use kd_ui_dioxus::source::Source;
 use kd_ui_dioxus::state::{Clock, HISTORY_LIMIT, Region, Screen, UiState};
+use kd_ui_dioxus::text::{Weight, ui_text_width};
 use kd_ui_dioxus::ui::{App, AppContext};
 
 // ------------------------------------------------------------------ helpers
@@ -1175,6 +1176,25 @@ fn the_sheet_from_the_palette_gives_the_focus_back_where_the_palette_was_opened(
             .as_ref()
             .is_some_and(|detail| detail.logs.search.focused)
     );
+}
+
+/// The field always has the focus, and a web view may cut its placeholder there without an
+/// ellipsis.
+#[test]
+fn the_placeholder_is_narrower_than_the_field_in_every_language() {
+    // The palette less its paddings, its icon, the two spaces beside the field and two chips.
+    let field = f64::from(size::PALETTE_WIDTH) - 30.0 - 17.0 - 20.0 - 200.0;
+    for locale in Locale::ALL {
+        let catalog = Catalog::french_utc().with_locale(locale);
+        for key in [
+            keys::PALETTE_PLACEHOLDER,
+            keys::PALETTE_NAMESPACE_PLACEHOLDER,
+        ] {
+            let text = catalog.text(key);
+            let width = ui_text_width(&text, 18.0, Weight::Medium);
+            assert!(width < field, "{text}: {width} px in {field}");
+        }
+    }
 }
 
 /// The three choices of the mode (O7), in the palette only for "automatic": the one in

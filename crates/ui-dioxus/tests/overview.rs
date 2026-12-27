@@ -776,6 +776,24 @@ fn an_issue_without_a_start_has_no_fibre() {
     assert!(!html.contains("class=\"fibre") && !html.contains("class=\"lead-disc"));
 }
 
+/// How long is in words from the first second, as it is a minute later.
+#[test]
+fn the_age_of_the_first_minute_is_in_words() {
+    for (seconds, age) in [(20, "1 min"), (90, "1 min"), (180, "3 min")] {
+        let (fleet, mut issues) = fleet::with_issues(6);
+        issues.truncate(1);
+        issues[0].since = Some(fixture::NOW - seconds * 1_000);
+        let html = render(
+            "first-minute",
+            page_of(fleet, issues, OverviewRange::Day),
+            overview_ui(),
+        );
+        let since = text_of(between(&html, "class=\"hero-since", "</p>"));
+        let since = since.replace(NBSP, " ");
+        assert!(since.ends_with(&format!(", {age}")), "{seconds} s: {since}");
+    }
+}
+
 /// `T` shows the numbers of a chart, with the two states the curves leave out.
 #[test]
 fn every_chart_has_its_table() {
@@ -914,6 +932,105 @@ fn the_page_says_when_the_history_fills() {
     assert_eq!(count(&html, &note), 1, "on the lead chart");
     // The numbers of now are there, and no line at zero for the time nobody counted.
     assert!(html.contains("class=\"lead-number") && html.contains("class=\"lead-note"));
+}
+
+/// The place of the legend of the lead chart, its left edge and its top.
+fn legend_at(html: &str) -> (f64, f64) {
+    let style = between(html, "class=\"lead-legend\" style=\"", "\"");
+    let of = |name: &str| {
+        let value = style.split_once(name).expect("a length").1;
+        let value = value.split_once("px").expect("in pixels").0;
+        value.parse::<f64>().expect("a number")
+    };
+    (of("left:"), of("top:"))
+}
+
+/// The attribute `name` of the element that starts `part`, a number.
+fn number(part: &str, name: &str) -> f64 {
+    let value = between(part, &format!(" {name}=\""), "\"");
+    value.parse().expect("a number")
+}
+
+#[test]
+fn no_number_of_the_scale_stands_beside_the_legend() {
+    for nodes in [6, 40, 500] {
+        // Only the last hour was counted: the curves leave no place at the right.
+        let mut fixture = broken(nodes);
+        let series = fixture.data.overview_series.as_mut().expect("a history");
+        let last = series.buckets.len() - 1;
+        for bucket in &mut series.buckets[..last] {
+            *bucket = OverviewBucket {
+                start: bucket.start,
+                ..OverviewBucket::default()
+            };
+        }
+        series.collecting_since = Some(series.buckets[last].start);
+        let mut ui = overview_ui();
+        ui.window = SMALL;
+        let html = render(&format!("scale-{nodes}"), fixture, ui);
+        let (_, legend) = legend_at(&html);
+        let lead = between(&html, "class=\"lead-svg", "</svg>");
+        assert!(lead.contains("class=\"grid\""), "{nodes}: the lines stay");
+        for tick in lead.split("<text class=\"tick halo\"").skip(1) {
+            let y = number(tick, "y");
+            // A line of the legend is 20 px high, a figure 8.
+            let beside = y > legend && y - 8.0 < legend + 20.0;
+            assert!(!beside, "{nodes}: at {y} beside a legend at {legend}");
+        }
+    }
+}
+
+#[test]
+fn the_hatching_of_a_closed_app_is_not_under_the_words() {
+    // The first `closed` hours of the day, then two in the evening.
+    let page = |fixture: Fixture, name: &str, window: WindowSize, closed: usize| {
+        let mut fixture = fixture;
+        let series = fixture.data.overview_series.as_mut().expect("a history");
+        let count = series.buckets.len();
+        let counted = series.buckets[count - 2];
+        for (index, bucket) in series.buckets.iter_mut().enumerate() {
+            let start = bucket.start;
+            let shut = index < closed || (count - 5..count - 3).contains(&index);
+            *bucket = if shut {
+                OverviewBucket::default()
+            } else {
+                counted
+            };
+            bucket.start = start;
+        }
+        series.collecting_since = Some(series.buckets[0].start - MINUTE);
+        let mut ui = overview_ui();
+        ui.window = window;
+        let html = render(name, fixture, ui);
+        let holes: Vec<f64> = html
+            .split("<rect fill=\"url(#lead-hatch)\"")
+            .skip(1)
+            .map(|rect| number(rect, "y"))
+            .collect();
+        assert_eq!(holes.len(), 2, "{name}");
+        (html, holes)
+    };
+    let usual = overview_ui().window;
+    for (name, window) in [("closed", usual), ("closed-small", SMALL)] {
+        let (html, holes) = page(broken(40), name, window, 12);
+        let (_, legend) = legend_at(&html);
+        assert!(holes[0] >= legend + 20.0, "{name}: {holes:?}, {legend}");
+        assert!(holes[1] < legend, "{name}: the other one is whole");
+        // Its own words are on the hatching, not on the legend.
+        let words = between(&html, "class=\"lead-hole f-micro\" style=\"", "\"");
+        let top = words.split_once("top:").expect("a top").1;
+        let top: f64 = top
+            .split_once("px")
+            .expect("in pixels")
+            .0
+            .parse()
+            .expect("a number");
+        assert!(top >= holes[0], "{name}: {top}, {holes:?}");
+    }
+    // Over what runs there is no legend: only the number and its sentence stay clear.
+    let calm = page_of(fleet::calm(40), Vec::new(), OverviewRange::Day);
+    let (_, holes) = page(calm, "closed-calm", usual, 12);
+    assert!(holes[0] >= 60.0 && holes[1] < 20.0, "{holes:?}");
 }
 
 #[test]

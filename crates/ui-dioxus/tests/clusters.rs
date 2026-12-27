@@ -169,7 +169,7 @@ fn the_clusters_with_problems_come_first() {
             "Au moins 7 problèmes critiques sur 3 clusters.",
             "1 cluster n'a rien à signaler, 1 a été lu à moitié, 1 n'a pas pu être lu et 1 lecture date de plus de 30 minutes.",
             "eks-francfort v1.30.8 · 1 Node sur 9 pas prêt 4 critiques et 1 à regarder",
-            "Le nœud ip-10-1-7-203 est NotReady 18m",
+            "Le Node ip-10-1-7-203 est NotReady 18m",
             "orders-worker ne peut pas télécharger son image orders 44m",
             "ledger-db attend un volume ledger 3h",
             "et 2 autres Lu à 14:05 Ouvrir",

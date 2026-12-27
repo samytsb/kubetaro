@@ -582,7 +582,7 @@ def growth(window, cluster):
 
     with window.step("why a quota stops a Deployment, then after somebody raises it"):
         why(window, "Deployments", "api", r"api ne peut pas créer ses Pods : le quota team est épuisé")
-        window.see("Refusés par ResourceQuota team", "2 Pods manquent sur 3", "1 utilisés sur 1", "+1 par Pod")
+        window.see("Refusés par ResourceQuota team", "2 Pods manquent sur 3", "1 pris sur 1", "+1 par Pod")
         window.shot("a quota that is used up")
         cluster.kubectl("-n", QUOTA, "patch", "resourcequota", "team", "--type=merge",
                         "-p", '{"spec":{"hard":{"pods":"5"}}}')

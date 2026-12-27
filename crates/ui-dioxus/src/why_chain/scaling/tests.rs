@@ -1,6 +1,7 @@
 use kd_api::Code;
 use kd_api::scaling::{
-    Amount, CutList, DownNote, KedaPause, NodeCause, Step, StepState, autoscalers, scaled_objects,
+    Amount, BlockGravity, CutList, DownNote, KedaPause, NodeCause, Step, StepState, autoscalers,
+    scaled_objects,
 };
 
 use super::*;
@@ -283,13 +284,14 @@ fn pods_without_room_wait_for_the_pool_that_is_full() {
             "Deployment shop/orders",
         ]
     );
-    assert_eq!(chain.header.gravity, Some(Gravity::Critical));
+    // As in "Problèmes": the Pods wait, nothing is broken.
+    assert_eq!(chain.header.gravity, Some(Gravity::Attention));
     assert_eq!(chain.header.affected.as_deref(), Some("3 Pods"));
     let open = chain.open.as_ref().expect("the NodePool opens");
     assert_eq!(open.label, "Ouvrir le NodePool");
     assert_eq!(open.target.name, "default");
     let (mark, text) = step_of(&scaling, Step::Room);
-    assert_eq!(mark, Mark::Broken);
+    assert_eq!(mark, Mark::Held);
     assert_eq!(
         text,
         "Place · 3 Pods sans Node · Aucun nouveau Node : les NodePools de Karpenter sont à leur limite"
@@ -382,7 +384,7 @@ fn a_pod_that_waits_has_its_own_words() {
     let raw = cause.raw.as_ref().expect("the scheduler");
     assert!(raw.message.starts_with("0/6 nodes are available"));
     let classes: Vec<&str> = cause.tags.iter().map(|tag| tag.class).collect();
-    assert_eq!(classes, ["root", "start"]);
+    assert_eq!(classes, [HELD_CAUSE, "start"]);
     // A Node on its way is no failure.
     let by = NodeScaler::Karpenter;
     let coming = draw(pod_waits(NewNodes::Coming { by, name: None }));
@@ -693,6 +695,20 @@ fn several_metrics_are_listed_and_the_one_that_asks_for_the_most_is_named() {
         rows[2].starts_with("queue_depth | 12 pour une cible de 30"),
         "{rows:?}"
     );
+}
+
+/// The word follows the number of the Pods that are ready.
+#[test]
+fn a_scale_up_under_way_counts_its_pods() {
+    let title_at = |ready| {
+        let mut scaling = enough();
+        scaling.verdict = Verdict::Growing;
+        let hop = scaling.target.as_mut().expect("the workload");
+        (hop.ready, hop.wanted) = (ready, 4);
+        title(&draw(scaling))
+    };
+    assert!(title_at(1).ends_with("monte : 1 Pod prêt sur 4"));
+    assert!(title_at(2).ends_with("monte : 2 Pods prêts sur 4"));
 }
 
 /// Why it does not go down either.

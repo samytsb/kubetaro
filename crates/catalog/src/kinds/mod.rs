@@ -195,6 +195,18 @@ mod tests {
             catalog.kind_label(&kind("cert-manager.io", "certificates", "Certificate")),
             "Certificates"
         );
+        for (plural, name) in [
+            ("clusterexternalsecrets", "ClusterExternalSecret"),
+            ("clusterpushsecrets", "ClusterPushSecret"),
+            ("clustersecretstores", "ClusterSecretStore"),
+            ("pushsecrets", "PushSecret"),
+            ("secretstores", "SecretStore"),
+        ] {
+            assert_eq!(
+                catalog.kind_label(&kind("external-secrets.io", plural, name)),
+                format!("{name}s")
+            );
+        }
         // A kind without a label of its own shows its Kubernetes kind.
         assert_eq!(
             catalog.kind_label(&kind(

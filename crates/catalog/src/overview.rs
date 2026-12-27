@@ -25,7 +25,7 @@ pub mod keys {
 
     /// "Redémarrages par heure".
     pub const KPI_RESTARTS: &str = "overview.kpi.restarts";
-    /// "Nœuds prêts".
+    /// "Nodes prêts".
     pub const KPI_NODES: &str = "overview.kpi.nodes";
     /// "{count} il y a 24 h".
     pub const DAY_AGO: &str = "overview.day_ago";

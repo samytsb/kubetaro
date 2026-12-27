@@ -1583,7 +1583,7 @@ closes the same way when the focus goes to the sidebar or a detail.
 source is not live, then one line of facts: the status ("CrashLoopBackOff · 38
 redémarrages" for a Pod that restarted), "Pod dans payments" (the namespace is a button:
 the list of the object with the namespace of every list set to it, as the token sets it,
-V3; none for a cluster-scoped object), "Nœud kwok-node-4307", "Prêts 0/1", "Créé il y a
+V3; none for a cluster-scoped object), "Node kwok-node-4307", "Prêts 0/1", "Créé il y a
 2h 41m" (an ExternalSecret: its store, its Secret, its last sync; a Secret or a ConfigMap:
 its key count; any kind: its namespace and its age), and "Terminating" once it is being
 deleted (B1). It is the same on every tab.
@@ -1658,7 +1658,8 @@ kind, in the line of facts; the sync and health of an Application in the
 line of facts; a condition in the Conditions section; the ports of a Service in its
 Ports section; the API version of a Rollout or of an ApplicationSet, which have no other key
 field, in "Propriétés") and set prose (a message) in the
-UI font, names, versions and dates in mono. Then (on the right in two columns): "Liés", "Propriétés" (the fields
+UI font, names, versions and dates in mono; a flag says "oui" or "non" and a time is written
+as everywhere in the app, as in the conditions. Then (on the right in two columns): "Liés", "Propriétés" (the fields
 shown nowhere else: the creation is in the meta line, its date in its tooltip; no
 section when none is left), "Labels" (mono chips) and the annotations, each only when
 there are some.
@@ -2370,7 +2371,7 @@ saved (`sidebar` of `preferences.toml`), then holds at every width.
 
 A click never scrolls the sidebar: the entry stays under the pointer. j/k scroll it just enough
 to show where they are, and a jump from elsewhere (⌘K, G, a link) only when the entry is out of
-sight.
+sight. The first entry comes back with the title over it: the list is then at its top.
 
 No entry is lost: j/k and the mouse reach all of them in the rail, in the same order. In the
 open sidebar a count is never cut; a name too long for its line ends with an ellipsis, whole
@@ -2400,7 +2401,7 @@ later, is looked at again every 5 minutes with one light request: the columns an
 come with its first answer, without a new connection.
 
 **M2. In the lists.** The Pods and the Nodes have two columns, "CPU" and "Mémoire", before
-"Nœud" and before the age. They come with the first reading: a cluster without
+"Node" and before the age. They come with the first reading: a cluster without
 metrics-server never shows two empty columns. The number is what is used ("120m", "1,5" for
 a core and a half, "812 Mi"); the bar after it ends at the limit (at what a Node offers; at
 twice the request when there is no limit), its fill is what is used and its tick what is
@@ -2409,7 +2410,7 @@ is a Pod that was not measured (it did not start, it ended). From 90 % of its li
 number and the bar of a Pod take the colour of a problem; a Node near what it offers is
 only busy. The tooltip says the three numbers in full. A click on a header sorts, the
 largest first; new readings never move the rows of a list in use, as any other update. Short
-of room, "Nœud" goes first, then "Mémoire" and "CPU", before a name is cut.
+of room, "Node" goes first, then "Mémoire" and "CPU", before a name is cut.
 
 **M3. A container.** Under its name in "Conteneurs": the CPU and the memory it uses, each
 with its bar and its limit ("212m / 1 cœur", "18m sans limite"). Not measured, what it asks
@@ -2779,9 +2780,10 @@ neither open these pages nor propose any of this.
 ## T1 to T12: the shells
 
 **T1. Opening one.** `s` on a Pod, and every "Shell" button, start the same flow (L8):
-the container, then the popup. "Ouvrir le shell" opens the shell in the app; "Dans mon
-terminal", beside it, opens `kubectl exec` in the terminal of the system, and is there
-only when kubectl was found. Tab goes round the three buttons. When the app cannot open
+the container, then the popup, which names the program that will run and not where it was
+chosen: "Ouvrir un shell sh dans le conteneur main". "Ouvrir le shell" opens the shell in
+the app; "Dans mon terminal", beside it, opens `kubectl exec` in the terminal of the
+system, and is there only when kubectl was found. Tab goes round the three buttons. When the app cannot open
 it itself, "Ouvrir le shell" opens the terminal and one line says why: the app is not
 connected, or `settings.toml` has a `kubectl debug` template. The popup closes as the shell
 opens, which has the keyboard.
@@ -3069,7 +3071,8 @@ object ("Suppression demandée il y a 2d14h"); a Pod also shows its grace period
 d'arrêt 30s, passé depuis 17m").
 
 **B3. What keeps it.** In this order: what is broken and proven, what is broken and likely, what
-only waits. The first one is the cause, the others are in "Autres pistes" (R2):
+only waits. The first one is the cause, the others are in "Autres pistes" (R2). What is broken
+is red; what only waits is amber, its tag "Cause racine" too:
 - a Namespace: an API that does not answer (its condition
   `NamespaceDeletionDiscoveryFailure` names the group; the APIService says why and which
   Service serves it), a deletion that fails (`NamespaceDeletionContentFailure`, but not when it
@@ -3210,7 +3213,8 @@ that waits for the longest: one is on its way; it started and is stuck, with the
 registration, initialization) and the condition of its NodeClaim; none would help, and why; every
 group or NodePool is at its limit; nothing was said. When the app sees neither, it says that it
 sees none, and that the autoscaler of a managed cluster can be out of sight. It never says that
-nothing will add a Node.
+nothing will add a Node. All of it is in amber, "À surveiller", as the Pod is in "Problèmes" (I3),
+and it lights no dot on the tab.
 
 **A6. KEDA.** The page names the triggers by their type and their name, those that fail with their
 message, and the autoscaler KEDA made. KEDA counts the failures of a trigger only where a
@@ -4503,8 +4507,9 @@ its title and the tests of Y7 come with it.
   403, "absent ?") is probable, with a dashed ring; (2) a cause takes the worse of its
   own state and the severity of the track it heads; (3) a node carrying the rule of a
   track takes the severity of that track; (4) any other node takes the tone of its
-  state. "Cause racine" marks a certain cause, "piste probable" every probable node,
-  "point de départ" the start.
+  state. "Cause racine" marks a certain cause, in the tone of its node (red only when
+  something fails, amber when it only needs attention), "piste probable" every probable
+  node, "point de départ" the start.
 - The point of a cause is filled only when the cause is red; a probable node has a
   dashed point. No node has a card or a border: the cause is told by its point, its
   tag and its raw box.

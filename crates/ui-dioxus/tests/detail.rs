@@ -3,15 +3,19 @@
 //! each log state, the search, the "Reprendre ↓ (n)" pill, the window of 10 000 lines,
 //! and cluster text drawn as text.
 
+use std::sync::Arc;
+
 use dioxus::prelude::*;
 use kd_api::codes::param;
 use kd_api::detail::{
     ContainerRole, DetailPresence, DetailSummary, DetailTab, DetailView, KeyList, LogLine, LogPods,
     LogPodsChange, LogState, WorkloadContainer, WorkloadPod, WorkloadPods,
 };
-use kd_api::resources::ResourceId;
+use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind, SummaryField};
+use kd_api::rows::Severity;
 use kd_api::{Code, Kind, ObjectKey, Params};
 use kd_catalog::Catalog;
+use kd_shell::palette::{PaletteCell, PaletteEntry, PaletteIndex};
 use kd_tokens::room::Light;
 use kd_ui_dioxus::clipboard;
 use kd_ui_dioxus::fixture::fleet::dump_page;
@@ -181,7 +185,7 @@ fn the_pod_summary_shows_conditions_and_every_container() {
     for text in [
         ">Phase<",
         ">Running<",
-        "Nœud <b>ip-10-0-3-17.eu-west-1.compute.internal</b>",
+        "Node <b>ip-10-0-3-17.eu-west-1.compute.internal</b>",
         ">Conditions<",
         ">Initialized<",
         ">ContainersNotReady<",
@@ -235,6 +239,8 @@ fn the_other_kinds_have_their_own_summary() {
     assert!(html.contains(">ExternalSecret<"));
     assert!(html.contains(">En échec<"));
     assert!(html.contains(">SecretStore vault-backend<"));
+    // It never synced: these are the keys it asks for.
+    assert!(html.contains(">Clés demandées<") && !html.contains("Clés écrites"));
     assert!(html.contains(">toutes les 60m<"));
     assert!(html.contains(">username<") && html.contains(">password<"));
     assert!(html.contains("avec template (corps non lu)"));
@@ -278,7 +284,161 @@ fn the_other_kinds_have_their_own_summary() {
     assert!(!html.contains(">Logs</button>"));
     let unknown = secret_detail(KeyList::Unknown);
     let html = render(detail_fixture(unknown), detail_ui(key, DetailTab::Overview));
-    assert!(html.contains(">clés inconnues<"));
+    assert!(html.contains(">noms des clés non lus<"));
+}
+
+/// The page of an object of a generic kind, its fields as the host reads them.
+fn generic_page(plural: &str, group: &str, name: &str, fields: &[(&str, &str)]) -> String {
+    let id = ResourceId::of(group, plural);
+    let key = ObjectKey::namespaced(Kind::Resource(id), "payments", "api");
+    let fields = fields
+        .iter()
+        .map(|(label, value)| SummaryField {
+            label: (*label).to_string(),
+            value: (*value).to_string(),
+        })
+        .collect();
+    let mut detail = fixture::resource_detail(key.clone(), fields, None);
+    if let DetailSummary::Resource(summary) = &mut detail.summary {
+        summary.kind_name = name.to_string();
+    }
+    let mut fixture = detail_fixture(detail);
+    fixture.kinds = Arc::new(KindList {
+        kinds: vec![generic_kind(group, plural, name)],
+        ..KindList::default()
+    });
+    render(fixture, detail_ui(key, DetailTab::Overview))
+}
+
+fn generic_kind(group: &str, plural: &str, name: &str) -> ResourceKind {
+    let id = ResourceId::of(group, plural);
+    ResourceKind {
+        id,
+        kind: Kind::Resource(id),
+        name: name.to_string(),
+        group: group.to_string(),
+        version: "v1".to_string(),
+        plural: plural.to_string(),
+        namespaced: name != "Node",
+        can_list: true,
+        can_watch: true,
+        category: KindCategory::Workloads,
+        dedicated_page: false,
+    }
+}
+
+#[test]
+fn the_pods_of_a_workload_agree_with_their_number() {
+    let page = |ready: &str, desired: &str| {
+        let fields = [
+            ("kinds.field.desired", desired),
+            ("kinds.field.ready", ready),
+        ];
+        generic_page("deployments", "apps", "Deployment", &fields)
+    };
+    let one = page("1", "1");
+    assert!(one.contains(">1 Pod prêt sur 1<"), "{one}");
+    assert!(page("2", "3").contains(">2 Pods prêts sur 3<"));
+    assert!(page("0", "1").contains(">0 Pod prêt sur 1<"));
+}
+
+#[test]
+fn the_endpoints_of_a_service_agree_with_their_number() {
+    use kd_api::detail::DetailSummary;
+    use kd_api::resources::{RelatedObject, RelationKind};
+
+    let key = ObjectKey::namespaced(
+        Kind::Resource(ResourceId::of("", "services")),
+        "payments",
+        "api",
+    );
+    let page = |ready: usize, total: usize| {
+        let selector = SummaryField {
+            label: "kinds.field.service_selector".to_string(),
+            value: "app=api".to_string(),
+        };
+        let mut detail = fixture::resource_detail(key.clone(), vec![selector], None);
+        if let DetailSummary::Resource(summary) = &mut detail.summary {
+            summary.kind_name = "Service".to_string();
+            summary.relations = (0..total)
+                .map(|index| {
+                    let state = if index < ready { "ready" } else { "not_ready" };
+                    RelatedObject {
+                        relation: RelationKind::Related,
+                        label: Some(format!("kinds.relation.selected_pod_{state}")),
+                        kind_name: "Pod".to_string(),
+                        namespace: Some("payments".to_string()),
+                        name: format!("api-{index}"),
+                        key: None,
+                    }
+                })
+                .collect();
+        }
+        let mut fixture = detail_fixture(detail);
+        fixture.kinds = Arc::new(KindList {
+            kinds: vec![ResourceKind {
+                category: KindCategory::Network,
+                ..generic_kind("", "services", "Service")
+            }],
+            ..KindList::default()
+        });
+        render(fixture, detail_ui(key.clone(), DetailTab::Overview)).replace('\u{a0}', " ")
+    };
+    assert!(page(1, 3).contains(">Endpoints : 1 prêt sur 3<"));
+    assert!(page(2, 3).contains(">Endpoints : 2 prêts sur 3<"));
+}
+
+/// A flag reads as the state of a condition, and a time as every other time of the page.
+#[test]
+fn a_fact_is_in_the_words_and_the_time_of_the_app() {
+    let suspend = |value| {
+        let fields = [("kinds.field.suspend", value)];
+        generic_page("cronjobs", "batch", "CronJob", &fields)
+    };
+    let flag = |label: &str, value: &str| format!("<dt>{label}</dt><dd class=\"\">{value}</dd>");
+    let suspended = suspend("true");
+    assert!(suspended.contains(&flag("Suspendu", "oui")), "{suspended}");
+    assert!(suspend("false").contains(&flag("Suspendu", "non")));
+    let paused = [("kinds.field.paused", "true")];
+    let held = generic_page("deployments", "apps", "Deployment", &paused);
+    assert!(held.contains(&flag("En pause", "oui")));
+    let started = [("kinds.field.started_at", "2026-11-13 18:31:29 UTC")];
+    let job = generic_page("jobs", "batch", "Job", &started);
+    let since = "<dt>Démarré le</dt><dd class=\"mono\">13/11 18:31</dd>";
+    assert!(job.contains(since), "{job}");
+    assert!(!job.contains(" UTC"));
+    // Any other value stays as it is in the object.
+    let schedule = [("kinds.field.schedule", "0 3 * * *")];
+    let nightly = generic_page("cronjobs", "batch", "CronJob", &schedule);
+    assert!(nightly.contains("<dd class=\"mono\">0 3 * * *</dd>"));
+}
+
+/// The link of a name in a message names the kind of the object, as the links of "Liés" do.
+#[test]
+fn a_link_in_an_event_names_the_kind_of_its_object() {
+    let nodes = Kind::Resource(ResourceId::of("", "nodes"));
+    let node = ObjectKey::cluster(nodes, "kd-it-control-plane");
+    let mut detail = pod_detail();
+    detail.events[1].message = Some("Stopping on Node kd-it-control-plane".to_string());
+    let mut fixture = detail_fixture(detail);
+    fixture.kinds = Arc::new(KindList {
+        kinds: vec![generic_kind("", "nodes", "Node")],
+        ..KindList::default()
+    });
+    fixture.palette = PaletteCell::with_index(PaletteIndex {
+        revision: 1,
+        entries: vec![PaletteEntry::new(
+            node,
+            "Ready".to_string(),
+            Severity::Healthy,
+        )],
+    });
+    let html = render(fixture, detail_ui(detail_pod(), DetailTab::Events));
+    assert!(
+        html.contains("title=\"Ouvrir Node kd-it-control-plane\""),
+        "{html}"
+    );
+    assert!(!html.contains("Ouvrir Resource"));
 }
 
 #[test]

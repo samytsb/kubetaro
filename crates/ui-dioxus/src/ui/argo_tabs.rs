@@ -1173,7 +1173,7 @@ pub(super) fn prune_note(view: &View, prune: bool) -> Element {
     let pruned = catalog.text(keys::PRUNED);
     let last = catalog.text(text::DELETE_CONSEQUENCE_FINAL);
     rsx! {
-        div { class: "ag-gone", role: "note",
+        div { class: "delete-consequences", role: "note",
             p { "{pruned}" }
             p { class: "final", "{last}" }
         }

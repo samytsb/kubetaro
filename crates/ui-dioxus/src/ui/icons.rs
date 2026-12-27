@@ -253,17 +253,6 @@ pub fn config(size: u32) -> Element {
     )
 }
 
-/// Three stacked layers (custom resources).
-pub fn layers(size: u32) -> Element {
-    icon(
-        size,
-        rsx! {
-            path { d: "M8 2.2 14 5.2 8 8.2 2 5.2Z" }
-            path { d: "M2 8.1 8 11.1l6-3M2 11 8 14l6-3" }
-        },
-    )
-}
-
 /// Argo CD: a branch merging back (GitOps), for its sidebar entry.
 pub fn argo(size: u32) -> Element {
     icon(

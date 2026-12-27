@@ -1168,7 +1168,7 @@ system:serviceaccount:checkout:eso-reader --context";
             |_| {},
         );
         assert_eq!(rows(&html), 6);
-        assert!(html.contains(">Le nœud node-7 est NotReady<"));
+        assert!(html.contains(">Le Node node-7 est NotReady<"));
         // Two merge: the crash loop and the new Node fold into the store issue.
         let html = change(
             &mut dom,

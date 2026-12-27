@@ -385,6 +385,22 @@ fn every_used_key_resolves_in_english_and_english_has_no_dead_key() {
     );
 }
 
+/// The kinds of Kubernetes stay in English (`DESIGN.md`): a Node has one name in the app.
+#[test]
+fn a_node_is_called_node_in_every_language() {
+    let others = ["nœud", "nœuds", "nodo", "nodos", "nó", "nós", "knoten"];
+    for locale in Locale::ALL {
+        for (key, entry) in table(locale) {
+            for text in entry.templates() {
+                let text = text.to_lowercase();
+                let mut words = text.split(|letter: char| !letter.is_alphabetic());
+                let found = words.find(|word| others.contains(word));
+                assert_eq!(found, None, "{locale}.json: {key}: {text}");
+            }
+        }
+    }
+}
+
 #[test]
 fn code_entries_are_lists_and_other_entries_are_texts() {
     for (key, entry) in english() {

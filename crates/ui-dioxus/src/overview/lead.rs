@@ -191,8 +191,6 @@ pub struct Plot {
     pub lanes: Vec<Row>,
     /// The top of the legend.
     pub legend: f64,
-    /// How far past the end the last numbers may go.
-    pub slack: f64,
     /// Two numbers side by side, centre to centre.
     pub step: f64,
 }
@@ -256,7 +254,6 @@ impl Plot {
             since: if causes { base + 8.0 } else { base },
             lanes,
             legend: size.pick(56.0, 68.0),
-            slack: size.pick(22.0, 28.0),
             step: size.pick(17.0, CAUSE_STEP),
         }
     }
@@ -937,12 +934,13 @@ pub struct Cause {
     pub place: f64,
 }
 
-/// The step of two numbers. They are smaller in a small window, where the end of the chart
-/// is near.
+/// The step of two numbers: the width of a disc. They are smaller in a small window, where the
+/// end of the chart is near.
 const CAUSE_STEP: f64 = 20.0;
 
 /// Places the numbers of the issues on their rail, from their starts (rank, instant). The
-/// first issue keeps its exact place; the others are pushed away from it.
+/// first issue keeps its exact place, and the others are pushed away from it, as long as they
+/// all stay in the chart: the list of the problems is beside it, with the same numbers.
 pub fn causes(plot: &Plot, starts: &[(usize, UnixMillis)]) -> Vec<Cause> {
     let mut list: Vec<Cause> = starts
         .iter()
@@ -977,7 +975,7 @@ pub fn causes(plot: &Plot, starts: &[(usize, UnixMillis)]) -> Vec<Cause> {
     };
     push_right(&mut list, main);
     push_left(&mut list, main);
-    let (low, high) = (plot.x0 + 9.0, plot.x1 + 2.0 + plot.slack);
+    let (low, high) = (plot.x0 + 9.0, plot.width - CAUSE_STEP / 2.0);
     if list[last].place > high {
         list[last].place = high;
         push_left(&mut list, last);
@@ -1384,17 +1382,24 @@ mod tests {
         }
         let first = placed.iter().find(|cause| cause.index == 0).expect("first");
         assert_eq!(first.place, first.x);
-        // In the smallest window it stays on its line with four later ones, which go a little
-        // past the end.
-        let at = NOW - 170 * MINUTE;
+        // Near now they do not leave the chart: the list of the problems is beside it, with
+        // numbers of its own.
         let window = WindowSize {
             width: 1100.0,
             height: 700.0,
         };
-        let plot = Plot::of(&Deck::of(window, 216.0), &series, 4, true);
-        let late = |index| (index, NOW - (60 - 10 * index as i64) * MINUTE);
-        let placed = causes(&plot, &[(0, at), late(1), late(2), late(3), late(4)]);
-        assert_eq!((placed[0].index, placed[0].place), (0, placed[0].x));
+        for deck in [deck(), Deck::of(window, 216.0)] {
+            let plot = Plot::of(&deck, &series, 4, true);
+            let late = |index| (index, NOW - (60 - 10 * index as i64) * MINUTE);
+            let placed = causes(&plot, &[late(0), late(1), late(2), late(3), late(4)]);
+            assert_eq!(placed.len(), 5);
+            for cause in &placed {
+                assert!(cause.place + 10.0 <= plot.width, "{cause:?}");
+            }
+            for pair in placed.windows(2) {
+                assert!(pair[1].place - pair[0].place >= plot.step - 0.01);
+            }
+        }
     }
 
     #[test]
