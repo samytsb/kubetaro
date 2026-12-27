@@ -1000,12 +1000,10 @@ impl Way<'_> {
                 _ => Tone::Good,
             };
             if pods.selected > 0 {
-                let state = catalog.text_with(
+                let state = catalog.text_count(
                     reach_keys::PODS_READY,
-                    &[
-                        ("ready", &pods.ready.to_string()),
-                        ("pods", &pods.selected.to_string()),
-                    ],
+                    u64::from(pods.ready),
+                    &[("pods", &catalog.count(u64::from(pods.selected)))],
                 );
                 let tone = node.tone;
                 node = node.with_state(vec![part(state, tone)]);

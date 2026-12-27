@@ -153,7 +153,7 @@ pub mod keys {
     pub const WITHOUT_ADDRESS: &str = "reach.without_address";
     /// "Ready": the state of a ready Pod.
     pub const READY: &str = "reach.ready";
-    /// "{ready}/{pods} Pods ready": the state of a Service: its ready Pods.
+    /// "{count}/{pods} Pods ready" (counted): the state of a Service: its ready Pods.
     pub const PODS_READY: &str = "reach.pods_ready";
     /// "{count} replicas" (counted): counted: the replicas a workload asks for.
     pub const REPLICAS: &str = "reach.replicas";

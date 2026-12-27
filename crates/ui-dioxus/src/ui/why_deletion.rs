@@ -130,13 +130,10 @@ fn removed_by(view: &View, hop: &FinalizerHop) -> String {
         ControllerSeen::NotFound { label } => {
             catalog.text_with(keys::BY_MISSING, &[named, ("label", &safe(label))])
         }
-        ControllerSeen::Pods { ready, total, .. } => catalog.text_with(
+        ControllerSeen::Pods { ready, total, .. } => catalog.text_count(
             keys::BY_PODS,
-            &[
-                named,
-                ("ready", &ready.to_string()),
-                ("total", &total.to_string()),
-            ],
+            u64::from(*ready),
+            &[named, ("total", &catalog.count(u64::from(*total)))],
         ),
     }
 }
