@@ -4452,6 +4452,8 @@ track of 32 px, 16 px from the edge; the name starts at 42 px. A
   Restarts header gives up its text (`↻`, the label in its tooltip); on the ESO list
   the "24 h" column, then the store; on a generic list its IP columns, then its last
   columns. A name keeps its middle ellipsis and its tooltip.
+- On a generic list a column that holds only numbers is at the right, its header too,
+  whatever the type the server gives it; so are the dates, those in a colour as well.
 - "Rechercher ou lancer…", the second row of the sidebar, shows the ⌘K keycap and
   opens the command palette (K2); `/` focuses the filter of the list on screen (the
   search field on the Issues screen).

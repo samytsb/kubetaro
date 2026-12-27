@@ -51,7 +51,8 @@ const TABLE: TableId = TableId::Resources;
 /// One shown column: a column of the server, or the namespace of the key.
 #[derive(Debug, Clone, PartialEq)]
 enum Shown {
-    /// The column of the server at this index of [`KindView::columns`].
+    /// The column of the server at this index of [`KindView::columns`], an integer one when
+    /// it holds only numbers ([`typed`]).
     Server(usize, ColumnDef),
     /// The namespace (namespaced kinds, every namespace).
     Namespace,
@@ -272,7 +273,7 @@ fn shown_columns(view: &View, kind_view: &KindView, resource: Option<&ResourceKi
         .iter()
         .enumerate()
         .filter(|(index, _)| chosen.server_shown(kind_view, *index))
-        .map(|(index, column)| Shown::Server(index, column.clone()))
+        .map(|(index, column)| Shown::Server(index, typed(kind_view, index, column)))
         .collect();
     if crate::columns::usage_columns(&view.frame, kind_view) {
         let place = crate::columns::usage_place(kind_view);
@@ -477,6 +478,27 @@ fn name_tone(row: &GenericRow) -> Option<StatusTone> {
         Severity::Progressing => Some(StatusTone::Progress),
         Severity::Healthy | Severity::Unknown => None,
     }
+}
+
+/// The column at `index`, an integer one when every value it holds is a number: the server
+/// says "string" of many of them (`Data` of the ConfigMaps, `Available` of the Deployments).
+/// A snapshot has more rows than a drawing may walk: its first ones answer for it.
+fn typed(kind_view: &KindView, index: usize, column: &ColumnDef) -> ColumnDef {
+    let mut column = column.clone();
+    if !is_numeric(&column) {
+        let table = &kind_view.table;
+        let mut values = table
+            .window(0, WATCH_ROW_LIMIT)
+            .filter_map(|row| row.cells.get(index))
+            .filter(|cell| **cell != CellValue::Empty)
+            .peekable();
+        if values.peek().is_some()
+            && values.all(|cell| matches!(cell, CellValue::Integer(_) | CellValue::Number(_)))
+        {
+            column.column_type = ColumnType::Integer;
+        }
+    }
+    column
 }
 
 fn is_numeric(column: &ColumnDef) -> bool {
@@ -875,13 +897,13 @@ fn value_cell(
         _ => {}
     }
     let (text, tone) = cell_value(view, kind_view, column, row, empty, view.frame.now);
-    if let Some(tone) = tone {
-        return status_cell(&text, tone);
-    }
     let (numeric, age) = match column {
         Shown::Server(_, def) => (is_numeric(def), def.column_type == ColumnType::Date),
         _ => (false, false),
     };
+    if let Some(tone) = tone {
+        return status_cell(&text, tone, numeric);
+    }
     let class = match (numeric, age || text == "0") {
         (true, true) => "cell num z",
         (true, false) => "cell num",

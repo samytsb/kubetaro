@@ -124,14 +124,16 @@ pub(super) fn name_cell(
     }
 }
 
-/// A cell that says a state: a word in the colour of its tone, whole whatever its length.
-pub(super) fn status_cell(text: &str, tone: StatusTone) -> Element {
+/// A cell that says a state: a word in the colour of its tone, whole whatever its length, at
+/// the end of its column when it is `numeric` (the date a Certificate expires).
+pub(super) fn status_cell(text: &str, tone: StatusTone, numeric: bool) -> Element {
     let mut class = String::from(tone.css_class());
     if is_long_status(text) {
         class.push_str(" lg");
     }
+    let cell = if numeric { "cell num" } else { "cell" };
     rsx! {
-        div { class: "cell", role: "gridcell", title: "{text}",
+        div { class: cell, role: "gridcell", title: "{text}",
             span { class: "{class}", span { "{text}" } }
         }
     }
@@ -230,7 +232,7 @@ impl TableKind for PodsTable {
                 div { class: ready_class, role: "gridcell", "{ready}" }
             }
             if shown(3) {
-                {status_cell(&status, tone)}
+                {status_cell(&status, tone, false)}
             }
             if shown(4) {
                 div { class: restarts_class, role: "gridcell", "{restarts}" }
@@ -316,7 +318,7 @@ impl TableKind for ExternalSecretsTable {
                 div { class: "cell", role: "gridcell", span { "{store}" } }
             }
             if shown(3) {
-                {status_cell(&state, tone)}
+                {status_cell(&state, tone, false)}
             }
             if shown(4) {
                 div { class: "cell num z", role: "gridcell", "{last_success}" }

@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use dioxus::prelude::*;
-use kd_api::resources::{KindMode, KindStatus};
+use kd_api::resources::{CellValue, ColumnDef, ColumnType, KindMode, KindStatus};
 use kd_api::rows::{PodRow, ReadyCount, Severity};
 use kd_api::view::{NamespaceFilter, SortColumn, SortDirection, SortSpec, TableId, TableSnapshot};
 use kd_api::{Kind, ObjectKey};
@@ -1165,11 +1165,51 @@ fn the_certificates_table_counts_expiries_and_tones_the_certificates() {
     );
 }
 
+/// The table of the Certificates with these columns and rows instead of its own.
+fn list_of(columns: &[(&str, ColumnType)], rows: &[(&str, &[CellValue])]) -> Fixture {
+    let mut fixture = cert_manager_fixture();
+    let view = std::sync::Arc::make_mut(&mut fixture.kind_view);
+    let row = view.table.rows.first().expect("a row").clone();
+    view.columns = columns
+        .iter()
+        .map(|(name, column_type)| ColumnDef {
+            name: name.to_string(),
+            column_type: *column_type,
+            format: String::new(),
+            priority: 0,
+        })
+        .collect();
+    view.primary_columns = columns.len();
+    view.table = TableSnapshot::empty(TableId::Resources);
+    view.table.unfiltered_count = u32::try_from(rows.len()).expect("a few rows");
+    for (name, cells) in rows {
+        let mut row = row.clone();
+        row.key.name = name.to_string();
+        row.cells = cells.to_vec();
+        row.primary_cells = u16::try_from(cells.len()).expect("a few cells");
+        view.table.rows.push_back_mut(row);
+    }
+    fixture
+}
+
 fn certificates_ui() -> UiState {
     UiState {
         screen: certificates_screen(),
         ..UiState::default()
     }
+}
+
+fn cell(text: &str) -> CellValue {
+    CellValue::Text(text.to_string())
+}
+
+/// The row of `name`, from its box to the menu at its end.
+fn row_of<'h>(html: &'h str, name: &str) -> &'h str {
+    let start = html
+        .find(&format!("Sélectionner {name}"))
+        .unwrap_or_else(|| panic!("no row {name}"));
+    let end = html[start..].find("aria-haspopup=\"menu\"");
+    &html[start..start + end.expect("the menu of the row")]
 }
 
 /// The first list of the Certificates in `status`, `received` rows in.
@@ -1256,6 +1296,80 @@ fn the_command_of_a_refused_list_is_copied_and_names_the_context() {
         command(&html),
         r"kubectl auth can-i list certificates --namespace web --context='it'\''s prod'"
     );
+}
+
+/// The API server says "string" of columns that hold numbers: what they hold decides, for the
+/// header and the cells alike.
+#[test]
+fn a_column_of_numbers_is_at_the_right_whatever_its_type() {
+    let fixture = list_of(
+        &[
+            ("Name", ColumnType::String),
+            ("Ready", ColumnType::String),
+            ("Data", ColumnType::String),
+            ("Mixed", ColumnType::String),
+            ("Unset", ColumnType::String),
+        ],
+        &[
+            (
+                "one",
+                &[
+                    cell("one"),
+                    cell("1/1"),
+                    CellValue::Integer(12),
+                    CellValue::Integer(5),
+                    CellValue::Empty,
+                ],
+            ),
+            (
+                "two",
+                &[
+                    cell("two"),
+                    cell("0/1"),
+                    CellValue::Empty,
+                    cell("50%"),
+                    CellValue::Empty,
+                ],
+            ),
+        ],
+    );
+    let html = render(fixture, certificates_ui(), "list-numbers");
+    let header = |name: &str| {
+        let label = format!("<span class=\"label\" title=\"{name}\">");
+        let before = html.split(&label).next().unwrap_or_default();
+        let class = before.rsplit("class=\"").next().unwrap_or_default();
+        class.split('"').next().unwrap_or_default().to_string()
+    };
+    for (name, numeric) in [
+        ("Ready", false),
+        ("Data", true),
+        ("Mixed", false),
+        ("Unset", false),
+    ] {
+        assert_eq!(header(name).contains("num"), numeric, "{name}");
+    }
+    assert!(html.contains("class=\"cell num\" role=\"gridcell\" title=\"12\""));
+    assert!(html.contains("class=\"cell\" role=\"gridcell\" title=\"1/1\""));
+    assert!(html.contains("class=\"cell\" role=\"gridcell\" title=\"5\""));
+}
+
+/// The tone of a date that comes close does not move it out of its column.
+#[test]
+fn every_expiry_of_the_certificates_is_on_the_same_side() {
+    let html = render(cert_manager_fixture(), certificates_ui(), "cert-expires");
+    for (name, text, toned) in [
+        ("shop-tls", "dans 5d", true),
+        ("www-tls", "dans 70d", false),
+    ] {
+        let row = row_of(&html, name);
+        let before = row.split(&format!("title=\"{text}\"")).next();
+        let class = before.and_then(|before| before.rsplit("class=\"").next());
+        assert!(
+            class.is_some_and(|class| class.starts_with("cell num")),
+            "{name}"
+        );
+        assert_eq!(row.contains("class=\"st crit\""), toned, "{name}");
+    }
 }
 
 /// The sort by a column of the server has the words of the other lists.
