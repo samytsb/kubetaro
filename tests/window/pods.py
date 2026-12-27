@@ -6,18 +6,24 @@ Everything is in a namespace of its own:
 - `levels` writes a known set of lines, then `tick N` every second, and `wide` long ones: the logs;
 - `again` stopped once: the logs of a run before, and of a container that stops;
 - `talk`, a Deployment of two Pods that say their name, and its Service.
+
+The app is opened once more on them, for what it only does when it starts.
 """
 
 import contextlib
 import http.client
+import os
 import pathlib
 import re
 import shutil
+import tempfile
 import time
 import urllib.request
+from unittest import mock
 
 from cluster import BUSYBOX
-from window import clipboard
+from rights import second_app
+from window import clipboard, put_clipboard, run
 
 NS = "kd-win-pods"
 # The titles of the popups of an action and of a forward.
@@ -26,6 +32,7 @@ FORWARD = "Redirection de port sur kind-kd-it"
 # The ports of this computer: of the Service `talk`, of the Pod `box`.
 LOCAL, LOCAL_POD = 18080, 18081
 SERVICE = f"http://127.0.0.1:{LOCAL} vers Service talk, port 80"
+POD = f"http://127.0.0.1:{LOCAL_POD} vers Pod box, port 8080"
 DOWNLOADS = pathlib.Path.home() / "Downloads"
 # How high a line of the logs is, while it is not wrapped (D7).
 LINE = 22
@@ -148,6 +155,36 @@ kind: Service
 metadata: {name: talk}
 spec: {selector: {app: talk}, ports: [{name: http, port: 80, targetPort: http}]}
 """.replace("IMAGE", BUSYBOX)
+
+# What `box` asks for and its limits, as the app writes them. The two Pods of `talk` come to the same.
+ASKED = {"CPU": "Demandé : 10m, Limite : 100m", "Mémoire": "Demandé : 16 Mi, Limite : 64 Mi"}
+
+# A rule of the cluster that refuses the forwards. Nobody can try one without opening it: the same rule
+# refuses to delete a Service, which can be asked without doing it. Without a `reason` the API server
+# answers 422, and not the 403 that looks like a missing right.
+WHY_NOT = "the witness closed the forwards"
+RULE = f"""
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {{name: {NS}}}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - {{apiGroups: [""], apiVersions: [v1], operations: [CONNECT], resources: [pods/portforward]}}
+    - {{apiGroups: [""], apiVersions: [v1], operations: [DELETE], resources: [services]}}
+  validations:
+  - {{expression: "false", reason: Forbidden, message: {WHY_NOT}}}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {{name: {NS}}}
+spec:
+  policyName: {NS}
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector: {{matchLabels: {{kubernetes.io/metadata.name: {NS}}}}}
+"""
 
 
 # --- the cluster ------------------------------------------------------------------------------
@@ -493,7 +530,7 @@ def ask_shell(window, pod, container):
     open_object(window, "Pods", pod)
     window.click("Shell", role="push button", whole=False)
     window.click(container, role="list item", within=window.popup(f"Shell {NS}/{pod}"))
-    window.popup(PROTECTED, f"dans le conteneur {container}")
+    window.popup(PROTECTED, f"Ouvrir un shell sh dans le conteneur {container}")
 
 
 def shell(window, pod, container):
@@ -520,6 +557,12 @@ def say(window, line):
     window.key("Return")
 
 
+def compose(*keys):
+    """Keys that the keyboard of this screen does not have, such as a dead accent. xdotool lends them to
+    a free key, and takes them back at once: the app needs a moment to read which one it was."""
+    run("xdotool", "key", "--clearmodifiers", "--delay", "300", *keys)
+
+
 def size(window, tag):
     """The lines and the columns that a program of the shell in front sees."""
     say(window, f"echo {tag}$(stty size | tr ' ' x).")
@@ -537,6 +580,7 @@ def play_shells(window, cluster):
     with window.step("Ask for a shell, and give it up"):
         ask_shell(window, "box", "main")
         window.popup(PROTECTED, f"Pod {NS}/box")
+        window.shot("the popup of a shell")
         window.key("Escape")
         window.closed(PROTECTED)
         assert tab(window, "box", "main") is None, "a shell is open"
@@ -579,6 +623,25 @@ def play_shells(window, cluster):
         window.key("ctrl+5")
         window.see("two=2")
 
+    with window.step("Press Shift+Tab, compose an accent and paste two lines in a program of the shell"):
+        shell(window, "box", "main")
+        # It writes what it gets: Shift+Tab is ESC [ Z, and a line of a paste ends as Return does.
+        say(window, "cat > /tmp/keys")
+        wanted = "\x1b[Zê\nfirst pasted line\nsecond pasted line"
+        try:
+            window.key("shift+Tab")
+            compose("dead_circumflex", "e")
+            window.key("Return")
+            put_clipboard("first pasted line\nsecond pasted line\n")
+            window.key("ctrl+shift+v")
+            window.key("ctrl+d")
+            window.wait_for(lambda: f"the program got {inside(cluster, 'box', 'cat', '/tmp/keys')!r}",
+                            lambda: inside(cluster, "box", "cat", "/tmp/keys") == wanted)
+        finally:
+            # A program that still waits would take what the next steps type.
+            window.click(tab(window, "box", "main"))
+            window.key("ctrl+c")
+
     with window.step("Change the size of the window: the terminal follows"):
         shell(window, "box", "main")
         left, top, right, bottom = window.frame()
@@ -607,6 +670,22 @@ def play_shells(window, cluster):
         window.gone("kept=7")
         window.click("Déplier")
         window.see("kept=7")
+
+    # The logs of `wide` get another height each time, and no new line comes to put the view right.
+    with window.step("Fold and enlarge the shells under the logs of a Pod that says nothing more"):
+        shell(window, "box", "main")
+        open_logs(window, "Pods", "wide")
+        see_the_end(window)
+        window.click("Replier")
+        see_the_end(window)
+        window.click("Déplier")
+        see_the_end(window)
+        window.shot("the end of the logs over the shells")
+        # Enlarged, the shells take the place of the logs.
+        window.click("Agrandir")
+        window.click("Réduire")
+        see_the_end(window)
+        assert "pressed" in toggle(window, "Suivre").states, "the logs do not follow any more"
 
     with window.step("Close a shell that runs, then end the other one"):
         shell(window, "box", "main")
@@ -790,24 +869,32 @@ def play_files(window, cluster):
 # --- what it uses -----------------------------------------------------------------------------
 
 
-def play_usage(window, cluster):
-    def gauge(name, asked):
-        """What the chart `name` says: what is used now, then what is asked for and the limit."""
-        says = re.compile(rf"^{name} : Utilisé : \d.*, {asked}")
-        return window.wait_for(f"no chart {says.pattern!r}", lambda: window.find(says), 100)
+def gauge(window, name):
+    """The chart `name` of the usage: what is used now, then what is asked for and the limit."""
+    says = re.compile(rf"^{name} : Utilisé : \d.*, {ASKED[name]}")
+    return window.wait_for(f"no chart {says.pattern!r}", lambda: window.find(says), 100)
 
+
+def cells_of_box(window):
+    """What the row of `box` says, the tooltips too."""
+    return [said for node in window.row("box").all() for said in (node.name, node.tip)]
+
+
+def is_measured(said):
+    """These cells have the CPU and the memory: what is used, what is asked for, and the limit."""
+    return all(any(re.search(rf"^Utilisé : \d.*, {asked}$", one) for one in said) for asked in ASKED.values())
+
+
+def play_usage(window, cluster):
     with window.step("Read what each Pod uses in the list"):
         show_list(window, "Pods")
-        for asked in ("Demandé : 10m, Limite : 100m", "Demandé : 16 Mi, Limite : 64 Mi"):
-            says = re.compile(rf"^Utilisé : \d.*, {asked}$")
-            window.wait_for(f"no cell {says.pattern!r}", lambda s=says: any(
-                s.search(said) for node in window.row("box").all() for said in (node.name, node.tip)), 100)
+        window.wait_for(lambda: f"the row of box says {cells_of_box(window)}",
+                        lambda: is_measured(cells_of_box(window)), 100)
 
     with window.step("Look at the curves of a Pod, then at their numbers"):
         open_object(window, "Pods", "box")
         window.see("Consommation")
-        cpu = gauge("CPU", "Demandé : 10m, Limite : 100m")
-        memory = gauge("Mémoire", "Demandé : 16 Mi, Limite : 64 Mi")
+        cpu, memory = gauge(window, "CPU"), gauge(window, "Mémoire")
         assert cpu.box[2] > 200 and memory.box[2] > 200, f"no room for the curves: {cpu.box}, {memory.box}"
         window.see("de la limite")
         window.shot("the usage of a Pod")
@@ -815,13 +902,76 @@ def play_usage(window, cluster):
         window.see("Fermer le tableau", "Heure", "Limite", "100m", "Demandé", "16 Mi")
         assert window.find(re.compile(r"^CPU : Utilisé")) is None, "the curves stay under the table"
         window.key("t")
-        gauge("CPU", "Demandé : 10m, Limite : 100m")
+        gauge(window, "CPU")
 
     with window.step("Look at what the Pods of a Deployment use together"):
         open_object(window, "Deployments", "talk")
         window.see("Somme de 2 Pods mesurés", timeout=100)
-        gauge("CPU", "Demandé : 10m, Limite : 100m")
-        gauge("Mémoire", "Demandé : 16 Mi, Limite : 64 Mi")
+        gauge(window, "CPU")
+        gauge(window, "Mémoire")
+
+
+# --- the app once more ------------------------------------------------------------------------
+
+
+def play_again(window, cluster):
+    """What the app only does when it starts: its first reading of metrics-server, and the folder of the
+    downloads, which has another name on a desktop in French."""
+    folder = pathlib.Path(tempfile.mkdtemp(prefix="kd-win-pods-"))
+    own = folder / "Téléchargements"
+    own.mkdir()
+    again = None
+    try:
+        with window.step("Open the app again, for somebody whose downloads go to another folder"):
+            with mock.patch.dict(os.environ, {"XDG_DOWNLOAD_DIR": str(own)}):
+                again = second_app(window, "pods-again", "--kubeconfig", cluster.kubeconfig,
+                                   "--context", cluster.context)
+        if again:
+            with again:
+                first_seconds(again)
+                other_folder(again, own)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def first_seconds(again):
+    with again.step("Read what a Pod asks for and its limits in the first seconds of the app"):
+        show_list(again, "Pods")
+        # metrics-server is read every 30 s: what the first reading got wrong stayed until the next one.
+        left = again.began + 25 - time.time()
+        assert left > 0, "the app opened too long ago: this would prove nothing"
+
+        def look():
+            said = cells_of_box(again)
+            assert not any("sans limite" in one for one in said), said
+            return is_measured(said)
+        again.wait_for(lambda: f"the row of box says {cells_of_box(again)}", look, left)
+        again.shot("the usage in the first seconds")
+        open_object(again, "Pods", "box")
+        gauge(again, "CPU")
+        gauge(again, "Mémoire")
+        assert "sans limite" not in again.said(), "a limit is missing on the page of the Pod"
+
+
+def other_folder(again, own):
+    with again.step("Download a log, a file and a folder: they go to the folder of this user"):
+        usual = set(DOWNLOADS.rglob("*"))
+        open_logs(again, "Pods", "again")
+        again.see("this is run")
+        again.click("Télécharger les lignes (.log)", role="push button")
+        again.see(f"Enregistré dans {own}/again-main-")
+        logs = list(own.glob("again-main-*.log"))
+        assert len(logs) == 1 and "this is run" in logs[0].read_text(), f"not the log: {logs}"
+        open_files(again, "/work")
+        again.click("Télécharger notes.txt", role="push button")
+        again.see("notes.txt est dans")
+        assert (own / "notes.txt").read_text() == "first\n", "the copy is not the file"
+        open_path(again, "/work/deep")
+        again.row("a name")
+        again.click("Télécharger le dossier", role="push button")
+        again.see("1 fichier de deep dans")
+        assert (own / "deep" / "a name").read_text() == "it has a space\n", "the copy is not the folder"
+        assert set(DOWNLOADS.rglob("*")) == usual, "something went to ~/Downloads"
 
 
 # --- the ports --------------------------------------------------------------------------------
@@ -914,6 +1064,31 @@ def play_forwards(window, cluster):
         window.press("Annuler")
         window.closed(FORWARD)
 
+    # Last: the API server may go on with a rule for a moment after it is gone.
+    with window.step("A rule of the cluster refuses a forward: said as such, and not as a missing right"):
+        try:
+            cluster.apply(RULE)
+            cluster.wait("the rule is not there yet", lambda: "deleted" not in kubectl(
+                cluster, "delete", "service", "talk", "--dry-run=server", check=False))
+            open_object(window, "Pods", "box")
+            window.key("shift+f")
+            window.popup(FORWARD, "Rediriger un port de cet ordinateur vers Pod box.")
+            holds(window, "Port distant", "8080")
+            window.fill("Port local", str(LOCAL_POD), role="entry")
+            window.press("Démarrer")
+            window.closed(FORWARD)
+            window.go("Redirections de port")
+            # A line that failed says why once it is unfolded.
+            window.click(f"Failed : {POD}", role="push button", timeout=40)
+            window.see("Une règle du cluster refuse cette redirection de port", "Sortie de kubectl", WHY_NOT)
+            assert "vous n'avez pas le droit" not in window.said(), "it is said as a missing right"
+            window.shot("a forward that a rule refuses")
+            window.click(beside(window, f"Failed : {POD}", "Retirer"))
+            window.wait_for("its line stays", lambda: window.find(f"Failed : {POD}") is None)
+        finally:
+            for kind in ("validatingadmissionpolicybinding", "validatingadmissionpolicy"):
+                cluster.kubectl("delete", kind, NS, "--ignore-not-found")
+
 
 def play(window, cluster):
     with window.step("Prepare the Pods"):
@@ -927,5 +1102,6 @@ def play(window, cluster):
     play_debug(window, cluster)
     play_files(window, cluster)
     play_usage(window, cluster)
+    play_again(window, cluster)
     # Last: the Pods of the Deployment are replaced there, and metrics-server forgets them.
     play_forwards(window, cluster)

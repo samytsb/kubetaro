@@ -576,7 +576,9 @@ def every_cluster(many, two, marker):
 # --- compare two clusters -----------------------------------------------------------------------------------
 
 
-def compare_clusters(many):
+def compare_clusters(many, two):
+    answer = "1 objet diffère et 1 n'existe que d'un côté. 4 sont pareils."
+
     def ask_two():
         """Compare, `kd-win-clusters-a` at the left, and the question about the other cluster."""
         switch_to(many, ONE)
@@ -604,7 +606,7 @@ def compare_clusters(many):
     with many.step("read the other cluster once, and compare"):
         ask_two()
         many.click("Lire et comparer", role="push button", whole=False)
-        many.see("1 objet diffère et 1 n'existe que d'un côté. 4 sont pareils.", timeout=60)
+        many.see(answer, timeout=60)
         many.wait_for("the page does not say that the connection is closed", lambda: many.find(
             re.compile(rf"^Côté droit, {TWO}, {LEFT} · lu à .*, connexion fermée"), role="combo box"))
         token(many, f"Côté gauche, {ONE}, {LEFT} · le cluster ouvert")
@@ -613,6 +615,25 @@ def compare_clusters(many):
         many.see("10m", "30m")
         alone = many.find(an_object("broken", "Deployment"), role="list item")
         assert alone and re.search(r"absent.*présent", alone.name), alone
+
+    with many.step("stop the reading of the other cluster: the last answer stays, and the page has the keys"):
+        if many.heading() != COMPARE or answer not in many.said():
+            ask_two()
+            many.click("Lire et comparer", role="push button", whole=False)
+            many.see(answer, timeout=60)
+        with silent(two):
+            many.key("r")
+            many.press("Annuler", timeout=30)
+            many.wait_for("it still reads", lambda: many.find("Annuler", role="push button") is None)
+            many.see(answer)
+            # Down to the last line, which has what is the same on both sides, then unfold it.
+            door_line = re.compile(r"^Secrets .*\bdoor\b")
+            assert many.find(door_line, role="list item") is None, "the last line is unfolded already"
+            many.key(*["j"] * 8, "Return")
+            many.wait_for("the keys do nothing", lambda: many.find(door_line, role="list item"))
+            many.shot("a reading that was stopped")
+            many.key("Return")
+            many.wait_for("the line does not fold", lambda: many.find(door_line, role="list item") is None)
 
     with many.step("choose the cluster that was read once more: the page asks for its namespace again"):
         if many.find(re.compile(rf"^Côté droit, {TWO}, .* · lu à "), role="combo box") is None:
@@ -660,7 +681,7 @@ def play(window, cluster):
             with many:
                 contexts_list(many, folder, marker)
                 every_cluster(many, two, marker)
-                compare_clusters(many)
+                compare_clusters(many, two)
     finally:
         # It holds the keys of the two clusters.
         shutil.rmtree(folder, ignore_errors=True)

@@ -2,19 +2,25 @@
 
 The rights of the scenario are in `kd-win-rights`. The small account is the one of the fixtures
 (`kd-it-restricted.kubeconfig`): it reads the Pods and the ExternalSecrets of `kd-it-app`, and
-nothing else. `clusters.py` takes some of its helpers here.
+nothing else. Last, the app stays open while one account after the other signs in. `clusters.py`
+takes some of its helpers here.
 """
 
+import json
 import os
 import pathlib
 import re
+import shutil
 import tempfile
 from unittest import mock
 
 from cluster import BUSYBOX, Cluster
+from objects import paste
 from window import FIELDS, Failed, clipboard, open_app, put_clipboard
 
 NAMESPACE = "kd-win-rights"
+# Its quota has no room for one more ConfigMap.
+FULL = "kd-win-rights-full"
 PAGE = "Droits d'accès"
 WHO, ACCOUNT = "Qui a ce droit", "Les droits d'un compte"
 ROBOT = f"system:serviceaccount:{NAMESPACE}:robot"
@@ -170,13 +176,13 @@ rules:
 ---"""
 
 
-def binding(name, of_role, kind, who):
+def binding(name, of_role, kind, who, role_kind="Role"):
     of = f"namespace: {NAMESPACE}" if kind == "ServiceAccount" else "apiGroup: rbac.authorization.k8s.io"
     return f"""
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata: {{name: {name}}}
-roleRef: {{apiGroup: rbac.authorization.k8s.io, kind: Role, name: {of_role}}}
+roleRef: {{apiGroup: rbac.authorization.k8s.io, kind: {role_kind}, name: {of_role}}}
 subjects: [{{kind: {kind}, name: {who}, {of}}}]
 ---"""
 
@@ -205,6 +211,7 @@ RIGHTS = "".join([
     binding("lost", "gone", "ServiceAccount", "robot"),
 ])
 
+LOGGED = "a line for those who may read it"
 WEB = f"""
 apiVersion: v1
 kind: Pod
@@ -212,7 +219,14 @@ metadata: {{name: web}}
 spec:
   serviceAccountName: robot
   terminationGracePeriodSeconds: 0
-  containers: [{{name: main, image: "{BUSYBOX}", command: [sleep, "86400"]}}]
+  containers: [{{name: main, image: "{BUSYBOX}", command: [sh, -c, "echo {LOGGED}; exec sleep 86400"]}}]
+"""
+
+QUOTA = """
+apiVersion: v1
+kind: ResourceQuota
+metadata: {name: full}
+spec: {hard: {configmaps: "1"}}
 """
 
 
@@ -426,9 +440,39 @@ def raw_rules(window, cluster):
         window.row("read-secrets")
         names = {row[0] for row in window.rows()}
         assert {"read-secrets", "one-secret", "run-pods", "clean-pods"} <= names, names
+        # The server prints a date for them: the column is the age of every other list.
+        assert window.find("Age", role="section") and "Created At" not in window.said(), "the column of the age"
+        window.shot("the list of the Roles, with their age")
         window.go("RoleBindings")
         window.wait_for("the row of lost does not say its role", lambda: "gone" in " ".join(
             next((row for row in window.rows() if row[0] == "lost"), [])))
+
+
+def full_quota(window, cluster):
+    """This account has every right: what refuses is the quota. The API server says 403 for both."""
+    title = "Créer depuis un YAML"
+
+    def used():
+        return cluster.get("resourcequota", "full", FULL).get("status", {}).get("used", {}).get("configmaps")
+
+    with window.step("create what a full quota refuses: the cluster refuses it, and no right is missing"):
+        cluster.apply(QUOTA, FULL)
+        # The ConfigMap that Kubernetes puts in every namespace takes the only place.
+        cluster.wait("the quota counts nothing", lambda: used() == "1")
+        window.palette("depuis un yaml")
+        shown = window.popup(title)
+        paste(window, "Manifestes à créer", "apiVersion: v1\nkind: ConfigMap\n"
+              f"metadata: {{name: one-too-many, namespace: {FULL}}}\ndata: {{is: one too many}}\n")
+        window.press("Vérifier…", within=shown)
+        shown = window.popup(title, "1 problème, rien n'a été créé",
+                             f"Le cluster refuse ConfigMap {FULL}/one-too-many", "exceeded quota: full")
+        assert "auth can-i" not in shown.said(), "it says that a right is missing"
+        window.shot("a creation that a full quota refuses")
+        window.press("Annuler", within=shown)
+        window.press("Abandonner", within=window.popup("Abandonner ce texte ?"))
+        window.closed(title)
+        assert cluster.get("configmap", "one-too-many", FULL) is None, "it was created"
+        cluster.kubectl("delete", "namespace", FULL, "--wait=false")
 
 
 # --- the same app, with an account that may do little ------------------------------------------------
@@ -557,13 +601,20 @@ def what_it_tries(small, cluster):
         small.see("Accès refusé (403)", "pods/log",
                   f"kubectl auth can-i get pods --namespace={SMALL_NAMESPACE} --context=kind-kd-it --subresource=log")
 
+    with small.step("a small account: the Events of a Pod are refused, and its tab does not say that it has none"):
+        assert not can(cluster, SMALL, "list", "events", namespace=SMALL_NAMESPACE), "it may list the Events"
+        small.open_object("Pods", POD, "Événements")
+        small.see("Impossible de lire les Events : accès refusé")
+        assert "Aucun avertissement" not in small.said(), "it says that there is none, and it does not know"
+
     with small.step("a small account: a shell is refused, and the app says which right is missing"):
         refused("create", "--subresource", "exec")
         small.open_object("Pods", POD)
         small.click("Shell", role="push button", whole=False)
         # The container first, even when there is one only, then the popup (T1).
         small.click("app", role="list item", within=small.popup(f"Shell {SMALL_NAMESPACE}/{POD}"))
-        shown = small.popup(PROTECTED, "Ouvrir un shell", "dans le conteneur app", f"{SMALL_NAMESPACE}/{POD}", SMALL)
+        shown = small.popup(PROTECTED, "Ouvrir un shell sh dans le conteneur app", f"{SMALL_NAMESPACE}/{POD}", SMALL)
+        small.shot("the popup of a shell")
         small.press("Ouvrir le shell", within=shown)
         small.closed(PROTECTED)
         small.see("Ce compte ne peut pas ouvrir de shell ici depuis l'app (403)", "pods/exec")
@@ -580,7 +631,7 @@ def what_it_tries(small, cluster):
         small.type("witness: here\n")
         small.press("Vérifier…")
         small.see(f"Modification de Pod {SMALL_NAMESPACE}/{POD} refusée (403)",
-                  "Vérifier les droits avec kubectl auth can-i patch")
+                  f"kubectl auth can-i patch pods --namespace={SMALL_NAMESPACE} --context=kind-kd-it")
         assert small.dialog(PROTECTED) is None, "the popup opens for a change that is refused"
         small.shot("a change that the cluster refuses")
         small.click("Annuler", role="push button")
@@ -595,7 +646,9 @@ def what_it_tries(small, cluster):
 
         refused("delete")
         small.go("Pods")
-        small.press("Annuler", within=ask_to_delete())
+        shown = ask_to_delete()
+        small.shot("the popup of a delete")
+        small.press("Annuler", within=shown)
         small.closed(PROTECTED)
         assert f"Suppression de Pod {SMALL_NAMESPACE}/{POD} refusée" not in small.said(), "Annuler asked the cluster"
         small.press("Supprimer", within=ask_to_delete())
@@ -605,9 +658,80 @@ def what_it_tries(small, cluster):
         assert state() == before, "the Pod changed"
 
 
+# --- the app stays open, and somebody else signs in -----------------------------------------------------
+
+# `first` and `third` read what is in the namespace. The two others list its Pods and open none.
+SIGNED_IN = "".join([
+    *(account(name) for name in ("first", "second", "third", "fourth")),
+    role("list-pods", '- {apiGroups: [""], resources: [pods], verbs: [list, watch]}'),
+    *(binding(name, "view", "ServiceAccount", name, role_kind="ClusterRole") for name in ("first", "third")),
+    *(binding(name, "list-pods", "ServiceAccount", name) for name in ("second", "fourth")),
+])
+
+
+class Login:
+    """A kubeconfig whose token is in a file, as many clouds make it. The app reads the file again once the
+    server refuses the token it has, then asks whose the new one is (L3)."""
+
+    def __init__(self, cluster, name):
+        self.cluster, self.name = cluster, name
+        self.home = pathlib.Path(tempfile.mkdtemp(prefix="kd-win-login-"))
+        config = json.loads(cluster.kubectl("config", "view", "--raw", "--minify", "-o", "json"))
+        config["users"] = [{"name": "somebody", "user": {"tokenFile": str(self.home / "token")}}]
+        config["contexts"][0]["context"].update(user="somebody", namespace=NAMESPACE)
+        self.config = str(self.home / "config.json")
+        pathlib.Path(self.config).write_text(json.dumps(config))
+        self.write()
+
+    def write(self):
+        """The file has the token of `name`."""
+        token_of_it = self.cluster.kubectl("-n", NAMESPACE, "create", "token", self.name).strip()
+        # In one move: the app never reads half a token.
+        (self.home / "next").write_text(token_of_it)
+        (self.home / "next").rename(self.home / "token")
+
+    def becomes(self, window, name):
+        """`name` signs in, and the account before is no more: its token is worth nothing."""
+        before, self.name = self.name, name
+        self.write()
+        self.cluster.kubectl("-n", NAMESPACE, "delete", "serviceaccount", before)
+        user = f"system:serviceaccount:{NAMESPACE}:{name}"
+        # The server knows a good token for ten seconds more. Then a reading of the app is refused: it
+        # makes one every 15 s by itself.
+        window.wait_for(f"the foot does not name {user}", lambda: user in window.said(sidebar=True), timeout=120)
+
+
+def another_user(window, cluster, login):
+    """Nothing that an account read stays for the next one: each step has a page open meanwhile."""
+    asked = f"kubectl auth can-i get pods --namespace={NAMESPACE} --context=kind-kd-it"
+
+    with window.step("another account signs in while a YAML is open: it goes, and the refusal has its command"):
+        window.open_object("Pods", "web", "YAML")
+        window.see("serviceAccountName: robot")
+        login.becomes(window, "second")
+        window.gone("serviceAccountName: robot")
+        window.see("Accès refusé (403)", f"get pods dans {NAMESPACE}", f"{NAMESPACE}:second", asked, timeout=60)
+
+    with window.step("another account signs in while the page of the rights is open: it is about that one"):
+        window.go(PAGE)
+        window.key("2")
+        token(window, f"Vous {NAMESPACE} / {login.name}")
+        login.becomes(window, "third")
+        window.wait_for("the page is still about the account before", lambda: window.find(
+            starts(f"Vous {NAMESPACE} / third"), role="combo box"), timeout=60)
+        window.gone(f"{NAMESPACE} / second", f"{NAMESPACE}:second")
+
+    with window.step("another account signs in while a log is open: its lines go"):
+        window.open_object("Pods", "web", "Logs")
+        window.see(LOGGED)
+        login.becomes(window, "fourth")
+        window.gone(LOGGED)
+        window.see("Accès refusé (403)", "pods/log", f"{asked} --subresource=log", timeout=60)
+
+
 def play(window, cluster):
     with window.step("prepare the rights of a few accounts"):
-        cluster.apply(RIGHTS + WEB, NAMESPACE)
+        cluster.apply(RIGHTS + SIGNED_IN + WEB, NAMESPACE)
         cluster.kubectl("-n", NAMESPACE, "wait", "--for=condition=Ready", "pod/web", "--timeout=90s")
         # The filter of the namespaces offers it once the app knows it.
         window.go("Namespaces")
@@ -615,6 +739,7 @@ def play(window, cluster):
     questions(window, cluster)
     accounts(window, cluster)
     raw_rules(window, cluster)
+    full_quota(window, cluster)
 
     restricted = str(pathlib.Path(cluster.kubeconfig).parent / "kd-it-restricted.kubeconfig")
     small = None
@@ -624,3 +749,15 @@ def play(window, cluster):
         with small:
             what_it_sees(small, Cluster(restricted, cluster.context))
             what_it_tries(small, cluster)
+
+    login = other = None
+    with window.step("open the app with an account whose token is in a file"):
+        login = Login(cluster, "first")
+        other = second_app(window, "another-user", "--kubeconfig", login.config, "--context", cluster.context)
+        other.wait_for("the foot does not name the account",
+                       lambda: f"{NAMESPACE}:first" in other.said(sidebar=True), timeout=60)
+    if other:
+        with other:
+            another_user(other, cluster, login)
+    if login:
+        shutil.rmtree(login.home, ignore_errors=True)

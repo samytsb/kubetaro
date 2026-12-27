@@ -1,7 +1,7 @@
 """What the workloads take of the cluster, and why one of them does not grow: the CPU and the memory
 in the lists and over a week, "Dimensionnement", how full the volumes are, "Pourquoi" of a scale-up.
 
-Rules M1 to M25 and A1 to A5 of docs/behaviour.md. The Prometheus of tests/kind/tools/prometheus.yaml
+Rules M1 to M25, A1 to A5 and A8 of docs/behaviour.md. The Prometheus of tests/kind/tools/prometheus.yaml
 holds an invented week for three names only: the Deployments `tight` and `roomy` of `kd-it-usage`, and
 the claim `data` of `kd-it-volumes`. So this scenario makes these two namespaces beside its own.
 """
@@ -14,10 +14,12 @@ import subprocess
 import time
 
 from cluster import BUSYBOX
-from window import clipboard
+from objects import second_window
+from window import clipboard, says
 
 NS = "kd-win-capacity"
 QUOTA = "kd-win-capacity-quota"
+MANY = "kd-win-capacity-many"
 USAGE = "kd-it-usage"
 VOLUMES = "kd-it-volumes"
 NODE = "kd-it-control-plane"
@@ -216,6 +218,73 @@ spec:
 """,
 ])
 
+# What an account needs to follow a scale-up, but for the ConfigMaps: the cluster-autoscaler writes in
+# one of them what it does. The name of the account is the one of its role.
+READER = "kd-win-capacity-reader"
+ACCOUNT = f"""
+apiVersion: v1
+kind: ServiceAccount
+metadata: {{name: {READER}, namespace: {NS}}}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {{name: {READER}}}
+rules:
+  - {{apiGroups: [""], resources: [pods, nodes, namespaces, events, services], verbs: [get, list, watch]}}
+  - {{apiGroups: [apps, autoscaling], resources: ["*"], verbs: [get, list, watch]}}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {{name: {READER}}}
+roleRef: {{apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {READER}}}
+subjects: [{{kind: ServiceAccount, name: {READER}, namespace: {NS}}}]
+"""
+
+# Paused before its first Pod: its controller makes no ReplicaSet, and says nothing.
+STILL = deployment("still", replicas=2).replace("spec:", "spec:\n  paused: true", 1)
+# The first of its two Pods waits for a Node, and the second one for the first.
+TALL = deployment("tall", "{requests: {cpu: '1000'}}", replicas=2).replace("kind: Deployment", "kind: StatefulSet")
+
+
+def replica_set(name):
+    """A ReplicaSet of nobody, without a Pod."""
+    labels = {"app": name}
+    main = {"name": "main", "image": BUSYBOX}
+    return {
+        "apiVersion": "apps/v1",
+        "kind": "ReplicaSet",
+        "metadata": {"name": name},
+        "spec": {
+            "replicas": 0,
+            "selector": {"matchLabels": labels},
+            "template": {"metadata": {"labels": labels}, "spec": {"containers": [main]}},
+        },
+    }
+
+
+def event(about, number):
+    """An Event that says nothing of a scale-up, about the object `about`."""
+    name, now = about["metadata"]["name"], time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    return {
+        "apiVersion": "v1",
+        "kind": "Event",
+        "metadata": {"name": f"{name}.{number}"},
+        "involvedObject": {"apiVersion": about["apiVersion"], "kind": about["kind"], "name": name,
+                           "namespace": MANY, "uid": about["metadata"]["uid"]},
+        "type": "Normal",
+        "reason": "Counted",
+        "message": "one more",
+        "firstTimestamp": now,
+        "lastTimestamp": now,
+    }
+
+
+def create(cluster, items):
+    """Creates many objects of `MANY` at once: `apply` would first ask for each of them."""
+    cluster.kubectl("-n", MANY, "create", "-f", "-",
+                    text=json.dumps({"apiVersion": "v1", "kind": "List", "items": items}))
+
+
 # --- what the steps ask more than once -----------------------------------------------------------
 
 
@@ -299,6 +368,8 @@ def play(window, cluster):
     week(window)
     volumes(window)
     growth(window, cluster)
+    in_part(window, cluster)
+    unread(window, cluster)
 
     with window.step("turn the Prometheus off again"):
         window.go("Dimensionnement")
@@ -540,9 +611,15 @@ def volumes(window):
         open_object(window, "PersistentVolumeClaims", "waiting")
         window.see("Non mesuré : ce claim n'a pas encore de volume", timeout=60)
 
-    with window.step("find the volume in the problems"):
+    with window.step("find the volume in the problems: it only needs attention, its cause is in amber (I3, R9)"):
         window.go("Problèmes")
-        window.see("data est plein à 94 %", timeout=60)
+        window.click(window.wait_for("no problem of the volume",
+                                     lambda: line(window, "data est plein à 94 %"), timeout=60))
+        # It has no chain: the pane draws the volume alone. The words cannot say the colour of its tag.
+        window.wait_for("the volume is not tagged as the cause", lambda: any(
+            node.role == "list item" and node.shown() and "Cause racine" in node.words()
+            and f"{VOLUMES}/data" in node.words() for node in window.nodes()))
+        window.shot("the problem of a volume nearly full")
 
 
 def growth(window, cluster):
@@ -602,3 +679,61 @@ def growth(window, cluster):
         # A long name may be cut in the title.
         why(window, "Pods", pods[0]["metadata"]["name"], r"huge-.+ attend : aucun Node n'a la place")
         window.see("Pas assez de CPU libre")
+
+
+def in_part(window, cluster):
+    """A8: what the app says of a list that the cluster has more of than one reading."""
+    def cut(count, kinds):
+        """The lines that say that the list was read in part."""
+        said = f"Seuls les {count} premiers {kinds} ont été lus : la raison est peut-être dans un autre."
+        return [node for node in window.nodes()
+                if node.role == "paragraph" and node.shown() and says(node.words(), said)]
+
+    with window.step("why a paused Deployment has no Pod, in a namespace of 501 ReplicaSets"):
+        cluster.apply(STILL, MANY)
+        create(cluster, [replica_set(f"other-{number:03}") for number in range(501)])
+        why(window, "Deployments", "still", "Il manque des Pods à still, et rien de ce qui a été lu ne l'explique")
+        window.see("Une liste n'a été lue qu'en partie : cette réponse n'est pas complète.",
+                   "Le déploiement de still est en pause")
+        assert len(cut(500, "ReplicaSets")) == 1, window.said()
+        window.shot("a list read in part")
+
+    with window.step("why a StatefulSet does not grow, with more Events than one reading: said once"):
+        cluster.apply(TALL, MANY)
+        pod = cluster.wait("no Pod of tall", lambda: cluster.get("pod", "tall-0", MANY))
+        both = cluster.get("statefulset", "tall", MANY), pod
+        create(cluster, [event(about, number) for about in both for number in range(101)])
+        why(window, "StatefulSets", "tall", "1 Pod de tall attend : aucun Node n'a la place")
+        # The Events of the StatefulSet and the ones of its Pod are two lists, both cut.
+        window.see("Impossible de lire si quelque chose ajoute un Node", timeout=60)
+        assert len(cut(100, "Events")) == 1, window.said()
+        window.shot("the Events read in part")
+
+    # Its objects are in no other step.
+    cluster.kubectl("delete", "namespace", MANY, "--wait=false", check=False)
+
+
+def unread(window, cluster):
+    """A5, A8: what an account may not read, then what stays without a network."""
+    with window.step("an account that may not read whether something adds a Node, then without a network"):
+        cluster.apply(ACCOUNT)
+        token = cluster.kubectl("-n", NS, "create", "token", READER).strip()
+        title, away = r"2 Pods de huge attendent : aucun Node n'a la place", "Hors ligne · cache local"
+        try:
+            with second_window(window, cluster, out="small-account", token=token) as (second, relay):
+                why(second, "Deployments", "huge", title)
+                second.see("Impossible de lire si quelque chose ajoute un Node", "Pas assez de CPU libre",
+                           "configmaps : pas vérifié, get est refusé sur configmaps",
+                           "kubectl auth can-i get configmaps --namespace kube-system")
+                assert "L'app ne voit rien qui ajoute des Nodes" not in second.said(), second.said()
+                second.shot("nobody knows whether something adds a Node")
+                relay.cut()
+                second.see(away, timeout=90)
+                # The time of one more read (30 s): it fails, and must not take the place of the answer.
+                time.sleep(35)
+                answer(second, title)
+                second.see("Le chemin", "Pas assez de CPU libre", "lu à ")
+                second.shot("a scale-up without a network")
+        finally:
+            for kind in ("clusterrolebinding", "clusterrole"):
+                cluster.kubectl("delete", kind, READER, "--ignore-not-found", check=False)

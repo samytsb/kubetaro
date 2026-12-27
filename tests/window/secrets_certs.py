@@ -7,6 +7,7 @@ kind_cert_manager.rs. The provider of the secrets is `fake`: its values are writ
 """
 
 import base64
+import json
 import re
 import time
 
@@ -16,10 +17,14 @@ from window import clipboard
 SECRETS = "kd-win-secrets"
 FAILS = "kd-win-secrets-fails"
 SOURCE = "kd-win-secrets-source"
+MANY = "kd-win-secrets-many"
 CERTS = "kd-win-certs"
 
 FIRST, SECOND, THIRD = "first-witness", "second-witness", "third-witness"
 REPAIRED = "repaired-witness"
+ALONE = "alone-witness"
+# What an address holds before its host, and no message may show.
+SIGNED_IN = "user-witness:password-witness@"
 
 # The title of the popup of any action.
 PROTECTED = "Action protégée sur kind-kd-it"
@@ -40,14 +45,18 @@ spec:
 """
 
 
-def provider_has(cluster, value):
-    """The owner of the provider writes `value`: External Secrets reads it at the next refresh."""
-    cluster.apply(f"""
+def store(name, value):
+    return f"""
 apiVersion: external-secrets.io/v1
 kind: SecretStore
-metadata: {{name: vault}}
+metadata: {{name: {name}}}
 spec: {{provider: {{fake: {{data: [{{key: db/password, value: {value}}}]}}}}}}
-""", SECRETS)
+"""
+
+
+def provider_has(cluster, value):
+    """The owner of the provider writes `value`: External Secrets reads it at the next refresh."""
+    cluster.apply(store("vault", value), SECRETS)
 
 
 # The store reads the Secrets of another namespace, as a ServiceAccount that has no right there.
@@ -231,8 +240,8 @@ stringData: {{password: {REPAIRED}}}
     with window.step("read an ExternalSecret"):
         open_object(window, "External Secrets", "db")
         window.see("Synchronisé", "ExternalSecret dans", SECRETS)
-        window.see("SecretStore vault", "Secret cible db", re.compile(r"toutes les 1h\b"),
-                   "Clés demandées", "password")
+        # Written "1h" in the object, and said so: an age of kubectl would be "60m".
+        window.see("SecretStore vault", "Secret cible db", "toutes les 1h", "Clés demandées", "password")
         assert window.find("Pourquoi", role="page tab", whole=False) is None, "nothing fails here"
         assert FIRST not in window.said(), "the value shows without being asked for"
 
@@ -312,7 +321,8 @@ stringData: {{password: {REPAIRED}}}
         open_object(window, "External Secrets", "orders", "Pourquoi")
         window.click("Ouvrir le SecretStore", role="push button")
         window.wait_for("the store is not open", lambda: window.object() == "source")
-        window.see("Ready · non", "Provider")
+        window.see("Pas prêt", "Provider", "Liés", "orders")
+        window.shot("a store that fails")
         window.key("ctrl+bracketleft")
         window.wait_for("the ExternalSecret did not come back", lambda: window.object() == "orders")
 
@@ -350,6 +360,48 @@ stringData: {{password: {REPAIRED}}}
         )
         window.go("Pods")
         says(window, "api", "Running")
+
+    with window.step("read a Secret that no ExternalSecret writes: its keys are counted, not named"):
+        cluster.apply(f"""
+apiVersion: v1
+kind: Secret
+metadata: {{name: alone}}
+stringData: {{one-key: {ALONE}}}
+""", SOURCE)
+        try:
+            window.open_object("Secrets", "alone")
+            window.see("Nombre de clés 1", "Noms des clés non lus")
+            said = window.said()
+            assert "one-key" not in said and ALONE not in said, "it was read without being asked for"
+            window.shot("a Secret whose keys were not read")
+            window.click("Afficher les valeurs", role="push button")
+            window.see("one-key", ALONE)
+            # The button that was pressed says "Masquer" now: the keys are still read (V10, Focus).
+            window.key("Escape")
+            window.wait_for("the page of the Secret stays", lambda: not window.object())
+            assert "selected" in window.row("alone").states, "it is not the current row"
+        finally:
+            cluster.kubectl("-n", SOURCE, "delete", "secret", "alone", "--ignore-not-found")
+
+    # Alone in its namespace, which goes at the end: its rows would push the others out of sight.
+    with window.step("open a store that many ExternalSecrets read: 12 of them, and how many more"):
+        readers = [f"reader-{number:02}" for number in range(1, 15)]
+        try:
+            cluster.apply("---".join([store("shared", FIRST), *(
+                external_secret(name, "shared", "{key: db/password}", "1h") for name in readers)]), MANY)
+            is_ready(cluster, "externalsecret", readers[-1], MANY)
+            open_object(window, "External Secrets", readers[0])
+            window.click(window.wait_for("no link to the store", lambda: next(
+                (node for node in window.nodes()
+                 if node.role == "link" and node.tip == "Ouvrir SecretStore shared"), None)))
+            window.wait_for("the store is not open", lambda: window.object() == "shared")
+            window.see("Prêt", "Liés", "2 de plus")
+            named = [node.name for node in window.nodes()
+                     if node.role == "link" and node.tip.startswith("Ouvrir ExternalSecret ")]
+            assert named == readers[:12], named
+            window.shot("a store that many ExternalSecrets read")
+        finally:
+            cluster.kubectl("delete", "namespace", MANY, "--wait=false", "--ignore-not-found")
 
     # --- cert-manager ---------------------------------------------------------------------------
 
@@ -398,8 +450,8 @@ stringData: {{password: {REPAIRED}}}
         open_object(window, "Certificates", "later")
         window.see("Pas prêt", "Non émis")
         window.tab("Pourquoi")
-        # Its request waits for an Issuer that is not there.
-        window.see("n'est pas prête", "CertificateRequest", f"{CERTS}/later-1", "demande",
+        # Its request waits for an Issuer that is not there. A Certificate that is not ready is critical (I2).
+        window.see("Critique", "n'est pas prête", "CertificateRequest", f"{CERTS}/later-1", "demande",
                    f"{CERTS}/later", "not found")
         window.shot("the chain of a Certificate")
         window.click("Copier la chaîne", role="push button", whole=False)
@@ -409,7 +461,7 @@ stringData: {{password: {REPAIRED}}}
 
     with window.step("open the request that waits, then come back"):
         open_object(window, "Certificates", "later", "Pourquoi")
-        window.click("Ouvrir le CertificateRequest", role="push button")
+        window.click("Ouvrir la CertificateRequest", role="push button")
         window.wait_for("the request is not open", lambda: window.object() == "later-1")
         window.see("CertificateRequest dans")
         window.key("ctrl+bracketleft")
@@ -430,3 +482,53 @@ spec: {selfSigned: {}}
         open_object(window, "Certificates", "later")
         window.see("Prêt", "Révision 1")
         window.gone("Non émis", "Rapport d'incident…")
+
+    # Last: what fails here would be in the views and in the counts of the steps above.
+    with window.step("an Issuer whose server does not answer: its message hides who signs in"):
+        try:
+            cluster.apply(f"""
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata: {{name: acme}}
+spec:
+  acme:
+    server: https://{SIGNED_IN}acme.kd-it.invalid/directory
+    privateKeySecretRef: {{name: acme-key}}
+    solvers: [{{http01: {{ingress: {{}}}}}}]
+""", CERTS)
+            cluster.wait("the Issuer does not say why it is not ready", lambda: (
+                "acme.kd-it.invalid" in condition(cluster, "issuer", "acme", CERTS).get("message", "")), 120)
+            assert "user-witness" in condition(cluster, "issuer", "acme", CERTS)["message"], "nothing to hide"
+            window.open_object("Issuers", "acme")
+            # Only its line: the field "Serveur" is the address that somebody wrote in the Issuer.
+            line = window.wait_for("no condition says why", lambda: window.find(
+                re.compile(r"^Ready\b.*acme\.kd-it\.invalid")), 60)
+            window.shot("the condition of an Issuer that fails")
+            assert "-witness" not in line.said(), line.said()
+            # cert-manager writes the same text in an event.
+            window.tab("Événements")
+            window.see("acme.kd-it.invalid", timeout=60)
+            assert "-witness" not in window.said(), "an event says who signs in"
+        finally:
+            for kind, name in (("issuer", "acme"), ("secret", "acme-key")):
+                cluster.kubectl("-n", CERTS, "delete", kind, name, "--ignore-not-found")
+
+    with window.step("a request that an issuer of somebody else refuses: its message hides the address"):
+        try:
+            # cert-manager leaves the requests of another group alone: what is written here stays.
+            cluster.apply(certificate("outside", "{name: elsewhere, kind: Issuer, group: kd-it.test}"), CERTS)
+            cluster.wait("no request for the Certificate outside",
+                         lambda: cluster.get("certificaterequest", "outside-1", CERTS))
+            cluster.kubectl("-n", CERTS, "patch", "certificaterequest", "outside-1", "--subresource=status",
+                            "--type=merge", "-p", json.dumps({"status": {"conditions": [{
+                                "type": "Ready", "status": "False", "reason": "Pending",
+                                "lastTransitionTime": "2026-12-27T00:00:00Z",
+                                "message": f'Post "https://{SIGNED_IN}pki.kd-it.invalid/sign?token='
+                                           'query-witness": no such host',
+                            }]}}))
+            open_object(window, "Certificates", "outside", "Pourquoi")
+            window.see("n'est pas prête", f"{CERTS}/outside-1", "pki.kd-it.invalid/sign")
+            assert "-witness" not in window.said(), "the chain says who signs in"
+            window.shot("a message without what its address holds")
+        finally:
+            cluster.kubectl("-n", CERTS, "delete", "certificate", "outside", "--ignore-not-found")
