@@ -588,7 +588,7 @@ fn a_new_rule_starts_from_a_model() {
             "policies.kyverno.io",
             "kyverno.io",
             "Gatekeeper",
-            "observe",
+            "Observe",
             "Ouvrir le YAML",
         ],
     );
