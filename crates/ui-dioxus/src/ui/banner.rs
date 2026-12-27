@@ -1006,24 +1006,28 @@ mod tests {
     #[test]
     fn no_copy_is_silent() {
         let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui");
+        let mut folders = vec![sources];
         let mut silent = Vec::new();
-        for entry in std::fs::read_dir(sources).expect("the sources") {
-            let path = entry.expect("a file").path();
-            if path.is_dir() {
-                continue;
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).expect("the sources") {
+                let path = entry.expect("a file").path();
+                if path.is_dir() {
+                    folders.push(path);
+                    continue;
+                }
+                let source = std::fs::read_to_string(&path).expect("a source");
+                let calls = source.match_indices("banner::copy_");
+                silent.extend(calls.filter_map(|(at, _)| {
+                    let call = source[at..].lines().next()?;
+                    let is_silent = call.contains("|_| {})");
+                    is_silent.then(|| {
+                        (
+                            path.file_stem().expect("a name").to_owned(),
+                            call.to_string(),
+                        )
+                    })
+                }));
             }
-            let source = std::fs::read_to_string(&path).expect("a source");
-            let calls = source.match_indices("banner::copy_");
-            silent.extend(calls.filter_map(|(at, _)| {
-                let call = source[at..].lines().next()?;
-                let is_silent = call.contains("|_| {})");
-                is_silent.then(|| {
-                    (
-                        path.file_stem().expect("a name").to_owned(),
-                        call.to_string(),
-                    )
-                })
-            }));
         }
         let of: Vec<_> = silent.iter().map(|(file, _)| file.as_os_str()).collect();
         assert_eq!(of, ["shell_panel"], "{silent:?}");
