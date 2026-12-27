@@ -345,7 +345,8 @@ pub struct ConditionView {
     pub status: ConditionState,
     /// `reason`, a Kubernetes word.
     pub reason: Option<String>,
-    /// `message`, sanitized; kept only for conditions that are not `True`.
+    /// `message`, sanitized. A Pod, an ExternalSecret and a store have it only for the
+    /// conditions that are not `True`.
     pub message: Option<String>,
     /// `lastTransitionTime`.
     pub last_transition_at: Option<UnixMillis>,

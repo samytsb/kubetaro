@@ -267,8 +267,8 @@ fn metadata_of(object: &Value) -> MetadataView {
     }
 }
 
-/// `status.conditions`: messages only for conditions that are not `True`, cleaned
-/// ([`clean_message`]).
+/// `status.conditions`, each with its message, cleaned ([`clean_message`]): whether `True` is
+/// the bad state is a matter of its type.
 fn conditions_of(object: &Value) -> Vec<ConditionView> {
     let Some(conditions) = object
         .pointer("/status/conditions")
@@ -293,11 +293,7 @@ fn conditions_of(object: &Value) -> Vec<ConditionView> {
             };
             Some(ConditionView {
                 condition_type: safe(condition_type),
-                message: if status == ConditionState::True {
-                    None
-                } else {
-                    text("message").map(clean_message)
-                },
+                message: text("message").map(clean_message),
                 status,
                 reason: text("reason").map(safe),
                 last_transition_at: time_at(condition, "/lastTransitionTime"),
