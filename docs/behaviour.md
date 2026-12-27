@@ -3208,8 +3208,9 @@ Rollout is named and its Pods are followed, nothing more (its page is the one of
 numbers. The mark tells by its shape first: a check when it passes, a cross on a red disc when it
 is broken, a dash in an amber ring for a limit, a choice or a lead, an empty dashed ring under way,
 a "?" when it is not known, an empty ring when it was not reached because one before it stops the
-autoscaler: a metric, and what is counted with it, when KEDA lost its only trigger; the room, when
-the Pods are refused before they exist. The line between two marks is dashed after the step that stops. The metric has a small
+autoscaler: a metric, and what is counted with it, when KEDA lost its only trigger or has no
+autoscaler (it could not make one, or it is paused); the room, when the Pods are refused before they
+exist or when there is none. The line between two marks is dashed after the step that stops. The metric has a small
 bar with its target as a tick. What the blocked step is made of stands beside the road, under it
 when the page is narrow: the room and the new Node (A5), the triggers of KEDA (A6), the metrics
 when there are several, the lines of the quota. The steps after the bounds are still read then: the Pods asked for before may be

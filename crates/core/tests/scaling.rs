@@ -481,6 +481,9 @@ async fn a_workload_at_zero_turns_its_autoscaler_off() {
     let scaling = road_of(both(&hpa, &web), &hpa_key(), &plain(), &state(&[])).await;
     assert_eq!(cause(&scaling), &BlockKind::TurnedOff);
     assert_eq!(scaling.blocks[0].gravity, BlockGravity::Choice);
+    // No Pod is missing, and none has a Node.
+    assert_eq!(scaling.step(Step::Create), Some(StepState::Passed));
+    assert_eq!(scaling.step(Step::Room), Some(StepState::NotReached));
 }
 
 #[tokio::test]
@@ -1407,6 +1410,33 @@ async fn a_fallback_and_an_object_that_is_not_ready_are_said() {
     let scaling = keda_road(&broken, None, &web(&json!({}))).await;
     assert_eq!(cause(&scaling), &BlockKind::KedaNotReady);
     assert_eq!(scaling.autoscaler, None);
+    assert_eq!(whole_road(&scaling), without_a_scaler());
+
+    let paused = scaled(&json!({"/metadata/annotations": {
+        "autoscaling.keda.sh/paused": "true"}}));
+    let scaling = keda_road(&paused, None, &web(&json!({}))).await;
+    let replicas = None;
+    assert_eq!(cause(&scaling), &BlockKind::KedaPaused { replicas });
+    assert_eq!(whole_road(&scaling), without_a_scaler());
+}
+
+fn whole_road(scaling: &Scaling) -> Vec<(Step, StepState)> {
+    let steps = scaling.road.iter();
+    steps.map(|step| (step.step, step.state)).collect()
+}
+
+/// The road when KEDA has no autoscaler: the workload is there, and nothing counts for it.
+fn without_a_scaler() -> Vec<(Step, StepState)> {
+    vec![
+        (Step::Keda, StepState::Blocks),
+        (Step::Target, StepState::Passed),
+        (Step::Metric, StepState::NotReached),
+        (Step::Count, StepState::NotReached),
+        (Step::Bounds, StepState::NotReached),
+        (Step::Pace, StepState::NotReached),
+        (Step::Create, StepState::Passed),
+        (Step::Room, StepState::Passed),
+    ]
 }
 
 #[tokio::test]
@@ -1424,6 +1454,8 @@ async fn a_scaled_object_with_nothing_to_do_is_idle() {
     assert_eq!(scaling.verdict, Verdict::Idle);
     assert_eq!(scaling.blocks, []);
     assert_eq!(scaling.step(Step::Metric), Some(StepState::NotReached));
+    assert_eq!(scaling.step(Step::Create), Some(StepState::Passed));
+    assert_eq!(scaling.step(Step::Room), Some(StepState::NotReached));
 }
 
 #[tokio::test]
