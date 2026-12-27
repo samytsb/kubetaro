@@ -68,6 +68,16 @@ fn a_shell_that_opens_is_shown_and_takes_the_keyboard() {
     assert!(!ui.shells.focused);
 }
 
+/// The host lists a shell a moment before it closes the popup that asked for it, and what is
+/// under a popup is inert: the terminal did not get the focus it was given.
+#[test]
+fn a_shell_that_opened_under_its_popup_gets_the_keyboard_once_the_popup_is_closed() {
+    let mut ui = three();
+    assert_eq!(under_popup(&ui), FocusTarget::Shell);
+    let _ = leave(&mut ui);
+    assert_eq!(under_popup(&ui), FocusTarget::of_region(ui.focus));
+}
+
 #[test]
 fn closing_the_tab_shown_shows_its_neighbour() {
     let mut ui = three();

@@ -174,6 +174,17 @@ pub fn leave(ui: &mut UiState) -> Vec<Effect> {
     vec![Effect::Focus(FocusTarget::of_region(ui.focus))]
 }
 
+/// Where the keyboard goes once a popup is closed: to the terminal of a shell that opened under
+/// it, else to the region it came from. The host lists a shell before it closes the popup that
+/// asked for it, and a terminal under a popup is inert: the focus it was given then is lost.
+pub fn under_popup(ui: &UiState) -> FocusTarget {
+    if ui.shells.focused {
+        FocusTarget::Shell
+    } else {
+        FocusTarget::of_region(ui.focus)
+    }
+}
+
 /// "Fold" and "Unfold".
 pub fn toggle_fold(ui: &mut UiState) -> Vec<Effect> {
     if ui.shells.folded {

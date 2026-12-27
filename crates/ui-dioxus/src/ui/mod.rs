@@ -2867,7 +2867,6 @@ impl Pump {
         subscribe_compliance(source, &self.state, &mut self.data, &frame);
         subscribe_upgrade(source, &self.state, &mut self.data, &frame);
         subscribe_compare(source, &mut self.state, &mut self.data, &frame);
-        // (A shell that just opened has it already.)
         // An action refused before its popup: its button, which was pressed, is disabled with the
         // reason.
         let refused = {
@@ -2876,10 +2875,10 @@ impl Pump {
             unavailable.is_some() && *unavailable != refused_before
         };
         let answered = dialog_before || (refused && !self.state.peek().palette.open);
-        if answered && !self.protected_dialog_open() && !self.state.peek().shells.focused {
-            // The host answered: the focus goes back to its region.
-            let region = self.state.peek().focus;
-            focus(self.handles, FocusTarget::of_region(region));
+        if answered && !self.protected_dialog_open() {
+            // The host answered: the focus goes to the shell that opened, or back to its region.
+            let target = crate::shell_panel::under_popup(&self.state.peek());
+            focus(self.handles, target);
         }
         let lines_after = self.data.peek().logs.read().last_seq;
         if lines_after != lines_before {
