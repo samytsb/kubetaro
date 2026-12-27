@@ -530,8 +530,9 @@ fn the_keys_change_the_tab_and_the_target_and_read_and_copy() {
     press(&mut ui, KeyInput::char("1"));
     assert_eq!(ui.upgrade.tab, UpgradeTab::All);
     ui.focus = Region::Table;
-    press(&mut ui, KeyInput::char("p"));
+    let picked = press(&mut ui, KeyInput::char("p"));
     assert_eq!(ui.upgrade.target, Some(Minor(33)));
+    assert_eq!(picked.effects, [Effect::Focus(FocusTarget::Table)]);
     let mut last = answer();
     last.target = Minor(34);
     press_in(&mut ui, &report(last), &KeyInput::char("p"));

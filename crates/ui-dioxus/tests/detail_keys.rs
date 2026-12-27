@@ -725,9 +725,11 @@ fn shift_e_shows_the_errors_only_then_every_line_and_moves_to_the_first_match() 
     assert_eq!(level(&ui), LevelFilter::Error);
     assert_eq!(ui.detail.as_ref().unwrap().logs.search.current, 0);
     // As a click on the level control: the view goes to the end it follows, then to the first
-    // match of the lines now shown, once the buffer follows the filter.
+    // match of the lines now shown, once the buffer follows the filter. The lines have the
+    // keyboard: no ring is left on the level that was clicked before.
     let end = Effect::ScrollLogs(kd_ui_dioxus::logs::FOLLOW_END_SCROLL);
-    assert_eq!(outcome.effects, vec![end, Effect::ShowLogMatch]);
+    let lines = Effect::Focus(FocusTarget::Detail);
+    assert_eq!(outcome.effects, vec![end, Effect::ShowLogMatch, lines]);
     press(&mut ui, KeyInput::char("E"));
     assert_eq!(level(&ui), LevelFilter::All);
 }

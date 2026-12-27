@@ -1117,9 +1117,9 @@ pub fn focus_region(ui: &mut UiState, region: Region) -> Vec<Effect> {
     vec![Effect::Focus(FocusTarget::of_region(region))]
 }
 
-/// After a key that picks a tab, a saved view or a period: the rows have the keyboard (the
-/// detail in their place, or the pane of the problem it was in), so that no ring stays on the
-/// choice that was clicked before.
+/// After a key that picks a tab, a saved view, a period, a version or a level: the rows have the
+/// keyboard (the detail in their place, or the pane of the problem it was in), so that no ring
+/// stays on the choice that was clicked before.
 pub fn focus_after_pick(ui: &mut UiState) -> Vec<Effect> {
     let region = if ui.focus == Region::Chain && ui.pane_visible() {
         Region::Chain
@@ -2615,6 +2615,7 @@ fn logs_key(ui: &mut UiState, input: &KeyInput, nav: LogsNav<'_>) -> KeyOutcome 
         // the lines now shown, once the buffer follows the new filter.
         let mut effects = toggle_errors_only(ui);
         effects.push(Effect::ShowLogMatch);
+        effects.extend(focus_after_pick(ui));
         return KeyOutcome::handled(effects);
     }
     let bottom = nav.layout().bottom(logs.viewport_height);

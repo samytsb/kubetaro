@@ -1585,7 +1585,7 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
         if let Some(next) = shown.targets.get(next) {
             set_target(ui, *next);
         }
-        return KeyOutcome::handled(Vec::new());
+        return KeyOutcome::handled(crate::keys::focus_after_pick(ui));
     }
     if input.is_char("y") {
         return KeyOutcome::handled(vec![Effect::CopyUpgrade]);
