@@ -660,7 +660,7 @@ fn a_row_shows_its_first_difference_and_counts_the_others() {
                 "…/shop/search:4.2.0",
                 "…/shop/search:4.3.1"
             ),
-            row("worker Deployment · Replicas et 1 autre", "4", "1"),
+            row("worker Deployment · Réplicas et 1 autre", "4", "1"),
             row(
                 "postgres StatefulSet · Taille du volume",
                 "data 100Gi",
@@ -716,7 +716,7 @@ fn an_unfolded_row_has_every_line_and_the_way_to_both_objects() {
                 "registry.example.com/shop/api:1.8.2",
                 "registry.example.com/shop/api:1.9.0-rc.1"
             ),
-            line("Replicas HorizontalPodAutoscaler", "3 à 10", "1"),
+            line("Réplicas HorizontalPodAutoscaler", "3 à 10", "1"),
         ]
     );
     assert_eq!(
@@ -773,7 +773,7 @@ fn a_hidden_group_leaves_the_rows_and_is_counted() {
         plain(&own[0].title),
         "1 objet ne diffère que par ce qui est masqué"
     );
-    assert_eq!(plain(&own[0].about), "worker · Replicas, CPU et mémoire");
+    assert_eq!(plain(&own[0].about), "worker · Réplicas, CPU et mémoire");
     assert_eq!(plain(&own[1].title), "23 objets pareils");
     // The count of the page and the ones of the groups stay those of the two sides.
     assert!(page.lede.starts_with('9'));
@@ -892,7 +892,7 @@ fn what_was_not_read_is_said_once_for_each_reason() {
             ),
             (
                 format!(
-                    "HorizontalPodAutoscalers, non lus : un nombre de replicas est peut-être \
+                    "HorizontalPodAutoscalers, non lus : un nombre de réplicas est peut-être \
                      celui qu'ils ont choisi. {refusal}"
                 ),
                 1

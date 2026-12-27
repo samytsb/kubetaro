@@ -137,7 +137,7 @@ fn two_namespaces_are_side_by_side() {
     in_order(
         &text(center(&html)),
         &[
-            "Montrer Versions 3 Replicas 3 CPU et mémoire 3 Configuration 3 Volumes 1 Réseau 2 Autres champs 2",
+            "Montrer Versions 3 Réplicas 3 CPU et mémoire 3 Configuration 3 Volumes 1 Réseau 2 Autres champs 2",
             "Copier en Markdown y",
             "Lu à 14:06",
             "9 objets diffèrent et 4 n'existent que d'un côté. 23 sont pareils.",
@@ -145,7 +145,7 @@ fn two_namespaces_are_side_by_side() {
             "Objet Ce qui diffère shop eks-paris shop-staging eks-paris",
             "Diffèrent 9",
             "api Deployment Image et 8 autres …/shop/api : 1.8.2 …/shop/api : 1.9.0-rc.1",
-            "Replicas HorizontalPodAutoscaler 3 à 10 1",
+            "Réplicas HorizontalPodAutoscaler 3 à 10 1",
             "CPU demandé api 250m 100m",
             "Variable LOG_LEVEL api valeur non affichée différente, non affichée",
             "Variable CHECKOUT_V2 api absente présente",
@@ -188,7 +188,7 @@ fn a_hidden_group_leaves_the_page() {
             "Diffèrent 8",
             "api Deployment Image et 4 autres",
             "D'un seul côté 4",
-            "1 objet ne diffère que par ce qui est masqué worker · Replicas, CPU et mémoire",
+            "1 objet ne diffère que par ce qui est masqué worker · Réplicas, CPU et mémoire",
             "23 objets pareils",
             "Deployments cart, catalog, mailer, media, pricing, storefront",
         ],

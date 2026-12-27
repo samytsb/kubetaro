@@ -3808,7 +3808,7 @@ difference and how many others; unfolded, every line that differs and how many a
   path, and is never dropped. The page says which list a container is in, whether the order of the
   init containers changed, and each host of a certificate when the hosts are not all covered alike.
   Two entries of a list with one name are two entries.
-- The differences are in seven groups, each with the number of its objects: "Versions", "Replicas",
+- The differences are in seven groups, each with the number of its objects: "Versions", "Réplicas",
   "CPU et mémoire", "Configuration", "Volumes", "Réseau" and "Autres champs". A click hides a
   group, in every comparison: it is kept in `preferences.toml` (`compare_hidden`, no line while every
   group shows).

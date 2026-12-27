@@ -1352,7 +1352,7 @@
     "déjà cordonné"
   ],
   "code.group.already_scaled.message": [
-    "déjà à ce nombre de replicas"
+    "déjà à ce nombre de réplicas"
   ],
   "code.group.already_suspended.message": [
     "déjà suspendu"
@@ -2339,7 +2339,7 @@
   "compare.field.pod_label": "Label des Pods",
   "compare.field.port": "Port",
   "compare.field.remote_key": "Clé distante",
-  "compare.field.replicas": "Replicas",
+  "compare.field.replicas": "Réplicas",
   "compare.field.route": "Route",
   "compare.field.schedule": "Planification",
   "compare.field.selector": "Sélecteur",
@@ -2356,14 +2356,14 @@
   "compare.fold.same.one": "{count} objet pareil",
   "compare.fold.same.other": "{count} objets pareils",
   "compare.gap.aside": "Autres versions de ConfigMaps et de Secrets faites par Kustomize, que rien de ce qui est lu n'utilise, non comparées.",
-  "compare.gap.autoscalers": "HorizontalPodAutoscalers, non lus : un nombre de replicas est peut-être celui qu'ils ont choisi.",
+  "compare.gap.autoscalers": "HorizontalPodAutoscalers, non lus : un nombre de réplicas est peut-être celui qu'ils ont choisi.",
   "compare.gap.kinds": "{kinds}, non comparés.",
   "compare.gap.releases": "Releases Helm, non comparées.",
   "compare.gap.unknown": "Releases Helm dont un chart n'est pas connu : {names}.",
   "compare.group.configuration": "Configuration",
   "compare.group.network": "Réseau",
   "compare.group.other": "Autres champs",
-  "compare.group.replicas": "Replicas",
+  "compare.group.replicas": "Réplicas",
   "compare.group.resources": "CPU et mémoire",
   "compare.group.versions": "Versions",
   "compare.group.volumes": "Volumes",
