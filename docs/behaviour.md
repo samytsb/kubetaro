@@ -4203,7 +4203,7 @@ tester" saves, keeps the dialog open and sends one short request to the server (
 cluster data), whose verdict shows under the "Ce qui est envoyé" well ("Le serveur a
 répondu et accepte les outils." or the error with what to do); it needs an open context.
 "Annuler" or Escape closes without saving. The dialog opens on the first empty field; a
-field that fails its check says why under it, in red, and nothing is saved. When the
+field that fails its check says why under it, in red and to a screen reader, and nothing is saved. When the
 system has no safe place for the key, or refuses it, the line under the field says so
 and offers "Garder jusqu'à la fermeture": the key then stays in memory until the app
 quits, the dialog says "Gardée en mémoire jusqu'à la fermeture de Kubetaro", and the next

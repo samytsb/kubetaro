@@ -35,6 +35,11 @@ const MODEL_ID: &str = "kd-as-model";
 /// The id of the key field.
 const KEY_ID: &str = "kd-as-key";
 
+/// The ids of what is said under each field.
+const URL_HELP_ID: &str = "kd-as-url-help";
+const MODEL_HELP_ID: &str = "kd-as-model-help";
+const KEY_HELP_ID: &str = "kd-as-key-help";
+
 /// Whether the dialog shows: it is open, and neither the context picker nor a dialog of live
 /// mode, of a protected action or of a port-forward comes over it.
 pub fn shown(view: &View) -> bool {
@@ -345,6 +350,22 @@ fn focus_on_mount(event: MountedEvent) {
     });
 }
 
+/// Whether a field was refused, for a screen reader.
+fn refused(problem: bool) -> &'static str {
+    if problem { "true" } else { "false" }
+}
+
+/// What a field takes, or why it was refused: read with the field that has `id` as its
+/// description. The id is on the words, not on the status: WebKitGTK reads nothing of an
+/// element with a role.
+fn help(id: &'static str, text: &str, problem: bool) -> Element {
+    rsx! {
+        span { class: if problem { "as-help bad" } else { "as-help" }, role: "status",
+            span { id: id, "{text}" }
+        }
+    }
+}
+
 /// The dialog, while it shows.
 pub fn dialog(view: &View) -> Element {
     if !shown(view) {
@@ -429,6 +450,8 @@ pub fn dialog(view: &View) -> Element {
                         input {
                             id: URL_ID,
                             r#type: "text",
+                            "aria-invalid": refused(draft.url_problem),
+                            "aria-describedby": URL_HELP_ID,
                             spellcheck: "false",
                             autocomplete: "off",
                             value: "{url_value}",
@@ -448,9 +471,7 @@ pub fn dialog(view: &View) -> Element {
                                 );
                             },
                         }
-                        span { class: if draft.url_problem { "as-help bad" } else { "as-help" },
-                            "{url_help}"
-                        }
+                        {help(URL_HELP_ID, &url_help, draft.url_problem)}
                     }
                 }
                 div { class: "as-field",
@@ -459,6 +480,8 @@ pub fn dialog(view: &View) -> Element {
                         input {
                             id: MODEL_ID,
                             r#type: "text",
+                            "aria-invalid": refused(draft.model_problem),
+                            "aria-describedby": MODEL_HELP_ID,
                             spellcheck: "false",
                             autocomplete: "off",
                             value: "{model_value}",
@@ -478,9 +501,7 @@ pub fn dialog(view: &View) -> Element {
                                 );
                             },
                         }
-                        span { class: if draft.model_problem { "as-help bad" } else { "as-help" },
-                            "{model_help}"
-                        }
+                        {help(MODEL_HELP_ID, &model_help, draft.model_problem)}
                     }
                 }
                 div { class: "as-field",
@@ -496,6 +517,8 @@ pub fn dialog(view: &View) -> Element {
                             input {
                                 id: KEY_ID,
                                 r#type: "password",
+                                "aria-invalid": refused(draft.key_problem.is_some()),
+                                "aria-describedby": KEY_HELP_ID,
                                 spellcheck: "false",
                                 autocomplete: "off",
                                 onmounted: move |event| {
@@ -543,9 +566,7 @@ pub fn dialog(view: &View) -> Element {
                                 }
                             }
                         }
-                        span { class: if draft.key_problem.is_some() { "as-help bad" } else { "as-help" },
-                            "{key_help}"
-                        }
+                        {help(KEY_HELP_ID, &key_help, draft.key_problem.is_some())}
                         if offers_memory {
                             div { class: "as-key-memory",
                                 span { class: "as-help", "{memory_offer}" }

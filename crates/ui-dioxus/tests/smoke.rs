@@ -2906,6 +2906,46 @@ Pour vérifier :\n```\nkubectl --context=kind-kwok-bench get externalsecret db -
     assert!(html.contains(">Garder jusqu&#39;à la fermeture<"));
     assert!(!html.contains("kd-witness-llm-key"));
 
+    // Each field has its help as its description, and says when it is refused.
+    let (fixture, mut ui) = settings();
+    ui.assistant.settings = Some(SettingsDraft {
+        base_url: "llm.example.internal".to_string(),
+        model: "deepseek-chat".to_string(),
+        url_problem: true,
+        key_problem: Some(KeyFieldProblem::Needed),
+        ..SettingsDraft::default()
+    });
+    let html = render_with(
+        fixture,
+        ui,
+        "assistant-refused-fields",
+        Catalog::french_utc(),
+        configured(),
+    );
+    for (field, refused, help) in [
+        ("kd-as-url", true, "Utilisez https"),
+        ("kd-as-model", false, ""),
+        ("kd-as-key", true, "Saisissez la clé d&#39;API."),
+    ] {
+        let at = html.find(&format!("id=\"{field}\"")).expect("the field");
+        let input = &html[at..at + html[at..].find('>').expect("its end")];
+        assert!(
+            input.contains(&format!("aria-invalid=\"{refused}\"")),
+            "{input}"
+        );
+        assert!(
+            input.contains(&format!("aria-describedby=\"{field}-help\"")),
+            "{input}"
+        );
+        let class = if refused { "as-help bad" } else { "as-help" };
+        assert!(
+            html.contains(&format!(
+                "<span class=\"{class}\" role=\"status\"><span id=\"{field}-help\">{help}"
+            )),
+            "{field}"
+        );
+    }
+
     // The key kept in memory: the dialog says so, and the assistant is on though the
     // preferences say that no key is saved.
     let in_memory = || {
