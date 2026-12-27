@@ -778,7 +778,8 @@ async fn a_paused_deployment_leaves_it_to_its_replica_set_to_say() {
 }
 
 /// A Deployment scales the ReplicaSets it has while it is paused, and makes none: without the
-/// annotation of a first one, it never had a Pod.
+/// annotation of a first one, it never had a Pod. A Rollout can number its first version while it
+/// is paused: it has a stable one only once a version started.
 #[tokio::test]
 async fn a_workload_created_in_pause_has_no_pod_before_it_is_resumed() {
     let sets = "/apis/apps/v1/namespaces/shop/replicasets";
@@ -791,19 +792,26 @@ async fn a_workload_created_in_pause_has_no_pod_before_it_is_resumed() {
     )]);
     let none = json!({"/spec/paused": true, "/status/replicas": 0, "/status/readyReplicas": 0});
     let other = json!({"metadata": {"name": "other", "ownerReferences": [{"uid": "o-1"}]}});
-    for (start, path, annotation) in [
-        (web_key(), WEB, "deployment.kubernetes.io/revision"),
+    let numbered = |name: &str| json!({"/metadata/annotations": {name: "1"}});
+    for (start, path, created, started) in [
+        (
+            web_key(),
+            WEB,
+            json!({}),
+            numbered("deployment.kubernetes.io/revision"),
+        ),
         (
             key("argoproj.io", "rollouts", "web"),
             "/apis/argoproj.io/v1alpha1/namespaces/shop/rollouts/web",
-            "rollout.argoproj.io/revision",
+            numbered("rollout.argoproj.io/revision"),
+            json!({"/status/stableRS": "5d9c7b8f6"}),
         ),
     ] {
         let routes = |object: &Value| {
             let cut = first_of(std::slice::from_ref(&other));
             vec![(path, ok(object)), (HPAS, list(&[])), (sets, cut)]
         };
-        let never = routes(&short(&none));
+        let never = routes(&over(short(&none), &created));
         let scaling = road_of(never, &start, &rollouts, &state(&[])).await;
         assert_eq!(cause(&scaling), &BlockKind::PausedFromStart, "{path}");
         assert_eq!(scaling.verdict, Verdict::Blocked);
@@ -814,10 +822,7 @@ async fn a_workload_created_in_pause_has_no_pod_before_it_is_resumed() {
         assert_eq!(cut_lists(&scaling), [], "what would tell it is known");
 
         // One that had a first version: its ReplicaSets say why it has no Pod.
-        let started = over(
-            short(&none),
-            &json!({"/metadata/annotations": {annotation: "1"}}),
-        );
+        let started = over(short(&none), &started);
         let scaling = road_of(routes(&started), &start, &rollouts, &state(&[])).await;
         assert_eq!(scaling.blocks, [], "{path}");
         assert_eq!(cut_lists(&scaling), [("ReplicaSets", 1)], "{path}");

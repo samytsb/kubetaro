@@ -3259,7 +3259,7 @@ missing for a reason of their own.
 proven goes before a lead; then what is broken, what is a limit, and what somebody chose (a pause,
 a workload scaled to 0), both in amber and never red; among equals, the first one on the road. A
 paused Deployment or Rollout still gets the Pods of the version it has, which a line says; one
-that was created in pause has no version, and its pause is what blocks. What an
+that was created in pause has started none, and its pause is what blocks. What an
 autoscaler, KEDA, the scheduler or Karpenter writes of itself is a proof, and its words are the
 raw message. A lead is a "Cause probable": one metric of several that is not read, another
 autoscaler on the same workload that no condition reports, an autoscaler that no controller

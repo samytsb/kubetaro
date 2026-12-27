@@ -101,7 +101,7 @@ pub(super) struct TargetFacts {
     pub(super) unsaid: bool,
     /// A StatefulSet that creates its Pods one after another.
     pub(super) ordered: bool,
-    /// It was created with `spec.paused` and never had a ReplicaSet.
+    /// It was created with `spec.paused` and never started a version.
     pub(super) never_started: bool,
 }
 
@@ -988,15 +988,15 @@ impl TargetFacts {
     }
 }
 
-/// Whether `object`, a workload of kind `kind`, never had a ReplicaSet: its controller numbers
-/// the first one in an annotation of the workload, and makes none while it is paused.
+/// Whether `object`, a workload of kind `kind`, never started a version. The first ReplicaSet of
+/// a Deployment is numbered in its annotation, and none is made while it is paused. The one of a
+/// Rollout may be made and numbered without a Pod: its status names a version that started.
 fn had_no_version(kind: &str, object: &Value) -> bool {
-    let name = match kind {
-        "Deployment" => crate::rollout::REVISION,
-        "Rollout" => crate::argo_rollout::REVISION,
-        _ => return false,
-    };
-    annotation(object, name).is_none()
+    match kind {
+        "Deployment" => annotation(object, crate::rollout::REVISION).is_none(),
+        "Rollout" => text(object, "/status/stableRS").is_none_or(|hash| hash.is_empty()),
+        _ => false,
+    }
 }
 
 /// Why the cluster refuses to create a Pod of `object`, a workload or a ReplicaSet.
