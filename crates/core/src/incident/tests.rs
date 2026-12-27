@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use bytes::Bytes;
+use kd_api::Freshness;
 use kd_api::codes::param;
 use serde_json::{Value, json};
 
@@ -393,6 +394,23 @@ fn two_messages_of_one_reason_are_both_told_and_a_long_list_is_cut() {
         messages,
         ["failed to pull: unauthorized", "Error: ErrImagePull"]
     );
+}
+
+/// Where the Events are refused, that none is held says nothing.
+#[test]
+fn a_report_knows_that_the_events_of_a_namespace_are_refused() {
+    let mut state = state(&[], &[]);
+    let refused = |state: &State| held(state, &[a_pod("api-0")], Span::default()).events_refused;
+    assert!(!refused(&state));
+    let scope = |namespace: Option<&str>| kd_api::Scope {
+        kind: Kind::Event,
+        namespace: namespace.map(str::to_string),
+    };
+    state.set_freshness(scope(None), Freshness::Forbidden { at: NOW });
+    assert!(refused(&state));
+    // They are read there, namespace by namespace.
+    state.set_freshness(scope(Some("shop")), Freshness::Live);
+    assert!(!refused(&state));
 }
 
 #[test]

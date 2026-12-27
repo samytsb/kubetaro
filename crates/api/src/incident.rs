@@ -73,6 +73,9 @@ pub struct IncidentFacts {
     pub events: Vec<IncidentEvent>,
     /// How many were left out.
     pub more_events: u32,
+    /// The Events of one of its namespaces cannot be read (403): that `events` is empty says
+    /// nothing.
+    pub events_refused: bool,
     /// The container that fails.
     pub container: Option<Box<IncidentContainer>>,
     /// Its last log lines.

@@ -4358,7 +4358,8 @@ newer one, close it and open it again.
 - *Which container.* Among the Pods of the problem: one that is not ready before one that came
   back, one that wrote a log before one that never started, then the last that failed.
 - *What is missing is written*, in the text as in the line under the box: "N'ont pas pu être
-  lus : …", "Aucun : le conteneur `api` n'a pas démarré", "Rien n'a été mesuré…". A part is never left out in
+  lus : …", "Aucun : le conteneur `api` n'a pas démarré", "Rien n'a été mesuré…", "Impossible de lire les
+  Events : accès refusé" (never that the cluster kept no warning). A part is never left out in
   silence. A report copied before an answer came says that it was not read yet.
 - *Times* are those of the zone of the app, which the text names. A day that is not the one of
   the report has its date.
