@@ -254,12 +254,22 @@ fn list_rows(view: &View, list: &IssueList) -> Element {
     let search = view.ui.issues.search.trim();
     let searching = !search.is_empty();
     let partly = read_in_part(view);
+    // Nor does a tab whose issues are all in the other namespaces.
+    let whole = view.data.issues.as_deref();
+    let elsewhere = whole
+        .is_some_and(|whole| !tab_issues(whole, tab).is_empty())
+        .then(|| super::lists::empty_namespace_text(catalog, &view.ui.namespace))
+        .flatten();
+    let checked = !partly && elsewhere.is_none();
     let empty = items.is_empty().then(|| {
         if searching {
             return Some(catalog.filter_no_result(search));
         }
         if cut.is_some() {
             return None;
+        }
+        if elsewhere.is_some() {
+            return elsewhere;
         }
         Some(catalog.text(match tab {
             IssueTab::Open if partly => keys::NOTHING_OPEN_PARTLY,
@@ -274,7 +284,7 @@ fn list_rows(view: &View, list: &IssueList) -> Element {
             p { class: "iempty", role: "status",
                 if searching {
                     {icons::search(16)}
-                } else if !partly {
+                } else if checked {
                     {icons::check_circle(16)}
                 }
                 span { "{empty}" }
@@ -1174,8 +1184,8 @@ system:serviceaccount:checkout:eso-reader --context";
         assert!(html.contains(note), "{html}");
         assert!(!html.contains("Rien ne requiert votre attention"));
         assert!(!html.contains("class=\"iempty\""), "no all-clear check");
-        // The whole list received (no issue beyond it, every affected object named):
-        // the all-clear is true there.
+        // The whole list received (no issue beyond it, every affected object named): the
+        // problems are in the other namespaces, and the tab says no more than that.
         let html = change(
             &mut dom,
             |list| {
@@ -1188,7 +1198,63 @@ system:serviceaccount:checkout:eso-reader --context";
             |_| {},
         );
         assert!(!html.contains(note));
-        assert!(html.contains("Rien ne requiert votre attention"));
+        assert!(html.contains("class=\"iempty\""), "{html}");
+        assert!(html.contains(ELSEWHERE) && !html.contains("Rien ne requiert votre attention"));
+        assert!(!has_check(&html), "no all-clear check");
+        // Nothing is open anywhere: the all-clear is true in every namespace.
+        let html = change(
+            &mut dom,
+            |list| {
+                list.open.clear();
+                list.counts.critical = 0;
+                list.counts.needs_attention = 0;
+            },
+            |_| {},
+        );
+        assert!(html.contains("Rien ne requiert votre attention pour l&#39;instant"));
+        assert!(has_check(&html) && !html.contains(ELSEWHERE));
+    }
+
+    /// What the page says of a namespace without a problem while others have some.
+    const ELSEWHERE: &str = "Rien dans le namespace nowhere";
+
+    /// Whether the line of an empty tab has an icon, the check of the all-clear.
+    fn has_check(html: &str) -> bool {
+        let line = html.split("class=\"iempty\"").nth(1).expect("the line");
+        line[..line.find("</p>").expect("its end")].contains("<svg")
+    }
+
+    /// The tabs of what is watched and of what ended say the same of a namespace that has none
+    /// of theirs.
+    #[test]
+    fn an_empty_tab_does_not_speak_for_the_namespaces_it_hides() {
+        for (tab, nothing) in [
+            (IssueTab::Watching, "Rien en observation"),
+            (IssueTab::Resolved, "Rien de résolu"),
+        ] {
+            let mut dom = app();
+            let html = change(
+                &mut dom,
+                |list| {
+                    for issue in &mut list.watching {
+                        issue.affected.count =
+                            u32::try_from(issue.affected.sample.len()).expect("a short sample");
+                    }
+                    for resolved in &mut list.resolved {
+                        let affected = &mut resolved.issue.affected;
+                        affected.count =
+                            u32::try_from(affected.sample.len()).expect("a short sample");
+                    }
+                },
+                |ui| {
+                    ui.issues.tab = tab;
+                    ui.namespace = kd_api::view::NamespaceFilter::one("nowhere");
+                },
+            );
+            assert_eq!(rows(&html), 0);
+            assert!(html.contains(ELSEWHERE), "{tab:?}: {html}");
+            assert!(!html.contains(nothing) && !has_check(&html), "{tab:?}");
+        }
     }
 
     /// The list is diffed in place (never drawn again from scratch) when an issue
