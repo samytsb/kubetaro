@@ -487,6 +487,8 @@ button:disabled { cursor: default; }
 .pane.over .node .pt { background: var(--raised); }
 /* The rail ends at the last disc, however high its step is. */
 .trace:not(.across) > .node:last-child::before { content: ""; position: absolute; left: -21px; top: 10px; bottom: -3px; width: 3px; background: var(--app); }
+/* A Pod of an unfolded group stands 14px further in, and the rail does not. */
+.trace:not(.across) > .node.member:last-child::before { left: -35px; }
 .pane.over .trace:not(.across) > .node:last-child::before { background: var(--raised); }
 /* A failing node is ringed in its tone; the cause is filled only when it is red; the start
    is ringed in --text-2 (in its tone when it is the cause); a probable or absent node is
