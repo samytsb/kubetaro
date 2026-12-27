@@ -4548,7 +4548,8 @@ track of 32 px, 16 px from the edge; the name starts at 42 px. A
 
 - The External Secrets list is a list like the others (V1 to V10): no KPI row and no
   history band (the charts are on the dashboard only). The "24 h" column of its table
-  stays; the coverage of an hour ("App ouverte 47 min sur 60 min") is in its tooltips.
+  stays; the coverage of an hour ("Compté 47 min sur 60 min") is in its tooltips, and an hour
+  without a count says "Rien de compté": the app was closed, or a list was being read again.
 
 ### Text and window
 

@@ -134,9 +134,9 @@ pub mod keys {
     pub const HISTORY_NO_SYNC: &str = "history.no_sync";
     /// "En échec pendant {duration}".
     pub const HISTORY_FAILING: &str = "history.failing";
-    /// "App ouverte {duration} sur 60 min": an hour the app observed in part.
+    /// "Compté {duration} sur 60 min": an hour the app observed in part.
     pub const HISTORY_COVERED: &str = "history.covered";
-    /// "App fermée": an hour the app did not observe (hatched).
+    /// "Rien de compté": an hour the app did not observe (hatched).
     pub const HISTORY_CLOSED: &str = "history.closed";
     /// "Avant le début de la collecte": an hour before the local history started.
     pub const HISTORY_BEFORE: &str = "history.before";

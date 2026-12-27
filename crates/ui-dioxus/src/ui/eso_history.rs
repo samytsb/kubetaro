@@ -6,8 +6,8 @@
 //! - red: the ExternalSecret had `Ready=False` during the hour (a lighter red under half
 //!   an hour);
 //! - green: at least one successful sync (a new `refreshTime`);
-//! - hatched: the app was closed the whole hour ("App fermée"), and the cluster says
-//!   nothing about it;
+//! - hatched: nothing was counted in the hour ("Rien de compté": the app was closed, or its
+//!   lists were being read again), and the cluster says nothing about it;
 //! - outlined: before the local history started (first launch);
 //! - neutral: observed, nothing happened (a refresh interval longer than an hour).
 //!
@@ -35,7 +35,7 @@ pub enum HourLook {
     FailingPart,
     /// At least one successful sync.
     Synced,
-    /// The app was closed and nothing is known.
+    /// Nothing was counted, and nothing is known.
     Closed,
     /// Before the local history started.
     Before,
@@ -78,7 +78,7 @@ pub fn hour_look(history: &EsoHistory, index: usize, hour: &EsoHour) -> HourLook
 /// Why the app saw nothing of an hour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Unobserved {
-    /// The app was closed.
+    /// Nothing was counted: the app was closed, or its lists were being read again.
     Closed,
     /// The local history had not started.
     Before,
