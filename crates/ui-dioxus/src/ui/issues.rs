@@ -369,7 +369,7 @@ fn issue_row(view: &View, issue: &Issue, resolved: Option<&ResolvedIssue>) -> El
     let now = view.frame.now;
     // Cut in their middle: the end of a name tells two objects apart, and the end of the
     // title says what is wrong.
-    let room = view.ui.table_width(view.ui.active_table()) - ROW_BESIDE_NAME;
+    let room = view.ui.page_width() - ROW_BESIDE_NAME;
     let title = crate::issues::title(catalog, issue, now);
     let title = middle_fit(&title, room, 14.0, Face::Strong).into_owned();
     let object = crate::issues::qualified(&issue.cause.key);
@@ -989,6 +989,28 @@ mod tests {
         let refused = with(kd_api::Freshness::Forbidden { at: 0 });
         assert!(!refused.contains(none));
         assert!(refused.contains(">Impossible de lire les Events\u{a0}: accès refusé<"));
+    }
+
+    /// The end of a title says what is wrong. The table of the Pods has the whole panel; the
+    /// issues share it with their pane.
+    #[test]
+    fn a_long_title_keeps_its_end_after_another_list_was_drawn() {
+        let mut fixture = fixture::issues_view();
+        let list = fixture.data.issues.as_mut().expect("the issues");
+        let issue = &mut list.open[0];
+        issue.reason = IssueReason::CannotStart;
+        issue.cause.key.name = "create-container-config-error-in-the-payments-api".to_string();
+        issue.cause.state = Some("CreateContainerConfigError".to_string());
+        let mut ui = fixture::issues_ui();
+        ui.pods.resized = true;
+        ui.pods.viewport_width = 1_223.0;
+        let html = page(fixture, ui);
+        let row = html.split("class=\"irow").nth(1);
+        let title = row.and_then(|row| row.split("<span class=\"title\">").nth(1));
+        let title = title.and_then(|title| title.split("</span>").next());
+        let title = title.expect("the title of the first row");
+        assert!(title.ends_with("CreateContainerConfigError"), "{title}");
+        assert!(title.contains('…'), "cut in its middle: {title}");
     }
 
     /// How many rows the list draws.

@@ -1278,12 +1278,18 @@ impl UiState {
     }
 
     /// The width of the rows of `table`: as its resize event measured it, else (before
-    /// the first one, a still page) the main panel less the docked issue pane.
+    /// the first one, a still page) the one of the page.
     pub fn table_width(&self, table: TableId) -> f64 {
         let state = self.table(table);
         if state.resized {
-            return state.viewport_width;
+            state.viewport_width
+        } else {
+            self.page_width()
         }
+    }
+
+    /// The width of the main panel, less the issue pane docked beside it.
+    pub fn page_width(&self) -> f64 {
         let panel = f64::from(layout::main_panel_width(
             self.window.width as f32,
             crate::frame::sidebar_width(self),
@@ -1697,6 +1703,20 @@ mod tests {
         assert!(ui.pane_docked());
         ui.window.width = 1_279.0;
         assert!(!ui.pane_docked(), "over the issues under 1 280 px");
+    }
+
+    #[test]
+    fn the_issues_have_the_room_beside_their_pane_whatever_a_table_was_measured() {
+        let mut ui = UiState {
+            screen: Screen::Issues,
+            ..UiState::default()
+        };
+        assert_eq!(ui.page_width(), 1224.0);
+        ui.pods.resized = true;
+        ui.pods.viewport_width = 1223.0;
+        ui.issues.selected = Some(kd_api::IssueId("Deployment:shop/api#cannot_start".into()));
+        assert_eq!(ui.page_width(), 772.0);
+        assert_eq!(ui.table_width(TableId::Pods), 1223.0);
     }
 
     /// A context switch keeps the filters and the viewports only, and opens the new
