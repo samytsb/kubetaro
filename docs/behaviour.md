@@ -223,7 +223,7 @@ plugins; the shell gets `KUBETARO_RESOLVING_ENV=1`, so rc files can skip slow pa
 reads `--kubeconfig <file>` (repeatable), `--context <name>` and `--log-level`; the
 other flags go to the parser of the UI (R7). `main` then builds
 `LiveConfig::from_process`, the only place that reads `HOME`, `KUBECONFIG`, `SHELL` and
-the `XDG_*` folders. It chooses the app folders first, after moving the folders of the
+the `XDG_*` folders, with the one that finds the downloads folder (D8). It chooses the app folders first, after moving the folders of the
 old name `k8s-desktop` to `kubetaro` (`crates/shell/src/migration.rs`). When the rename fails, the
 old folders serve this run. While an older build holds the old lock, nothing moves and
 the app stops at the instance lock below (`store.locked`, on stderr). `main` then starts
@@ -279,8 +279,16 @@ New credentials do not end the connection: while they are renewed, what was read
 values of a Secret too), what is asked waits for them, and a group or a creation that runs sends
 nothing, then goes on. When they cannot be renewed, the connection is lost. Once they are, the
 app asks the cluster whose they are before it says "Connecté" again. Those of another user start
-the connection over: the lists and the open detail are read again as that user, and the foot
-says it as for a cache that belonged to another identity.
+the connection over: the lists, the open detail with its YAML and its logs, and the open page are
+read again as that user, and nothing the first one read stays on the screen: not the answer of a
+page, nor a popup that waits for one. The foot says it as for a cache that belonged to another
+identity.
+A network that goes away does not end the connection either: the app is offline once none of its
+watches reaches the cluster, each one having failed twice in a row, and it says "Hors ligne · cache
+local" here and in the pill. What it holds stays on the screen, and the actions that need the
+cluster are off with their reason (L8). One watch that is lost, slow or refused (403) does not make
+the app offline. It is connected again by itself at the first object, list or stream that comes,
+never because a watch starts or stops (another namespace picked, a Pod opened).
 
 The top bar (called the main bar in the Triage documents and in the code) lies above the
 panel of every screen, without a ground of its own. On the left: the fold button of the
@@ -504,7 +512,8 @@ The host resolves the kind and the uid of the object before the popup opens: an 
 whose uid the app does not hold yet is refused with a toast ("L'app ne connaît pas encore
 l'UID de … : rien n'a été envoyé", then "Ouvrez son détail, puis réessayez"; the button
 stays enabled), and an object whose name the request cannot carry (a `system:…`
-ClusterRole) is refused before the popup too; nothing is sent. The popup is the
+ClusterRole) is refused before the popup too, with a toast that says what can do it (kubectl);
+nothing is sent. The popup is the
 protected one of exec:
 "Supprimer Pod api-0", a recap (context, namespace for a namespaced object, the object,
 its UID in mono, the action, the identity), then a red box of what deleting it does, in
@@ -583,9 +592,12 @@ what differs, and a value whose type alone changes with its quotes: `"8080"`, th
 editor with the toast "Modification appliquée : Secret api-token" and the tab reads
 the object again. A failure (409, 403, 404, 422, no answer) closes the popup and shows
 why in the editor, the draft kept. "Annuler" leaves edit mode and drops the draft.
-A webhook that says no with a 403, as Gatekeeper does, is no missing right. In every change of
-the app it is read like one that says no with a 400: what the cluster answers, with the name
-of the rule, and no `kubectl auth can-i` command.
+Only a 403 that says who cannot do what is a missing right. A quota, the security level of a
+namespace, an admission policy or a webhook, as the one of Gatekeeper, may say no with a 403 too.
+In every change of the app it is read like one that says no with a 400: what the cluster answers,
+with the name of the rule, and no `kubectl auth can-i` command. A shell and a debug container (T5,
+T11) say that the cluster refuses, with its reason, and a port-forward that a rule of the cluster
+refuses it.
 Leaving a changed draft (another object, another tab, the drawer closed, a key that
 moves away) asks first: "Abandonner les modifications ?" names the object, with
 "Abandonner" and "Continuer l'édition" (focused; Escape too). A context switch asks in
@@ -1016,7 +1028,8 @@ a press on the sidebar list (its dimmed entries) or on a greyed row leaves it th
 opens at launch (P1), by ⌘O, by a click on the context switcher, and by "Changer de
 contexte…" of the palette, its highlight on the open context, else on the
 `current-context`. **"Ouvrir un fichier kubeconfig…"** opens the open panel of the
-system (no file-type filter); the file is read alone first with the kubeconfig loader and
+system (no file-type filter); the filter field has the focus when that panel closes, with
+or without a file. The file is read alone first with the kubeconfig loader and
 its limits, then opened in the app, after the others, and **remembered from one launch to
 the next** (P6), the list read again and the picker kept open. The files are read on a
 thread of their own, never under the lock the renders take: the window never waits for
@@ -1154,7 +1167,7 @@ list: "Services" finds Services), "Contextes" (the contexts whose name or host h
 query, each with its host and "ouvert" on the open one; all of
 them when the query matches "Changer de contexte…"; Enter picks it as the picker does,
 L2), then the actions whose label matches. Before a pick (P2) it lists the contexts
-(all of them with an empty query) and the actions that need no cluster only. Matching is case-insensitive and ranks the whole name, then its start,
+(all of them with an empty query) and the actions that need no cluster only. Matching ignores the case and the accents ("problemes" finds Problèmes) and ranks the whole name, then its start,
 then the start of a word (after `-` `.` `/` `_` or a space), then anywhere, then the
 letters in order with gaps; ties go to the most severe, then by name. An object has
 only the actions of its kind (the model of the action bar, D1), each the one its button
@@ -1281,7 +1294,9 @@ nothing (with what it looks in), the saved view holds nothing, the namespaces ho
 nothing, or there is no such object; "Effacer le filtre" then takes away the one it names
 (the text, the view or the namespaces), as Escape in the field or the × of its token does.
 While the first rows are read, the line over the table says how far it is and the rows to
-come are drawn without a word. When the list of a generic kind loses its watch, its failure
+come are drawn without a word. A list that could not be read (refused, offline, failed)
+says why and nothing else: no word of loading, no row to come, and no count where a zero
+would be a guess. When the list of a generic kind loses its watch, its failure
 shows over the rows it holds, until a watch opens again.
 
 **V2. Saved views.** The tabs of the top bar, "Tous" first, each with the count of
@@ -1328,7 +1343,8 @@ namespace is no new request. Only a kind whose list of every namespace is refuse
 (403) or too big to watch (a snapshot) is listed in each namespace picked, one list
 per namespace shown as one table; with no namespace picked, its refusal says "… dans
 tous les namespaces. Choisissez un namespace pour l'y lister." with `kubectl auth
-can-i list <resource> --all-namespaces`. On the Issues screen the namespaces keep the
+can-i list <resource> --all-namespaces`. The command of a refused list names the context
+and has "Copier la commande", as the access lines (L6). On the Issues screen the namespaces keep the
 issues whose cause, or an affected object they name, is in one of them, and their
 recent events; the tabs count what stays, and the sidebar count stays the one of every
 namespace. The host sends a cut list (its first issues, and 20 affected objects per
@@ -1569,8 +1585,11 @@ StatefulSet, a ReplicaSet and a Rollout once an autoscaler drives them or once t
 Pod once it waits for room on a Node; the dot is lit by something broken and proven only (A3). A
 Why tab the user is on stays until another tab is picked (without its dot once the
 object recovers). The other kinds have no Why tab: their owners, children and the
-relations of their group are in "Liés" (D5). Overview and Events read what the app already holds;
-YAML GETs the object once while its tab is open (a Secret in full; on a 403 the
+relations of their group are in "Liés" (D5). Overview and Events read what the app already holds:
+of a Pod and of a store, the Warning Events only, and an empty tab says so; where the account may
+not read the Events, it says "Impossible de lire les Events : accès refusé" and not that there is none;
+YAML GETs the object once while its tab is open (a refusal comes with the `kubectl auth can-i`
+command that checks it; a Secret in full; on a 403 the
 metadata the app already holds, with no other GET, and the note "Metadata seulement :
 ce compte ne peut pas lire les valeurs de ce Secret (403)"; for a Secret whose values
 were shown, once more when the host hides them because the Secret changed or the
@@ -1713,7 +1732,8 @@ state: "Horodatage", "Retour à la ligne" and "Suivre" drawn as their icon, on a
 they are on (their name in their tooltip and for assistive technologies), "En pause" (on while the
 stream is paused; a click pauses or resumes it), and the download. The state line under the toolbar shows only what needs
 words: connecting, not started yet, paused, cut ("Reprendre"), the current run ended
-("Reprendre"), a failure with its action and code, and the lines a full buffer dropped;
+("Reprendre"), a failure with its action and code (a refusal: the `kubectl auth can-i`
+command that checks it, with "Copier la commande"), and the lines a full buffer dropped;
 a live stream and a previous run read to its end draw none (a previous run always
 ends: no "Reprendre", nothing to follow or pause). The level of a line is read once,
 when it arrives: its own level first (a padded level column, ` WARN` after an `ERROR`,
@@ -1789,8 +1809,10 @@ stream has one, RFC 3339 UTC, then the full name of its Pod for a workload) to
 never over a file (`-1`, `-2`…), readable by its owner only (0600), each name part
 kept to the characters of a Kubernetes name and cut so that the name fits 255 bytes.
 A toast says where, with "Afficher dans le Finder" (`open -R <path>`, the path one
-argument, no shell). The folder is given by the app (tests use a temporary one); with
-no Downloads folder the button is off and says why. It writes log lines only, never a
+argument, no shell). The folder is given by the app (tests use a temporary one). On Linux it is
+the one of `XDG_DOWNLOAD_DIR`, in the environment and then in `~/.config/user-dirs.dirs`, before
+`~/Downloads`: its name is often in the language of the user. Only a folder that is there counts;
+with none the button is off and says "Pas de dossier Téléchargements où enregistrer". It writes log lines only, never a
 Secret value.
 
 ## I1 to I8: the Issues screen
@@ -1848,7 +1870,8 @@ attention pour l'instant" above the healthy strip, and no pane; the other tabs s
 en observation" and "Rien de résolu aujourd'hui". Before the first list (not connected,
 the Pods not read yet): four skeleton rows. A source refused with a 403 (a watch or a
 reading): one quiet line under the list ("Impossible de lire les Applications Argo CD :
-accès refusé"); its issues are missing.
+accès refusé"); its issues are missing. Refused Events are said the same way in "Événements
+récents", which never says then that there is no recent warning.
 
 **I3. Where the issues come from.** The host computes the list from what it already
 holds, and from one small question to the Prometheus of the context when one is picked
@@ -2124,7 +2147,7 @@ wrong, and since when. From top to bottom:
   status over the period (`1` `2` `3`: 1 h, 24 h, 7 j), the start of the first issues, and
   under them, on the same time axis, the lanes: restarts, Warning Events, ExternalSecret
   syncs (the failed ones point down; the lane is absent in a cluster without an
-  ExternalSecret), Nodes not ready or cordoned (the history counts these two together, and
+  ExternalSecret, and the one of the Events when they are refused and none was counted), Nodes not ready or cordoned (the history counts these two together, and
   the lane says so). A click on a lane opens its list: the Pods by restarts, the Events, the
   External Secrets on "En échec", the Nodes.
 - "Problèmes", at its right: the first five open issues, in the order and with the numbers of
@@ -3815,7 +3838,8 @@ affichée" at the right.
 **S7. Another cluster is read when the user asks, once.** Choosing a context contacts nothing: the page
 says which API server it is, which plugin would run and whether it was approved, and lets the
 namespace be changed. "Lire et comparer" (Enter) reads it; "Annuler" (Escape) comes back to the last
-namespace of the open cluster, unless it is on the left side by now.
+namespace of the open cluster, unless it is on the left side by now. The cluster that was read, chosen
+again, asks again: the way to another of its namespaces. "Annuler" then comes back to what was read.
 - What the page says of the approval is looked up in the files each time it asks: after an approval,
   a stop, a failure or a namespace that does not exist too. When it does not know, it says neither.
 - **An exec plugin that was not approved never runs.** The same dialog as when a context is opened
@@ -4100,7 +4124,8 @@ fixed image tag. Nothing is downloaded. Each one starts in "observe": creating i
 - A model opens in the editor of "Créer depuis un YAML…" (L8), to be read and changed first. An
   empty YAML is there too.
 - With Gatekeeper a rule is two objects. The template opens first; once it is in the cluster, the
-  same model opens the rule itself.
+  same model opens the rule itself. Its kind is new: the page reads the rules of it as soon as the
+  cluster serves it.
 
 **X19. How much is read.** Nothing before the page opens. Then the rules, their exceptions, the
 templates of Gatekeeper and the Deployments of the engines; and beside them the lists of the
@@ -4386,7 +4411,8 @@ newer one, close it and open it again.
 - *Which container.* Among the Pods of the problem: one that is not ready before one that came
   back, one that wrote a log before one that never started, then the last that failed.
 - *What is missing is written*, in the text as in the line under the box: "N'ont pas pu être
-  lus : …", "Aucun : le conteneur `api` n'a pas démarré", "Rien n'a été mesuré…". A part is never left out in
+  lus : …", "Aucun : le conteneur `api` n'a pas démarré", "Rien n'a été mesuré…", "Impossible de lire les
+  Events : accès refusé" (never that the cluster kept no warning). A part is never left out in
   silence. A report copied before an answer came says that it was not read yet.
 - *Times* are those of the zone of the app, which the text names. A day that is not the one of
   the report has its date.
@@ -4483,7 +4509,11 @@ track of 32 px, 16 px from the edge; the name starts at 42 px. A
   cuts the names (`table::fit_columns`): on the Pods list Node goes first, then the
   Restarts header gives up its text (`↻`, the label in its tooltip); on the ESO list
   the "24 h" column, then the store; on a generic list its IP columns, then its last
-  columns. A name keeps its middle ellipsis and its tooltip.
+  columns. A name keeps its middle ellipsis and its tooltip. A first column that is not a
+  name (the type of an Event) is as wide as its words, and a message takes the most of the
+  room to spare.
+- On a generic list a column that holds only numbers is at the right, its header too,
+  whatever the type the server gives it; so are the dates, those in a colour as well.
 - "Rechercher ou lancer…", the second row of the sidebar, shows the ⌘K keycap and
   opens the command palette (K2); `/` focuses the filter of the list on screen (the
   search field on the Issues screen).
@@ -4523,7 +4553,12 @@ track of 32 px, 16 px from the edge; the name starts at 42 px. A
   CertificateSigningRequests (Contrôle d'accès). They are plain lists with the
   columns of the server (a CSR shows its condition right after its name) and the
   common actions, Edit and Delete. When the cluster does not say which kinds it serves (`/api`
-  or `/apis` fails), the sidebar lists the built-in ones, without the custom resources. Other built-in kinds (PodTemplates,
+  or `/apis` fails), the sidebar lists the built-in ones, without the custom resources, or those it
+  said last. A line under the custom resources says "Le cluster n'a pas dit quels types il sert.
+  Nouvel essai bientôt.", and the app asks again after 2 s, then twice as long each time, 5 minutes
+  at most. The kinds are also read again for 30 s after the app created or deleted a
+  CustomResourceDefinition, a ConstraintTemplate or an APIService, and when you refresh a list or a
+  page, once every 30 s at most: a kind that comes shows without a new connection. Other built-in kinds (PodTemplates,
   ControllerRevisions, ValidatingAdmissionPolicies, CSIStorageCapacities…) have no
   entry. A kind the cluster does not serve, or that the user cannot list, has no
   entry, and a section without entry is left out. Every section starts open; a click on its title folds it,

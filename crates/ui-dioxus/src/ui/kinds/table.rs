@@ -40,6 +40,7 @@ use crate::table::{
     with_side_tracks,
 };
 use crate::text::display_safe;
+use crate::ui::banner::{copied_text, copy_command};
 use crate::ui::lists::{EmptyList, empty_list, ghost_rows};
 use crate::ui::tables::{OpenRow, header_class, name_cell, status_cell};
 use crate::ui::usage::{self, Top};
@@ -50,7 +51,8 @@ const TABLE: TableId = TableId::Resources;
 /// One shown column: a column of the server, or the namespace of the key.
 #[derive(Debug, Clone, PartialEq)]
 enum Shown {
-    /// The column of the server at this index of [`KindView::columns`].
+    /// The column of the server at this index of [`KindView::columns`], an integer one when
+    /// it holds only numbers ([`typed`]).
     Server(usize, ColumnDef),
     /// The namespace (namespaced kinds, every namespace).
     Namespace,
@@ -111,6 +113,8 @@ pub(in crate::ui) fn banner(
     let mut lines: Vec<(String, Option<String>)> = Vec::new();
     let mut refresh = false;
     match &kind_view.mode {
+        // The line of its status alone.
+        _ if kind_view.unread() => {}
         KindMode::Loading { received } => lines.push((
             catalog.text_with(
                 kind_keys::LOADING,
@@ -179,7 +183,8 @@ pub(in crate::ui) fn banner(
                     Some(catalog.text_with(kind_keys::FORBIDDEN_COMMAND, &values)),
                 ),
             };
-            lines.push(line);
+            let (text, command) = line;
+            lines.push((text, command.map(|command| with_context(view, command))));
             if releases && picked.is_all() && kind_view.mode == KindMode::Watching {
                 lines.push((catalog.text(helm_keys::FOLLOWED_ONLY), None));
             }
@@ -199,10 +204,10 @@ pub(in crate::ui) fn banner(
         div { class: "fresh kind-banner", role: "status",
             {icons::sync(14)}
             for (index , (text , command)) in lines.into_iter().enumerate() {
-                span { key: "{index}",
-                    "{text}"
+                Fragment { key: "{index}",
+                    span { "{text}" }
                     if let Some(command) = command {
-                        code { class: "mono", " {command}" }
+                        {can_i(view, command)}
                     }
                 }
             }
@@ -226,6 +231,37 @@ pub(in crate::ui) fn banner(
     }
 }
 
+/// The command that checks a refused list, on the context it was refused by.
+fn with_context(view: &View, command: String) -> String {
+    match view.frame.context_name().and_then(kd_api::text::shell_word) {
+        Some(context) => format!("{command} --context={context}"),
+        None => command,
+    }
+}
+
+/// The element of the command of a refused list.
+const KIND_COMMAND_ID: &str = "kd-kind-command";
+
+/// The command of a refused list, "Copy the command", then the note that it was copied.
+fn can_i(view: &View, command: String) -> Element {
+    let copy_label = view.catalog().text(keys::ACTION_COPY_COMMAND);
+    let copied = copied_text(view, KIND_COMMAND_ID, &command);
+    let click_view = view.clone();
+    let text = command.clone();
+    rsx! {
+        code { id: KIND_COMMAND_ID, class: "mono selectable", "{command}" }
+        button {
+            class: "btn small",
+            r#type: "button",
+            onclick: move |_| copy_command(&click_view, KIND_COMMAND_ID, &text),
+            "{copy_label}"
+        }
+        if let Some(copied) = copied {
+            span { class: "copied", role: "status", "{copied}" }
+        }
+    }
+}
+
 /// The columns shown, in order: the name, the namespace (unless one namespace alone is
 /// picked), then the columns of the server the column chooser shows
 /// ([`crate::columns`]: those of priority 0 by default), with the CPU and the memory of a
@@ -237,7 +273,7 @@ fn shown_columns(view: &View, kind_view: &KindView, resource: Option<&ResourceKi
         .iter()
         .enumerate()
         .filter(|(index, _)| chosen.server_shown(kind_view, *index))
-        .map(|(index, column)| Shown::Server(index, column.clone()))
+        .map(|(index, column)| Shown::Server(index, typed(kind_view, index, column)))
         .collect();
     if crate::columns::usage_columns(&view.frame, kind_view) {
         let place = crate::columns::usage_place(kind_view);
@@ -298,18 +334,25 @@ fn has_dot(column: &str) -> bool {
 
 /// The tracks of the shown columns: how narrow their values may be cut (the name the
 /// widest; a status, a time or a number never: the column goes away instead; never past
-/// a header, [`crate::table::fit_columns`]) and their share of the room to spare (the
-/// name the largest, a number the smallest).
+/// a header, [`crate::table::fit_columns`]) and their share of the room to spare (a
+/// message and the name the largest, a number the smallest). An Event starts with its
+/// type, a word that needs no more than its width.
 fn tracks(shown: &[Shown]) -> Vec<Track> {
     shown
         .iter()
         .enumerate()
         .map(|(index, column)| match (index, column) {
+            (0, Shown::Server(_, def)) if !def.name.eq_ignore_ascii_case("Name") => {
+                Track::flexible(80.0, 0.0)
+            }
             (0, _) => Track::flexible(180.0, 2.2),
             (_, Shown::Namespace) => Track::flexible(96.0, 0.8),
             (_, Shown::Usage(_) | Shown::Filled | Shown::FullIn) => Track::fixed(NEVER_CUT),
             (_, Shown::Server(_, def)) if is_numeric(def) => Track::flexible(NEVER_CUT, 0.6),
             (_, Shown::Server(_, def)) if has_dot(&def.name) => Track::flexible(NEVER_CUT, 0.8),
+            (_, Shown::Server(_, def)) if def.name.eq_ignore_ascii_case("Message") => {
+                Track::flexible(80.0, 4.0)
+            }
             (_, Shown::Server(..)) => Track::flexible(80.0, 1.0),
         })
         .collect()
@@ -361,8 +404,12 @@ fn wants(
             ))
         })
         .collect();
-    if let Some(name) = wants.first_mut() {
-        name.value = name_want(snapshot.window(start, len).map(|row| row.key.name.as_ref()));
+    if let Some((column, want)) = shown.first().zip(wants.first_mut()) {
+        let names: Vec<String> = snapshot
+            .window(start, len)
+            .map(|row| cell_value(view, kind_view, column, row, &empty, now).0)
+            .collect();
+        want.value = name_want(names.iter().map(String::as_str));
     }
     for row in snapshot.window(start, len) {
         for (column, want) in shown.iter().zip(wants.iter_mut()).skip(1) {
@@ -444,6 +491,27 @@ fn name_tone(row: &GenericRow) -> Option<StatusTone> {
     }
 }
 
+/// The column at `index`, an integer one when every value it holds is a number: the server
+/// says "string" of many of them (`Data` of the ConfigMaps, `Available` of the Deployments).
+/// A snapshot has more rows than a drawing may walk: its first ones answer for it.
+fn typed(kind_view: &KindView, index: usize, column: &ColumnDef) -> ColumnDef {
+    let mut column = column.clone();
+    if !is_numeric(&column) {
+        let table = &kind_view.table;
+        let mut values = table
+            .window(0, WATCH_ROW_LIMIT)
+            .filter_map(|row| row.cells.get(index))
+            .filter(|cell| **cell != CellValue::Empty)
+            .peekable();
+        if values.peek().is_some()
+            && values.all(|cell| matches!(cell, CellValue::Integer(_) | CellValue::Number(_)))
+        {
+            column.column_type = ColumnType::Integer;
+        }
+    }
+    column
+}
+
 fn is_numeric(column: &ColumnDef) -> bool {
     matches!(
         column.column_type,
@@ -466,7 +534,10 @@ pub(in crate::ui) fn table_bar(
                 .columns
                 .get(usize::from(index))
                 .map_or_else(String::new, |column| column.name.clone());
-            let label = format!("{name} {}", arrow_of(sort.direction));
+            let label = catalog.text_with(
+                keys::TABLE_SORT_BY,
+                &[("column", &name), ("arrow", arrow_of(sort.direction))],
+            );
             (label.clone(), label)
         }
         _ => (catalog.sort_label_short(sort), catalog.sort_label(sort)),
@@ -547,7 +618,7 @@ pub(in crate::ui) fn table(
     let top = window.top_spacer();
     let bottom = window.bottom_spacer();
     let releases = resource.is_some_and(|resource| kd_api::helm::is_release(resource.kind));
-    let empty = (snapshot.row_count() == 0).then(|| {
+    let empty = (snapshot.row_count() == 0 && !kind_view.unread()).then(|| {
         if matches!(kind_view.mode, KindMode::Loading { .. }) {
             return ghost_rows();
         }
@@ -837,13 +908,13 @@ fn value_cell(
         _ => {}
     }
     let (text, tone) = cell_value(view, kind_view, column, row, empty, view.frame.now);
-    if let Some(tone) = tone {
-        return status_cell(&text, tone);
-    }
     let (numeric, age) = match column {
         Shown::Server(_, def) => (is_numeric(def), def.column_type == ColumnType::Date),
         _ => (false, false),
     };
+    if let Some(tone) = tone {
+        return status_cell(&text, tone, numeric);
+    }
     let class = match (numeric, age || text == "0") {
         (true, true) => "cell num z",
         (true, false) => "cell num",

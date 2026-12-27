@@ -1383,6 +1383,9 @@
     "Le contexte {context} ou votre identité a changé : relancez pour confirmer à nouveau",
     "Le contexte ou votre identité a changé : relancez pour confirmer à nouveau"
   ],
+  "code.port_forward.denied.message": [
+    "Une règle du cluster refuse cette redirection de port : la sortie de kubectl dit laquelle"
+  ],
   "code.port_forward.exited.message": [
     "kubectl s'est arrêté avec le code de sortie {exit_code}",
     "kubectl a été arrêté par le signal {signal}",
@@ -1456,6 +1459,9 @@
     "Désactivé tant que l'identité {user} n'est pas confirmée",
     "Désactivé tant que l'identité n'est pas confirmée"
   ],
+  "code.protected.invalid_target.action": [
+    "L'app ne peut pas envoyer cette demande : utilisez plutôt kubectl"
+  ],
   "code.protected.invalid_target.message": [
     "Action impossible sur {kind} {name}",
     "Action impossible sur cet objet"
@@ -1479,9 +1485,11 @@
     "L'app ne connaît pas encore l'UID de cet objet : rien n'a été envoyé"
   ],
   "code.rbac.forbidden.action": [
+    "Vérifier les droits : {command}",
     "Vérifier les droits avec kubectl auth can-i"
   ],
   "code.rbac.forbidden.cluster_scope.action": [
+    "Vérifier les droits : {command}",
     "Vérifier les droits avec kubectl auth can-i"
   ],
   "code.rbac.forbidden.cluster_scope.message": [
@@ -3029,6 +3037,7 @@
   "detail.no_events": "Aucun événement",
   "detail.no_main_store": "un store par entrée",
   "detail.no_periodic_refresh": "pas de synchro périodique",
+  "detail.no_warnings": "Aucun avertissement. L'app ne lit ici que les avertissements.",
   "detail.node": "Nœud",
   "detail.not_found_state": "Objet introuvable dans l'état courant",
   "detail.not_scheduled": "non planifié",
@@ -3380,6 +3389,7 @@
   "issues.source.certificates": "les Certificates cert-manager",
   "issues.source.claims": "les PersistentVolumeClaims",
   "issues.source.deployments": "les Deployments",
+  "issues.source.events": "les Events",
   "issues.source.external_secrets": "les ExternalSecrets",
   "issues.source.nodes": "les Nodes",
   "issues.source.pods": "les Pods",
@@ -5296,6 +5306,7 @@
   "sidebar.connected": "Connecté",
   "sidebar.diagnostic": "Rapport de diagnostic…",
   "sidebar.failing": "En échec : {count}",
+  "sidebar.kinds_unread": "Le cluster n'a pas dit quels types il sert. Nouvel essai bientôt.",
   "sidebar.language": "Langue",
   "sidebar.more": "Plus",
   "sidebar.no_context": "Aucun contexte",

@@ -488,7 +488,8 @@ def what_it_sees(small, reader):
     with small.step("a small account: a list in the namespace it knows is refused too, with its own command"):
         small.go("Deployments")
         only_namespace(small, SMALL_NAMESPACE)
-        small.see(f"kubectl auth can-i list deployments --namespace {SMALL_NAMESPACE}")
+        small.see(f"kubectl auth can-i list deployments --namespace {SMALL_NAMESPACE} --context=kind-kd-it")
+        assert small.find("Copier la commande", role="push button"), "the command cannot be copied"
         small.gone("dans tous les namespaces")
         every_namespace(small)
 
@@ -520,6 +521,7 @@ def what_it_sees(small, reader):
         small.go("Problèmes")
         small.see("Événements récents")
         small.gone("Aucun avertissement récent", timeout=5)
+        small.see("Impossible de lire les Events : accès refusé")
 
     with small.step("a small account: the page of the rights never says that nobody has a right"):
         small.go(PAGE)
@@ -548,7 +550,8 @@ def what_it_tries(small, cluster):
     with small.step("a small account: the logs of a Pod are refused"):
         refused("get", "--subresource", "log")
         small.open_object("Pods", POD, "Logs")
-        small.see("Accès refusé (403)", "pods/log")
+        small.see("Accès refusé (403)", "pods/log",
+                  f"kubectl auth can-i get pods --namespace={SMALL_NAMESPACE} --context=kind-kd-it --subresource=log")
 
     with small.step("a small account: a shell is refused, and the app says which right is missing"):
         refused("create", "--subresource", "exec")

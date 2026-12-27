@@ -162,6 +162,8 @@ pub mod keys {
     pub const SOURCE_APPLICATIONS: &str = "issues.source.applications";
     /// "cert-manager Certificates".
     pub const SOURCE_CERTIFICATES: &str = "issues.source.certificates";
+    /// "Events": the recent events of the page.
+    pub const SOURCE_EVENTS: &str = "issues.source.events";
 
     /// "Vault": the provider of a store, as people name it.
     pub const PROVIDER_VAULT: &str = "issues.provider.vault";
@@ -273,6 +275,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::SOURCE_CLAIMS,
     keys::SOURCE_APPLICATIONS,
     keys::SOURCE_CERTIFICATES,
+    keys::SOURCE_EVENTS,
     keys::PROVIDER_VAULT,
     keys::PROVIDER_KUBERNETES,
     keys::PROVIDER_AWS,

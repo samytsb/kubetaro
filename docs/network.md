@@ -192,6 +192,11 @@ The app sends these requests for as long as a context is connected, on any scree
   of a `SelfSubjectReview` per connection attempt, and one after each renewal of the
   credentials (every 5 s until the server answers), to learn who you are. The API server
   stores nothing for it.
+  - Discovery is read again after you refresh a list or a page (`r`), once every 30 s at most;
+    1, 5, 15 and 30 s after you created or deleted a CustomResourceDefinition, a ConstraintTemplate
+    or an APIService in the app; and after a failure, 2 s later, then twice as long each time, 5
+    minutes at most. It is one or two GETs (`/api` and `/apis`), or one per API group on a cluster
+    older than Kubernetes 1.26. The CustomResourceDefinitions are never watched for it.
 - **The ESO version, for the diagnostic report.** One metadata LIST per connection of
   the Deployments labelled `app.kubernetes.io/name=external-secrets`. It is
   cluster-wide, or in the `external-secrets` namespace when that is refused, with

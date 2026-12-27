@@ -55,6 +55,9 @@ pub mod keys {
     pub const SIDEBAR_CONNECTED: &str = "sidebar.connected";
     /// "En échec : {count}": the tooltip of a failing count of a sidebar entry.
     pub const SIDEBAR_FAILING: &str = "sidebar.failing";
+    /// "Le cluster n'a pas dit quels types il sert…": under the custom resources of the
+    /// sidebar, while the kinds of the cluster could not be read.
+    pub const SIDEBAR_KINDS_UNREAD: &str = "sidebar.kinds_unread";
     /// "Langue": the accessible name of the language button of the sidebar foot and
     /// of its menu (the languages themselves are listed under their own names,
     /// [`crate::Locale::native_name`]).
@@ -453,6 +456,8 @@ pub mod keys {
     pub const DETAIL_KEYS_NONE: &str = "detail.keys_none";
     /// "Aucun événement".
     pub const DETAIL_NO_EVENTS: &str = "detail.no_events";
+    /// The Events tab without a row, of a kind whose Warning Events alone are read.
+    pub const DETAIL_NO_WARNINGS: &str = "detail.no_warnings";
     /// "{count} fois" (counted): the count of an Event.
     pub const DETAIL_EVENT_COUNT: &str = "detail.event_count";
     /// "Chargement du YAML…".
@@ -1134,6 +1139,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::SIDEBAR_SEARCH,
     keys::SIDEBAR_CONNECTED,
     keys::SIDEBAR_FAILING,
+    keys::SIDEBAR_KINDS_UNREAD,
     keys::SIDEBAR_LANGUAGE,
     keys::SIDEBAR_MORE,
     keys::SIDEBAR_DIAGNOSTIC,
@@ -1307,6 +1313,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::DETAIL_KEYS_UNKNOWN,
     keys::DETAIL_KEYS_NONE,
     keys::DETAIL_NO_EVENTS,
+    keys::DETAIL_NO_WARNINGS,
     keys::DETAIL_EVENT_COUNT,
     keys::YAML_LOADING,
     keys::YAML_VALUES_FORBIDDEN,

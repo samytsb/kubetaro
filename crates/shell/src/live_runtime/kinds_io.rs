@@ -13,82 +13,64 @@ use std::sync::Arc;
 
 use crossbeam_channel::Sender;
 use kd_api::codes::param;
-use kd_api::resources::{KindList, ResourceKind};
+use kd_api::resources::ResourceKind;
 use kd_api::{Code, Kind, ObjectKey, Params};
-use kd_core::discovery::{build_kind_list, discover};
 use kd_core::helm::{ContentOutcome, read_content};
-use kd_core::kinds::builtin_kinds;
 use kd_core::live::{ApiTransport, params_of};
 use kd_core::overview::ServedCrds;
 use kd_core::resources::{ObjectOutcome, fetch_events, fetch_object, run_table};
 use kd_core::usage::MetricsServed;
 use kd_core::yaml::yaml_tab_with_base;
-use tokio::sync::{Notify, watch};
+use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::AbortHandle;
 
-use super::EngineInput;
+use super::detail_io::add_yaml_check;
+use super::discovery::follow_kinds;
+use super::{ClusterSession, EngineInput};
 use crate::detail::{DetailInput, YamlOutcome};
 use crate::helm_content::ReleaseInput;
-use crate::kinds::{KindAction, KindInput, TableRef};
+use crate::kinds::{KindAction, KindInput, TableRef, WhyRead};
 
 /// The generic browser requests of one connected session.
 pub(super) struct KindTasks {
-    transport: Arc<dyn ApiTransport>,
+    session: ClusterSession,
     inputs: Sender<EngineInput>,
     tables: BTreeMap<TableRef, (AbortHandle, Arc<Notify>)>,
     detail: Option<AbortHandle>,
     yaml: Option<AbortHandle>,
     /// The read of the content of a Helm release.
     release: Option<AbortHandle>,
-    discovery: Option<AbortHandle>,
+    /// What reads the kinds the cluster serves, and how it is asked to read them again.
+    discovery: AbortHandle,
+    read_kinds: mpsc::UnboundedSender<WhyRead>,
 }
 
 impl KindTasks {
-    /// The tasks of a session; discovery starts at once. What it finds also tells the
-    /// overview readings whether the Argo CD and cert-manager CRDs are served
-    /// (`served`; nothing is served after a failed discovery), and whether metrics-server
-    /// can be read (`metrics`).
+    /// The tasks of a session; discovery starts at once ([`follow_kinds`]).
     pub(super) fn new(
-        transport: Arc<dyn ApiTransport>,
+        session: ClusterSession,
         inputs: Sender<EngineInput>,
         served: ServedCrds,
         metrics: watch::Sender<MetricsServed>,
     ) -> Self {
-        let discovery = {
-            let transport = Arc::clone(&transport);
-            let inputs = inputs.clone();
-            tokio::spawn(async move {
-                let now = jiff::Timestamp::now().as_millisecond();
-                let list = match discover(&*transport).await {
-                    Ok(resources) => {
-                        let list = build_kind_list(&resources, now);
-                        metrics.send_replace(MetricsServed::from_resources(&resources));
-                        served.note_kinds(&list.kinds);
-                        list
-                    }
-                    Err(code) => {
-                        tracing::info!(code = code.as_str(), "discovery failed: known kinds only");
-                        metrics.send_replace(MetricsServed::Maybe);
-                        KindList {
-                            kinds: builtin_kinds(),
-                            discovered_at: None,
-                            failure: Some(code),
-                            namespaces: None,
-                        }
-                    }
-                };
-                let _ = inputs.send(EngineInput::Kinds(KindInput::Kinds(list)));
-            })
-            .abort_handle()
-        };
+        let (read_kinds, asks) = mpsc::unbounded_channel();
+        let discovery = tokio::spawn(follow_kinds(
+            Arc::clone(&session.transport),
+            inputs.clone(),
+            served,
+            metrics,
+            asks,
+        ))
+        .abort_handle();
         KindTasks {
-            transport,
+            session,
             inputs,
             tables: BTreeMap::new(),
             detail: None,
             yaml: None,
             release: None,
-            discovery: Some(discovery),
+            discovery,
+            read_kinds,
         }
     }
 
@@ -110,7 +92,7 @@ impl KindTasks {
                 if let Some(task) = self.detail.take() {
                     task.abort();
                 }
-                let transport = Arc::clone(&self.transport);
+                let transport = Arc::clone(&self.session.transport);
                 let inputs = self.inputs.clone();
                 let task = tokio::spawn(async move {
                     let outcome = fetch_object(&*transport, &kind, &key).await;
@@ -120,10 +102,10 @@ impl KindTasks {
                                 Some(uid) => {
                                     fetch_events(&*transport, uid, key.namespace.as_deref()).await
                                 }
-                                None => Vec::new(),
+                                None => Ok(Vec::new()),
                             }
                         }
-                        _ => Vec::new(),
+                        _ => Ok(Vec::new()),
                     };
                     let _ = inputs.send(EngineInput::Kinds(KindInput::Detail {
                         request,
@@ -137,10 +119,11 @@ impl KindTasks {
                 if let Some(task) = self.yaml.take() {
                     task.abort();
                 }
-                let transport = Arc::clone(&self.transport);
+                let session = self.session.clone();
                 let inputs = self.inputs.clone();
                 let task = tokio::spawn(async move {
-                    let outcome = fetch_yaml(&*transport, &kind, &key).await;
+                    let mut outcome = fetch_yaml(&*session.transport, &kind, &key).await;
+                    add_yaml_check(&mut outcome, &kind.group, &kind.plural, &key, &session);
                     let _ = inputs.send(EngineInput::Detail(DetailInput::Yaml {
                         request,
                         key,
@@ -155,7 +138,7 @@ impl KindTasks {
                 revision,
             } => {
                 self.cancel_release();
-                let transport = Arc::clone(&self.transport);
+                let transport = Arc::clone(&self.session.transport);
                 let inputs = self.inputs.clone();
                 let task = tokio::spawn(async move {
                     let outcome = read_content(&*transport, &release, revision).await;
@@ -170,6 +153,9 @@ impl KindTasks {
                 self.release = Some(task.abort_handle());
             }
             KindAction::CancelRelease => self.cancel_release(),
+            KindAction::ReadKinds(why) => {
+                let _ = self.read_kinds.send(why);
+            }
         }
     }
 
@@ -188,7 +174,7 @@ impl KindTasks {
         let inputs = self.inputs.clone();
         let feed_table = table.clone();
         let task = tokio::spawn(run_table(
-            Arc::clone(&self.transport),
+            Arc::clone(&self.session.transport),
             kind,
             table.namespace.clone(),
             move |feed| {
@@ -209,10 +195,8 @@ impl Drop for KindTasks {
             task.abort();
         }
         self.cancel_release();
-        for task in [self.detail.take(), self.yaml.take(), self.discovery.take()]
-            .into_iter()
-            .flatten()
-        {
+        self.discovery.abort();
+        for task in [self.detail.take(), self.yaml.take()].into_iter().flatten() {
             task.abort();
         }
     }

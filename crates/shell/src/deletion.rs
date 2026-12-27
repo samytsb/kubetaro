@@ -32,6 +32,7 @@ use kd_api::deletion::{BlockKind, Deletion, DeletionState, Said};
 use kd_api::detail::DetailEventType;
 use kd_api::resources::cert_manager::ChainRead;
 use kd_api::resources::{KindList, ResourceKind};
+use kd_api::time::has_come;
 use kd_api::{Event, EventMessage, Generation, ObjectKey, UnixMillis};
 use kd_core::deletion::{DeletionFacts, ReadOutcome, explain};
 use kd_core::model::event::EventType;
@@ -242,6 +243,8 @@ pub(crate) struct DeletionHost {
     outbox: VecDeque<Event>,
 }
 
+crate::host::forgets!(DeletionHost);
+
 impl DeletionHost {
     /// No detail open.
     pub(crate) fn new() -> Self {
@@ -324,7 +327,7 @@ impl DeletionHost {
         kinds: &KindHost,
     ) -> Option<DeletionTask> {
         let open = self.open.as_ref()?;
-        let seen = (now >= open.look_at).then(|| see(&open.key, state, kinds));
+        let seen = has_come(open.look_at, now, LOOK_MS).then(|| see(&open.key, state, kinds));
         self.follow(now, connected, state, seen, kinds.kinds())
     }
 
@@ -346,8 +349,12 @@ impl DeletionHost {
             self.say(said);
         }
         let open = self.open.as_mut().filter(|open| {
-            let due = open.dirty || open.again_at.is_some_and(|at| now >= at);
-            connected && open.active && due && open.reading.is_none() && now >= open.not_before
+            let due = open.dirty || open.again_at.is_some_and(|at| has_come(at, now, AGAIN_MS));
+            connected
+                && open.active
+                && due
+                && open.reading.is_none()
+                && has_come(open.not_before, now, READ_INTERVAL_MS)
         })?;
         let kind = open.seen.kind.clone()?;
         self.last_id += 1;
@@ -486,7 +493,7 @@ fn look(
         open.read_as = open.seen.held.clone();
         return open.drop_read();
     }
-    if now < open.explain_at {
+    if !has_come(open.explain_at, now, EXPLAIN_MS) {
         return None;
     }
     open.explain_at = now.saturating_add(EXPLAIN_MS);

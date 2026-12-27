@@ -46,6 +46,7 @@ use tokio::process::{Child, Command};
 
 use crate::auth::process::{GroupKill, own_session};
 use crate::auth::sanitize::StderrScanner;
+use crate::edit::refused_by_a_rule;
 use crate::live::ResolvedEnv;
 
 pub use pods::ForwardPods;
@@ -354,8 +355,10 @@ pub enum Sign {
     PortBusy,
     /// The credentials were refused, or their plugin failed.
     SignIn,
-    /// A 403.
+    /// A 403: a right is missing.
     Forbidden,
+    /// A 403 that names no right: a policy or a quota of the cluster.
+    Denied,
     /// The object does not exist, or it is a Pod that ended.
     TargetGone,
     /// Nothing listens on the port in the Pod.
@@ -373,6 +376,7 @@ pub enum Sign {
 impl Sign {
     /// What `line` says about a forward to `target`, if anything.
     pub fn of(line: &str, target: &ForwardTarget) -> Option<Sign> {
+        let by_a_rule = refused_by_a_rule(line);
         let line = line.to_lowercase();
         let says = |words: &[&str]| words.iter().any(|word| line.contains(word));
         if says(&[
@@ -408,7 +412,11 @@ impl Sign {
             return Some(Sign::SignIn);
         }
         if says(&["forbidden"]) {
-            return Some(Sign::Forbidden);
+            return Some(if by_a_rule {
+                Sign::Denied
+            } else {
+                Sign::Forbidden
+            });
         }
         if says(&["pod is not running"]) {
             let ended = says(&["status=succeeded", "status=failed"]);
@@ -457,6 +465,7 @@ impl Sign {
             ),
             Sign::SignIn => (Code::PortForwardSignIn, Params::new()),
             Sign::Forbidden => (Code::PortForwardForbidden, Params::new()),
+            Sign::Denied => (Code::PortForwardDenied, Params::new()),
             Sign::TargetGone => (Code::PortForwardTargetGone, object()),
             Sign::Refused => (Code::PortForwardRefused, Params::new()),
             Sign::PodGone => (Code::PortForwardPodGone, Params::new()),

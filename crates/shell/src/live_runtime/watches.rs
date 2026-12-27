@@ -597,6 +597,10 @@ impl WatchSet {
                 self.running.remove(&key);
             }
             if !self.running.contains_key(&key) {
+                let _ = self.inputs.send(EngineInput::Watched(kd_api::Scope {
+                    kind: key.kind,
+                    namespace: key.namespace.clone(),
+                }));
                 let task = self.spawn(&key);
                 self.running.insert(key, task);
             }

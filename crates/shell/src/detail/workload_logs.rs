@@ -22,6 +22,7 @@
 //! - the previous run is read once, for the Pods that have one.
 
 use kd_api::detail::{LOG_TAIL_LINES, LogPods, LogPodsChange, LogState, MAX_LOG_STREAMS};
+use kd_api::time::is_due;
 use kd_api::{Code, Params, UnixMillis};
 use kd_core::model::uid::Uid;
 use kd_core::pod_logs::{LogStart, ResumePoint};
@@ -167,7 +168,7 @@ impl PodReads {
                 return Vec::new();
             }
             PodsNow::Unknown => {
-                if self.pods.is_none() && now >= since + UNKNOWN_PODS_MS {
+                if self.pods.is_none() && is_due(Some(since), now, UNKNOWN_PODS_MS) {
                     self.stop = Some(Stop::Failed(Code::WatchError, Params::new()));
                 }
                 return Vec::new();
@@ -241,7 +242,7 @@ impl PodReads {
             }
             let gone_at = *read.gone_at.get_or_insert(now);
             match read.stream {
-                Some(_) if now < gone_at + GONE_GRACE_MS => true,
+                Some(_) if !is_due(Some(gone_at), now, GONE_GRACE_MS) => true,
                 Some(stream) => {
                     actions.push(ReadAction::Cancel(stream));
                     false
@@ -262,7 +263,10 @@ impl PodReads {
                     .any(|pod| read.is(pod) && pod.running && pod.restarts == read.restarts);
             if !goes_on {
                 read.ended_at = None;
-            } else if now >= *read.ended_at.get_or_insert(now) + ENDED_GRACE_MS {
+                continue;
+            }
+            let ended_at = *read.ended_at.get_or_insert(now);
+            if is_due(Some(ended_at), now, ENDED_GRACE_MS) {
                 read.state = ReadState::Cut(Code::WatchUnreachable);
             }
         }
@@ -702,6 +706,27 @@ mod tests {
             opened(&session.sync(&[pod("api-back", 3)], 200_000)).len(),
             1
         );
+    }
+
+    /// The clock is set back by an hour while something is waited for.
+    #[test]
+    fn a_clock_set_back_does_not_stretch_the_waits() {
+        const HOUR: i64 = 3_600_000;
+        let mut session = Session::default();
+        let (cut, gone) = (pod("api-cut", 1), pod("api-gone", 2));
+        session.sync(&[cut.clone(), gone], HOUR);
+        session.reads.news(1, StreamUpdate::Streaming);
+        session.reads.news(1, StreamUpdate::Ended);
+        session.reads.news(2, StreamUpdate::Streaming);
+        assert!(session.sync(std::slice::from_ref(&cut), HOUR).is_empty());
+        let closed = session.sync(std::slice::from_ref(&cut), 0);
+        assert_eq!(closed, [ReadAction::Cancel(2)]);
+        assert!(matches!(session.reads.state(None), LogState::Cut { .. }));
+
+        let mut unknown = PodReads::default();
+        unknown.sync(PodsNow::Unknown, RUN, HOUR, &mut || 1);
+        unknown.sync(PodsNow::Unknown, RUN, 0, &mut || 1);
+        assert!(matches!(unknown.state(None), LogState::Failed { .. }));
     }
 
     #[test]

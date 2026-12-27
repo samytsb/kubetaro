@@ -280,6 +280,13 @@ async fn each_refusal_of_the_write_is_said_for_what_it_is() {
             })
         );
     }
+    let quota = "pods \"api-0\" is forbidden: exceeded quota: small, requested: pods=1";
+    assert_eq!(
+        add_with(status(403, quota, json!({"name": "api-0"}))).await,
+        Err(DebugEnd::Refused {
+            message: String::from(quota)
+        })
+    );
     // The subresource is unknown: the 404 names no object.
     let old = status(
         404,

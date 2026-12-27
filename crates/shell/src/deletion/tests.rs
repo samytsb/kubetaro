@@ -195,6 +195,28 @@ fn it_is_read_when_its_deletion_is_seen_and_then_every_30_seconds() {
 }
 
 #[test]
+fn a_clock_set_back_does_not_hold_the_next_look() {
+    use kd_core::engine::EngineChannels;
+
+    let mut desk = Desk::new(kept());
+    let now = DUE + STUCK_AFTER_MS + 3_600_000;
+    assert!(desk.run(now, deleting()));
+    assert_eq!(said(&mut desk.host), ["reading", "stuck"]);
+    let before = DUE + 1_000;
+    assert!(desk.run(before, deleting()));
+    assert_eq!(said(&mut desk.host).first(), Some(&"waits"));
+
+    let mut host = DeletionHost::new();
+    host.navigated(Some(&blue()));
+    let kinds = KindHost::new(&EngineChannels::new(8), KindList::default(), true);
+    for at in [now, before] {
+        host.tick(at, true, &desk.state, &kinds);
+        let next = host.open.as_ref().map(|open| open.look_at);
+        assert_eq!(next, Some(at + LOOK_MS));
+    }
+}
+
+#[test]
 fn an_object_that_went_is_not_read_again_until_a_new_one_is_deleted() {
     let gone = FakeResponse::kube_status(404, "NotFound", "not found");
     let mut desk = Desk::new(gone);

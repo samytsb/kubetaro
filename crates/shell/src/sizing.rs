@@ -212,6 +212,8 @@ pub(crate) struct SizingHost {
     outbox: Option<Box<SizingReport>>,
 }
 
+crate::host::forgets!(SizingHost);
+
 impl SizingHost {
     /// Nothing asked.
     pub(crate) fn new() -> Self {

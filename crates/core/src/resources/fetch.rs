@@ -649,15 +649,15 @@ pub async fn fetch_object(
 
 /// Lists the Events about one object (`fieldSelector=involvedObject.uid=<uid>`), newest
 /// first, page after page: they come in the order of their names. A failure gives those read
-/// before it.
+/// before it, or why the first page could not be read.
 pub async fn fetch_events(
     transport: &dyn ApiTransport,
     uid: &str,
     namespace: Option<&str>,
-) -> Vec<DetailEvent> {
+) -> Result<Vec<DetailEvent>, Code> {
     let spec = ResourceSpec::events();
     let Ok(collection) = spec.collection_path(namespace) else {
-        return Vec::new();
+        return Err(Code::WatchError);
     };
     let mut params = ListParams {
         field_selector: Some(format!("involvedObject.uid={uid}")),
@@ -665,27 +665,39 @@ pub async fn fetch_events(
         ..ListParams::default()
     };
     let mut events = Vec::new();
+    let mut first = true;
     loop {
-        let Ok(mut request) = Request::new(&collection).list(&params) else {
-            break;
-        };
-        if finish(&mut request, "application/json", "Metadata", &[]).is_err() {
-            break;
+        match events_page(transport, &collection, &params).await {
+            Ok((page, next)) => {
+                events.extend(page);
+                if next.is_none() {
+                    break;
+                }
+                params.continue_token = next;
+            }
+            Err(code) if first => return Err(code),
+            Err(_) => break,
         }
-        let Ok(body) = exchange(transport, request).await else {
-            break;
-        };
-        let Some((page, next)) = events_of(&body) else {
-            break;
-        };
-        events.extend(page);
-        if next.is_none() {
-            break;
-        }
-        params.continue_token = next;
+        first = false;
     }
     events.sort_by_key(|event| std::cmp::Reverse(event.sort_time()));
-    events.iter().map(event_view).collect()
+    Ok(events.iter().map(event_view).collect())
+}
+
+/// One page of the Events that `params` ask for, and the token of the next one.
+async fn events_page(
+    transport: &dyn ApiTransport,
+    collection: &str,
+    params: &ListParams,
+) -> Result<(Vec<EventCompact>, Option<String>), Code> {
+    let mut request = Request::new(collection)
+        .list(params)
+        .map_err(|_| Code::WatchError)?;
+    finish(&mut request, "application/json", "Metadata", &[]).map_err(|_| Code::WatchError)?;
+    let body = exchange(transport, request)
+        .await
+        .map_err(|failure| failure.code())?;
+    events_of(&body).ok_or(Code::WatchError)
 }
 
 /// The Events of one page of an `EventList`, and the token of the next one.

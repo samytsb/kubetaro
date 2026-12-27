@@ -18,6 +18,7 @@ use std::collections::VecDeque;
 use kd_api::argo_rollout::{ANALYSIS_RUNS, RolloutRuns, RolloutRunsState, RolloutRunsUpdate};
 use kd_api::resources::ResourceId;
 use kd_api::resources::argo::GROUP;
+use kd_api::time::has_come;
 use kd_api::{Event, EventMessage, Generation, ObjectKey, UnixMillis};
 use kd_core::argo_rollout::{is_rollout, runs_stamp};
 use kd_core::confirmed::WriteObject;
@@ -74,8 +75,10 @@ impl Open {
     /// Whether a read must start: the Rollout says something else, or an analysis runs.
     fn due(&self, stamp: &str, now: UnixMillis) -> bool {
         let news = self.stamp.as_deref() != Some(stamp);
-        let again = self.again.is_some_and(|at| now >= at);
-        self.reading.is_none() && now >= self.not_before && (news || again)
+        let again = self.again.is_some_and(|at| has_come(at, now, AGAIN_MS));
+        self.reading.is_none()
+            && has_come(self.not_before, now, READ_INTERVAL_MS)
+            && (news || again)
     }
 }
 
@@ -86,6 +89,8 @@ pub(crate) struct ArgoRunsHost {
     open: Option<Open>,
     outbox: VecDeque<Event>,
 }
+
+crate::host::forgets!(ArgoRunsHost);
 
 impl ArgoRunsHost {
     /// No detail open.
@@ -296,6 +301,8 @@ mod tests {
         // It says the same: only because the analysis runs.
         assert!(!due(&host, "a", NOW + AGAIN_MS - 1));
         assert!(due(&host, "a", NOW + AGAIN_MS));
+        // The clock was set back.
+        assert!(due(&host, "a", NOW - 3_600_000));
 
         let mut host = reading();
         host.apply(

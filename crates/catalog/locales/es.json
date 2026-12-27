@@ -1383,6 +1383,9 @@
     "El contexto {context} o su identidad ha cambiado: vuelva a iniciarla para confirmar",
     "El contexto o su identidad ha cambiado: vuelva a iniciarla para confirmar"
   ],
+  "code.port_forward.denied.message": [
+    "Una regla del clúster rechaza esta redirección de puerto: la salida de kubectl dice cuál"
+  ],
   "code.port_forward.exited.message": [
     "kubectl se detuvo con el código de salida {exit_code}",
     "kubectl fue detenido por la señal {signal}",
@@ -1456,6 +1459,9 @@
     "Desactivado mientras no se confirme la identidad {user}",
     "Desactivado mientras no se confirme la identidad"
   ],
+  "code.protected.invalid_target.action": [
+    "La app no puede enviar esta solicitud: usa kubectl en su lugar"
+  ],
   "code.protected.invalid_target.message": [
     "No se puede actuar sobre {kind} {name}",
     "No se puede actuar sobre este objeto"
@@ -1479,9 +1485,11 @@
     "La app aún no conoce el UID de este objeto: no se envió nada"
   ],
   "code.rbac.forbidden.action": [
+    "Comprueba los permisos: {command}",
     "Comprueba los permisos con kubectl auth can-i"
   ],
   "code.rbac.forbidden.cluster_scope.action": [
+    "Comprueba los permisos: {command}",
     "Comprueba los permisos con kubectl auth can-i"
   ],
   "code.rbac.forbidden.cluster_scope.message": [
@@ -3029,6 +3037,7 @@
   "detail.no_events": "Sin eventos",
   "detail.no_main_store": "un store por entrada",
   "detail.no_periodic_refresh": "sin sincronización periódica",
+  "detail.no_warnings": "Sin advertencias. Aquí la app solo lee las advertencias.",
   "detail.node": "Nodo",
   "detail.not_found_state": "Objeto no encontrado en el estado actual",
   "detail.not_scheduled": "sin planificar",
@@ -3380,6 +3389,7 @@
   "issues.source.certificates": "los Certificates de cert-manager",
   "issues.source.claims": "los PersistentVolumeClaims",
   "issues.source.deployments": "los Deployments",
+  "issues.source.events": "los Events",
   "issues.source.external_secrets": "los ExternalSecrets",
   "issues.source.nodes": "los Nodes",
   "issues.source.pods": "los Pods",
@@ -5296,6 +5306,7 @@
   "sidebar.connected": "Conectado",
   "sidebar.diagnostic": "Informe de diagnóstico…",
   "sidebar.failing": "Con errores: {count}",
+  "sidebar.kinds_unread": "El clúster no dijo qué tipos sirve. Nuevo intento en breve.",
   "sidebar.language": "Idioma",
   "sidebar.more": "Más",
   "sidebar.no_context": "Sin contexto",

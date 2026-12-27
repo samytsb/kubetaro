@@ -881,8 +881,15 @@ impl Question<'_> {
                 let Some(transport) = self.session_transport() else {
                     return Executed::refused(offline_refusal(), kind_name);
                 };
-                let read = fetch_events(&*transport, uid, resolved.key.namespace.as_deref());
-                let mut events = match self.cluster(read).await {
+                let namespace = resolved.key.namespace.as_deref();
+                let read = self.cluster(fetch_events(&*transport, uid, namespace));
+                let read = read.await.and_then(|events| {
+                    events.map_err(|code| match code {
+                        Code::RbacForbidden => Refusal::events(namespace),
+                        code => Refusal::new(format!("the read failed ({}).", code.as_str()), code),
+                    })
+                });
+                let mut events = match read {
                     Ok(events) => events,
                     Err(refusal) => return Executed::refused(refusal, kind_name),
                 };

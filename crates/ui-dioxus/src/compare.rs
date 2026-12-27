@@ -57,6 +57,9 @@ pub struct CompareUi {
     pub before: Option<ComparedPlace>,
     /// The namespace being typed for the other cluster.
     pub typed: Option<String>,
+    /// The other cluster was chosen again: the question stands in place of what was read of it
+    /// ([`comes_back`]).
+    pub asking: bool,
     /// The open menu of a side.
     pub menu: Option<SideMenu>,
     /// The groups the user hides (kept in the preferences).
@@ -184,6 +187,7 @@ pub fn about<'a>(
 /// or it no longer does.
 pub fn follow(ui: &mut UiState, report: Option<&CompareReport>) {
     let compare = &mut ui.compare;
+    compare.asking &= report.is_some_and(comes_back);
     match report.and_then(|report| report.other.as_ref()) {
         Some(OtherCluster::Approval(request)) => {
             let answered = compare.answered.as_deref() == Some(request.fingerprint.as_str());
@@ -193,6 +197,16 @@ pub fn follow(ui: &mut UiState, report: Option<&CompareReport>) {
             compare.approval = None;
             compare.answered = None;
         }
+    }
+}
+
+/// The other cluster was read, or could not be: "Cancel" of a new question comes back to it.
+/// Otherwise the question is there already, or its answer is on its way.
+fn comes_back(report: &CompareReport) -> bool {
+    match report.other {
+        Some(OtherCluster::Closed) => report.answer.is_some(),
+        Some(OtherCluster::Failed(_)) => true,
+        _ => false,
     }
 }
 
@@ -447,6 +461,8 @@ pub fn pick(ui: &mut UiState, pick: Pick, open: Option<&ContextEntry>) -> Vec<Ef
                 .and_then(|right| right.context.as_ref())
                 == Some(&context)
             {
+                // The way to another of its namespaces, which the menu does not know.
+                compare.asking = true;
                 return close_menu(ui);
             }
             if compare
@@ -465,6 +481,7 @@ pub fn pick(ui: &mut UiState, pick: Pick, open: Option<&ContextEntry>) -> Vec<Ef
     compare.left = Some(left);
     compare.right = right;
     compare.typed = None;
+    compare.asking = false;
     compare.selected = None;
     compare.unfolded.clear();
     // "Copied" was about the other two sides.
@@ -492,6 +509,7 @@ pub fn read(ui: &mut UiState) -> Vec<Effect> {
     }
     right.namespace.clone_from(&namespace);
     ui.compare.typed = None;
+    ui.compare.asking = false;
     ui.compare.answered = None;
     vec![
         send(CompareRequest::Read { namespace }),
@@ -500,12 +518,15 @@ pub fn read(ui: &mut UiState) -> Vec<Effect> {
 }
 
 /// Gives up on the other cluster before it is read: what was on the right comes back, unless
-/// the left side became it meanwhile. A namespace is not compared with itself.
+/// the left side became it meanwhile. A namespace is not compared with itself. What was read
+/// of the other cluster comes back when it was only chosen again.
 pub fn cancel(ui: &mut UiState) -> Vec<Effect> {
     let compare = &mut ui.compare;
-    let left = compare.left.as_deref();
-    let before = compare.before.take();
-    compare.right = before.filter(|own| Some(own.namespace.as_str()) != left);
+    if !std::mem::take(&mut compare.asking) {
+        let left = compare.left.as_deref();
+        let before = compare.before.take();
+        compare.right = before.filter(|own| Some(own.namespace.as_str()) != left);
+    }
     compare.typed = None;
     ui.live.copied = None;
     vec![Effect::Focus(FocusTarget::of_region(Region::Table))]
@@ -692,6 +713,13 @@ pub fn center(
         world,
         hidden: &ui.hidden,
     };
+    if let Some(report) = report.filter(|report| ui.asking && comes_back(report)) {
+        let question = words.question(report.access.as_ref(), None);
+        return Center {
+            panel: Some(Panel::Ask(question)),
+            page: None,
+        };
+    }
     let page = report.and_then(|report| {
         let answer = report.answer.as_ref()?;
         Some(words.page(answer, ui))

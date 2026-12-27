@@ -49,6 +49,8 @@ pub struct Held {
     pub events: Vec<IncidentEvent>,
     /// How many are left out.
     pub more_events: u32,
+    /// The Events of one of its namespaces cannot be read (403).
+    pub events_refused: bool,
     /// The container that fails.
     pub container: Option<IncidentContainer>,
     /// Its log, as far as the state tells: [`IncidentLog::Reading`] when it must be read
@@ -112,6 +114,9 @@ pub fn held(state: &State, objects: &[IncidentObject], span: Span) -> Held {
     Held {
         events,
         more_events,
+        events_refused: objects
+            .iter()
+            .any(|object| state.events_refused(object.key.namespace.as_deref())),
         container: found.map(|(container, _)| container),
         log,
         request,

@@ -65,6 +65,8 @@ pub(crate) struct VolumeWatch {
     news: Option<Option<Vec<FullVolume>>>,
 }
 
+crate::host::forgets!(VolumeWatch);
+
 impl VolumeWatch {
     /// Takes [`Command::WatchVolumes`]. A `stale` one (of another context) says nothing.
     pub(crate) fn handle(&mut self, command: &Command, stale: bool) -> Option<VolumeWatchTask> {

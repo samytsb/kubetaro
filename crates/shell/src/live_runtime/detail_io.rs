@@ -25,7 +25,6 @@
 //!   [`WAIT_RETRY`]; a resumed stream drops the lines already received.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 use std::time::Duration;
 
 use crossbeam_channel::Sender;
@@ -38,7 +37,8 @@ use kd_core::watch::{GetOutcome, get_object};
 use kd_core::yaml::{MAX_YAML_SOURCE_BYTES, yaml_tab_with_base};
 use tokio::task::AbortHandle;
 
-use super::{EngineInput, StreamNews};
+use super::protected_io::add_can_i;
+use super::{ClusterSession, EngineInput, StreamNews};
 use crate::detail::{DetailAction, DetailInput, StreamRequest, StreamUpdate, YamlOutcome};
 
 /// How often a container that has not started is asked again.
@@ -46,7 +46,7 @@ const WAIT_RETRY: Duration = Duration::from_secs(2);
 
 /// The detail requests of one connected session.
 pub(super) struct DetailTasks {
-    transport: Arc<dyn ApiTransport>,
+    session: ClusterSession,
     inputs: Sender<EngineInput>,
     /// The bounded channel of the log stream news.
     stream_news: tokio::sync::mpsc::Sender<StreamNews>,
@@ -60,13 +60,13 @@ pub(super) struct DetailTasks {
 impl DetailTasks {
     /// No request yet.
     pub(super) fn new(
-        transport: Arc<dyn ApiTransport>,
+        session: ClusterSession,
         inputs: Sender<EngineInput>,
         stream_news: tokio::sync::mpsc::Sender<StreamNews>,
         eso_version: Option<String>,
     ) -> Self {
         DetailTasks {
-            transport,
+            session,
             inputs,
             stream_news,
             eso_version,
@@ -80,12 +80,17 @@ impl DetailTasks {
         match action {
             DetailAction::FetchYaml { request, key } => {
                 self.abort_yaml();
-                let transport = Arc::clone(&self.transport);
+                let session = self.session.clone();
                 let inputs = self.inputs.clone();
                 let eso_version = self.eso_version.clone();
                 let task_key = key.clone();
                 let task = tokio::spawn(async move {
-                    let outcome = fetch_yaml(&*transport, &task_key, eso_version.as_deref()).await;
+                    let version = eso_version.as_deref();
+                    let mut outcome = fetch_yaml(&*session.transport, &task_key, version).await;
+                    if let Some(resource) = resource_of(task_key.kind, version) {
+                        let (group, plural) = (&resource.group, &resource.plural);
+                        add_yaml_check(&mut outcome, group, plural, &task_key, &session);
+                    }
                     let _ = inputs.send(EngineInput::Detail(DetailInput::Yaml {
                         request,
                         key: task_key,
@@ -98,9 +103,8 @@ impl DetailTasks {
             DetailAction::OpenStream(request) => {
                 self.streams.retain(|_, task| !task.is_finished());
                 let stream = request.stream;
-                let transport = Arc::clone(&self.transport);
                 let news = self.stream_news.clone();
-                let task = tokio::spawn(run_stream(transport, request, news));
+                let task = tokio::spawn(run_stream(self.session.clone(), request, news));
                 self.streams.insert(stream, task.abort_handle());
             }
             DetailAction::CancelStream { stream } => {
@@ -293,6 +297,24 @@ pub(super) async fn secret_yaml(transport: &dyn ApiTransport, key: &ObjectKey) -
     }
 }
 
+/// Adds to a refused YAML GET of `key` the command that checks the right.
+pub(super) fn add_yaml_check(
+    outcome: &mut YamlOutcome,
+    group: &str,
+    plural: &str,
+    key: &ObjectKey,
+    session: &ClusterSession,
+) {
+    if let YamlOutcome::Failed {
+        code: Code::RbacForbidden,
+        params,
+    } = outcome
+    {
+        let namespace = key.namespace.as_deref();
+        add_can_i(params, "get", group, plural, namespace, session);
+    }
+}
+
 /// The failure of a YAML GET of `key` on `resource` (`outcome` is not `Found`).
 fn yaml_failure(key: &ObjectKey, resource: &ResourceSpec, outcome: GetOutcome) -> YamlOutcome {
     let scope_params = || {
@@ -333,7 +355,7 @@ fn yaml_failure(key: &ObjectKey, resource: &ResourceSpec, outcome: GetOutcome) -
 /// Runs one log stream until it ends, fails or is aborted. Each piece of news waits for
 /// room in the bounded `news` channel.
 async fn run_stream(
-    transport: Arc<dyn ApiTransport>,
+    session: ClusterSession,
     request: StreamRequest,
     news: tokio::sync::mpsc::Sender<StreamNews>,
 ) {
@@ -355,7 +377,7 @@ async fn run_stream(
     };
     let mut filter = request.resume.map(ResumeFilter::new);
     loop {
-        match open_logs(&*transport, &log_request).await {
+        match open_logs(&*session.transport, &log_request).await {
             LogOpen::Streaming(mut reader) => {
                 send(StreamUpdate::Streaming).await;
                 loop {
@@ -386,7 +408,15 @@ async fn run_stream(
                 send(StreamUpdate::Waiting { reason }).await;
                 tokio::time::sleep(WAIT_RETRY).await;
             }
-            LogOpen::Failed { code, params } => {
+            LogOpen::Failed { code, mut params } => {
+                if code == Code::RbacForbidden {
+                    let namespace = Some(log_request.namespace.as_str());
+                    add_can_i(&mut params, "get", "", "pods", namespace, &session);
+                    // `kubectl auth can-i` takes `pods/log` for a Pod named "log".
+                    if let Some(command) = params.get_mut(param::COMMAND) {
+                        command.push_str(" --subresource=log");
+                    }
+                }
                 send(StreamUpdate::Failed { code, params }).await;
                 return;
             }
@@ -400,6 +430,8 @@ async fn run_stream(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use kd_api::detail::LogTarget;
     use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 
@@ -429,7 +461,12 @@ mod tests {
         };
         let capacity = 2;
         let (news, mut received) = tokio::sync::mpsc::channel(capacity);
-        let task = tokio::spawn(run_stream(Arc::new(server), request, news));
+        let session = ClusterSession {
+            transport: Arc::new(server),
+            context: "kind-one".to_string(),
+            user: None,
+        };
+        let task = tokio::spawn(run_stream(session, request, news));
         // The engine thread is busy: the task fills the channel, then waits.
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         while received.len() < capacity && tokio::time::Instant::now() < deadline {

@@ -439,6 +439,12 @@ impl KindView {
             table: TableSnapshot::empty(TableId::Resources),
         }
     }
+
+    /// Nothing was read and the first list does not go on (refused, offline, failed): what
+    /// the kind holds is not known, not even that it is empty.
+    pub fn unread(&self) -> bool {
+        self.mode == KindMode::Loading { received: 0 } && self.status != KindStatus::Ok
+    }
 }
 
 impl Default for KindView {

@@ -452,6 +452,10 @@ fn events(sheet: &Sheet<'_>) -> Says {
         return sheet.lacks(sheet.text(keys::EVENTS_UNREAD), keys::READING);
     };
     let total = facts.events.len() + facts.more_events as usize;
+    if total == 0 && facts.events_refused {
+        let refused = crate::issues::events_refused(sheet.catalog);
+        return sheet.lacks(Line::text(refused), keys::NOT_READ);
+    }
     if total == 0 {
         return Says {
             blocks: vec![Block::Lines(vec![sheet.text(keys::EVENTS_NONE)])],

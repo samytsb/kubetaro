@@ -33,7 +33,7 @@ use serde_json::json;
 
 use super::protected_tests::{CAPTURING, capture_turn, captured_logs};
 use super::tests::{
-    Fixture, STEP, fake_server, pods_cluster, serve, serve_events, start_live, wait_live,
+    Fixture, STEP, fake_server, list_body, pods_cluster, serve, serve_events, start_live, wait_live,
 };
 use crate::app_key_store::AppKeyStore;
 use crate::assistant::{
@@ -982,6 +982,14 @@ fn values_cluster(full_on_metadata: bool) -> kd_core::live::fake::FakeApiServer 
         "v1",
         &[],
     );
+    // The Events of one object, read when the model asks for them.
+    for namespace in ["payments", "web"] {
+        server.always(
+            RouteMatch::get(&format!("/api/v1/namespaces/{namespace}/events"))
+                .query("limit", "100"),
+            FakeResponse::json(200, &list_body("EventList", "v1", &[])),
+        );
+    }
     // The generic Secrets page lists every namespace (metadata only); the namespace
     // `web` picked limits its rows in memory.
     metadata_list(
@@ -1508,6 +1516,73 @@ fn a_full_answer_to_the_assistant_metadata_read_is_refused() {
             .all(|request| request.accept() == Some(METADATA_OBJECT_MEDIA_TYPE)),
         "the assistant only asks for metadata"
     );
+    host.shutdown().expect("host stops");
+}
+
+/// An account that may not read the Events: the assistant is told so, of an object and of a
+/// namespace, never that there is none.
+#[test]
+fn refused_events_are_not_told_as_none_to_the_assistant() {
+    // Not while another test reads the captured logs (it counts the turns logged).
+    let _turn = capture_turn();
+    let fixture = Fixture::new();
+    let server = pods_cluster("jane", &[crashing_pod()]);
+    let refused = || FakeResponse::kube_status(403, "Forbidden", "events is forbidden");
+    for selector in ["involvedObject.kind=ExternalSecret", "type=Warning"] {
+        server.always(
+            RouteMatch::get("/api/v1/events")
+                .query("limit", "500")
+                .query("fieldSelector", selector),
+            refused(),
+        );
+    }
+    for namespace in ["default", "payments"] {
+        server.always(
+            RouteMatch::get(&format!("/api/v1/namespaces/{namespace}/events")),
+            refused(),
+        );
+    }
+    let calls = [
+        r#"{"kind":"Pod","namespace":"payments","name":"api"}"#,
+        r#"{"namespace":"payments"}"#,
+        "{}",
+    ];
+    let mut chunks: Vec<String> = (0..)
+        .zip(calls)
+        .map(|(index, arguments)| {
+            let id = format!("call_{index}");
+            sse(&tool_call(index, &id, "get_events", arguments))
+        })
+        .collect();
+    chunks.push(sse(&finish("tool_calls")));
+    chunks.push("data: [DONE]\n\n".to_string());
+    server.on(RouteMatch::post(CHAT_PATH), streamed(chunks));
+    serve_the_answer(&server);
+    let writer = preferences(&fixture, true);
+    let mut config = fixture.config(Some("token-context"));
+    config.preferences = Some(writer);
+    config.key_store = Arc::new(MemoryKeyStore::holding(
+        ApiKey::new(KEY).expect("a valid key"),
+    ));
+    let host = start_live(config, &server);
+    wait_live(&host, |status| {
+        let limits = &status.connection.limits;
+        status.object_count(Kind::Pod) == 1 && limits.iter().any(|limit| limit.kind == Kind::Event)
+    });
+    let mut seen: Vec<EventMessage> = Vec::new();
+    ask(&host, &mut seen, 1, QUESTION, None);
+    let lines = tool_lines(&seen, 1);
+    assert_eq!(lines.len(), calls.len(), "{lines:?}");
+    for (read, state) in &lines {
+        let refused =
+            matches!(state, ToolState::Failed { code, .. } if *code == Code::RbacForbidden);
+        assert!(refused, "{read:?}: {state:?}");
+    }
+    let bodies = llm_bodies(&server);
+    for result in tool_results(bodies.last().expect("the model was told")) {
+        assert!(result.contains("403"), "{result}");
+        assert!(!result.contains("No event") && !result.contains("No Warning"));
+    }
     host.shutdown().expect("host stops");
 }
 

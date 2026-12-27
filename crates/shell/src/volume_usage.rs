@@ -121,6 +121,8 @@ pub(crate) struct VolumeUsageHost {
     changed: bool,
 }
 
+crate::host::forgets!(VolumeUsageHost);
+
 impl VolumeUsageHost {
     /// Nothing shows.
     pub(crate) fn new() -> Self {

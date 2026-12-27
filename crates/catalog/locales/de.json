@@ -1383,6 +1383,9 @@
     "Der Kontext {context} oder Ihre Identität hat sich geändert: Starten Sie erneut, um zu bestätigen",
     "Der Kontext oder Ihre Identität hat sich geändert: Starten Sie erneut, um zu bestätigen"
   ],
+  "code.port_forward.denied.message": [
+    "Eine Regel des Clusters lehnt diese Portweiterleitung ab: Die Ausgabe von kubectl nennt sie"
+  ],
   "code.port_forward.exited.message": [
     "kubectl wurde mit Exit-Code {exit_code} beendet",
     "kubectl wurde durch Signal {signal} beendet",
@@ -1456,6 +1459,9 @@
     "Deaktiviert, solange die Identität {user} nicht bestätigt ist",
     "Deaktiviert, solange die Identität nicht bestätigt ist"
   ],
+  "code.protected.invalid_target.action": [
+    "Die App kann diese Anfrage nicht senden: Verwenden Sie stattdessen kubectl"
+  ],
   "code.protected.invalid_target.message": [
     "Aktion für {kind} {name} nicht möglich",
     "Aktion für dieses Objekt nicht möglich"
@@ -1479,9 +1485,11 @@
     "Die App kennt die UID dieses Objekts noch nicht: nichts wurde gesendet"
   ],
   "code.rbac.forbidden.action": [
+    "Berechtigungen prüfen: {command}",
     "Berechtigungen mit kubectl auth can-i prüfen"
   ],
   "code.rbac.forbidden.cluster_scope.action": [
+    "Berechtigungen prüfen: {command}",
     "Berechtigungen mit kubectl auth can-i prüfen"
   ],
   "code.rbac.forbidden.cluster_scope.message": [
@@ -3029,6 +3037,7 @@
   "detail.no_events": "Keine Ereignisse",
   "detail.no_main_store": "ein Store pro Eintrag",
   "detail.no_periodic_refresh": "kein periodischer Sync",
+  "detail.no_warnings": "Keine Warnungen. Die App liest hier nur die Warnungen.",
   "detail.node": "Node",
   "detail.not_found_state": "Objekt im aktuellen Stand nicht gefunden",
   "detail.not_scheduled": "nicht eingeplant",
@@ -3380,6 +3389,7 @@
   "issues.source.certificates": "cert-manager-Certificates",
   "issues.source.claims": "PersistentVolumeClaims",
   "issues.source.deployments": "Deployments",
+  "issues.source.events": "Events",
   "issues.source.external_secrets": "ExternalSecrets",
   "issues.source.nodes": "Nodes",
   "issues.source.pods": "Pods",
@@ -5296,6 +5306,7 @@
   "sidebar.connected": "Verbunden",
   "sidebar.diagnostic": "Diagnosebericht…",
   "sidebar.failing": "Fehlerhaft: {count}",
+  "sidebar.kinds_unread": "Der Cluster hat nicht gesagt, welche Typen er bereitstellt. Neuer Versuch in Kürze.",
   "sidebar.language": "Sprache",
   "sidebar.more": "Mehr",
   "sidebar.no_context": "Kein Kontext",

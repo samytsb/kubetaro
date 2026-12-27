@@ -79,6 +79,8 @@ pub(crate) struct IncidentHost {
     outbox: Option<Box<IncidentFacts>>,
 }
 
+crate::host::forgets!(IncidentHost);
+
 impl IncidentHost {
     /// Nothing asked.
     pub(crate) fn new() -> Self {
@@ -116,6 +118,7 @@ impl IncidentHost {
         let Held {
             events,
             more_events,
+            events_refused,
             container,
             log,
             request,
@@ -124,6 +127,7 @@ impl IncidentHost {
             id: *id,
             events,
             more_events,
+            events_refused,
             container: container.map(Box::new),
             log,
         });

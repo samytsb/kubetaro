@@ -14,7 +14,6 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use std::ops::ControlFlow;
-use std::path::PathBuf;
 use std::process::ExitCode;
 
 use kd_catalog::{Catalog, Locale};
@@ -160,12 +159,6 @@ fn main() -> ExitCode {
     )
 }
 
-/// The folder the logs are downloaded to: `Downloads` in the home folder (read here);
-/// `None` without one.
-fn downloads_folder() -> Option<PathBuf> {
-    Some(kd_shell::settings::home_dir()?.join("Downloads"))
-}
-
 /// The language the window opens in: `--lang`, else the language saved in the
 /// preferences, else English.
 fn startup_language(flag: Option<Locale>, preferences: Option<&PreferencesWriter>) -> Locale {
@@ -220,13 +213,13 @@ fn open_window(
         catalog,
         preferences,
         initial,
-        downloads: downloads_folder(),
+        downloads: kd_shell::settings::downloads_dir(),
     };
     launch(context, options.window_placement(), versions);
     ExitCode::SUCCESS
 }
 
-/// The live configuration of this user (with [`downloads_folder`], the only places that
+/// The live configuration of this user (with [`kd_shell::settings::downloads_dir`], the only places that
 /// read `HOME`, `KUBECONFIG`, `SHELL` and the `XDG_*` folders), with its logs, and the
 /// error of a `settings.toml` that cannot be used (its defaults apply). `None` when the
 /// live host cannot be configured (no `HOME`).

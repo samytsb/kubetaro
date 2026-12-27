@@ -30,6 +30,7 @@
 
 use dioxus::html::geometry::PixelsVector2D;
 use dioxus::prelude::*;
+use kd_api::codes::param;
 use kd_api::connection::ConnectionState;
 use kd_api::detail::{
     ContainerRole, ContainerView, DetailSummary, DetailView, LogPods, LogState, MAX_LOG_STREAMS,
@@ -39,6 +40,7 @@ use kd_api::{Code, Command, ObjectKey, Params, UnixMillis};
 use kd_catalog::detail::keys as dkeys;
 use kd_catalog::keys;
 
+use super::banner::{copied_text, copy_command};
 use super::{View, icons};
 use crate::keys::{
     Effect, FocusTarget, follow_logs, go_to_match, log_scrolled, log_text_measured, log_wheel_up,
@@ -1011,7 +1013,7 @@ fn state_line(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
         // A workload whose containers are not known yet waits for its object, which only
         // a connection gives.
         let offline = matches!(
-            view.frame.status.connection.state,
+            view.frame.status.connection.shown_state(),
             ConnectionState::Offline | ConnectionState::Failed { .. }
         );
         if offline && state.logs.start_pending {
@@ -1041,7 +1043,15 @@ fn state_line(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
         .unwrap_or_default();
     let container = display_safe(&container).into_owned();
     let text = display_safe(&catalog.log_state(&shown, &container, now)).into_owned();
+    // The command that checks a refused read says it all: no sentence around it.
+    let command = match &shown {
+        LogState::Failed { params, .. } => params
+            .get(param::COMMAND)
+            .map(|command| display_safe(command).into_owned()),
+        _ => None,
+    };
     let (action, code) = match &shown {
+        LogState::Failed { code, .. } if command.is_some() => (None, Some(code.as_str())),
         LogState::Failed { code, params } => (
             catalog
                 .action(*code, params, now)
@@ -1066,6 +1076,9 @@ fn state_line(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
             span { class: "log-state-text", "{text}" }
             if let Some(action) = action {
                 span { class: "selectable log-action", "{action}" }
+            }
+            if let Some(command) = command {
+                {can_i(view, command)}
             }
             if let Some(code) = code {
                 span { class: "mono log-code", "{code}" }
@@ -1094,6 +1107,29 @@ fn state_line(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
             if let Some(dropped) = dropped {
                 span { class: "log-dropped", "{dropped}" }
             }
+        }
+    }
+}
+
+/// The element of the command of a refused read of logs.
+const LOGS_COMMAND_ID: &str = "kd-logs-command";
+
+/// The command of a refused read, "Copy the command", then the note that it was copied.
+fn can_i(view: &View, command: String) -> Element {
+    let copy_label = view.catalog().text(keys::ACTION_COPY_COMMAND);
+    let copied = copied_text(view, LOGS_COMMAND_ID, &command);
+    let click_view = view.clone();
+    let text = command.clone();
+    rsx! {
+        code { id: LOGS_COMMAND_ID, class: "selectable log-action", "{command}" }
+        button {
+            class: "btn small",
+            r#type: "button",
+            onclick: move |_| copy_command(&click_view, LOGS_COMMAND_ID, &text),
+            "{copy_label}"
+        }
+        if let Some(copied) = copied {
+            span { class: "copied", role: "status", "{copied}" }
         }
     }
 }

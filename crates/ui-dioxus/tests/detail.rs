@@ -330,14 +330,35 @@ fn the_events_tab_lists_events_newest_first() {
     assert!(
         html.contains("class=\"em\" title=\"Back-off restarting failed container app in pod\"")
     );
+}
 
-    let mut quiet = pod_detail();
-    quiet.events.clear();
-    let html = render(
-        detail_fixture(quiet),
-        detail_ui(detail_pod(), DetailTab::Events),
-    );
-    assert!(html.contains(">Aucun événement<"));
+/// The app watches the Warning Events of the Pods, and reads every event of the kinds it lists:
+/// "none" is said of what it looked for.
+#[test]
+fn an_events_tab_without_a_row_says_what_the_app_looked_for() {
+    let tab = |mut detail: DetailView| {
+        detail.events.clear();
+        let key = detail.key.clone();
+        render(detail_fixture(detail), detail_ui(key, DetailTab::Events))
+    };
+    let warnings = "Aucun avertissement. L&#39;app ne lit ici que les avertissements.";
+    for watched in [pod_detail(), store_detail()] {
+        let html = tab(watched);
+        assert!(html.contains(&format!(">{warnings}<")));
+        assert!(!html.contains(">Aucun événement<"));
+    }
+    for read in [workload_detail(1), external_secret_detail()] {
+        let html = tab(read);
+        assert!(html.contains(">Aucun événement<"));
+        assert!(!html.contains(warnings));
+    }
+    // Nothing could be read: neither "none" nor what the app reads.
+    for mut refused in [pod_detail(), workload_detail(1)] {
+        refused.events_refused = true;
+        let html = tab(refused);
+        assert!(html.contains(">Impossible de lire les Events\u{a0}: accès refusé<"));
+        assert!(!html.contains(">Aucun événement<") && !html.contains(warnings));
+    }
 }
 
 #[test]
@@ -603,6 +624,29 @@ fn a_refused_log_read_names_the_permission() {
     assert!(html.contains("get pods/log"));
     assert!(html.contains(">rbac.forbidden<"));
     assert!(!html.contains(&esc("Aucune ligne pour l'instant")));
+    assert!(!html.contains(">Copier la commande<"), "none is known");
+
+    // The command that checks it, alone in its element, with its button.
+    let command = "kubectl auth can-i get pods --namespace=payments --context=prod \
+                   --subresource=log";
+    let html = logs_page(
+        LogState::Failed {
+            code: Code::RbacForbidden,
+            params: params(&[
+                (param::VERB, "get"),
+                (param::RESOURCE, "pods/log"),
+                (param::NAMESPACE, "payments"),
+                (param::COMMAND, command),
+            ]),
+        },
+        Vec::new(),
+        |_| {},
+    );
+    assert!(html.contains(&format!(
+        "<code id=\"kd-logs-command\" class=\"selectable log-action\">{command}</code>"
+    )));
+    assert_eq!(count(&html, "kubectl auth can-i"), 1, "said once");
+    assert_eq!(count(&html, ">Copier la commande</button>"), 1);
 
     let html = logs_page(
         LogState::Failed {

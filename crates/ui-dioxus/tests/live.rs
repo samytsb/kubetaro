@@ -24,6 +24,7 @@ use kd_api::connection::{
     AccessLimit, AccessLimitReason, ConnectionFailure, ConnectionState, ConnectionStatus,
     IdentityStatus, PluginApprovalRequest,
 };
+use kd_api::view::{TableId, TableSnapshot};
 use kd_api::{Code, Command, ConnectionCommand, Kind, Params};
 use kd_catalog::Catalog;
 use kd_shell::settings::AppDirs;
@@ -750,6 +751,64 @@ fn a_limited_view_says_so_above_the_table() {
     let html = render(Source::fixture(fixture_with(connection)), ui);
     assert!(html.contains("<b>non lisible : droits insuffisants</b>"));
     assert!(!html.contains("Vue limitée"));
+}
+
+/// Refused in every namespace, the Pods are not known, not even that there is none: no count, no
+/// "no Pod" and no row to come, as the other lists (V1).
+#[test]
+fn a_list_of_its_own_that_is_refused_everywhere_counts_nothing() {
+    let unreadable = |kind: Kind| AccessLimit {
+        kind,
+        reason: AccessLimitReason::Unreadable {
+            code: Code::RbacForbidden,
+            params: params(&[("kind", kind.as_str())]),
+            can_i: None,
+        },
+    };
+    let page = |limits: Vec<AccessLimit>, screen: Screen, keep: bool| {
+        let mut fixture = fixture_with(ConnectionStatus {
+            limits,
+            ..connected()
+        });
+        fixture.status.lists.clear();
+        if !keep {
+            fixture.pods = TableSnapshot::empty(TableId::Pods).into();
+            fixture.external_secrets = TableSnapshot::empty(TableId::ExternalSecrets).into();
+        }
+        let ui = UiState {
+            screen,
+            ..UiState::default()
+        };
+        render(Source::fixture(fixture), ui)
+    };
+    for (kind, screen, title, nothing) in [
+        (Kind::Pod, Screen::Pods, "Pods", "Aucun Pod"),
+        (
+            Kind::ExternalSecret,
+            Screen::ExternalSecrets,
+            "External Secrets",
+            "Aucun ExternalSecret",
+        ),
+    ] {
+        let counted = format!("<h1>{title}</h1><span class=\"count\"");
+        let html = page(Vec::new(), screen, false);
+        assert!(html.contains(&counted) && html.contains(nothing), "{title}");
+
+        let html = page(vec![unreadable(kind)], screen, false);
+        assert!(html.contains("<b>non lisible : droits insuffisants</b>"));
+        assert!(html.contains("<span class=\"n\">En échec</span>"));
+        for wrong in [
+            counted.as_str(),
+            nothing,
+            "class=\"ghosts",
+            "<span class=\"c\">0</span>",
+        ] {
+            assert!(!html.contains(wrong), "{title}: {wrong}");
+        }
+        // What was read before stays, with its count.
+        let html = page(vec![unreadable(kind)], screen, true);
+        assert!(html.contains(&counted), "{title}");
+    }
 }
 
 /// A failure whose re-login command the host knows (`login_in_terminal`).

@@ -1792,6 +1792,7 @@ pub fn toast(view: &View) -> Element {
                     code,
                     Code::AuthPluginFolderInvalid
                         | Code::AuthPluginTooManyFolders
+                        | Code::ProtectedInvalidTarget
                         | Code::ProtectedUidUnknown
                 ) =>
         {

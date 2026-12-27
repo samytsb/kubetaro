@@ -110,6 +110,8 @@ pub(crate) struct TalkHost {
     outbox: Option<Box<TalkReport>>,
 }
 
+crate::host::forgets!(TalkHost);
+
 impl TalkHost {
     /// Nothing asked.
     pub(crate) fn new() -> Self {

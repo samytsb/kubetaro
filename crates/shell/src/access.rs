@@ -92,6 +92,8 @@ pub(crate) struct AccessHost {
     outbox: Option<Box<AccessReport>>,
 }
 
+crate::host::forgets!(AccessHost);
+
 impl AccessHost {
     /// Nothing asked.
     pub(crate) fn new() -> Self {

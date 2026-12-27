@@ -1383,6 +1383,9 @@
     "The context {context} or your identity changed: start it again to confirm",
     "The context or your identity changed: start it again to confirm"
   ],
+  "code.port_forward.denied.message": [
+    "A rule of the cluster refuses this port-forward: the output of kubectl says which one"
+  ],
   "code.port_forward.exited.message": [
     "kubectl stopped with exit code {exit_code}",
     "kubectl was stopped by signal {signal}",
@@ -1456,6 +1459,9 @@
     "Disabled until identity {user} is confirmed",
     "Disabled until the identity is confirmed"
   ],
+  "code.protected.invalid_target.action": [
+    "The app can't send this request: use kubectl instead"
+  ],
   "code.protected.invalid_target.message": [
     "Can't run this action on {kind} {name}",
     "Can't run this action on this object"
@@ -1479,9 +1485,11 @@
     "The app does not know the UID of this object yet: nothing was sent"
   ],
   "code.rbac.forbidden.action": [
+    "Check the permission: {command}",
     "Check the permission with kubectl auth can-i"
   ],
   "code.rbac.forbidden.cluster_scope.action": [
+    "Check the permission: {command}",
     "Check the permission with kubectl auth can-i"
   ],
   "code.rbac.forbidden.cluster_scope.message": [
@@ -3029,6 +3037,7 @@
   "detail.no_events": "No events",
   "detail.no_main_store": "one store per entry",
   "detail.no_periodic_refresh": "no periodic sync",
+  "detail.no_warnings": "No warnings. The app only reads the warnings here.",
   "detail.node": "Node",
   "detail.not_found_state": "Object not found in the current state",
   "detail.not_scheduled": "not scheduled",
@@ -3380,6 +3389,7 @@
   "issues.source.certificates": "cert-manager Certificates",
   "issues.source.claims": "PersistentVolumeClaims",
   "issues.source.deployments": "Deployments",
+  "issues.source.events": "Events",
   "issues.source.external_secrets": "ExternalSecrets",
   "issues.source.nodes": "Nodes",
   "issues.source.pods": "Pods",
@@ -5296,6 +5306,7 @@
   "sidebar.connected": "Connected",
   "sidebar.diagnostic": "Diagnostic report…",
   "sidebar.failing": "Failing: {count}",
+  "sidebar.kinds_unread": "The cluster did not say which kinds it serves. Trying again soon.",
   "sidebar.language": "Language",
   "sidebar.more": "More",
   "sidebar.no_context": "No context",

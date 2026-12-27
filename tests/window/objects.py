@@ -696,7 +696,7 @@ def dimmed_actions(window, cluster):
         assert dimmed(window, "Supprimer…") == "", "dimmed before anybody asks"
         act(window, "Supprimer…")
         reason = "Action impossible sur ClusterRole kd-win:odd"
-        window.see(reason)
+        window.see(reason, "L'app ne peut pas envoyer cette demande : utilisez plutôt kubectl")
         assert window.dialog(PROTECTED) is None, "the popup opens"
         window.wait_for("the action does not say why it is dimmed", lambda: reason in dimmed(window, "Supprimer…"))
         assert cluster.get("clusterrole", "kd-win:odd"), "it is deleted"

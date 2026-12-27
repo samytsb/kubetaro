@@ -253,7 +253,7 @@ pub fn render(view: &View) -> Element {
                         button {
                             class: "wfile",
                             r#type: "button",
-                            onclick: move |_| open_file_dialog(&file_view),
+                            onclick: move |_| file_view.update(|_| crate::picker::open_file()),
                             "{open_file}"
                         }
                     }

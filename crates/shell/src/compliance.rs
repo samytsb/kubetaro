@@ -206,6 +206,9 @@ pub(crate) struct ComplianceHost {
     reports: Side<Lists>,
     /// The kinds the rules were read of: they give an object its key.
     kinds: PolicyKinds,
+    /// The kinds of the reports read, and when the cluster said the kinds seen last.
+    report_kinds: ReportKinds,
+    kinds_at: Option<UnixMillis>,
     wholes: Wholes,
     board: Option<Board>,
     /// The board was made when the Pods were known.
@@ -219,6 +222,8 @@ pub(crate) struct ComplianceHost {
     changed: bool,
     outbox: Option<Box<ComplianceReport>>,
 }
+
+crate::host::forgets!(ComplianceHost);
 
 impl ComplianceHost {
     /// Nothing asked.
@@ -351,10 +356,18 @@ impl ComplianceHost {
         };
         let known = connected && sees.knows_kinds();
         let ready = known && sees.settled();
+        let served = sees.kinds.kinds();
+        // A tool that was installed, or the first rule of a new kind.
+        if known && self.kinds_at != served.discovered_at {
+            self.kinds_at = served.discovered_at;
+            self.rules.due |= self.kinds != PolicyKinds::of(served);
+            self.reports.due |= self.report_kinds != ReportKinds::of(served).about_rules();
+            self.changed = true;
+        }
         if self.rules.due && known && self.rules.reading.is_none() {
             self.rules.due = false;
             self.changed = true;
-            self.kinds = PolicyKinds::of(sees.kinds.kinds());
+            self.kinds = PolicyKinds::of(served);
             if !self.kinds.is_empty() {
                 let id = self.next_id();
                 self.rules.reading = Some(id);
@@ -368,13 +381,13 @@ impl ComplianceHost {
         if self.reports.due && ready && self.reports.reading.is_none() {
             self.reports.due = false;
             self.changed = true;
-            let kinds = ReportKinds::of(sees.kinds.kinds()).about_rules();
-            if kinds.tools().any() {
+            self.report_kinds = ReportKinds::of(served).about_rules();
+            if self.report_kinds.tools().any() {
                 let id = self.next_id();
                 self.reports.reading = Some(id);
                 tasks.push(ComplianceTask::Reports {
                     id,
-                    kinds,
+                    kinds: self.report_kinds.clone(),
                     namespaces: asked.clone(),
                 });
             }

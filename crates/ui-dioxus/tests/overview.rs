@@ -15,7 +15,7 @@ use kd_api::fleet::{FleetSnapshot, NodeSource, NodesUnread, PodCoverage, PodTrou
 use kd_api::issues::{Issue, IssueReason};
 use kd_api::overview::{OverviewBucket, Reading};
 use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind};
-use kd_api::{Kind, OverviewRange};
+use kd_api::{Freshness, Kind, OverviewRange};
 use kd_catalog::Catalog;
 use kd_tokens::room::Light;
 use kd_ui_dioxus::fixture::{self, fleet};
@@ -978,6 +978,30 @@ fn a_refused_reading_quotes_the_context_of_its_check() {
         ),
         "the context is quoted for the shell"
     );
+}
+
+/// An account that may not list the Events: no count of them, which would be a zero nobody
+/// read. What was counted before the refusal stays.
+#[test]
+fn refused_events_are_not_counted() {
+    let page = |warnings: u32| {
+        let mut fixture = broken(40);
+        let at = fixture::NOW - MINUTE;
+        let summary = fixture.data.overview_summary.as_mut().expect("a summary");
+        summary.warnings.freshness = Freshness::Forbidden { at };
+        summary.warnings.latest.clear();
+        let series = fixture.data.overview_series.as_mut().expect("a history");
+        for bucket in &mut series.buckets {
+            bucket.warnings = 0;
+        }
+        series.buckets.last_mut().expect("a period").warnings = warnings;
+        fixture
+    };
+    let text = text_of(&render("events-refused", page(0), overview_ui()));
+    assert!(!text.contains("Warning Event"), "{text}");
+    assert!(text.contains("redémarrage"), "the other lines stay: {text}");
+    let text = text_of(&render("events-partly", page(3), overview_ui()));
+    assert!(text.contains("3 Warning Events"), "{text}");
 }
 
 #[test]

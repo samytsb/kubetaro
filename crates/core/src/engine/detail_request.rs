@@ -2,8 +2,8 @@
 //!
 //! The view is computed again at most every [`crate::chain::RECOMPUTE_INTERVAL_MS`], and
 //! only when the object, an Event about it, an ExternalSecret for a store, or the freshness of
-//! its scope changed. A view equal to the last one sent (but for its computation time) is not
-//! sent again.
+//! its scope or of the Events changed. A view equal to the last one sent (but for its
+//! computation time) is not sent again.
 
 use kd_api::detail::{DetailPresence, DetailView};
 use kd_api::{Kind, ObjectKey, Scope, UnixMillis};
@@ -55,9 +55,9 @@ impl DetailRequest {
 
     /// Records that the freshness of `scope` changed.
     pub(crate) fn note_scope_change(&mut self, scope: &Scope) {
-        let same_kind = scope.kind == self.key.kind;
+        let shown = scope.kind == self.key.kind || scope.kind == Kind::Event;
         let covers = scope.namespace.is_none() || scope.namespace == self.key.namespace;
-        if same_kind && covers {
+        if shown && covers {
             self.throttle.mark_dirty();
         }
     }

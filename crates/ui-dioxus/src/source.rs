@@ -1389,24 +1389,38 @@ impl HostData {
     /// Records the context generation of the views the UI just loaded; returns whether
     /// it changed since the last call. A change means the engine was rebuilt (the live
     /// host moved to the partition of the identity): the commands the UI sent just
-    /// before, and the answers the host sent just before, were dropped as stale. The
-    /// values of a Secret and the content of a Helm release go then: the host ended their session, and a read sent just
-    /// before is never answered.
+    /// before, and the answers the host sent just before, were dropped as stale. What the
+    /// engine before told goes, for it may have been read by another user; only what the
+    /// user did and what the app says of itself stays.
     pub fn note_context(&mut self, context_gen: u64) -> bool {
         let changed = self
             .seen_context_gen
             .is_some_and(|seen| seen != context_gen);
         self.seen_context_gen = Some(context_gen);
         if changed {
-            self.secret_values = None;
-            self.release = None;
+            let before = std::mem::take(self);
+            before.logs.write().expect_new_session();
+            *self = HostData {
+                notices: before.notices,
+                resyncs: before.resyncs,
+                logs: before.logs,
+                filter: before.filter,
+                seen_context_gen: before.seen_context_gen,
+                protected: before.protected,
+                port_forward: before.port_forward,
+                issues_narrowing: before.issues_narrowing,
+                assistant: before.assistant,
+                login_opened: before.login_opened,
+                ..HostData::default()
+            };
+            self.protected.close_questions();
         }
         changed
     }
 
     /// After an engine rebuild ([`HostData::note_context`]), what the open detail asks
     /// again, since its commands or their answers may have been dropped: the detail
-    /// itself (`OpenDetail`), the YAML of an open YAML tab not received yet
+    /// itself (`OpenDetail`), its files, the YAML of an open YAML tab not received yet
     /// (`RequestYaml`), and a log session that never answered (its `StartLogs` is made
     /// pending again, sent once the detail is there). Returns the commands to send.
     pub fn reopen_detail(&self, ui: &mut UiState) -> Vec<Command> {
@@ -1415,6 +1429,7 @@ impl HostData {
         let Some(detail) = ui.detail.as_mut().filter(|detail| detail.due.is_none()) else {
             return Vec::new();
         };
+        detail.files.leave();
         let key = detail.key.clone();
         let mut commands = vec![Command::OpenDetail { key: key.clone() }];
         let yaml_received = self
@@ -1722,6 +1737,85 @@ mod tests {
             ui.detail.as_ref().map(|detail| detail.logs.start_pending),
             Some(false)
         );
+    }
+
+    /// Another user signed in: what the first one read is not on the screen any more, and every
+    /// page asks again. What the user did stays.
+    #[test]
+    fn a_new_engine_leaves_nothing_of_what_the_last_one_told() {
+        use kd_api::access::{AccessQuery, AccessQuestion, AccessReport};
+        use kd_api::detail::{DetailTab, LogState};
+
+        use crate::state::{DetailUi, Region};
+
+        let pod = crate::fixture::detail_pod();
+        let mut data = HostData::default();
+        data.note_context(1);
+        let query = AccessQuery::Who {
+            question: AccessQuestion::ReadSecrets,
+            namespaces: Vec::new(),
+        };
+        let report = AccessReport {
+            query: query.clone(),
+            reading: false,
+            read_at: Some(1),
+            gaps: Vec::new(),
+            answer: None,
+            accounts: Vec::new(),
+            you: None,
+        };
+        for event in [
+            Event::DetailUpdated {
+                detail: Box::new(crate::fixture::pod_detail()),
+            },
+            Event::YamlReady {
+                key: pod.clone(),
+                text: YamlText::new("kind: Pod\n".to_string()),
+                metadata_only: false,
+            },
+            Event::AccessUpdated {
+                report: Box::new(report),
+            },
+            Event::Notice {
+                code: Code::WatchEsoAbsent,
+                params: Params::new(),
+            },
+        ] {
+            assert!(data.apply(message(1, 0, event), 1));
+        }
+        data.access_sent = Some((1, query));
+        let popup = crate::protected::fixture::exec_confirmation(1);
+        data.protected.confirmation = Some(Box::new(popup));
+        let target = crate::logs::target(&pod, "app", false);
+        data.logs
+            .write()
+            .apply_state(1, &target, LogState::Streaming);
+        let kept = data.clone();
+        assert!(!data.note_context(1));
+        assert_eq!(data, kept);
+
+        assert!(data.note_context(2));
+        assert!(data.detail.is_none() && data.yaml.is_none());
+        assert!(data.access.is_none() && data.access_sent.is_none());
+        assert!(data.protected.confirmation.is_none());
+        assert_eq!(data.logs.read().state, None);
+        assert_eq!(data.notices.len(), 1);
+        data.logs.write().apply_state(1, &target, LogState::Ended);
+        assert_eq!(data.logs.read().state, None, "of the session before");
+
+        let mut ui = UiState::default();
+        let mut detail = DetailUi::new(pod.clone(), DetailTab::Yaml, Region::Table);
+        detail.yaml_requested = true;
+        detail.files.open = true;
+        ui.detail = Some(detail);
+        assert_eq!(
+            data.reopen_detail(&mut ui),
+            [
+                Command::OpenDetail { key: pod.clone() },
+                Command::RequestYaml { key: pod },
+            ]
+        );
+        assert!(ui.detail.is_some_and(|detail| !detail.files.open));
     }
 
     #[test]

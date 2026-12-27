@@ -540,6 +540,7 @@ async fn events_are_read_newest_first_without_their_tokens() {
         ),
     );
     let events = fetch_events(&server, "u-web", Some("shop")).await;
+    let events = events.expect("the events");
     assert_eq!(events.len(), 2);
     assert_eq!(events[0].reason.as_deref(), Some("BackOff"));
     assert_eq!(events[0].count, 4);
@@ -548,6 +549,15 @@ async fn events_are_read_newest_first_without_their_tokens() {
         Some("denied for Bearer [redacted]")
     );
     assert_eq!(events[1].message.as_deref(), Some("ok"));
+
+    server.on(
+        RouteMatch::get("/api/v1/namespaces/web/events"),
+        FakeResponse::kube_status(403, "Forbidden", "events is forbidden"),
+    );
+    assert_eq!(
+        fetch_events(&server, "u-web", Some("web")).await,
+        Err(Code::RbacForbidden)
+    );
 }
 
 /// An `EventList` of the Events numbered `numbers`, one second apart, in the order of their
@@ -579,6 +589,7 @@ async fn every_page_of_the_events_is_read() {
     );
     server.always(RouteMatch::get(events), event_page(0..25, "next+page"));
     let read = fetch_events(&server, "u-web", Some("shop")).await;
+    let read = read.expect("the events");
     let reasons: Vec<&str> = (read.iter())
         .filter_map(|event| event.reason.as_deref())
         .collect();

@@ -1006,9 +1006,12 @@ pub enum Code {
     /// The credentials of kubectl were refused, or their plugin failed.
     #[serde(rename = "port_forward.sign_in")]
     PortForwardSignIn,
-    /// The cluster refuses the forward (403).
+    /// The account has no right to forward a port here (403).
     #[serde(rename = "port_forward.forbidden")]
     PortForwardForbidden,
+    /// A policy or a quota of the cluster refuses the forward (403).
+    #[serde(rename = "port_forward.denied")]
+    PortForwardDenied,
     /// The computer woke up: the forward runs again.
     #[serde(rename = "port_forward.woke_up")]
     PortForwardWokeUp,
@@ -1174,7 +1177,7 @@ pub const RULE_PRIORITY: [Code; 15] = [
 
 impl Code {
     /// Every code, in declaration order.
-    pub const ALL: [Code; 273] = [
+    pub const ALL: [Code; 274] = [
         Code::AuthPluginTimeout,
         Code::AuthPluginNotFound,
         Code::AuthPluginFailed,
@@ -1407,6 +1410,7 @@ impl Code {
         Code::PortForwardUnreachable,
         Code::PortForwardSignIn,
         Code::PortForwardForbidden,
+        Code::PortForwardDenied,
         Code::PortForwardWokeUp,
         Code::PortForwardChanged,
         Code::AssistantNotConfigured,
@@ -1685,6 +1689,7 @@ impl Code {
             Code::PortForwardUnreachable => "port_forward.unreachable",
             Code::PortForwardSignIn => "port_forward.sign_in",
             Code::PortForwardForbidden => "port_forward.forbidden",
+            Code::PortForwardDenied => "port_forward.denied",
             Code::PortForwardWokeUp => "port_forward.woke_up",
             Code::PortForwardChanged => "port_forward.changed",
             Code::AssistantNotConfigured => "assistant.not_configured",

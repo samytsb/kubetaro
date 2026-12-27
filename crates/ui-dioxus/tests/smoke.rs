@@ -8,8 +8,9 @@
 use std::time::Duration;
 
 use dioxus::prelude::*;
+use kd_api::resources::{CellValue, ColumnDef, ColumnType, KindMode, KindStatus};
 use kd_api::rows::{PodRow, ReadyCount, Severity};
-use kd_api::view::{NamespaceFilter, TableSnapshot};
+use kd_api::view::{NamespaceFilter, SortColumn, SortDirection, SortSpec, TableId, TableSnapshot};
 use kd_api::{Kind, ObjectKey};
 use kd_catalog::Catalog;
 use kd_shell::{AuthKind, HostPhase};
@@ -89,6 +90,11 @@ fn count(html: &str, needle: &str) -> usize {
 /// The width of the columns of the list but the name: the pixels of the grid template of
 /// its header row (the box, then the name, `minmax(0, 1fr)`, then the others).
 fn other_columns_width(html: &str) -> f64 {
+    column_widths(html).iter().sum()
+}
+
+/// The widths [`other_columns_width`] adds, the one of the box first.
+fn column_widths(html: &str) -> Vec<f64> {
     let thead = html.find("class=\"thead grid\"").expect("the header row");
     let style = &html[thead..];
     let start = style.find("grid-template-columns:").expect("a template") + 22;
@@ -105,7 +111,7 @@ fn other_columns_width(html: &str) -> f64 {
         .split_whitespace()
         .filter_map(|track| track.strip_suffix("px"))
         .map(|pixels| pixels.parse::<f64>().expect("a width in pixels"))
-        .sum()
+        .collect()
 }
 
 /// The Why tab of the drawer of a page, from its opening tag to the end of the page.
@@ -1164,6 +1170,277 @@ fn the_certificates_table_counts_expiries_and_tones_the_certificates() {
     );
 }
 
+/// The table of the Certificates with these columns and rows instead of its own.
+fn list_of(columns: &[(&str, ColumnType)], rows: &[(&str, &[CellValue])]) -> Fixture {
+    let mut fixture = cert_manager_fixture();
+    let view = std::sync::Arc::make_mut(&mut fixture.kind_view);
+    let row = view.table.rows.first().expect("a row").clone();
+    view.columns = columns
+        .iter()
+        .map(|(name, column_type)| ColumnDef {
+            name: name.to_string(),
+            column_type: *column_type,
+            format: String::new(),
+            priority: 0,
+        })
+        .collect();
+    view.primary_columns = columns.len();
+    view.table = TableSnapshot::empty(TableId::Resources);
+    view.table.unfiltered_count = u32::try_from(rows.len()).expect("a few rows");
+    for (name, cells) in rows {
+        let mut row = row.clone();
+        row.key.name = name.to_string();
+        row.cells = cells.to_vec();
+        row.primary_cells = u16::try_from(cells.len()).expect("a few cells");
+        view.table.rows.push_back_mut(row);
+    }
+    fixture
+}
+
+fn certificates_ui() -> UiState {
+    UiState {
+        screen: certificates_screen(),
+        ..UiState::default()
+    }
+}
+
+fn cell(text: &str) -> CellValue {
+    CellValue::Text(text.to_string())
+}
+
+/// The row of `name`, from its box to the menu at its end.
+fn row_of<'h>(html: &'h str, name: &str) -> &'h str {
+    let start = html
+        .find(&format!("Sélectionner {name}"))
+        .unwrap_or_else(|| panic!("no row {name}"));
+    let end = html[start..].find("aria-haspopup=\"menu\"");
+    &html[start..start + end.expect("the menu of the row")]
+}
+
+/// The first list of the Certificates in `status`, `received` rows in.
+fn first_list(status: KindStatus, received: usize) -> Fixture {
+    let mut fixture = cert_manager_fixture();
+    fixture.status.connection.context = Some("it's prod".to_string());
+    let view = std::sync::Arc::make_mut(&mut fixture.kind_view);
+    if received == 0 {
+        view.table = TableSnapshot::empty(TableId::Resources);
+    }
+    view.mode = KindMode::Loading {
+        received: u32::try_from(received).expect("a few rows"),
+    };
+    view.status = status;
+    fixture
+}
+
+fn refused() -> KindStatus {
+    KindStatus::Forbidden {
+        verb: "list".to_string(),
+    }
+}
+
+/// Nothing was read and nothing comes: no word of loading, no row on its way, and no zero for
+/// what is not known.
+#[test]
+fn a_refused_list_does_not_say_that_it_is_loading() {
+    let counted = "<h1>Certificates</h1><span class=\"count\">";
+    let html = render(
+        first_list(KindStatus::Ok, 0),
+        certificates_ui(),
+        "list-first",
+    );
+    assert!(html.contains("Chargement… 0 lignes") && html.contains("class=\"ghosts"));
+    for (name, status) in [
+        ("list-refused", refused()),
+        ("list-offline", KindStatus::Offline),
+    ] {
+        let html = render(first_list(status, 0), certificates_ui(), name);
+        assert!(
+            html.contains("<span class=\"n\">Pas prêts</span>"),
+            "{name}"
+        );
+        for wrong in [
+            "Chargement…",
+            "class=\"ghosts",
+            counted,
+            "<span class=\"c\">0</span>",
+            "Aucun objet",
+        ] {
+            assert!(!html.contains(wrong), "{name}: {wrong}");
+        }
+    }
+    // One namespace refused among those picked: what the others gave is there.
+    let html = render(first_list(refused(), 4), certificates_ui(), "list-partly");
+    assert!(html.contains(&format!("{counted}4</span>")));
+    assert!(html.contains("Chargement… 4 lignes"));
+}
+
+/// As the refusal of the Pods (L6): the command names the context, and can be taken away.
+#[test]
+fn the_command_of_a_refused_list_is_copied_and_names_the_context() {
+    let command = |html: &str| -> String {
+        let code = html.split("id=\"kd-kind-command\" class=\"mono selectable\">");
+        let text = code.last().and_then(|rest| rest.split("</code>").next());
+        text.unwrap_or_default().replace("&#39;", "'")
+    };
+    let html = render(
+        first_list(refused(), 0),
+        certificates_ui(),
+        "list-refused-command",
+    );
+    assert_eq!(
+        command(&html),
+        r"kubectl auth can-i list certificates --all-namespaces --context='it'\''s prod'"
+    );
+    assert_eq!(count(&html, ">Copier la commande</button>"), 1);
+
+    let mut picked = first_list(refused(), 0);
+    let view = std::sync::Arc::make_mut(&mut picked.kind_view);
+    view.namespace = NamespaceFilter::one("web");
+    let html = render(picked, certificates_ui(), "list-refused-namespace");
+    assert_eq!(
+        command(&html),
+        r"kubectl auth can-i list certificates --namespace web --context='it'\''s prod'"
+    );
+}
+
+/// The first column of the Events is one word: the room goes to the message.
+#[test]
+fn the_message_of_an_event_has_the_room_its_type_does_not_need() {
+    const MESSAGE: &str =
+        "Error: couldn't find key password in Secret kd-it-app/api-keys, back-off";
+    let event = |kind: &str| {
+        [
+            cell(kind),
+            cell("ErrImageNeverPull"),
+            cell("pod/payments-api-7d9f8b6c5-x2v4q"),
+            cell(MESSAGE),
+            CellValue::Integer(7),
+            cell("5s"),
+        ]
+    };
+    let columns = ["Type", "Reason", "Object", "Message", "Count", "Last Seen"];
+    let columns = columns.map(|name| (name, ColumnType::String));
+    let fixture = list_of(
+        &columns,
+        &[
+            (
+                "payments-api-7d9f8b6c5-x2v4q.18f4ec12bd9ed995",
+                &event("Warning"),
+            ),
+            (
+                "payments-api-7d9f8b6c5-x2v4q.18f4ec12c58ba6bc",
+                &event("Normal"),
+            ),
+        ],
+    );
+    let mut ui = certificates_ui();
+    let table = ui.table_mut(TableId::Resources);
+    table.resized = true;
+    table.viewport_width = 1_150.0;
+    let html = render(fixture, ui, "events-columns");
+    let widths = column_widths(&html);
+    // The box, then the type, its namespace, its reason, the object, the message.
+    let first = 1_150.0 - 2.0 * ROW_INSET - widths.iter().sum::<f64>();
+    let message = widths[4];
+    assert!(first < 100.0, "the type has {first} px");
+    let others = widths.iter().enumerate().filter(|(index, _)| *index != 4);
+    for (index, width) in others {
+        assert!(
+            *width < message,
+            "{index}: {width} px, the message {message}"
+        );
+    }
+}
+
+/// The API server says "string" of columns that hold numbers: what they hold decides, for the
+/// header and the cells alike.
+#[test]
+fn a_column_of_numbers_is_at_the_right_whatever_its_type() {
+    let fixture = list_of(
+        &[
+            ("Name", ColumnType::String),
+            ("Ready", ColumnType::String),
+            ("Data", ColumnType::String),
+            ("Mixed", ColumnType::String),
+            ("Unset", ColumnType::String),
+        ],
+        &[
+            (
+                "one",
+                &[
+                    cell("one"),
+                    cell("1/1"),
+                    CellValue::Integer(12),
+                    CellValue::Integer(5),
+                    CellValue::Empty,
+                ],
+            ),
+            (
+                "two",
+                &[
+                    cell("two"),
+                    cell("0/1"),
+                    CellValue::Empty,
+                    cell("50%"),
+                    CellValue::Empty,
+                ],
+            ),
+        ],
+    );
+    let html = render(fixture, certificates_ui(), "list-numbers");
+    let header = |name: &str| {
+        let label = format!("<span class=\"label\" title=\"{name}\">");
+        let before = html.split(&label).next().unwrap_or_default();
+        let class = before.rsplit("class=\"").next().unwrap_or_default();
+        class.split('"').next().unwrap_or_default().to_string()
+    };
+    for (name, numeric) in [
+        ("Ready", false),
+        ("Data", true),
+        ("Mixed", false),
+        ("Unset", false),
+    ] {
+        assert_eq!(header(name).contains("num"), numeric, "{name}");
+    }
+    assert!(html.contains("class=\"cell num\" role=\"gridcell\" title=\"12\""));
+    assert!(html.contains("class=\"cell\" role=\"gridcell\" title=\"1/1\""));
+    assert!(html.contains("class=\"cell\" role=\"gridcell\" title=\"5\""));
+}
+
+/// The tone of a date that comes close does not move it out of its column.
+#[test]
+fn every_expiry_of_the_certificates_is_on_the_same_side() {
+    let html = render(cert_manager_fixture(), certificates_ui(), "cert-expires");
+    for (name, text, toned) in [
+        ("shop-tls", "dans 5d", true),
+        ("www-tls", "dans 70d", false),
+    ] {
+        let row = row_of(&html, name);
+        let before = row.split(&format!("title=\"{text}\"")).next();
+        let class = before.and_then(|before| before.rsplit("class=\"").next());
+        assert!(
+            class.is_some_and(|class| class.starts_with("cell num")),
+            "{name}"
+        );
+        assert_eq!(row.contains("class=\"st crit\""), toned, "{name}");
+    }
+}
+
+/// The sort by a column of the server has the words of the other lists.
+#[test]
+fn a_sort_by_a_column_of_the_server_says_that_it_is_a_sort() {
+    let mut fixture = cert_manager_fixture();
+    let view = std::sync::Arc::make_mut(&mut fixture.kind_view);
+    view.table.sort = SortSpec {
+        column: SortColumn::Cell(2),
+        direction: SortDirection::Ascending,
+    };
+    let html = render(fixture, certificates_ui(), "list-sorted");
+    let label = format!("Tri{NBSP}: Issuer ↑");
+    assert!(html.contains(&format!(">{label}<")));
+    assert!(html.contains(&format!("title=\"{label}\"")));
+}
+
 /// The API server sends the columns as the CRD declares them: two may have one name (the name
 /// of a report and the one of what it is about), or the name of the column of the app.
 #[test]
@@ -1274,6 +1551,7 @@ fn the_why_tab_of_a_certificate_draws_its_issuance_chain() {
         metadata: MetadataView::default(),
         summary: summary(issuance),
         events: Vec::new(),
+        events_refused: false,
         tabs: vec![DetailTab::Overview],
         computed_at: now,
     };

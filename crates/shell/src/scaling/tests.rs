@@ -248,6 +248,19 @@ async fn opening_an_autoscaler_reads_its_road_once_then_every_thirty_seconds() {
 }
 
 #[tokio::test]
+async fn a_clock_set_back_does_not_hold_the_next_read() {
+    let mut desk = Desk::new(web_key(), &[false]);
+    desk.read(NOW).await;
+    let _ = desk.said();
+    let before = NOW - 3_600_000;
+    assert!(desk.tick(before).is_some());
+    let mut desk = Desk::new(pod_key(), &[false]);
+    assert_eq!(desk.tick(NOW), None);
+    desk.state = state(&[true]);
+    assert!(desk.tick(before).is_some(), "the Pod waits for room");
+}
+
+#[tokio::test]
 async fn a_pod_that_starts_to_wait_is_read_about_before_anything_is_said() {
     let mut desk = Desk::new(web_key(), &[false]);
     desk.read(NOW).await;

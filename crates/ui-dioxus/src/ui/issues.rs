@@ -21,6 +21,7 @@ use std::sync::Arc;
 
 use dioxus::html::geometry::PixelsVector2D;
 use dioxus::prelude::*;
+use kd_api::Freshness;
 use kd_api::detail::DetailTab;
 use kd_api::issues::{Issue, IssueList, IssueSeverity, ResolvedIssue};
 use kd_api::overview::OverviewWarning;
@@ -368,7 +369,7 @@ fn issue_row(view: &View, issue: &Issue, resolved: Option<&ResolvedIssue>) -> El
     let now = view.frame.now;
     // Cut in their middle: the end of a name tells two objects apart, and the end of the
     // title says what is wrong.
-    let room = view.ui.table_width(view.ui.active_table()) - ROW_BESIDE_NAME;
+    let room = view.ui.page_width() - ROW_BESIDE_NAME;
     let title = crate::issues::title(catalog, issue, now);
     let title = middle_fit(&title, room, 14.0, Face::Strong).into_owned();
     let object = crate::issues::qualified(&issue.cause.key);
@@ -581,16 +582,19 @@ fn target_available(view: &View, target: &Target) -> bool {
 
 /// "Recent events": the latest Warning Events (at most six); a click opens the object
 /// of an event (its Events tab, as the dashboard does); "All events" opens the Events
-/// list.
+/// list. An account that may not read them is told so, never that there is none.
 fn events(view: &View) -> Element {
     let catalog = view.catalog();
     let title = catalog.text(ov_keys::EVENTS_TITLE);
     let all = catalog.text(keys::ALL_EVENTS);
-    let latest: &[OverviewWarning] = view
+    let warnings = view
         .data
         .overview_summary
         .as_deref()
-        .map_or(&[], |summary| &summary.warnings.latest);
+        .map(|summary| &summary.warnings);
+    let latest: &[OverviewWarning] = warnings.map_or(&[], |warnings| &warnings.latest);
+    let refused =
+        warnings.is_some_and(|warnings| matches!(warnings.freshness, Freshness::Forbidden { .. }));
     // The events of the namespaces picked for every list (a Node event has none).
     let namespace = &view.ui.namespace;
     let rows: Vec<Element> = latest
@@ -600,7 +604,13 @@ fn events(view: &View) -> Element {
         .enumerate()
         .map(|(index, warning)| event_row(view, index, warning))
         .collect();
-    let empty = rows.is_empty().then(|| catalog.text(ov_keys::EVENTS_EMPTY));
+    let empty = rows.is_empty().then(|| {
+        if refused {
+            crate::issues::events_refused(catalog)
+        } else {
+            catalog.text(ov_keys::EVENTS_EMPTY)
+        }
+    });
     let events_served = view
         .frame
         .kinds
@@ -945,6 +955,61 @@ mod tests {
         dom.mark_dirty(ScopeId::APP);
         let _ = dom.render_immediate_to_vec();
         dioxus_ssr::render(dom)
+    }
+
+    /// The Issues screen of `fixture`, in `ui`.
+    fn page(fixture: crate::source::Fixture, ui: UiState) -> String {
+        let context = AppContext {
+            source: Source::fixture(fixture),
+            catalog: Catalog::french_utc(),
+            preferences: None,
+            initial: ui,
+            downloads: None,
+        };
+        let mut dom = VirtualDom::new(App).with_root_context(context);
+        let _ = dom.rebuild_to_vec();
+        dioxus_ssr::render(&dom)
+    }
+
+    /// "Can't read" is not "there is none".
+    #[test]
+    fn refused_events_are_not_called_none() {
+        let with = |freshness: kd_api::Freshness| {
+            let mut fixture = fixture::issues_view();
+            let now = fixture.now;
+            fixture::overview_data(&mut fixture.data, now, kd_api::OverviewRange::Day);
+            let summary = fixture.data.overview_summary.as_mut().expect("a summary");
+            summary.warnings.freshness = freshness;
+            summary.warnings.latest.clear();
+            page(fixture, fixture::issues_ui())
+        };
+        let none = ">Aucun avertissement récent<";
+        assert!(with(kd_api::Freshness::Live).contains(none));
+        let refused = with(kd_api::Freshness::Forbidden { at: 0 });
+        assert!(!refused.contains(none));
+        assert!(refused.contains(">Impossible de lire les Events\u{a0}: accès refusé<"));
+    }
+
+    /// The end of a title says what is wrong. The table of the Pods has the whole panel; the
+    /// issues share it with their pane.
+    #[test]
+    fn a_long_title_keeps_its_end_after_another_list_was_drawn() {
+        let mut fixture = fixture::issues_view();
+        let list = fixture.data.issues.as_mut().expect("the issues");
+        let issue = &mut list.open[0];
+        issue.reason = IssueReason::CannotStart;
+        issue.cause.key.name = "create-container-config-error-in-the-payments-api".to_string();
+        issue.cause.state = Some("CreateContainerConfigError".to_string());
+        let mut ui = fixture::issues_ui();
+        ui.pods.resized = true;
+        ui.pods.viewport_width = 1_223.0;
+        let html = page(fixture, ui);
+        let row = html.split("class=\"irow").nth(1);
+        let title = row.and_then(|row| row.split("<span class=\"title\">").nth(1));
+        let title = title.and_then(|title| title.split("</span>").next());
+        let title = title.expect("the title of the first row");
+        assert!(title.ends_with("CreateContainerConfigError"), "{title}");
+        assert!(title.contains('…'), "cut in its middle: {title}");
     }
 
     /// How many rows the list draws.

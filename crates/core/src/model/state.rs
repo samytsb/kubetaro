@@ -177,6 +177,14 @@ impl State {
             .unwrap_or(Freshness::Untracked)
     }
 
+    /// Whether the Events of `namespace` cannot be read (403): that none is held says nothing.
+    pub fn events_refused(&self, namespace: Option<&str>) -> bool {
+        matches!(
+            self.freshness_for(Kind::Event, namespace),
+            Freshness::Forbidden { .. }
+        )
+    }
+
     /// Records an undecoded object in its scope.
     pub fn record_undecoded(&mut self, undecoded: Undecoded) {
         self.undecoded

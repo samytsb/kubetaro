@@ -71,7 +71,7 @@ use crate::rollout::differences;
 pub use self::request::{EDIT_DEADLINE, EditOutcome, EditRequest, send_edit};
 /// The parsing of a `Status` answer, shared with the scale and the restart
 /// ([`crate::workload`]).
-pub(crate) use self::request::{refusal_status, status_answer};
+pub(crate) use self::request::{refusal_status, refused_by_a_rule, status_answer};
 
 /// The object a YAML tab showed, as it was read: what the draft is compared with.
 ///

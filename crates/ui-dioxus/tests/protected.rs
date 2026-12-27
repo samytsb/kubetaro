@@ -903,6 +903,26 @@ fn a_delete_refused_for_an_unknown_uid_says_what_to_do_and_disables_nothing() {
 }
 
 #[test]
+fn an_action_the_app_cannot_send_says_what_can() {
+    let mut fixture = live_fixture(pod_detail());
+    let params = Params::from([
+        (param::KIND.to_string(), "Pod".to_string()),
+        (param::NAME.to_string(), detail_pod().name),
+    ]);
+    fixture.data.protected.apply(Event::ActionUnavailable {
+        action: ProtectedAction::Delete {
+            object: detail_pod(),
+        },
+        code: Code::ProtectedInvalidTarget,
+        params: params.clone(),
+    });
+    let html = render(fixture, detail_ui(detail_pod(), DetailTab::Overview));
+    let toast = html.split("<span class=\"toast-action\">").nth(1);
+    let toast = toast.and_then(|rest| rest.split("</span>").next());
+    assert!(toast.is_some_and(|action| action.contains("kubectl")));
+}
+
+#[test]
 fn command_backspace_only_asks_and_a_sent_delete_cannot_be_cancelled() {
     let delete = KeyInput {
         command: true,

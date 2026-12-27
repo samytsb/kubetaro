@@ -100,6 +100,8 @@ pub(crate) struct UpgradeHost {
     outbox: Option<Box<UpgradeReport>>,
 }
 
+crate::host::forgets!(UpgradeHost);
+
 impl UpgradeHost {
     /// Nothing asked.
     pub(crate) fn new() -> Self {

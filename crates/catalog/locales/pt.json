@@ -1383,6 +1383,9 @@
     "O contexto {context} ou sua identidade mudou: inicie novamente para confirmar",
     "O contexto ou sua identidade mudou: inicie novamente para confirmar"
   ],
+  "code.port_forward.denied.message": [
+    "Uma regra do cluster recusa este redirecionamento de porta: a saída do kubectl diz qual"
+  ],
   "code.port_forward.exited.message": [
     "kubectl parou com o código de saída {exit_code}",
     "kubectl foi parado pelo sinal {signal}",
@@ -1456,6 +1459,9 @@
     "Desativado enquanto a identidade {user} não for confirmada",
     "Desativado enquanto a identidade não for confirmada"
   ],
+  "code.protected.invalid_target.action": [
+    "O app não consegue enviar esta solicitação: use o kubectl"
+  ],
   "code.protected.invalid_target.message": [
     "Ação impossível em {kind} {name}",
     "Ação impossível neste objeto"
@@ -1479,9 +1485,11 @@
     "O app ainda não conhece o UID deste objeto: nada foi enviado"
   ],
   "code.rbac.forbidden.action": [
+    "Verificar as permissões: {command}",
     "Verificar as permissões com kubectl auth can-i"
   ],
   "code.rbac.forbidden.cluster_scope.action": [
+    "Verificar as permissões: {command}",
     "Verificar as permissões com kubectl auth can-i"
   ],
   "code.rbac.forbidden.cluster_scope.message": [
@@ -3029,6 +3037,7 @@
   "detail.no_events": "Nenhum evento",
   "detail.no_main_store": "um store por entrada",
   "detail.no_periodic_refresh": "sem sincronização periódica",
+  "detail.no_warnings": "Nenhum aviso. Aqui o app só lê os avisos.",
   "detail.node": "Nó",
   "detail.not_found_state": "Objeto não encontrado no estado atual",
   "detail.not_scheduled": "não agendado",
@@ -3380,6 +3389,7 @@
   "issues.source.certificates": "os Certificates do cert-manager",
   "issues.source.claims": "os PersistentVolumeClaims",
   "issues.source.deployments": "os Deployments",
+  "issues.source.events": "os Events",
   "issues.source.external_secrets": "os ExternalSecrets",
   "issues.source.nodes": "os Nodes",
   "issues.source.pods": "os Pods",
@@ -5296,6 +5306,7 @@
   "sidebar.connected": "Conectado",
   "sidebar.diagnostic": "Relatório de diagnóstico…",
   "sidebar.failing": "Com falha: {count}",
+  "sidebar.kinds_unread": "O cluster não disse quais tipos ele serve. Nova tentativa em breve.",
   "sidebar.language": "Idioma",
   "sidebar.more": "Mais",
   "sidebar.no_context": "Sem contexto",

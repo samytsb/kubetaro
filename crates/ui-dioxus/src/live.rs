@@ -24,6 +24,7 @@ use kd_api::codes::param;
 use kd_api::connection::{
     AccessLimitReason, ConnectionFailure, ConnectionState, IdentityStatus, PluginApprovalRequest,
 };
+use kd_api::view::TableSnapshot;
 use kd_api::{Code, ConnectionCommand, Kind, ObjectKey, Params, UnixMillis};
 use kd_catalog::{Catalog, Locale, keys};
 use kd_shell::{ContextEntry, HostPhase};
@@ -458,7 +459,8 @@ pub fn status_line(catalog: &Catalog, frame: &Frame) -> StatusLine {
             identity: None,
         };
     }
-    let indicator = match &connection.state {
+    let shown = connection.shown_state();
+    let indicator = match shown {
         ConnectionState::Connected => Indicator::Connected,
         ConnectionState::Failed { .. } => Indicator::Failed,
         ConnectionState::Offline => Indicator::Offline,
@@ -467,16 +469,15 @@ pub fn status_line(catalog: &Catalog, frame: &Frame) -> StatusLine {
         | ConnectionState::Connecting { .. }
         | ConnectionState::Interactive { .. } => Indicator::Progress,
     };
-    let cancel = connection
-        .state
+    let cancel = shown
         .can_cancel()
         .then(|| catalog.text(keys::ACTION_CANCEL));
-    let identity = (connection.state == ConnectionState::Connected).then(|| IdentityLine {
+    let identity = (*shown == ConnectionState::Connected).then(|| IdentityLine {
         text: identity_text(catalog, &connection.identity),
         user: connection.identity.is_confirmed(),
     });
     StatusLine {
-        text: state_sentence(catalog, &connection.state, &context),
+        text: state_sentence(catalog, shown, &context),
         indicator,
         cancel,
         identity,
@@ -487,7 +488,7 @@ pub fn status_line(catalog: &Catalog, frame: &Frame) -> StatusLine {
 /// connected.
 pub fn bar_status(catalog: &Catalog, frame: &Frame) -> BarStatus {
     let connection = &frame.status.connection;
-    let connected = connection.state == ConnectionState::Connected;
+    let connected = *connection.shown_state() == ConnectionState::Connected;
     let text = if connected {
         catalog.text_with(keys::CHAIN_LIVE_AT, &[("time", &catalog.time(frame.now))])
     } else {
@@ -887,6 +888,16 @@ pub fn access_kinds(table: kd_api::view::TableId) -> &'static [Kind] {
     }
 }
 
+/// Whether nothing of `kind` could be read: refused in every namespace, and no row in its
+/// `table` from before. What the cluster holds is not known, not even that it is empty (as
+/// [`kd_api::resources::KindView::unread`]).
+pub fn unread<R: Clone>(frame: &Frame, kind: Kind, table: &TableSnapshot<R>) -> bool {
+    table.unfiltered_count == 0
+        && frame.status.connection.limits.iter().any(|limit| {
+            limit.kind == kind && matches!(limit.reason, AccessLimitReason::Unreadable { .. })
+        })
+}
+
 /// The access lines of a table showing `kinds`: read in fewer namespaces (rights,
 /// cap), or not at all.
 pub fn access_lines(catalog: &Catalog, frame: &Frame, kinds: &[Kind]) -> Vec<AccessLine> {
@@ -1035,6 +1046,18 @@ mod tests {
         assert_eq!(bar.text, format!("live · {}", catalog.time(frame.now)));
         assert!(bar.connected);
         assert!(bar.tls_badge.is_some());
+
+        // The session goes on, but none of its watches reaches the cluster.
+        let mut status = connected(confirmed());
+        status.unreachable = true;
+        let frame = frame_with(status);
+        let line = status_line(&catalog, &frame);
+        assert_eq!(line.text, "Hors ligne · cache local");
+        assert_eq!(line.indicator, Indicator::Offline);
+        assert_eq!((line.cancel, line.identity), (None, None));
+        let bar = bar_status(&catalog, &frame);
+        assert_eq!(bar.text, "Hors ligne · cache local");
+        assert!(!bar.connected);
 
         let line = status_line(&catalog, &frame_with(failed(Code::WatchUnreachable, &[])));
         assert_eq!(line.text, "Hors ligne · échec de connexion à prod-eu-west");

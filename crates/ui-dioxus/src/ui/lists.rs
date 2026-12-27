@@ -6,7 +6,7 @@
 //! ([`issues_bar`]). The rules are in [`crate::lists`] and [`crate::columns`].
 
 use dioxus::prelude::*;
-use kd_api::view::{ListView, NamespaceFilter, SortSpec, TableId, ViewCounts};
+use kd_api::view::{ListView, NamespaceFilter, SortSpec, TableId, TableSnapshot, ViewCounts};
 use kd_api::{Command, Kind};
 use kd_catalog::Catalog;
 use kd_catalog::keys;
@@ -16,6 +16,11 @@ use super::{View, icons};
 use crate::keys::Effect;
 use crate::lists::{has_tabs, set_namespace, set_view, shown_views};
 use crate::state::{Region, Screen, UiState};
+
+/// The counts of a list with a page of its own, once some of it could be read.
+fn read_counts<R: Clone>(view: &View, kind: Kind, table: &TableSnapshot<R>) -> Option<ViewCounts> {
+    (!crate::live::unread(&view.frame, kind, table)).then_some(table.view_counts)
+}
 
 /// The counts of the views of the list shown, and the view the core applied: from the
 /// view of its table (the generic table only while it shows the kind of the screen).
@@ -33,18 +38,22 @@ fn counts(view: &View) -> Option<ViewCounts> {
         | Screen::Clusters
         | Screen::Overview
         | Screen::PortForwards => None,
-        Screen::Pods => Some(view.frame.pods.view_counts),
-        Screen::ExternalSecrets => Some(view.frame.external_secrets.view_counts),
+        Screen::Pods => read_counts(view, Kind::Pod, &view.frame.pods),
+        Screen::ExternalSecrets => {
+            read_counts(view, Kind::ExternalSecret, &view.frame.external_secrets)
+        }
         Screen::Kind(id) => {
             let kind_view = &view.frame.kind_view;
-            (kind_view.kind == Some(id)).then_some(kind_view.table.view_counts)
+            (kind_view.kind == Some(id) && !kind_view.unread())
+                .then_some(kind_view.table.view_counts)
         }
     }
 }
 
 /// The saved-view tabs of the list shown, for its main bar: "All", then each view with
-/// its count (`--text-3`, 12 px); the active one on the white 5 % wash with a `--line`
-/// ring. None on the dashboard, under a detail, or for a list with only "All".
+/// its count (`--text-3`, 12 px), when it is known; the active one on the white 5 % wash
+/// with a `--line` ring. None on the dashboard, under a detail, or for a list with only
+/// "All".
 pub fn view_tabs(view: &View) -> Option<Element> {
     if view.ui.list_covered() {
         return None;
@@ -53,7 +62,7 @@ pub fn view_tabs(view: &View) -> Option<Element> {
     if !has_tabs(&views) {
         return None;
     }
-    let counts = counts(view).unwrap_or_default();
+    let counts = counts(view);
     let catalog = view.catalog();
     let table = view.ui.active_table();
     let active = view.ui.table(table).view;
@@ -68,8 +77,9 @@ pub fn view_tabs(view: &View) -> Option<Element> {
             let title = digit.map(|digit| {
                 catalog.text_with(list_keys::VIEW_TITLE, &[("view", &name), ("key", &digit)])
             });
-            let count = (list_view != ListView::All)
-                .then(|| catalog.count(u64::from(counts.get(list_view))));
+            let count = counts
+                .filter(|_| list_view != ListView::All)
+                .map(|counts| catalog.count(u64::from(counts.get(list_view))));
             let on = list_view == active;
             let class = if on { "vtab on" } else { "vtab" };
             let click_view = view.clone();

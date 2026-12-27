@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, select};
 use kd_api::codes::param;
+use kd_api::compare::CompareRequest;
 use kd_api::connection::{AccessLimit, ConnectionEvent, ConnectionState};
 use kd_api::detail::LogTarget;
 use kd_api::protected::ProtectedAction;
@@ -25,6 +26,7 @@ use kd_core::workload_pods;
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::eviction::PartitionClaim;
+use super::io::is_network_code;
 use super::store_check::StoreCheck;
 use super::watches::LimitSort;
 use super::{
@@ -43,12 +45,13 @@ use crate::host::{
     HostCommand, HostPhase, HostStatus, ListProgress, MAX_RECENT_ERRORS, RecentError, Waker,
 };
 use crate::incident_host::{IncidentHost, incident_request};
+use crate::kinds::{KindAction, WhyRead};
 use crate::port_forward::{
     PortForwardHost, SavedForwards, is_port_forward_command, is_port_forward_stop_command,
 };
 use crate::protected::{
-    ExecGate, Gate, ProtectedHost, ProtectedInput, ProtectedTask, is_protected_command,
-    is_protected_stop_command,
+    DeleteResult, EditResult, ExecGate, Gate, ProtectedHost, ProtectedInput, ProtectedTask,
+    is_protected_command, is_protected_stop_command,
 };
 use crate::reach::ReachHost;
 use crate::rollout::RolloutHost;
@@ -76,6 +79,10 @@ const INTEREST_INTERVAL_MS: i64 = 500;
 
 /// How often the Pods of the workload whose logs are read are looked at again.
 const LOG_PODS_REFRESH_MS: i64 = 250;
+
+/// A watch does not reach the cluster once it failed this many times in a row. Once is not
+/// enough: the watches share a connection, which a load balancer may close at any time.
+const LOST_AFTER: u32 = 2;
 
 /// How often the wall clock is compared with the monotonic clock (a 5 s tick).
 const WAKE_CHECK_INTERVAL: Duration = Duration::from_secs(5);
@@ -147,6 +154,16 @@ pub(crate) struct EngineLoop {
     /// The session of the I/O thread runs. A renewal of the credentials (`Connecting`,
     /// `Interactive`) does not close it.
     session_open: bool,
+    /// Who the user is was decided once: the next engine is for somebody else.
+    signed_in: bool,
+    /// The running watches, with how many times in a row each one failed to reach the cluster.
+    /// One that is refused is not here: it says nothing of the network.
+    reaching: BTreeMap<Scope, u32>,
+    /// What the detail asked for since another user signed in: it waits for the session, which
+    /// is on its way, instead of being told offline. `None` otherwise.
+    waiting: Option<Vec<DetailAction>>,
+    /// The confirmed writes that create or delete something that defines kinds.
+    defining: BTreeSet<u64>,
     lists: Vec<ListTrack>,
     errors: VecDeque<RecentError>,
     /// The table commands that must survive an engine rebuild (filter, namespace,
@@ -273,6 +290,10 @@ impl EngineLoop {
             event_capacity: parts.event_capacity,
             connection,
             session_open: false,
+            signed_in: false,
+            reaching: BTreeMap::new(),
+            waiting: None,
+            defining: BTreeSet::new(),
             lists: Vec::new(),
             errors: VecDeque::new(),
             sticky: BTreeMap::new(),
@@ -402,8 +423,9 @@ impl EngineLoop {
             }
         }
         self.apply_stream_news();
+        self.note_reach();
         self.engine.note_offline(matches!(
-            self.connection.state,
+            self.connection.shown_state(),
             ConnectionState::Offline | ConnectionState::Failed { .. }
         ));
         // Before the engine: its issue list is computed with them.
@@ -451,7 +473,7 @@ impl EngineLoop {
         // kubectl signs in by itself: a lost forward waits until the login of the app is over.
         let gate = group_gate(
             &self.connection,
-            self.connection.state == ConnectionState::Connected,
+            *self.connection.shown_state() == ConnectionState::Connected,
         );
         for task in self.forwards.tick(now, &gate, self.engine.state()) {
             let _ = self.io.send(IoCommand::PortForward(task));
@@ -612,6 +634,9 @@ impl EngineLoop {
         if let Command::Connection { request } = &message.body {
             let _ = self.io.send(IoCommand::Connection(request.clone()));
             return;
+        }
+        if refreshes(&message.body) && message.generation.context_gen == self.engine.context_gen() {
+            self.read_kinds(WhyRead::Refreshed);
         }
         if is_assistant_command(&message.body) {
             // Only a question is tied to its context (never to a view).
@@ -827,7 +852,7 @@ impl EngineLoop {
                     _ => None,
                 };
                 let gate = Gate {
-                    connected: self.connection.state == ConnectionState::Connected,
+                    connected: *self.connection.shown_state() == ConnectionState::Connected,
                     identity: &self.connection.identity,
                     context: self.connection.context.as_deref(),
                     exec: ExecGate {
@@ -864,7 +889,7 @@ impl EngineLoop {
         if is_port_forward_command(&message.body) {
             if outcome != CommandOutcome::Stale || is_port_forward_stop_command(&message.body) {
                 let gate = Gate {
-                    connected: self.connection.state == ConnectionState::Connected,
+                    connected: *self.connection.shown_state() == ConnectionState::Connected,
                     identity: &self.connection.identity,
                     context: self.connection.context.as_deref(),
                     exec: ExecGate {
@@ -885,15 +910,7 @@ impl EngineLoop {
         }
         if detail_host_handles(&message.body, outcome) {
             for action in self.detail.handle(&message.body) {
-                // The YAML of an object of the generic browser goes to its own I/O
-                // (offline: answered like any detail action).
-                if let Some(kind_action) = self.kinds.yaml_action(&action, &self.engine)
-                    && self.session_open
-                {
-                    let _ = self.io.send(IoCommand::Kinds(kind_action));
-                    continue;
-                }
-                self.dispatch_detail(action);
+                self.ask_detail(action);
             }
             self.sync_log_pods(system_now());
             self.dispatch_kinds();
@@ -975,6 +992,18 @@ impl EngineLoop {
     /// Sends confirmed protected actions to the I/O side.
     fn dispatch_protected(&mut self, tasks: Vec<ProtectedTask>) {
         for task in tasks {
+            let defines = match &task {
+                ProtectedTask::Delete { id, target } => {
+                    defines_kinds(&target.group, &target.plural).then_some(*id)
+                }
+                ProtectedTask::Create {
+                    id,
+                    target,
+                    dry_run: false,
+                } => defines_kinds(&target.group, &target.plural).then_some(*id),
+                _ => None,
+            };
+            self.defining.extend(defines);
             let _ = self.io.send(IoCommand::Protected(Box::new(task)));
         }
     }
@@ -1027,11 +1056,36 @@ impl EngineLoop {
         }
     }
 
+    /// Asks which kinds the cluster serves again (outside a session nothing is asked: the next
+    /// one starts with it).
+    fn read_kinds(&self, why: WhyRead) {
+        let _ = self.io.send(IoCommand::Kinds(KindAction::ReadKinds(why)));
+    }
+
     /// Sends the actions of the generic browser to the I/O side (outside a session the
     /// I/O side drops them; the tables start again when the connection comes back).
     fn dispatch_kinds(&mut self) {
         for action in self.kinds.take_actions() {
             let _ = self.io.send(IoCommand::Kinds(action));
+        }
+    }
+
+    /// [`EngineLoop::dispatch_detail`], but the YAML of an object of the generic browser goes to
+    /// its own I/O.
+    fn ask_detail(&mut self, action: DetailAction) {
+        if self.session_open
+            && let Some(kind_action) = self.kinds.yaml_action(&action, &self.engine)
+        {
+            let _ = self.io.send(IoCommand::Kinds(kind_action));
+            return;
+        }
+        self.dispatch_detail(action);
+    }
+
+    /// Asks what waited for the session of another user, which is there or will not come.
+    fn ask_waiting(&mut self) {
+        for action in self.waiting.take().into_iter().flatten() {
+            self.ask_detail(action);
         }
     }
 
@@ -1041,6 +1095,20 @@ impl EngineLoop {
         if self.session_open {
             let _ = self.io.send(IoCommand::Detail(action));
             return;
+        }
+        if let Some(waiting) = &mut self.waiting {
+            match &action {
+                DetailAction::FetchYaml { .. } | DetailAction::OpenStream(_) => {
+                    waiting.push(action);
+                    return;
+                }
+                DetailAction::CancelYaml => {
+                    waiting.retain(|held| !matches!(held, DetailAction::FetchYaml { .. }));
+                }
+                DetailAction::CancelStream { stream } => waiting.retain(|held| {
+                    !matches!(held, DetailAction::OpenStream(request) if request.stream == *stream)
+                }),
+            }
         }
         let offline = || (Code::DetailOffline, Params::new());
         let input = match action {
@@ -1091,6 +1159,9 @@ impl EngineLoop {
 
     /// The Pods of the workload `target`, as the engine holds them.
     fn pods_to_read(&self, target: &LogTarget) -> PodsNow {
+        if !self.session_open && self.waiting.is_some() {
+            return PodsNow::Unknown;
+        }
         if !self.session_open {
             return PodsNow::Unreadable {
                 code: Code::DetailOffline,
@@ -1193,6 +1264,8 @@ impl EngineLoop {
         self.incident.session_ended();
         self.scans.session_ended();
         self.compliance.session_ended();
+        self.reaching.clear();
+        self.note_reach();
     }
 
     /// The session the two sides were read in is over: what still reads them stops.
@@ -1211,12 +1284,25 @@ impl EngineLoop {
     fn apply_input(&mut self, input: EngineInput, now: UnixMillis) {
         match input {
             EngineInput::Delta(delta) => self.apply_delta(&delta, now),
+            // One that starts again after a wake-up keeps its count until it says something.
+            EngineInput::Watched(scope) => {
+                // One that starts while the app is offline has reached nothing yet.
+                let failed = if self.connection.unreachable {
+                    LOST_AFTER
+                } else {
+                    0
+                };
+                self.reaching.entry(scope).or_insert(failed);
+                self.note_reach();
+            }
             EngineInput::Unwatched {
                 scope,
                 refused_cluster_wide,
             } => {
                 // Its list may never complete: the status no longer waits for it.
                 self.lists.retain(|track| track.scope != scope);
+                // Told at the end of the step: the watch that takes its place comes next.
+                self.reaching.remove(&scope);
                 self.engine.unwatch(&scope, refused_cluster_wide, now);
             }
             EngineInput::Connection(update) => self.apply_connection(update),
@@ -1303,6 +1389,21 @@ impl EngineLoop {
                 ) {
                     self.compliance.acted();
                 }
+                let answered = match &input {
+                    ProtectedInput::Delete { id, result } => {
+                        Some((id, *result == DeleteResult::Requested))
+                    }
+                    ProtectedInput::Write { id, result } => {
+                        Some((id, *result == EditResult::Accepted))
+                    }
+                    _ => None,
+                };
+                if let Some((id, accepted)) = answered
+                    && self.defining.remove(id)
+                    && accepted
+                {
+                    self.read_kinds(WhyRead::Changed);
+                }
                 self.protected.apply(input);
             }
             EngineInput::Rollout(input) => self.rollout.apply(input),
@@ -1372,9 +1473,45 @@ impl EngineLoop {
         }
     }
 
+    /// Follows whether a watch reaches the cluster, from what it said last: an object, a list,
+    /// a stream taken up again, or `error`.
+    fn follow_reach(&mut self, scope: &Scope, error: Option<Code>) {
+        match error {
+            Some(code) if is_network_code(code) => {
+                if let Some(failed) = self.reaching.get_mut(scope) {
+                    *failed = failed.saturating_add(1);
+                }
+            }
+            // The cluster answered.
+            None | Some(Code::WatchThrottled | Code::WatchRelist) => {
+                match self.reaching.get_mut(scope) {
+                    Some(failed) => *failed = 0,
+                    None => {
+                        self.reaching.insert(scope.clone(), 0);
+                    }
+                }
+            }
+            Some(_) => {
+                self.reaching.remove(scope);
+            }
+        }
+        self.note_reach();
+    }
+
+    /// The app is offline while no watch reaches the cluster (rule L3 of
+    /// `docs/behaviour.md`). The session and its watches go on.
+    fn note_reach(&mut self) {
+        self.connection.unreachable =
+            !self.reaching.is_empty() && self.reaching.values().all(|failed| *failed >= LOST_AFTER);
+    }
+
     /// Applies one watch delta and follows its list.
     fn apply_delta(&mut self, delta: &Delta, now: UnixMillis) {
         let scope = delta.scope();
+        self.follow_reach(
+            &scope,
+            (delta.op == DeltaOp::WatchError).then(|| delta.error.unwrap_or(Code::WatchError)),
+        );
         match delta.op {
             DeltaOp::InitStarted => {
                 let expected =
@@ -1468,6 +1605,12 @@ impl EngineLoop {
                 self.connection.state = state.clone();
                 self.kinds.set_connected(self.session_open);
                 self.dispatch_kinds();
+                if !matches!(
+                    state,
+                    ConnectionState::Starting | ConnectionState::Connecting { .. }
+                ) {
+                    self.ask_waiting();
+                }
                 Some(ConnectionEvent::StateChanged { state })
             }
             ConnectionUpdate::Approval(request) => {
@@ -1481,6 +1624,7 @@ impl EngineLoop {
                     self.kinds.forget_rows();
                 }
                 self.connection.identity = identity.clone();
+                self.signed_in = true;
                 Some(ConnectionEvent::IdentityChecked { identity })
             }
             ConnectionUpdate::Limit(limit) => {
@@ -1531,8 +1675,9 @@ impl EngineLoop {
     }
 
     /// Replaces the engine with one on `store`, keeping the UI handles, the filters,
-    /// sorts, selections, the requested chain, the overview subscription, the seats of the
-    /// Nodes, the usage of the last hour and the open detail (its YAML request and log session go on: they are not engine state).
+    /// sorts, selections, the requested chain, the overview subscription and which object the
+    /// detail shows. The seats of the Nodes, the usage of the last hour, the YAML and the logs
+    /// of the detail go on too, but for another user ([`EngineLoop::forget_user`]).
     fn rebuild(&mut self, store: Option<PathBuf>, now: UnixMillis) {
         // The previous engine writes its last batch first: the new engine then
         // publishes last, so the views never go back to the previous partition.
@@ -1551,16 +1696,27 @@ impl EngineLoop {
                 return;
             }
         };
-        // The seats of the Nodes belong to the context, not to the partition. Before the
-        // snapshot: loading it drops the Pods the partition does not hold.
-        engine.restore_fleet(self.engine.take_fleet());
+        // The first decision says who the user is; a later one that it is somebody else.
+        let another_user = self.signed_in;
+        // The seats of the Nodes, the readings of the CPU and memory used and the issues
+        // resolved today belong to the context, not to the partition.
+        let (fleet, usage, issues) = if another_user {
+            Default::default()
+        } else {
+            (
+                self.engine.take_fleet(),
+                self.engine.take_usage(),
+                self.engine.issue_memory(),
+            )
+        };
+        // Before the snapshot: loading it drops the Pods the partition does not hold.
+        engine.restore_fleet(fleet);
         if let Err(error) = engine.load_snapshot(now) {
             tracing::warn!(error = %error, "the partition snapshot could not be read");
         }
-        // So do the readings of the CPU and memory used, over the rows it built.
-        engine.restore_usage(self.engine.take_usage());
-        // The issues resolved today belong to the context, not to the partition.
-        engine.restore_issue_memory(self.engine.issue_memory());
+        // Over the rows it built.
+        engine.restore_usage(usage);
+        engine.restore_issue_memory(issues);
         // Asked of the engine that held it: the new one knows no object of a generic table.
         let detail = self
             .detail
@@ -1602,6 +1758,40 @@ impl EngineLoop {
             self.engine
                 .handle_command(&CommandMessage { generation, body });
         }
+        if another_user {
+            self.forget_user();
+        }
+    }
+
+    /// Another user signed in: what was read for a page or for the detail was read with the
+    /// rights of the one before. The UI asks again, as at each new engine.
+    fn forget_user(&mut self) {
+        for action in self.detail.cancel_all() {
+            self.dispatch_detail(action);
+        }
+        self.waiting = Some(Vec::new());
+        self.defining.clear();
+        self.clear_checks();
+        self.kinds.forget_rows();
+        self.rollout.forget();
+        self.argo_runs.forget();
+        self.reach.forget();
+        self.deletion.forget();
+        self.scaling.forget();
+        self.usage_history.forget();
+        self.volume_usage.forget();
+        self.volume_watch.forget();
+        self.access.forget();
+        self.talk.forget();
+        self.sizing.forget();
+        self.upgrade.forget();
+        self.scans.forget();
+        self.compliance.forget();
+        self.compare.forget();
+        self.incident.forget();
+        self.kinds
+            .set_volumes(kd_core::resources::VolumesSeen::default());
+        self.kinds.set_node_meters(self.engine.node_meters());
     }
 
     /// Sends the namespaces of interest to the I/O side when they changed.
@@ -1741,6 +1931,31 @@ impl EngineLoop {
     }
 }
 
+/// Whether the objects of `plural` in `group` make the cluster serve kinds.
+fn defines_kinds(group: &str, plural: &str) -> bool {
+    matches!(
+        (group, plural),
+        ("apiextensions.k8s.io", "customresourcedefinitions")
+            | ("templates.gatekeeper.sh", "constrainttemplates")
+            | ("apiregistration.k8s.io", "apiservices")
+    )
+}
+
+/// Whether the user asks for a page or for a list again.
+fn refreshes(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::Refresh
+            | Command::RefreshAccess
+            | Command::RefreshTalk
+            | Command::RefreshSizing
+            | Command::RefreshUpgrade
+            | Command::RefreshScans
+            | Command::RefreshWorkloadScans
+            | Command::RefreshCompliance
+    ) || compare_request(command) == Some(&CompareRequest::Refresh)
+}
+
 /// A stable index of a table, for the sticky commands.
 fn table_index(table: TableId) -> u8 {
     match table {
@@ -1810,7 +2025,6 @@ mod tests {
     use tokio::sync::mpsc;
 
     use super::*;
-    use crate::protected::{DeleteResult, EditResult};
 
     /// An engine loop that is connected, without its threads: its I/O commands are
     /// read from the returned receiver.
@@ -2592,6 +2806,375 @@ mod tests {
             told |= matches!(command, IoCommand::Interest(interest) if interest.picked.contains("shop"));
         }
         assert!(told);
+    }
+
+    /// What the watch of `kind` in every namespace says, without an object.
+    fn watch_says(
+        engine_loop: &mut EngineLoop,
+        kind: Kind,
+        op: DeltaOp,
+        error: Option<Code>,
+        now: UnixMillis,
+    ) {
+        let delta = Delta {
+            seq: 1,
+            at_ms: now,
+            kind,
+            namespace: None,
+            op,
+            object: None,
+            error,
+        };
+        engine_loop.apply_input(EngineInput::Delta(delta), now);
+    }
+
+    #[test]
+    fn the_app_is_offline_once_no_watch_reaches_the_cluster_and_comes_back_by_itself() {
+        let (mut engine_loop, _io) = connected_loop();
+        let now = system_now();
+        engine_loop.apply_input(signed_in("jane"), now);
+        for kind in [Kind::Pod, Kind::Event, Kind::ExternalSecret] {
+            let scope = Scope {
+                kind,
+                namespace: None,
+            };
+            engine_loop.apply_input(EngineInput::Watched(scope), now);
+        }
+        hold_pods(&mut engine_loop, 1, now);
+        let fails = |engine_loop: &mut EngineLoop, kind, code| {
+            watch_says(engine_loop, kind, DeltaOp::WatchError, Some(code), now);
+        };
+        // What an action answers.
+        let asks = |engine_loop: &mut EngineLoop| {
+            let generation = engine_loop.engine.generation();
+            let object = ObjectKey::namespaced(Kind::Pod, "payments", "api-1");
+            let action = ProtectedAction::Delete { object };
+            ui(
+                engine_loop,
+                generation,
+                Command::RequestProtectedAction { action },
+            );
+            events_of(engine_loop, now)
+                .into_iter()
+                .find_map(|event| match event {
+                    Event::ConfirmationRequired { .. } => Some(None),
+                    Event::ActionUnavailable { code, .. } => Some(Some(code)),
+                    _ => None,
+                })
+        };
+
+        // One lost watch, a refused one, and one that has said nothing yet.
+        for _ in 0..3 {
+            fails(&mut engine_loop, Kind::Pod, Code::WatchUnreachable);
+        }
+        fails(&mut engine_loop, Kind::ExternalSecret, Code::RbacForbidden);
+        assert!(!engine_loop.connection.unreachable);
+        // Once is not enough: the connection they share may just have been closed.
+        fails(&mut engine_loop, Kind::Event, Code::WatchError);
+        assert!(!engine_loop.connection.unreachable);
+        assert_eq!(asks(&mut engine_loop), Some(None));
+
+        fails(&mut engine_loop, Kind::Event, Code::WatchUnreachable);
+        assert_eq!(
+            *engine_loop.connection.shown_state(),
+            ConnectionState::Offline
+        );
+        assert_eq!(engine_loop.connection.state, ConnectionState::Connected);
+        assert!(engine_loop.session_open, "the watches go on");
+        assert_eq!(asks(&mut engine_loop), Some(Some(Code::ProtectedOffline)));
+
+        // The watches of a namespace picked start, those of the one left stop: nothing came.
+        let picks = |engine_loop: &mut EngineLoop, namespace: &str| {
+            let scope = Scope {
+                kind: Kind::Secret,
+                namespace: Some(namespace.to_string()),
+            };
+            engine_loop.apply_input(EngineInput::Watched(scope.clone()), now);
+            scope
+        };
+        let left = picks(&mut engine_loop, "payments");
+        assert!(engine_loop.connection.unreachable);
+        engine_loop.apply_input(
+            EngineInput::Unwatched {
+                scope: left,
+                refused_cluster_wide: false,
+            },
+            now,
+        );
+        picks(&mut engine_loop, "shop");
+        engine_loop.step(now);
+        assert!(engine_loop.connection.unreachable);
+        assert_eq!(asks(&mut engine_loop), Some(Some(Code::ProtectedOffline)));
+
+        // An idle watch that is taken up again is enough.
+        watch_says(&mut engine_loop, Kind::Event, DeltaOp::Heartbeat, None, now);
+        assert!(!engine_loop.connection.unreachable);
+        assert_eq!(asks(&mut engine_loop), Some(None));
+
+        // The next session starts without it.
+        for _ in 0..2 {
+            fails(&mut engine_loop, Kind::Event, Code::WatchUnreachable);
+        }
+        assert!(engine_loop.connection.unreachable);
+        engine_loop.apply_input(connection(failed()), now);
+        assert!(!engine_loop.connection.unreachable);
+    }
+
+    /// An account that may watch one namespace only: its watches all go when it picks another.
+    #[test]
+    fn another_namespace_picked_offline_does_not_bring_the_connection_back() {
+        let (mut engine_loop, _io) = connected_loop();
+        let now = system_now();
+        let pods_of = |namespace: &str| Scope {
+            kind: Kind::Pod,
+            namespace: Some(namespace.to_string()),
+        };
+        let says = |engine_loop: &mut EngineLoop, op, error| {
+            let delta = Delta {
+                seq: 1,
+                at_ms: now,
+                kind: Kind::Pod,
+                namespace: Some("shop".to_string()),
+                op,
+                object: None,
+                error,
+            };
+            engine_loop.apply_input(EngineInput::Delta(delta), now);
+        };
+        engine_loop.apply_input(EngineInput::Watched(pods_of("payments")), now);
+        engine_loop.apply_input(EngineInput::Watched(pods_of("shop")), now);
+        engine_loop.apply_input(
+            EngineInput::Unwatched {
+                scope: pods_of("payments"),
+                refused_cluster_wide: false,
+            },
+            now,
+        );
+        for _ in 0..2 {
+            assert!(!engine_loop.connection.unreachable);
+            let lost = Some(Code::WatchUnreachable);
+            says(&mut engine_loop, DeltaOp::WatchError, lost);
+        }
+        assert!(engine_loop.connection.unreachable);
+
+        engine_loop.apply_input(
+            EngineInput::Unwatched {
+                scope: pods_of("shop"),
+                refused_cluster_wide: false,
+            },
+            now,
+        );
+        engine_loop.apply_input(EngineInput::Watched(pods_of("shop")), now);
+        engine_loop.step(now);
+        assert!(engine_loop.connection.unreachable);
+        says(&mut engine_loop, DeltaOp::Heartbeat, None);
+        assert!(!engine_loop.connection.unreachable);
+    }
+
+    /// Why the kinds of the cluster are asked for again since the last call.
+    fn reads_of_kinds(io: &mut mpsc::UnboundedReceiver<IoCommand>) -> Vec<WhyRead> {
+        let mut asked = Vec::new();
+        while let Ok(command) = io.try_recv() {
+            if let IoCommand::Kinds(KindAction::ReadKinds(why)) = command {
+                asked.push(why);
+            }
+        }
+        asked
+    }
+
+    #[test]
+    fn what_defines_kinds_reads_them_again_once_the_cluster_took_it() {
+        let (mut engine_loop, mut io) = connected_loop();
+        let now = system_now();
+        let deletes = |id, group: &str, plural: &str| ProtectedTask::Delete {
+            id,
+            target: crate::live_runtime::delete_target::DeleteTarget {
+                group: group.to_string(),
+                version: "v1".to_string(),
+                plural: plural.to_string(),
+                namespaced: false,
+                namespace: None,
+                name: "x".to_string(),
+                uid: "u".to_string(),
+                kind_name: String::new(),
+                consequences: Vec::new(),
+                force: false,
+            },
+        };
+        let answer = |engine_loop: &mut EngineLoop, id, result| {
+            let input = ProtectedInput::Delete { id, result };
+            engine_loop.apply_input(EngineInput::Protected(input), now);
+        };
+        let refused = || DeleteResult::Failed {
+            code: Code::RbacForbidden,
+            params: Params::new(),
+        };
+        let definitions = ("apiextensions.k8s.io", "customresourcedefinitions");
+        let tasks = vec![
+            deletes(1, definitions.0, definitions.1),
+            deletes(2, definitions.0, definitions.1),
+            deletes(3, "", "nodes"),
+            deletes(4, "apiregistration.k8s.io", "apiservices"),
+        ];
+        engine_loop.dispatch_protected(tasks);
+        assert!(reads_of_kinds(&mut io).is_empty(), "nothing changed yet");
+        answer(&mut engine_loop, 1, refused());
+        answer(&mut engine_loop, 3, DeleteResult::Requested);
+        assert!(reads_of_kinds(&mut io).is_empty());
+        for id in [2, 4] {
+            answer(&mut engine_loop, id, DeleteResult::Requested);
+            assert_eq!(reads_of_kinds(&mut io), [WhyRead::Changed], "{id}");
+        }
+
+        // A creation counts, its dry run does not.
+        let created = |id, dry_run| ProtectedTask::Create {
+            id,
+            target: Arc::new(crate::live_runtime::create_target::CreateTarget {
+                shown: kd_api::create::CreateObject {
+                    kind_name: "ConstraintTemplate".to_string(),
+                    api_version: "templates.gatekeeper.sh/v1".to_string(),
+                    namespace: None,
+                    name: "x".to_string(),
+                    generated: false,
+                    line: 1,
+                    unchecked: false,
+                },
+                group: "templates.gatekeeper.sh".to_string(),
+                version: "v1".to_string(),
+                plural: "constrainttemplates".to_string(),
+                secret: false,
+                object: serde_json::Value::Null,
+            }),
+            dry_run,
+        };
+        engine_loop.dispatch_protected(vec![created(5, true), created(6, false)]);
+        for (id, read) in [(5, false), (6, true)] {
+            let result = EditResult::Accepted;
+            let input = ProtectedInput::Write { id, result };
+            engine_loop.apply_input(EngineInput::Protected(input), now);
+            assert_eq!(!reads_of_kinds(&mut io).is_empty(), read, "{id}");
+        }
+    }
+
+    #[test]
+    fn a_page_or_a_list_that_is_refreshed_reads_the_kinds_again() {
+        let (mut engine_loop, mut io) = connected_loop();
+        let now = engine_loop.engine.generation();
+        for command in [
+            Command::Refresh,
+            Command::RefreshCompliance,
+            Command::RefreshScans,
+        ] {
+            ui(&mut engine_loop, now, command);
+            assert_eq!(reads_of_kinds(&mut io), [WhyRead::Refreshed]);
+        }
+        let before = Generation {
+            context_gen: now.context_gen + 1,
+            ..now
+        };
+        ui(&mut engine_loop, before, Command::RefreshCompliance);
+        ui(&mut engine_loop, now, Command::LeaveCompliance);
+        assert!(reads_of_kinds(&mut io).is_empty());
+    }
+
+    /// What alice read is not told to bob, who signs in after her: the page asks and it is read
+    /// again. The YAML asked for before the session is there waits for it.
+    #[test]
+    fn another_user_is_told_nothing_that_the_first_one_read() {
+        let (mut engine_loop, mut io) = connected_loop();
+        let now = system_now();
+        engine_loop.apply_input(signed_in("alice"), now);
+        let pod = ObjectKey::namespaced(Kind::Pod, "payments", "api-0");
+        let asks = |engine_loop: &mut EngineLoop| {
+            let generation = engine_loop.engine.generation();
+            for command in [
+                Command::OpenDetail { key: pod.clone() },
+                Command::RequestYaml { key: pod.clone() },
+                Command::AskAccess {
+                    query: kd_api::access::AccessQuery::Who {
+                        question: kd_api::access::AccessQuestion::ReadSecrets,
+                        namespaces: Vec::new(),
+                    },
+                },
+            ] {
+                ui(engine_loop, generation, command);
+            }
+        };
+        let report = |events: &[Event]| {
+            events.iter().find_map(|event| match event {
+                Event::AccessUpdated { report } => Some((report.reading, report.answer.is_some())),
+                _ => None,
+            })
+        };
+        asks(&mut engine_loop);
+        assert_eq!(
+            report(&events_of(&mut engine_loop, now)),
+            Some((true, false))
+        );
+        let mut yaml = None;
+        while let Ok(command) = io.try_recv() {
+            match command {
+                IoCommand::Detail(DetailAction::FetchYaml { request, .. }) => yaml = Some(request),
+                IoCommand::Access(crate::access::AccessTask::Read { id, .. }) => {
+                    let reading = kd_core::access_rights::Reading::default();
+                    let input = crate::access::AccessInput { id, reading };
+                    engine_loop.apply_input(EngineInput::Access(input), now);
+                }
+                _ => {}
+            }
+        }
+        let yaml = yaml.expect("a read");
+        let read = |engine_loop: &mut EngineLoop| {
+            engine_loop.apply_input(
+                EngineInput::Detail(DetailInput::Yaml {
+                    request: yaml,
+                    key: pod.clone(),
+                    outcome: crate::detail::YamlOutcome::Ready {
+                        text: kd_api::detail::YamlText::new("kind: Pod\n".to_string()),
+                        metadata_only: false,
+                        base: None,
+                    },
+                }),
+                now,
+            );
+        };
+        let events = events_of(&mut engine_loop, now);
+        assert_eq!(report(&events), Some((false, true)));
+
+        // bob signs in, while the YAML of alice is on its way.
+        let signs_in = |engine_loop: &mut EngineLoop, user: &str| {
+            engine_loop.apply_input(connection(ConnectionState::Starting), now);
+            engine_loop.apply_input(EngineInput::Rebuild { store: None }, now);
+            engine_loop.apply_input(signed_in(user), now);
+        };
+        signs_in(&mut engine_loop, "bob");
+        read(&mut engine_loop);
+        asks(&mut engine_loop);
+        let events = events_of(&mut engine_loop, now);
+        assert_eq!(report(&events), Some((true, false)));
+        let answered = |events: &[Event]| {
+            events
+                .iter()
+                .any(|event| matches!(event, Event::YamlReady { .. } | Event::YamlFailed { .. }))
+        };
+        assert!(!answered(&events), "{events:?}");
+        let fetched = |io: &mut mpsc::UnboundedReceiver<IoCommand>| {
+            detail_actions(io)
+                .iter()
+                .filter(|action| matches!(action, DetailAction::FetchYaml { .. }))
+                .count()
+        };
+        assert_eq!(fetched(&mut io), 0);
+        engine_loop.apply_input(connection(ConnectionState::Connected), now);
+        assert_eq!(fetched(&mut io), 1);
+
+        // The session of carol cannot be made: what waits is answered.
+        signs_in(&mut engine_loop, "carol");
+        asks(&mut engine_loop);
+        assert!(!answered(&events_of(&mut engine_loop, now)));
+        engine_loop.apply_input(connection(failed()), now);
+        assert!(answered(&events_of(&mut engine_loop, now)));
+        assert_eq!(fetched(&mut io), 0);
     }
 
     #[test]

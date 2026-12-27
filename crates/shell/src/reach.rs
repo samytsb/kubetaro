@@ -23,6 +23,7 @@ use std::collections::VecDeque;
 use kd_api::reach::{Reach, ReachState, has_reach};
 use kd_api::resources::KindList;
 use kd_api::resources::cert_manager::ChainRead;
+use kd_api::time::has_come;
 use kd_api::{Event, EventMessage, Generation, ObjectKey, UnixMillis};
 use kd_core::model::State;
 use kd_core::reach::{
@@ -178,6 +179,8 @@ pub(crate) struct ReachHost {
     outbox: VecDeque<Event>,
 }
 
+crate::host::forgets!(ReachHost);
+
 impl ReachHost {
     /// No detail open.
     pub(crate) fn new() -> Self {
@@ -256,8 +259,11 @@ impl ReachHost {
             });
         }
         let open = self.open.as_mut().filter(|open| {
-            let due = open.dirty || open.again_at.is_some_and(|at| now >= at);
-            connected && due && open.reading.is_none() && now >= open.not_before
+            let due = open.dirty || open.again_at.is_some_and(|at| has_come(at, now, AGAIN_MS));
+            connected
+                && due
+                && open.reading.is_none()
+                && has_come(open.not_before, now, READ_INTERVAL_MS)
         })?;
         self.last_id += 1;
         open.dirty = false;
@@ -353,7 +359,7 @@ impl ReachHost {
 /// Looks at the Pods of the way on screen: when they changed, it is to be read again, and
 /// what was read is explained with them meanwhile.
 fn follow_pods(open: &mut Open, state: &State, now: UnixMillis) -> Option<Reach> {
-    if now < open.pods_at {
+    if !has_come(open.pods_at, now, PODS_CHECK_MS) {
         return None;
     }
     open.pods_at = now.saturating_add(PODS_CHECK_MS);
