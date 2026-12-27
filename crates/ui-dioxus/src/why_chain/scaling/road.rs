@@ -574,14 +574,10 @@ impl Road<'_> {
 
     fn create(&self, block: Option<&ScalingBlock>) -> Option<Told> {
         let hop = self.scaling.target.as_ref()?;
-        let missing = || {
-            counted(
-                words::CREATE_REFUSED,
-                hop.wanted.saturating_sub(hop.created),
-            )
-            .with("wanted", self.number(hop.wanted))
-        };
-        let by = |what: &str| words_of(words::CREATE_BY).code("what", what);
+        let count = hop.wanted.saturating_sub(hop.created);
+        let missing =
+            || counted(words::CREATE_REFUSED, count).with("wanted", self.number(hop.wanted));
+        let by = |what: &str| counted(words::CREATE_BY, count).code("what", what);
         let detail = match block.map(|block| &block.what) {
             Some(Stops::UpdateRefused) => {
                 return Some(words_of(words::CREATE_NUMBER).into());
@@ -611,7 +607,7 @@ impl Road<'_> {
                 Refusal::ServiceAccount { name } => words_of(why_keys::LABEL_VALUE)
                     .code("label", &format!("ServiceAccount {name}"))
                     .with("value", self.catalog.text(reach_keys::MISSING)),
-                Refusal::Other => words_of(words::CREATE_CLUSTER),
+                Refusal::Other => counted(words::CREATE_CLUSTER, count),
             },
             _ if !hop.exists => return None,
             _ => {

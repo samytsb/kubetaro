@@ -427,9 +427,10 @@ pub mod keys {
     pub const CREATE_REFUSED: &str = "scaling.step.create_refused";
     /// "The new number of Pods is refused": the new number is refused.
     pub const CREATE_NUMBER: &str = "scaling.step.create_number";
-    /// "Refused by {what}": under it: what refuses them.
+    /// "Refused by {what}": counted by the Pods that are refused: under it: what refuses them.
     pub const CREATE_BY: &str = "scaling.step.create_by";
-    /// "The cluster refuses them": under it, for a reason the app does not name.
+    /// "The cluster refuses them": counted by those Pods: under it, for a reason the app does not
+    /// name.
     pub const CREATE_CLUSTER: &str = "scaling.step.create_cluster";
     /// "Waits for {pod}": a StatefulSet waits for a Pod.
     pub const CREATE_WAITS: &str = "scaling.step.create_waits";

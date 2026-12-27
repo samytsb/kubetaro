@@ -366,6 +366,33 @@ fn a_count_that_is_whole_is_never_red() {
     );
 }
 
+/// "1 Pod manque": what refuses it refuses one.
+#[test]
+fn who_refuses_the_pods_agrees_with_their_number() {
+    let said = |missing: u32, refusal: Refusal| {
+        let what = Stops::CreationRefused { refusal };
+        let mut scaling = stopped(Step::Create, what, BlockGravity::Broken);
+        let hop = scaling.target.as_mut().expect("the workload");
+        (hop.wanted, hop.created, hop.ready) = (missing, 0, 0);
+        step_of(&scaling, Step::Create).1
+    };
+    let rule = || refused_by(&["require-owner"]);
+    let one = said(1, rule());
+    assert!(
+        one.ends_with(" · Refusé par Kyverno require-owner"),
+        "{one}"
+    );
+    let two = said(2, rule());
+    assert!(
+        two.ends_with(" · Refusés par Kyverno require-owner"),
+        "{two}"
+    );
+    let one = said(1, Refusal::Other);
+    assert!(one.ends_with(" · Le cluster le refuse"), "{one}");
+    let two = said(2, Refusal::Other);
+    assert!(two.ends_with(" · Le cluster les refuse"), "{two}");
+}
+
 /// Nothing says "nothing will add a Node" when the app only sees none.
 #[test]
 fn what_adds_nodes_is_said_as_it_is_known() {
