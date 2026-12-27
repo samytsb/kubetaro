@@ -378,9 +378,18 @@ pub(super) fn copied_or_not(view: &View, copied: bool, done: impl FnOnce(&View))
     if copied {
         done(view);
     } else {
-        let mut data = view.host_data;
-        data.with_mut(|data| data.protected.toast(Toast::CopyFailed));
+        say_of_copy(view, Toast::CopyFailed);
     }
+}
+
+/// "Copié dans le presse-papiers" in a toast: for a copy whose button has no note of its own.
+pub(super) fn say_copied(view: &View) {
+    say_of_copy(view, Toast::TextCopied);
+}
+
+fn say_of_copy(view: &View, toast: Toast) {
+    let mut data = view.host_data;
+    data.with_mut(|data| data.protected.copy_said(toast));
 }
 
 /// The `text` of the element `id` is in the clipboard: its button says so
@@ -936,6 +945,88 @@ mod tests {
         let html = act(&mut dom, &app, |_| {});
         assert!(!html.contains(">Copié dans le presse-papiers<"), "{html}");
         assert!(html.contains("Rien n'a été copié"), "{html}");
+    }
+
+    /// The tab shown draws a note next to the button that copies its chain, or none: then a
+    /// toast says it. One of them, never both.
+    #[test]
+    fn what_a_page_copied_is_said_once() {
+        use crate::fixture;
+        use kd_api::chain::NodeRole;
+        use kd_api::detail::DetailTab;
+
+        let said = "Copié dans le presse-papiers";
+        let toast = format!("class=\"toast on-slab\" role=\"status\">{said}<");
+        for (tab, has_cause, copy, in_a_toast) in [
+            (DetailTab::Overview, true, Copy::Chain, false),
+            (DetailTab::Why, true, Copy::Chain, false),
+            (DetailTab::Overview, false, Copy::Chain, true),
+            (DetailTab::Events, true, Copy::Chain, true),
+            (DetailTab::Overview, true, Copy::Name, true),
+            (DetailTab::Overview, false, Copy::Name, true),
+            (DetailTab::Why, true, Copy::Name, true),
+            (DetailTab::Yaml, false, Copy::Name, true),
+        ] {
+            let mut chain = fixture::s1_pod_chain();
+            let mut detail = fixture::pod_detail();
+            detail.key = chain.start.clone();
+            let mut initial = fixture::pod_chain_ui(&chain.start);
+            initial.detail.as_mut().expect("a detail").tab = tab;
+            if !has_cause {
+                chain.nodes.retain(|node| node.role != NodeRole::Cause);
+            }
+            let mut shown = fixture::detail_fixture(detail);
+            shown.data.chain = Some(Box::new(chain));
+            let app = AppContext {
+                source: Source::fixture(shown),
+                initial,
+                ..signed_out("dev")
+            };
+            let mut dom = VirtualDom::new(App).with_root_context(app.clone());
+            dom.rebuild_in_place();
+            assert!(!page(&dom).contains(said), "{tab:?}: nothing was copied");
+            let html = act(&mut dom, &app, |view| match copy {
+                Copy::Name => say_copied(view),
+                Copy::Chain => super::super::detail::say_chain_copied(view),
+            });
+            let case = format!("{copy:?} on {tab:?}, with a cause: {has_cause}");
+            assert_eq!(html.matches(said).count(), 1, "{case}");
+            assert_eq!(html.contains(&toast), in_a_toast, "{case}");
+        }
+    }
+
+    /// What was copied, for a page to say.
+    #[derive(Debug, Clone, Copy)]
+    enum Copy {
+        Name,
+        Chain,
+    }
+
+    /// A copy that works says so. Only the terminal copies without a word, as every other.
+    #[test]
+    fn no_copy_is_silent() {
+        let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui");
+        let mut silent = Vec::new();
+        for entry in std::fs::read_dir(sources).expect("the sources") {
+            let path = entry.expect("a file").path();
+            if path.is_dir() {
+                continue;
+            }
+            let source = std::fs::read_to_string(&path).expect("a source");
+            let calls = source.match_indices("banner::copy_");
+            silent.extend(calls.filter_map(|(at, _)| {
+                let call = source[at..].lines().next()?;
+                let is_silent = call.contains("|_| {})");
+                is_silent.then(|| {
+                    (
+                        path.file_stem().expect("a name").to_owned(),
+                        call.to_string(),
+                    )
+                })
+            }));
+        }
+        let of: Vec<_> = silent.iter().map(|(file, _)| file.as_os_str()).collect();
+        assert_eq!(of, ["shell_panel"], "{silent:?}");
     }
 
     /// The text of an element out of sight that is copied is selectable and keeps its lines: the

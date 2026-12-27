@@ -591,6 +591,7 @@ def workloads(window, cluster):
         window.click("Copier le nom")
         no_menu(window)
         assert not window.object(), "the menu opened the page of its row"
+        window.see("Copié dans le presse-papiers")
         assert clipboard() == "web", f"the clipboard has {clipboard()!r}"
 
     with window.step("copy the name of an object from the ⋯ of its page: the whole name, where its title is cut"):
@@ -598,7 +599,8 @@ def workloads(window, cluster):
         window.click("Plus d'actions", role="push button")
         window.shot("a name that is cut, and the menu that copies it")
         window.click("Copier le nom")
-        # Nothing on this page says that the name was copied: only the clipboard does.
+        window.see("Copié dans le presse-papiers")
+        # The words may still be those of the name copied before.
         window.wait_for(lambda: f"the clipboard has {clipboard()!r}", lambda: clipboard() == LONG)
 
     with window.step("scale a Deployment from the button at the end of its row"):

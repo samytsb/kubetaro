@@ -1481,8 +1481,10 @@ confirmation popup), "Éditer" opens the detail on its YAML tab in edit mode,
 dialog, its confirmation popup of L8: nothing changes in the cluster before it);
 "Copier le nom" copies the name; "Copier la chaîne" selects the row, shows its chain
 (the Why tab of its detail, the pane of the issue) and copies it once it is there. Everywhere
-in the app, "Copié" and "12 noms copiés" are said once the clipboard has the text; a copy that
-fails says so in a toast.
+in the app, "Copié" and "12 noms copiés" are said once the clipboard has the text: once, next to
+the button when it has a place for it, else in a toast (a name, a YAML, a chain copied from a tab
+that does not show it). A copy that fails says so in a toast. The banner of a write that failed stays
+under these toasts. Only the terminal copies without a word (T3).
 Opening the menu does not select the row; the issue pane lying over the issues (under
 1 280 px, I5) closes (it would cover the end of the rows). One menu is
 open at a time in the app: opening it closes the "⋯" menus of the detail and of the
