@@ -1140,11 +1140,11 @@ p.warns { color: var(--warning-text); }
   border: 0; border-radius: var(--r-radius-control); background: transparent; font-size: 12.5px; font-stretch: 91%; color: var(--text-3); white-space: nowrap;
 }
 .tog .icon { color: inherit; }
-.tog:hover:not(:disabled) { color: var(--text); background: var(--hover-wash); }
+.tog:hover:not(:disabled, [aria-disabled="true"]) { color: var(--text); background: var(--hover-wash); }
 .tog.on, .tog.on:hover:not(:disabled) { color: var(--text); background: var(--r-slab-wash-2); }
 .tog.paused { color: var(--text-2); }
 .tog.on.paused { color: var(--text); }
-.tog:disabled { opacity: 0.45; cursor: default; }
+.tog:disabled, .tog[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 .ldown { flex: none; width: 28px; height: 28px; }
 
 /* The state line of the stream */

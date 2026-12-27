@@ -60,6 +60,10 @@ fn bar(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Element {
     let up = parent_path(&files.path).is_some() && files.open;
     let up_label = catalog.text(keys::PARENT);
     let again_label = catalog.text(keys::AGAIN);
+    // Offline it would replace what was read with an error.
+    let offline = super::offline_reason(view).filter(|_| files.open);
+    let away = offline.is_some();
+    let again_title = offline.unwrap_or_else(|| again_label.clone());
     let up_view = view.clone();
     let again_view = view.clone();
     let tools = files.folder().map(|folder| tools(view, state, folder));
@@ -86,15 +90,14 @@ fn bar(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Element {
                 button {
                     class: "tog",
                     r#type: "button",
-                    title: "{again_label}",
+                    title: "{again_title}",
                     "aria-label": "{again_label}",
+                    "aria-disabled": if away { "true" },
                     disabled: !files.open,
                     onclick: move |_| {
-                        again_view
-                            .update(|ui| {
-                                tab::read_again(ui);
-                                Vec::new()
-                            })
+                        if !away {
+                            again_view.update(|_| vec![Effect::ReadFolder]);
+                        }
                     },
                     {icons::restart(14)}
                 }

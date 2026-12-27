@@ -1294,6 +1294,14 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
                     view,
                 );
             }
+            Effect::ReadFolder => {
+                if let Some((code, params)) = crate::protected::offline(&view.frame) {
+                    protected::show_reason(view, code, params);
+                } else {
+                    let mut state = view.state;
+                    state.with_mut(crate::pod_files::read_again);
+                }
+            }
             Effect::CopyChain(format) => why::copy_chain(view, format),
             Effect::ProtectedReason { code, params } => protected::show_reason(view, code, params),
             Effect::SaveLanguage(language) => {
@@ -3593,6 +3601,37 @@ mod tests {
                 let reason = offline.then_some(Code::ProtectedOffline);
                 assert_eq!(said, reason, "{page}");
             }
+        }
+    }
+
+    /// Offline the folder on screen stays: its button and `r` say why it is not read again.
+    #[test]
+    fn offline_a_folder_is_not_read_again_and_says_why() {
+        for offline in [false, true] {
+            let mut fixture = crate::protected::fixture::live_fixture(crate::fixture::pod_detail());
+            fixture.status.connection.unreachable = offline;
+            let ui = crate::pod_files::tests::reading("/srv");
+            let shown = ui
+                .detail
+                .as_ref()
+                .and_then(|detail| detail.files.shown.clone());
+            let files = fixture.files.clone();
+            files.draw_folder(shown.clone().expect("a folder"));
+            let mut window = Window::open(fixture, ui);
+            let html = dioxus_ssr::render(&window.dom);
+            let at = html
+                .find("aria-label=\"Relire le dossier\"")
+                .expect("its button");
+            let start = html[..at].rfind("<button").expect("its tag");
+            let tag = &html[start..start + html[start..].find('>').expect("its end")];
+            assert_eq!(tag.contains("aria-disabled=\"true\""), offline, "{tag}");
+            assert_eq!(tag.contains("title=\"Hors ligne"), offline, "{tag}");
+            assert!(!tag.contains(" disabled"), "{tag}");
+            let (_, said) = window.act(|view| {
+                assert!(key_down(view, &KeyInput::char("r")));
+            });
+            assert_eq!(files.folder() == shown, offline, "what was read stays");
+            assert_eq!(said, offline.then_some(Code::ProtectedOffline));
         }
     }
 

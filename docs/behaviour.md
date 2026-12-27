@@ -2970,7 +2970,8 @@ place of the one before.
 **F2. Nothing runs unasked.** Reading a folder runs a command in the container, and the
 audit log of the cluster may keep its path. So the arrows that pass over the tab run
 nothing: it then shows "Lire les fichiers `f`" with that sentence. A click on the tab, `f` or
-Enter reads. Nothing is read again by itself, except the folder a file was just sent to.
+Enter reads. Nothing is read again by itself, except the folder a file was just sent to. Offline
+the folder on screen stays: "Relire le dossier" is dimmed with the reason, and `r` says it.
 
 **F3. The folder.** One row per entry: its name, its size, when it changed, its owner and
 group, its rights. The folders come first, and the links that lead to one with them. A link

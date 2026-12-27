@@ -374,6 +374,8 @@ pub enum Effect {
     /// Read the YAML of this object again ("Recharger" of the editor): the text shown
     /// goes, and `RequestYaml` is sent.
     ReloadYaml(ObjectKey),
+    /// Read the folder of the Files tab again; offline, say why not: what it shows stays.
+    ReadFolder,
     /// "Copier la chaîne": copy the chain shown in this form, then say so next to the
     /// buttons.
     CopyChain(CopyFormat),
