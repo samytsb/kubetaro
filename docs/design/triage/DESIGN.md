@@ -553,8 +553,9 @@ drawer.
   `--text-2`; a probable or absent node dashed. No card and no border around a node.
 - **Node**, 6 px apart: line 1, 8 px gaps: the kind icon 13 px and the kind in 12 px
   `--text-3`, the tag (10.5 px semibold, radius 4: "Root cause" in
-  `--critical-tag-text` on `--critical-tag-bg`, "Probable cause" in `--warning-text` on
-  `--warning-wash`, "Start · +2 Pods" in `--text-2` on white 7 %), the state right
+  `--critical-tag-text` on `--critical-tag-bg`, or as "Probable cause" on an amber node,
+  "Probable cause" in `--warning-text` on `--warning-wash`, "Start · +2 Pods" in
+  `--text-2` on white 7 %), the state right
   aligned (12 px, capitalized, each part in its own tone: `--critical-text` or
   `--warning-text` when it fails, `--text-2` when fine, " · " in `--text-3` between
   two parts: "Synced · Degraded"). The line wraps rather than cut the state: after a

@@ -4408,8 +4408,9 @@ its title and the tests of Y7 come with it.
   403, "absent ?") is probable, with a dashed ring; (2) a cause takes the worse of its
   own state and the severity of the track it heads; (3) a node carrying the rule of a
   track takes the severity of that track; (4) any other node takes the tone of its
-  state. "Cause racine" marks a certain cause, "piste probable" every probable node,
-  "point de départ" the start.
+  state. "Cause racine" marks a certain cause, in the tone of its node (red only when
+  something fails, amber when it only needs attention), "piste probable" every probable
+  node, "point de départ" the start.
 - The point of a cause is filled only when the cause is red; a probable node has a
   dashed point. No node has a card or a border: the cause is told by its point, its
   tag and its raw box.

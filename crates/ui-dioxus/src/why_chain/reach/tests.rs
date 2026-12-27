@@ -367,6 +367,9 @@ fn what_an_ingress_misses_stands_at_the_head_of_the_way() {
     assert_eq!(title(&chain), "Le Secret TLS shop-tls n'existe pas");
     assert_eq!(way(&chain)[1], "← TLS");
     assert_eq!(chain.header.gravity, Some(Gravity::Attention));
+    // Amber, its tag too: nothing fails yet.
+    assert_eq!(cause(&chain).tone, Tone::Warning);
+    assert_eq!(cause(&chain).tags[0].class, "root warn");
 
     let mut absent = asked(hop("web"));
     absent.exists = false;
