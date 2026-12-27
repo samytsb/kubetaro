@@ -465,7 +465,8 @@ pub fn page(view: &View) -> Element {
         .collect();
     let caption = catalog.text(keys::PORT_FORWARD_SECTION);
     let keycap = view.cap(Stroke::Shift("F"));
-    let empty = catalog.text_with(keys::PORT_FORWARD_EMPTY, &[("keys", &keycap)]);
+    let empty = catalog.text(keys::PORT_FORWARD_EMPTY);
+    let empty_note = catalog.text_with(keys::PORT_FORWARD_EMPTY_NOTE, &[("keys", &keycap)]);
     let nothing = rows.is_empty() && listed.saved.lines.is_empty();
     let saved = super::saved_forwards::section(view, &listed, has_focus);
     let mut handle = view.handles.table;
@@ -496,7 +497,10 @@ pub fn page(view: &View) -> Element {
                     })
             },
             if nothing {
-                p { class: "pf-empty", "{empty}" }
+                div { class: "empty", role: "status",
+                    p { class: "empty-title", "{empty}" }
+                    p { class: "empty-note", "{empty_note}" }
+                }
             }
             if !rows.is_empty() {
                 div { class: "pf-list", role: "list", "aria-live": "polite",
@@ -1071,7 +1075,13 @@ mod tests {
 
         *rows.0.borrow_mut() = Vec::new();
         let empty = rerender(&mut dom);
-        assert!(empty.contains("class=\"pf-empty\""), "{empty}");
+        for part in [
+            "<div class=\"empty\" role=\"status\">",
+            "<p class=\"empty-title\">Aucune redirection de port</p>",
+            "<p class=\"empty-note\">Lancez-en une depuis un Service, un Pod, ",
+        ] {
+            assert!(empty.contains(part), "{part}: {empty}");
+        }
         assert!(!empty.contains("pf-row"), "{empty}");
     }
 }

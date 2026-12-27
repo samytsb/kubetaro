@@ -891,8 +891,8 @@ Local port   [ 8080 ]  On 127.0.0.1, from 1024 to 65535
   the focus. A refused Start shows its reason as the verdict in `--critical-text`.
 - **Page** ("Network" → "Port-forwards"; its main bar titles it with the number of
   forwards): one row per forward, newest first, on the main panel with its usual
-  padding; without one, a line in `--text-3` says how to start one (⇧F on a Service,
-  a Pod, a Deployment or a StatefulSet). A row is `--row-h` high (`--radius-md`, the
+  padding; without one, the empty state of every page: "No port-forward", then how to
+  start one (⇧F on a Service, a Pod, a Deployment or a StatefulSet). A row is `--row-h` high (`--radius-md`, the
   hover wash; the unfolded row has the selection wash, its panel included): the 7 px
   dot (Starting `--warning`, Active `--good`, Failed `--critical`, Stopped `--text-3`),
   the full URL in mono `--fs-sm` `--text`, "Service api → 80" in `--fs-sm` `--text-3`
