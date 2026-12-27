@@ -11,7 +11,7 @@
 //! - closing the page stops what is being read, and forgets a click that was not answered.
 
 use kd_api::time::DurationMillis;
-use kd_api::upgrade::{GapWhy, Minor, UpgradeGap, UpgradeReport};
+use kd_api::upgrade::{GapWhy, Minor, UpgradeGap, UpgradeRead, UpgradeReport};
 use kd_api::{Command, Event, EventMessage, Generation, UnixMillis};
 use kd_core::upgrade::{Calls, Known, Manifest, Reading, ReleaseFact, answer};
 
@@ -238,9 +238,14 @@ impl UpgradeHost {
     pub(crate) fn session_ended(&mut self) {
         let cluster = self.reading.take().is_some();
         let calls = self.reading_calls.take().is_some();
-        if calls {
-            // Those of the reading before do not speak of this one.
-            self.calls = None;
+        if calls && !cluster {
+            // The cluster read with them stays on the page: nobody counted its calls.
+            self.calls = Some(Err(UpgradeGap {
+                read: UpgradeRead::Calls,
+                why: GapWhy::Failed,
+                command: None,
+                user: None,
+            }));
         }
         if cluster || calls {
             self.due = true;

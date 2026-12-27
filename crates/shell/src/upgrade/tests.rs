@@ -2,7 +2,6 @@
 
 use std::cell::RefCell;
 
-use kd_api::upgrade::UpgradeRead;
 use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 use kd_core::upgrade::{read, read_calls, read_manifests};
 
@@ -235,6 +234,36 @@ fn a_session_that_ends_reads_again_once_connected() {
     assert_eq!(host.tick(false), None);
     assert!(told(&mut host).expect("told").reading);
     assert_eq!(host.tick(true), Some(UpgradeTask::Read { id: 2 }));
+}
+
+/// "Nobody calls it" is only said of a counter that was read.
+#[test]
+fn a_counter_cut_by_the_network_says_that_it_was_not_read() {
+    let mut host = UpgradeHost::new();
+    host.handle(&ask(None), false, NOW);
+    host.tick(true);
+    host.apply(cluster(1), NOW);
+    host.session_ended();
+    assert_eq!(host.tick(false), None);
+    let report = told(&mut host).expect("told");
+    assert_eq!((report.reading, report.read_at), (false, Some(NOW)));
+    assert_eq!(report.gaps, [refused(GapWhy::Failed)]);
+    assert!(!report.answer.expect("it stays").apis.reading_calls);
+
+    assert_eq!(host.tick(true), Some(UpgradeTask::Read { id: 2 }));
+    let report = told(&mut host).expect("told");
+    assert_eq!(report.gaps, []);
+    assert!(report.answer.expect("it stays").apis.reading_calls);
+
+    // Nothing of the new reading came: the counter shown is the one of the cluster shown.
+    let mut host = read_once();
+    host.handle(&Command::RefreshUpgrade, false, NOW + 1);
+    host.tick(true);
+    host.session_ended();
+    assert_eq!(host.tick(false), None);
+    let report = told(&mut host).expect("told");
+    assert_eq!((report.reading, report.read_at), (false, Some(NOW)));
+    assert_eq!(report.gaps, [refused(GapWhy::Forbidden)]);
 }
 
 #[test]
