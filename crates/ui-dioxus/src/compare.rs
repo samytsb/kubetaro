@@ -511,9 +511,13 @@ pub fn cancel(ui: &mut UiState) -> Vec<Effect> {
     vec![Effect::Focus(FocusTarget::of_region(Region::Table))]
 }
 
-/// Stops the plugin or the reading of the other cluster, and closes its connection.
+/// Stops the plugin or the reading of the other cluster, and closes its connection. Its button
+/// goes away: the page gets the focus.
 pub fn stop() -> Vec<Effect> {
-    vec![send(CompareRequest::Stop)]
+    vec![
+        send(CompareRequest::Stop),
+        Effect::Focus(FocusTarget::Table),
+    ]
 }
 
 /// Reads both sides again.

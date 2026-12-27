@@ -1129,6 +1129,12 @@ pub fn focus_after_pick(ui: &mut UiState) -> Vec<Effect> {
     focus_region(ui, region)
 }
 
+/// After a click on a button that goes away with what it closes (a toast, a banner, a row): the
+/// region of the state has the keyboard back.
+pub fn focus_back(ui: &UiState) -> Vec<Effect> {
+    vec![Effect::Focus(FocusTarget::of_region(ui.focus))]
+}
+
 /// [`focus_region`] from the keyboard: entering a chain (the issue pane, the Why tab of
 /// the drawer) also scrolls its keyboard cursor into view (rule R3) when it gets the
 /// focus.

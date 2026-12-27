@@ -30,6 +30,7 @@ use kd_catalog::release_changes::keys as words;
 use super::protected::{change_items, guarded_class, reason_text, send};
 use super::{View, icons};
 use crate::actions::ObjectAction;
+use crate::keys::focus_region;
 use crate::release_changes::{
     Ask, ChangeUi, DraftUi, SourceKind, Wanted, ask, cancel, choose, focused, history, input,
     offers_reload, pick_revision, reload, request, restore, set, start, toggle,
@@ -155,7 +156,7 @@ fn heading(title: String, note: Element) -> Element {
     }
 }
 
-/// A button that only changes the page.
+/// A button that only changes the page, and goes away with what it changes.
 fn small_button(
     view: &View,
     label: String,
@@ -172,7 +173,7 @@ fn small_button(
                 click_view
                     .update(move |ui| {
                         act(ui);
-                        Vec::new()
+                        focus_region(ui, Region::Detail)
                     })
             },
             "{label}"
@@ -366,7 +367,7 @@ fn values(
                             restore_view
                                 .update(|ui| {
                                     restore(ui);
-                                    Vec::new()
+                                    focus_region(ui, Region::Detail)
                                 })
                         },
                         "{restore_label}"
@@ -1292,12 +1293,16 @@ fn running(view: &View, operation: &ReleaseOperation) -> Element {
         let label = catalog.text(words::RUN_STOP_YES);
         let source = view.app.source.clone();
         let release = operation.release.clone();
+        let stop_view = view.clone();
         rsx! {
             {small_button(view, catalog.text(words::RUN_STOP_NO), false, ask_to_stop(false))}
             button {
                 class: "btn small danger",
                 r#type: "button",
-                onclick: move |_| source.releases().stop(&release),
+                onclick: move |_| {
+                    source.releases().stop(&release);
+                    stop_view.update(|ui| focus_region(ui, Region::Detail));
+                },
                 "{label}"
             }
         }
@@ -1375,6 +1380,7 @@ fn ended(
     });
     let close = catalog.text(keys::ACTION_CLOSE);
     let source = view.app.source.clone();
+    let close_view = view.clone();
     let id = operation.id;
     rsx! {
         div { class: "banner critical inline hu-fail", role: "alert",
@@ -1395,7 +1401,10 @@ fn ended(
                 button {
                     class: "btn small",
                     r#type: "button",
-                    onclick: move |_| source.releases().close(id),
+                    onclick: move |_| {
+                        source.releases().close(id);
+                        close_view.update(|ui| focus_region(ui, Region::Detail));
+                    },
                     "{close}"
                 }
             }

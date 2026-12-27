@@ -199,11 +199,7 @@ fn failure_token(view: &View, asked: &ChangeFocus) -> Element {
                 title: "{remove}",
                 "aria-label": "{remove}",
                 onclick: move |_| {
-                    click_view
-                        .update(|ui| {
-                            crate::changes::leave_failure(ui);
-                            Vec::new()
-                        })
+                    click_view.update(crate::changes::show_all);
                 },
                 {icons::close(11)}
             }
@@ -345,11 +341,7 @@ fn rows(view: &View, list: &ChangeList) -> Element {
                         class: "chg-link",
                         r#type: "button",
                         onclick: move |_| {
-                            all_view
-                                .update(|ui| {
-                                    crate::changes::leave_failure(ui);
-                                    Vec::new()
-                                })
+                            all_view.update(crate::changes::show_all);
                         },
                         "{see_all}"
                     }

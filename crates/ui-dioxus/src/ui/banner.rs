@@ -23,6 +23,7 @@ use tokio::sync::mpsc::unbounded_channel;
 
 use super::View;
 use crate::clipboard;
+use crate::keys::focus_back;
 use crate::live::{
     AccessLine, BANNER_COMMAND_ID, Banner, BannerAction, BannerButton, access_command_id,
     access_kinds, access_lines, banner_command,
@@ -188,6 +189,7 @@ fn on_banner_action(view: &View, action: BannerAction, command: Option<&str>) {
     // runs, nothing is written (rule L8).
     if let Some(command) = banner_command(action, view.ui.language) {
         let _ = view.app.source.answer(command);
+        view.update(|ui| focus_back(ui));
     }
 }
 

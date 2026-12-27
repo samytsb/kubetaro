@@ -37,7 +37,7 @@ use kd_catalog::keys;
 
 use super::icons::frame::FrameIcon;
 use super::{View, icons};
-use crate::keys::{KeyInput, KeyName};
+use crate::keys::{KeyInput, KeyName, focus_back};
 use crate::language::{LANGUAGES, button_code, choose, close_menu, opens_menu, toggle_menu};
 use crate::live::Indicator;
 use crate::shortcuts::Stroke;
@@ -170,6 +170,7 @@ fn connection(view: &View, inert: Option<&'static str>) -> Element {
     let cancel = move |_| {
         // A stopped host shows in the foot.
         let _ = cancel_view.app.source.answer(ConnectionCommand::Cancel);
+        cancel_view.update(|ui| focus_back(ui));
     };
     let (under, beside) = if in_rail {
         (None, line.cancel)

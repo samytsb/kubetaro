@@ -31,7 +31,7 @@ use kd_catalog::kinds::keys as kind_keys;
 use kd_catalog::{keys, sort_arrow as arrow_of};
 
 use crate::checks::RowPress;
-use crate::keys::{Effect, note_row_click, open_detail};
+use crate::keys::{Effect, FocusTarget, note_row_click, open_detail};
 use crate::row_menu::RowMenu;
 use crate::state::Region;
 use crate::table::{
@@ -213,10 +213,13 @@ pub(in crate::ui) fn banner(
                     onclick: move |_| {
                         refresh_view
                             .update(|_| {
-                                vec![Effect::Send {
-                                    table: TABLE,
-                                    command: Command::Refresh,
-                                }]
+                                vec![
+                                    Effect::Send {
+                                        table: TABLE,
+                                        command: Command::Refresh,
+                                    },
+                                    Effect::Focus(FocusTarget::Table),
+                                ]
                             })
                     },
                     "{refresh_label}"

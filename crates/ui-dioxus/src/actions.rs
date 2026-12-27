@@ -592,10 +592,12 @@ pub fn forward_port(ui: &mut UiState, key: &ObjectKey, port: u16) -> Vec<Effect>
 pub fn stop_forward(ui: &mut UiState, id: u64) -> Vec<Effect> {
     close_menus(ui);
     let table = ui.active_table();
-    vec![Effect::Send {
+    let mut effects = vec![Effect::Send {
         table,
         command: Command::StopPortForward { id },
-    }]
+    }];
+    effects.extend(crate::keys::focus_back(ui));
+    effects
 }
 
 /// Closes the "⋯" menus of the issue pane and of the drawer, and the menu of a row.
@@ -1138,10 +1140,13 @@ mod tests {
         );
         assert_eq!(
             stop_forward(&mut ui, 7),
-            vec![Effect::Send {
-                table,
-                command: Command::StopPortForward { id: 7 },
-            }]
+            vec![
+                Effect::Send {
+                    table,
+                    command: Command::StopPortForward { id: 7 },
+                },
+                Effect::Focus(FocusTarget::of_region(ui.focus)),
+            ]
         );
     }
 }

@@ -36,7 +36,7 @@ use kd_catalog::keys;
 
 use super::{Handles, View, icons};
 use crate::clipboard;
-use crate::keys::{Effect, FocusTarget, KeyInput};
+use crate::keys::{Effect, FocusTarget, KeyInput, focus_back};
 use crate::protected::{
     ConfirmButton, ContainerChooser, ExecBanner, GroupLeave, ProtectedData, ProtectedKey,
     ProtectedModal, ProtectedNotice, ScaleDialog, Toast, action_guarded, cancel_commands,
@@ -1732,6 +1732,7 @@ fn exec_banner(view: &View, banner: &ExecBanner) -> Element {
                     onclick: move |_| {
                         let mut data = close_view.host_data;
                         data.with_mut(|data| data.protected.notice = None);
+                        close_view.update(|ui| focus_back(ui));
                     },
                     "{close_label}"
                 }

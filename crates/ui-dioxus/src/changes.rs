@@ -25,7 +25,7 @@ use kd_catalog::changes::keys;
 
 use crate::issues::{duration, kind_word};
 use crate::keys::{Effect, KeyContext, KeyInput, KeyName, KeyOutcome};
-use crate::state::{Screen, UiState};
+use crate::state::{Region, Screen, UiState};
 use crate::text::display_safe;
 
 /// The tabs, in order: all, then each group (keys `1` to `5`).
@@ -317,6 +317,12 @@ pub fn open_around(ui: &mut UiState, focus: ChangeFocus) -> Vec<Effect> {
 pub fn leave_failure(ui: &mut UiState) {
     ui.changes.focus = None;
     ui.changes.selected = None;
+}
+
+/// [`leave_failure`] from its × or from "Voir tout ce qui a changé", which go away with it.
+pub fn show_all(ui: &mut UiState) -> Vec<Effect> {
+    leave_failure(ui);
+    crate::keys::focus_region(ui, Region::Table)
 }
 
 // ---------------------------------------------------------------- the clicks and the keys

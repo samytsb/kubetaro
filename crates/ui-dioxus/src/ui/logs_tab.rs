@@ -41,9 +41,9 @@ use kd_catalog::keys;
 
 use super::{View, icons};
 use crate::keys::{
-    Effect, FocusTarget, follow_logs, go_to_match, log_area_resized, log_scrolled,
-    log_text_measured, log_wheel_up, set_log_level, set_previous_run, show_match, toggle_follow,
-    toggle_wrap,
+    Effect, FocusTarget, focus_back, focus_region, follow_logs, go_to_match, log_area_resized,
+    log_scrolled, log_text_measured, log_wheel_up, set_log_level, set_previous_run, show_match,
+    toggle_follow, toggle_wrap,
 };
 use crate::logs::{
     BOTTOM_TOLERANCE, Level, LevelCounts, LevelFilter, LogBuffer, NavLines, SharedLogs,
@@ -902,7 +902,7 @@ pub fn download_toast(view: &View) -> Element {
                     close_view
                         .update(|ui| {
                             ui.download = None;
-                            Vec::new()
+                            focus_back(ui)
                         })
                 },
                 {icons::close(12)}
@@ -1102,12 +1102,14 @@ fn state_line(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
                     onclick: move |_| {
                         resume_view
                             .update(|ui| {
-                                vec![
+                                let mut effects = vec![
                                     Effect::Send {
                                         table: ui.active_table(),
                                         command: Command::ResumeLogs,
                                     },
-                                ]
+                                ];
+                                effects.extend(focus_region(ui, Region::Detail));
+                                effects
                             })
                     },
                     "{resume}"

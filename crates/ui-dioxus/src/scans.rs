@@ -31,7 +31,7 @@ use kd_catalog::Catalog;
 use kd_catalog::scans::keys;
 use kd_catalog::upgrade::keys as why_keys;
 
-use crate::keys::{Effect, KeyContext, KeyInput, KeyName, KeyOutcome};
+use crate::keys::{Effect, FocusTarget, KeyContext, KeyInput, KeyName, KeyOutcome};
 use crate::state::{Screen, UiState};
 use crate::text::display_safe;
 
@@ -1166,9 +1166,11 @@ pub fn refresh() -> Vec<Effect> {
     send(Command::RefreshScans)
 }
 
-/// Reads the next whole reports.
+/// Reads the next whole reports. The page gets the focus: the button goes away once none is left.
 pub fn read_more() -> Vec<Effect> {
-    send(Command::ReadMoreScans)
+    let mut effects = send(Command::ReadMoreScans);
+    effects.push(Effect::Focus(FocusTarget::Table));
+    effects
 }
 
 /// The digit of a key, by the character it produces or by its place (AZERTY).

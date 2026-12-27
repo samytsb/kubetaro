@@ -30,7 +30,7 @@ use kd_api::{Command, ObjectKey};
 use kd_catalog::keys;
 
 use super::{Handles, View, icons};
-use crate::keys::{Effect, FocusTarget, KeyInput, KeyName};
+use crate::keys::{Effect, FocusTarget, KeyInput, KeyName, focus_back};
 use crate::port_forward::{
     ForwardFields, fields_for, local_typed, parse_port, ports_to_start, remote_typed,
     start_command, state_class,
@@ -151,15 +151,13 @@ fn edit_fields(
     });
 }
 
-/// Sends `command` from the page, and folds the unfolded row (the focus goes back to
-/// the page).
+/// Sends `command` from the page, and folds the unfolded row. The focus goes back to the page:
+/// the button may go away with its row.
 fn list_action(view: &View, command: Command) {
     send(&view.app.source, &view.frame, command);
     view.update(|ui| {
-        if ui.port_forward.open.take().is_some() {
-            return vec![Effect::Focus(FocusTarget::of_region(ui.focus))];
-        }
-        Vec::new()
+        ui.port_forward.open = None;
+        focus_back(ui)
     });
 }
 

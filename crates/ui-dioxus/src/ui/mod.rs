@@ -3336,6 +3336,27 @@ mod tests {
         assert_eq!(focused.borrow().last(), Some(&"field"), "{focused:?}");
     }
 
+    /// A button that goes away, or that is dimmed, as it is clicked gives the focus away
+    /// first: it would leave the page with it, and no key would work.
+    #[test]
+    fn a_button_that_goes_away_leaves_the_keyboard_to_its_page() {
+        let mut ui = UiState::default();
+        for effects in [
+            crate::scans::read_more(),
+            crate::compliance::read_more(),
+            crate::sizing::read_more(),
+            crate::compare::stop(),
+            crate::actions::stop_forward(&mut ui, 7),
+            crate::changes::show_all(&mut ui),
+        ] {
+            assert_eq!(
+                effects.last(),
+                Some(&Effect::Focus(FocusTarget::Table)),
+                "{effects:?}"
+            );
+        }
+    }
+
     #[test]
     fn the_last_one_asked_for_has_the_focus() {
         for (escape, last) in [(false, "editor"), (true, "drawer")] {
