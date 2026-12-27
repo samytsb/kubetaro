@@ -1898,7 +1898,9 @@ does nothing in the drawer, "Voir le pourquoi complet" and the copy button of "V
 le droit" included).
 Below the
 list, "Tout le reste va bien" with a check ("Rien d'autre dans ce qui a pu être lu", without one,
-when a source of the page was refused or could not be read) and four stats side by side (Pods en exécution,
+when a source of the page was refused or could not be read; else "Dans tout le cluster", without
+one either, while the namespaces or the search hide open problems) and four stats of the whole
+cluster side by side (Pods en exécution,
 Nodes prêts, Redémarrages / h with "contre n" a day ago, Secrets synchronisés; a narrow
 cell puts the total under the value and its label on two lines, nothing is cut), each
 with a flat sparkline of the dashboard history (1.5 px, `--text-3`, in the critical
@@ -1911,7 +1913,8 @@ a styled tooltip, ×count, age); a click opens its object on its Events tab; "To
 
 **I2. Empty and quiet states.** No open issue: a check and "Rien ne requiert votre
 attention pour l'instant" above the healthy strip, and no pane; the other tabs say "Rien
-en observation" and "Rien de résolu aujourd'hui". Before the first list (not connected,
+en observation" and "Rien de résolu aujourd'hui". When a source was refused or could not be read,
+none has a check, and "Ouverts" says "Rien ne requiert votre attention dans ce qui a pu être lu". Before the first list (not connected,
 the Pods not read yet): four skeleton rows. A source refused with a 403 (a watch or a
 reading): one quiet line under the list ("Impossible de lire les Applications Argo CD :
 accès refusé"); its issues are missing. Refused Events are said the same way in "Événements

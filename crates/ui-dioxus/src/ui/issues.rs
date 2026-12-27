@@ -253,6 +253,7 @@ fn list_rows(view: &View, list: &IssueList) -> Element {
     // tab the host cut (its issues beyond the cut are not known).
     let search = view.ui.issues.search.trim();
     let searching = !search.is_empty();
+    let partly = read_in_part(view);
     let empty = items.is_empty().then(|| {
         if searching {
             return Some(catalog.filter_no_result(search));
@@ -261,6 +262,7 @@ fn list_rows(view: &View, list: &IssueList) -> Element {
             return None;
         }
         Some(catalog.text(match tab {
+            IssueTab::Open if partly => keys::NOTHING_OPEN_PARTLY,
             IssueTab::Open => keys::NOTHING_OPEN,
             IssueTab::Watching => keys::NOTHING_WATCHING,
             IssueTab::Resolved => keys::NOTHING_RESOLVED,
@@ -272,7 +274,7 @@ fn list_rows(view: &View, list: &IssueList) -> Element {
             p { class: "iempty", role: "status",
                 if searching {
                     {icons::search(16)}
-                } else {
+                } else if !partly {
                     {icons::check_circle(16)}
                 }
                 span { "{empty}" }
@@ -499,18 +501,34 @@ fn quiet_lines(view: &View, list: &IssueList) -> Element {
 
 // ---------------------------------------------------------------- healthy strip
 
-/// "Everything else is healthy" (what could be read, when a source is missing) and the four
-/// stats with their sparklines; a click on a stat opens its list.
+/// Whether a source of the page was refused, or could not be read.
+fn read_in_part(view: &View) -> bool {
+    let summary = view.data.overview_summary.as_deref();
+    crate::issues::read_in_part(view.data.issues.as_deref(), summary)
+}
+
+/// What the strip says over its four figures, which are those of the cluster: "Everything else
+/// is healthy" only when every source was read and no open problem is hidden.
+fn heading(view: &View) -> &'static str {
+    let open = |list: Option<&IssueList>| list.map(|list| list.counts.open());
+    if read_in_part(view) {
+        keys::HEALTHY_PARTLY
+    } else if open(view.data.issues.as_deref()) != open(view.data.shown_issues()) {
+        keys::WHOLE_CLUSTER
+    } else {
+        keys::HEALTHY
+    }
+}
+
+/// The strip under the list: its heading, ticked when all is well, and the four stats with their
+/// sparklines; a click on a stat opens its list.
 fn healthy(view: &View) -> Element {
     let catalog = view.catalog();
     let summary = view.data.overview_summary.as_deref();
     let series = view.data.overview_series.as_deref();
-    let partly = crate::issues::read_in_part(view.data.issues.as_deref(), summary);
-    let heading = catalog.text(if partly {
-        keys::HEALTHY_PARTLY
-    } else {
-        keys::HEALTHY
-    });
+    let heading = heading(view);
+    let well = heading == keys::HEALTHY;
+    let heading = catalog.text(heading);
     let stats: Vec<Element> = crate::issues::stats(catalog, summary, series)
         .into_iter()
         .map(|stat| stat_element(view, stat))
@@ -518,7 +536,7 @@ fn healthy(view: &View) -> Element {
     rsx! {
         section { class: "healthy",
             div { class: "hh",
-                if !partly {
+                if well {
                     {icons::check_circle(15)}
                 }
                 span { "{heading}" }
@@ -1641,6 +1659,72 @@ system:serviceaccount:checkout:eso-reader --context";
             strip(&html),
             "<span>Rien d&#39;autre dans ce qui a pu être lu</span>"
         );
+    }
+
+    /// The strip has the figures of the whole cluster: while a namespace or a search hides open
+    /// problems, it does not say that the rest is well.
+    #[test]
+    fn the_strip_does_not_call_well_the_problems_that_are_hidden() {
+        let strip = |html: &str| {
+            let strip = html.split("<div class=\"hh\">").nth(1).expect("the strip");
+            strip[..strip.find("</div>").expect("its end")].to_string()
+        };
+        let whole = "<span>Dans tout le cluster</span>";
+        let mut dom = app();
+        let html = change(
+            &mut dom,
+            |_| {},
+            |ui| ui.namespace = NamespaceFilter::one("payments"),
+        );
+        assert_eq!(strip(&html), whole);
+        let html = change(
+            &mut dom,
+            |_| {},
+            |ui| {
+                ui.namespace = NamespaceFilter::all();
+                ui.issues.search = "spark".to_string();
+            },
+        );
+        assert_eq!(strip(&html), whole);
+        // Nothing open is hidden.
+        let html = change(&mut dom, |_| {}, |ui| ui.issues.search.clear());
+        assert!(strip(&html).contains(">Tout le reste va bien<"));
+        // What could not be read comes first.
+        let html = change(
+            &mut dom,
+            |list| list.unreadable = vec![kd_api::issues::IssueSource::Nodes],
+            |ui| ui.namespace = NamespaceFilter::one("payments"),
+        );
+        assert!(strip(&html).contains("Rien d&#39;autre dans ce qui a pu être lu"));
+    }
+
+    /// A list without a problem is only all right when every source was read.
+    #[test]
+    fn an_empty_list_read_in_part_does_not_say_that_nothing_is_wrong() {
+        let empty = |html: &str| {
+            let empty = html.split("class=\"iempty\"").nth(1).expect("the words");
+            empty[..empty.find("</p>").expect("its end")].to_string()
+        };
+        let mut dom = app();
+        let nothing = |list: &mut IssueList| {
+            list.open.clear();
+            list.watching.clear();
+            list.counts = Default::default();
+        };
+        let html = empty(&change(&mut dom, nothing, |_| {}));
+        assert!(html.contains("<svg") && html.contains(">Rien ne requiert votre attention"));
+        let refused = |list: &mut IssueList| {
+            list.unreadable = vec![kd_api::issues::IssueSource::Nodes];
+        };
+        let html = empty(&change(&mut dom, refused, |_| {}));
+        assert!(!html.contains("<svg"), "{html}");
+        assert!(html.contains("dans ce qui a pu être lu"), "{html}");
+        let html = empty(&change(
+            &mut dom,
+            |_| {},
+            |ui| crate::issues::set_tab(ui, IssueTab::Watching, None),
+        ));
+        assert!(!html.contains("<svg"), "{html}");
     }
 
     /// An element of the page, `top` pixels down, which notes where it is scrolled to.

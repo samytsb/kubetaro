@@ -121,10 +121,15 @@ pub mod keys {
     pub const HEALTHY: &str = "issues.healthy";
     /// "Nothing else in what could be read": the same heading when a source is missing.
     pub const HEALTHY_PARTLY: &str = "issues.healthy_partly";
+    /// "In the whole cluster": the same heading while a namespace or a search hides open
+    /// problems.
+    pub const WHOLE_CLUSTER: &str = "issues.whole_cluster";
     /// "{count} open" (counted): the count of the entry of the sidebar.
     pub const OPEN_COUNT: &str = "issues.open_count";
     /// "Nothing needs you right now": the Open tab without an issue.
     pub const NOTHING_OPEN: &str = "issues.nothing_open";
+    /// "Nothing needs you in what could be read": the same when a source is missing.
+    pub const NOTHING_OPEN_PARTLY: &str = "issues.nothing_open_partly";
     /// "Nothing to watch".
     pub const NOTHING_WATCHING: &str = "issues.nothing_watching";
     /// "Nothing resolved today".
@@ -260,8 +265,10 @@ pub const ALL_KEYS: &[&str] = &[
     keys::PART_NOT_SYNCING,
     keys::HEALTHY,
     keys::HEALTHY_PARTLY,
+    keys::WHOLE_CLUSTER,
     keys::OPEN_COUNT,
     keys::NOTHING_OPEN,
+    keys::NOTHING_OPEN_PARTLY,
     keys::NOTHING_WATCHING,
     keys::NOTHING_RESOLVED,
     keys::LOADING,
