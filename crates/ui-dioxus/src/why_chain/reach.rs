@@ -322,7 +322,7 @@ pub(super) fn link(id: u32, kind: &str, name: String, tone: Tone) -> WhyNode {
     WhyNode {
         id,
         kind: kind.to_string(),
-        icon: icon_of_name(kind),
+        icon: NodeIcon::Kind,
         object: None,
         name,
         sentence: String::new(),

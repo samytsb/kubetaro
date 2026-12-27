@@ -145,36 +145,17 @@ pub enum Place {
     Start,
 }
 
-/// The icon of a node (its kind).
+/// The icon of a node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeIcon {
-    /// A Pod.
-    Pod,
-    /// An ExternalSecret.
-    ExternalSecret,
-    /// A Secret.
-    Secret,
-    /// A SecretStore or a ClusterSecretStore.
-    Store,
-    /// A ConfigMap.
-    ConfigMap,
-    /// An Argo CD Application.
-    Application,
+    /// An object: the icon its kind has in the sidebar.
+    Kind,
     /// The last sync of an Application.
     Sync,
     /// A condition of an Application (`InvalidSpecError`).
     Condition,
-    /// A Certificate or a CertificateRequest.
-    Certificate,
-    /// An ACME Order or Challenge.
-    Acme,
     /// A finalizer.
     Finalizer,
-    /// What scales a workload: an autoscaler, an object of KEDA.
-    Scaler,
-    /// Anything else (an owner, a resource of an Application): the icon its kind has in the
-    /// sidebar.
-    Other,
 }
 
 /// The tag of a node, next to its kind.
@@ -789,18 +770,6 @@ fn since_text(catalog: &Catalog, at: UnixMillis, now: UnixMillis) -> String {
     catalog.text_with(why_keys::SINCE, &[("time", &catalog.date_time(at, now))])
 }
 
-/// The icon of a kind of the core.
-fn icon_of(kind: Kind) -> NodeIcon {
-    match kind {
-        Kind::Pod => NodeIcon::Pod,
-        Kind::ExternalSecret => NodeIcon::ExternalSecret,
-        Kind::Secret => NodeIcon::Secret,
-        Kind::SecretStore | Kind::ClusterSecretStore => NodeIcon::Store,
-        Kind::ConfigMap => NodeIcon::ConfigMap,
-        _ => NodeIcon::Other,
-    }
-}
-
 /// The root-cause tag of a step of `tone`: red only when something fails.
 fn root_tag(catalog: &Catalog, tone: Tone) -> WhyTag {
     WhyTag {
@@ -999,7 +968,7 @@ fn document_node(
     WhyNode {
         id: found.id,
         kind: safe(kind_label(found)),
-        icon: icon_of(found.object.kind),
+        icon: NodeIcon::Kind,
         object: (!is_missing(found)).then(|| found.object.clone()),
         name: safe(&qualified_name(found)),
         sentence,
@@ -1561,20 +1530,6 @@ pub struct NodeInput<'a> {
     pub reveal: &'a str,
 }
 
-/// The icon of a Kubernetes kind name.
-fn icon_of_name(kind: &str) -> NodeIcon {
-    match kind {
-        "Pod" => NodeIcon::Pod,
-        "ExternalSecret" => NodeIcon::ExternalSecret,
-        "Secret" => NodeIcon::Secret,
-        "SecretStore" | "ClusterSecretStore" => NodeIcon::Store,
-        "ConfigMap" => NodeIcon::ConfigMap,
-        "Application" => NodeIcon::Application,
-        "Certificate" | "CertificateRequest" => NodeIcon::Certificate,
-        _ => NodeIcon::Other,
-    }
-}
-
 /// The one-node "Why?" of an issue: its cause, its state, its raw message in the box of
 /// the cause. Enter (and "Open <kind> ↵") opens the cause; nothing here is asked for.
 pub fn node_chain(catalog: &Catalog, input: NodeInput<'_>, context: Option<&str>) -> WhyChain {
@@ -1611,7 +1566,7 @@ pub fn node_chain(catalog: &Catalog, input: NodeInput<'_>, context: Option<&str>
     let node = WhyNode {
         id: 0,
         kind: safe(input.kind),
-        icon: icon_of_name(input.kind),
+        icon: NodeIcon::Kind,
         object: Some(input.key.clone()),
         name: name.clone(),
         sentence: String::new(),
@@ -1990,7 +1945,7 @@ pub fn argo_chain(
     let mut app = WhyNode {
         id: APP_ID,
         kind: "Application".to_string(),
-        icon: NodeIcon::Application,
+        icon: NodeIcon::Kind,
         object: Some(input.key.clone()),
         name: qualified_app,
         sentence: app_sentence,
@@ -2336,7 +2291,7 @@ fn argo_resource_node(
             ],
         ),
         kind: safe(&resource.kind),
-        icon: NodeIcon::Other,
+        icon: NodeIcon::Kind,
         object,
         name: safe(&name),
         sentence,
@@ -2711,11 +2666,7 @@ fn unread_node(
     Some(WhyNode {
         id,
         kind: kind.to_string(),
-        icon: if kind == "CertificateRequest" {
-            NodeIcon::Certificate
-        } else {
-            NodeIcon::Acme
-        },
+        icon: NodeIcon::Kind,
         object: None,
         name: if resource.is_empty() {
             "—".to_string()
@@ -2908,7 +2859,7 @@ pub fn cert_chain(
     let mut certificate = WhyNode {
         id: CERT_ID,
         kind: "Certificate".to_string(),
-        icon: NodeIcon::Certificate,
+        icon: NodeIcon::Kind,
         object: Some(input.key.clone()),
         name: safe(&qualified_key(input.key)),
         sentence: sentence.join(" · "),
@@ -2959,7 +2910,7 @@ pub fn cert_chain(
         WhyNode {
             id: REQUEST_ID,
             kind: "CertificateRequest".to_string(),
-            icon: NodeIcon::Certificate,
+            icon: NodeIcon::Kind,
             object: Some(step.key.clone()),
             name: safe(&qualified_key(&step.key)),
             sentence: parts.join(" · "),
@@ -3013,7 +2964,7 @@ pub fn cert_chain(
         WhyNode {
             id: ORDER_ID,
             kind: "Order".to_string(),
-            icon: NodeIcon::Acme,
+            icon: NodeIcon::Kind,
             object: Some(step.key.clone()),
             name: safe(&qualified_key(&step.key)),
             sentence: excerpt.unwrap_or_else(|| catalog.text(why_keys::CERT_ORDER)),
@@ -3075,7 +3026,7 @@ pub fn cert_chain(
                     ],
                 ),
                 kind: "Challenge".to_string(),
-                icon: NodeIcon::Acme,
+                icon: NodeIcon::Kind,
                 object: Some(step.key.clone()),
                 name: safe(&qualified_key(&step.key)),
                 sentence: excerpt.unwrap_or_else(|| {

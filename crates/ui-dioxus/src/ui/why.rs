@@ -872,22 +872,13 @@ fn reveal_delay(index: usize) -> String {
     format!("calc(var(--dur-chain-stagger) * {index})")
 }
 
-/// The icon of a node: its own, else the one its kind has in the sidebar.
+/// The icon of a node: the one its kind has in the sidebar. What is not an object has its own.
 fn node_icon(view: &View, node: &WhyNode) -> Element {
     match node.icon {
-        NodeIcon::Pod => icons::pod(13),
-        NodeIcon::ExternalSecret => icons::sync_object(13),
-        NodeIcon::Secret => icons::key(13),
-        NodeIcon::Store => icons::database(13),
-        NodeIcon::ConfigMap => icons::config(13),
-        NodeIcon::Application => icons::argo(13),
+        NodeIcon::Kind => kind_icon(view, node).draw(13),
         NodeIcon::Sync => icons::sync(13),
         NodeIcon::Condition => icons::alert_triangle(13),
-        NodeIcon::Certificate => icons::certificate(13),
-        NodeIcon::Acme => icons::file_text(13),
         NodeIcon::Finalizer => icons::lock(13),
-        NodeIcon::Scaler => icons::scale(13),
-        NodeIcon::Other => kind_icon(view, node).draw(13),
     }
 }
 

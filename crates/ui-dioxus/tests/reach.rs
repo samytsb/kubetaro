@@ -2,12 +2,15 @@
 //! dioxus-ssr in French: the way of a request, whole and broken at each place, its tab and
 //! its dot, and its keys. With `KD_DIOXUS_DUMP_DIR` the pages are written, in both lights.
 
+use std::sync::Arc;
+
 use dioxus::prelude::*;
 use kd_api::detail::{DetailEvent, DetailEventType, DetailSummary, DetailTab};
 use kd_api::reach::{
     BreakGravity, BreakKind, GatewayHop, IngressHop, Reach, ReachBreak, Route, RouteHop, RouteTo,
     ServiceHop,
 };
+use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind};
 use kd_api::view::TableId;
 use kd_api::{Command, Kind, ObjectKey};
 use kd_catalog::Catalog;
@@ -18,7 +21,10 @@ use kd_ui_dioxus::fixture::reach::{
     ingress, ingress_hop, not_ready, pod, refused, route, route_hop, serve, service, stopped,
     to_service, verdict, without_pods, wrong_label,
 };
-use kd_ui_dioxus::fixture::{NOW, detail_ui, resource_detail};
+use kd_ui_dioxus::fixture::{
+    NOW, certificate, certificate_failing_fields, detail_ui, eso_ui, eso_view, failing_issuance,
+    resource_detail,
+};
 use kd_ui_dioxus::keys::{Effect, open_drawer, opened_tab};
 use kd_ui_dioxus::protected::fixture::live_fixture;
 use kd_ui_dioxus::source::{Fixture, Source};
@@ -203,24 +209,75 @@ fn a_step_has_the_icon_of_its_kind() {
             vec![stopped(BreakKind::NoPodReady)],
         ),
     );
-    let icon = |kind: &str| {
-        let name = html
-            .find(&format!("class=\"kn\">{kind}<"))
-            .unwrap_or_else(|| panic!("no {kind}"));
-        let from = html[..name].rfind("<svg").expect("its icon");
-        let paths = html[from..name].split(" d=\"").skip(1);
-        let paths = paths.filter_map(|rest| rest.split('"').next());
-        paths.map(str::to_string).collect::<Vec<_>>()
-    };
-    let shape = |icon: FrameIcon| {
-        let drawn = dioxus_ssr::render_element(icon.draw(13));
-        let paths = drawn.split(" d=\"").skip(1);
-        let paths = paths.filter_map(|rest| rest.split('"').next());
-        paths.map(str::to_string).collect::<Vec<_>>()
-    };
-    assert_eq!(icon("Service"), shape(FrameIcon::Services));
-    assert_eq!(icon("Ingress"), shape(FrameIcon::Ingresses));
-    assert_eq!(icon("EndpointSlice"), shape(FrameIcon::Network));
+    assert_eq!(icon_of(&html, "Pod"), shape(FrameIcon::Pods));
+    assert_eq!(icon_of(&html, "Service"), shape(FrameIcon::Services));
+    assert_eq!(icon_of(&html, "Ingress"), shape(FrameIcon::Ingresses));
+    assert_eq!(icon_of(&html, "EndpointSlice"), shape(FrameIcon::Network));
+
+    let secrets = page("chain-icons-secrets", eso_view(), eso_ui());
+    let shield = shape(FrameIcon::ExternalSecrets);
+    assert_eq!(icon_of(&secrets, "SecretStore"), shield);
+    assert_eq!(icon_of(&secrets, "ExternalSecret"), shield);
+
+    let key = certificate("shop-tls");
+    let issuance = Some(failing_issuance(NOW));
+    let detail = resource_detail(key.clone(), certificate_failing_fields(), issuance);
+    let mut fixture = live_fixture(detail);
+    fixture.kinds = Arc::new(KindList {
+        kinds: [
+            ("certificates", "Certificate"),
+            ("certificaterequests", "CertificateRequest"),
+        ]
+        .map(|(plural, name)| cert_manager_kind(plural, name))
+        .to_vec(),
+        ..KindList::default()
+    });
+    let certificates = page(
+        "chain-icons-certificate",
+        fixture,
+        detail_ui(key, DetailTab::Why),
+    );
+    let seal = shape(FrameIcon::CertManager);
+    assert_eq!(icon_of(&certificates, "Certificate"), seal);
+    assert_eq!(icon_of(&certificates, "CertificateRequest"), seal);
+}
+
+/// The shape of the icon of the first step of `kind` in a chain.
+fn icon_of(html: &str, kind: &str) -> Vec<String> {
+    let name = html
+        .find(&format!("class=\"kn\">{kind}<"))
+        .unwrap_or_else(|| panic!("no {kind}"));
+    let from = html[..name].rfind("<svg").expect("its icon");
+    paths(&html[from..name])
+}
+
+/// The shape of `icon`.
+fn shape(icon: FrameIcon) -> Vec<String> {
+    paths(&dioxus_ssr::render_element(icon.draw(13)))
+}
+
+fn paths(svg: &str) -> Vec<String> {
+    let paths = svg.split(" d=\"").skip(1);
+    let paths = paths.filter_map(|rest| rest.split('"').next());
+    paths.map(str::to_string).collect()
+}
+
+/// A kind of cert-manager, among the custom resources of the sidebar.
+fn cert_manager_kind(plural: &str, name: &str) -> ResourceKind {
+    let id = ResourceId::of("cert-manager.io", plural);
+    ResourceKind {
+        id,
+        kind: Kind::Resource(id),
+        name: name.to_string(),
+        group: "cert-manager.io".to_string(),
+        version: "v1".to_string(),
+        plural: plural.to_string(),
+        namespaced: true,
+        can_list: true,
+        can_watch: true,
+        category: KindCategory::Custom,
+        dedicated_page: false,
+    }
 }
 
 #[test]

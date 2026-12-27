@@ -818,7 +818,6 @@ impl Drawn<'_> {
         if let Some(said) = self.asked() {
             node = node.with_sentence(said);
         }
-        node.icon = NodeIcon::Scaler;
         node.object = Some(hop.key.clone());
         node
     }
@@ -834,7 +833,6 @@ impl Drawn<'_> {
             let said = counted(words::NODE_WANTS, hop.desired);
             node = node.with_sentence(said.said(self.catalog));
         }
-        node.icon = NodeIcon::Scaler;
         node.object = Some(hop.key.clone());
         node
     }

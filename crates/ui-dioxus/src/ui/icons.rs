@@ -241,45 +241,6 @@ pub fn terminal(size: u32) -> Element {
     )
 }
 
-/// Two sliders (configuration).
-pub fn config(size: u32) -> Element {
-    icon(
-        size,
-        rsx! {
-            path { d: "M3 4.5h6.2M12.2 4.5H13M3 11.5h1.4M7.4 11.5H13" }
-            circle { cx: "10.7", cy: "4.5", r: "1.5" }
-            circle { cx: "5.9", cy: "11.5", r: "1.5" }
-        },
-    )
-}
-
-/// Argo CD: a branch merging back (GitOps), for its sidebar entry.
-pub fn argo(size: u32) -> Element {
-    icon(
-        size,
-        rsx! {
-            circle { cx: "4.5", cy: "3.5", r: "1.6" }
-            circle { cx: "4.5", cy: "12.5", r: "1.6" }
-            circle { cx: "11.5", cy: "6", r: "1.6" }
-            path { d: "M4.5 5.1v5.8" }
-            path { d: "M11.5 7.6c0 2.6-2.2 3.4-5.4 4.2" }
-        },
-    )
-}
-
-/// cert-manager: a certificate with its seal, for its sidebar entry.
-pub fn certificate(size: u32) -> Element {
-    icon(
-        size,
-        rsx! {
-            path { d: "M9 12.5H3.5a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1V7" }
-            path { d: "M5 5.5h6M5 8h3" }
-            circle { cx: "11.5", cy: "10", r: "2" }
-            path { d: "m10.4 11.7-.6 2.8 1.7-.9 1.7.9-.6-2.8" }
-        },
-    )
-}
-
 /// Three dots: a menu of more actions ("⋯").
 pub fn more(size: u32) -> Element {
     icon(
@@ -324,43 +285,6 @@ fn icon24(size: u32, body: Element) -> Element {
             {body}
         }
     }
-}
-
-/// A box: a Pod.
-pub fn pod(size: u32) -> Element {
-    icon24(
-        size,
-        rsx! {
-            path { d: "M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" }
-            path { d: "m3.3 7 8.7 5 8.7-5" }
-            path { d: "M12 22V12" }
-        },
-    )
-}
-
-/// Two arrows in a circle: an ExternalSecret (it syncs).
-pub fn sync_object(size: u32) -> Element {
-    icon24(
-        size,
-        rsx! {
-            path { d: "M3 12a9 9 0 0 1 15.7-6L21 8" }
-            path { d: "M21 3v5h-5" }
-            path { d: "M21 12a9 9 0 0 1-15.7 6L3 16" }
-            path { d: "M8 16H3v5" }
-        },
-    )
-}
-
-/// A database: a SecretStore.
-pub fn database(size: u32) -> Element {
-    icon24(
-        size,
-        rsx! {
-            ellipse { cx: "12", cy: "5", rx: "9", ry: "3" }
-            path { d: "M3 5v14a9 3 0 0 0 18 0V5" }
-            path { d: "M3 12a9 3 0 0 0 18 0" }
-        },
-    )
 }
 
 /// A keyboard: the shortcuts sheet.
