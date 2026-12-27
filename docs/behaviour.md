@@ -3796,7 +3796,8 @@ affichée" at the right.
 **S7. Another cluster is read when the user asks, once.** Choosing a context contacts nothing: the page
 says which API server it is, which plugin would run and whether it was approved, and lets the
 namespace be changed. "Lire et comparer" (Enter) reads it; "Annuler" (Escape) comes back to the last
-namespace of the open cluster, unless it is on the left side by now.
+namespace of the open cluster, unless it is on the left side by now. The cluster that was read, chosen
+again, asks again: the way to another of its namespaces. "Annuler" then comes back to what was read.
 - What the page says of the approval is looked up in the files each time it asks: after an approval,
   a stop, a failure or a namespace that does not exist too. When it does not know, it says neither.
 - **An exec plugin that was not approved never runs.** The same dialog as when a context is opened

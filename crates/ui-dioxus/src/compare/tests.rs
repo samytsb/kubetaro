@@ -393,6 +393,77 @@ fn the_other_cluster_is_read_only_when_the_user_asks() {
     assert_eq!(ui.compare.right, None);
 }
 
+/// The menu lists the namespaces of the open cluster only: the cluster chosen again brings the
+/// question back, with its field, in place of what was read.
+#[test]
+fn the_cluster_that_was_read_asks_for_its_namespace_when_it_is_chosen_again() {
+    let mut read_once = two_clusters();
+    read_once.access = asked(Some(true)).access;
+    let mut ui = ui_of(Some(read_once.right.clone()));
+    assert!(shown_of(&read_once, &ui.compare).page.is_some());
+    let again = |ui: &mut UiState| picked(ui, Side::Right, Pick::Context(OTHER.to_string()));
+
+    again(&mut ui);
+    assert_eq!(ui.compare.menu, None);
+    let center = shown_of(&read_once, &ui.compare);
+    let Some(Panel::Ask(question)) = &center.panel else {
+        panic!("not a question: {:?}", center.panel);
+    };
+    assert_eq!(plain(&question.title), "Lire eks-francfort une fois ?");
+    assert!(center.page.is_none(), "in place of the answer");
+    assert_eq!(
+        namespace_asked(&ui.compare),
+        "shop",
+        "the one that was read"
+    );
+
+    // Escape: the answer is there again, and nothing was sent.
+    ui.compare.typed = Some("shop-e".to_string());
+    let outcome = press_in(&mut ui, Some(&read_once), &named(KeyName::Escape));
+    assert!(outcome.handled);
+    assert_eq!(sent(&outcome.effects), []);
+    assert_eq!(ui.compare.right, Some(read_once.right.clone()));
+    assert_eq!(ui.compare.typed, None);
+    assert!(shown_of(&read_once, &ui.compare).page.is_some());
+
+    again(&mut ui);
+    ui.compare.typed = Some("shop-eu".to_string());
+    let outcome = press_in(&mut ui, Some(&read_once), &named(KeyName::Enter));
+    let namespace = "shop-eu".to_string();
+    assert_eq!(sent(&outcome.effects), [CompareRequest::Read { namespace }]);
+    assert_eq!(ui.compare.right, Some(place(Some(OTHER), "shop-eu")));
+    let mut second = two_clusters();
+    second.right = place(Some(OTHER), "shop-eu");
+    assert!(shown_of(&second, &ui.compare).page.is_some(), "its answer");
+
+    // Another side was picked meanwhile: the question was about the other cluster.
+    again(&mut ui);
+    picked(
+        &mut ui,
+        Side::Right,
+        Pick::Namespace("shop-staging".to_string()),
+    );
+    assert!(shown_of(&report(), &ui.compare).page.is_some());
+}
+
+/// Chosen again before it was read, or while it is read: there is nothing to come back to.
+#[test]
+fn a_cluster_chosen_again_before_its_answer_changes_nothing() {
+    for state in [OtherCluster::Ask, OtherCluster::Reading] {
+        let report = other(state);
+        let mut ui = ui_of(Some(report.right.clone()));
+        let before = shown_of(&report, &ui.compare);
+        picked(&mut ui, Side::Right, Pick::Context(OTHER.to_string()));
+        follow(&mut ui, Some(&report));
+        assert_eq!(shown_of(&report, &ui.compare), before);
+        assert!(shown_of(&two_clusters(), &ui.compare).page.is_some());
+        // One Escape is enough.
+        let outcome = press_in(&mut ui, Some(&asked(None)), &named(KeyName::Escape));
+        assert!(outcome.handled);
+        assert_eq!(ui.compare.right, None);
+    }
+}
+
 #[test]
 fn a_new_plugin_asks_on_the_page_only_and_once() {
     let waiting = other(OtherCluster::Approval(plugin()));
