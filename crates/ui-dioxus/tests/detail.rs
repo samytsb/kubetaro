@@ -417,6 +417,23 @@ fn a_fact_is_in_the_words_and_the_time_of_the_app() {
     assert!(nightly.contains("<dd class=\"mono\">0 3 * * *</dd>"));
 }
 
+/// What a Node has is written as everywhere else in the app: "15,6 Gi", never "16 Gi" beside it.
+#[test]
+fn a_node_says_its_cpu_and_its_memory_as_the_charts_do() {
+    let page = |cpu: &str, memory: &str| {
+        let fields = [
+            ("kinds.field.node_cpu", cpu),
+            ("kinds.field.node_memory", memory),
+        ];
+        generic_page("nodes", "", "Node", &fields).replace('\u{a0}', " ")
+    };
+    let html = page("940m / 4000m", "15360Mi / 15983Mi");
+    assert!(html.contains(">940m / 4</dd>"), "{html}");
+    assert!(html.contains(">15 Gi / 15,6 Gi</dd>"), "{html}");
+    // What the app cannot read stays as the cluster writes it.
+    assert!(page("4 / 4", "lots / 16Gi").contains(">lots / 16Gi</dd>"));
+}
+
 /// The link of a name in a message names the kind of the object, as the links of "Liés" do.
 #[test]
 fn a_link_in_an_event_names_the_kind_of_its_object() {

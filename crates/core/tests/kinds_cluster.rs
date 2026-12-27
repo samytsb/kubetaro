@@ -170,8 +170,8 @@ fn a_node_summary_has_roles_resources_pressure_taints_and_cordon() {
         value("kinds.field.node_os"),
         Some("linux/arm64 · Ubuntu 24.04.1 LTS")
     );
-    assert_eq!(value("kinds.field.node_cpu"), Some("3.92 / 4"));
-    assert_eq!(value("kinds.field.node_memory"), Some("15Gi / 16Gi"));
+    assert_eq!(value("kinds.field.node_cpu"), Some("3920m / 4000m"));
+    assert_eq!(value("kinds.field.node_memory"), Some("15360Mi / 16384Mi"));
     assert_eq!(value("kinds.field.node_pods"), Some("110 / 110"));
     assert_eq!(value("kinds.field.node_pressure"), Some("MemoryPressure"));
     assert_eq!(
