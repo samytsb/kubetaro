@@ -239,7 +239,8 @@ fn namespace_menu(view: &View, label: &str) -> Element {
         .collect();
     let outside_view = view.clone();
     let input_view = view.clone();
-    let mut list_handle = view.handles.namespace_list;
+    let handles = view.handles;
+    let mut list_handle = handles.namespace_list;
     rsx! {
         div {
             class: "menu-catcher",
@@ -263,12 +264,7 @@ fn namespace_menu(view: &View, label: &str) -> Element {
                     "aria-controls": NAMESPACE_MENU_ID,
                     "aria-expanded": "true",
                     "aria-activedescendant": "{active}",
-                    onmounted: move |event| {
-                        let element = event.data();
-                        spawn(async move {
-                            let _ = element.set_focus(true).await;
-                        });
-                    },
+                    onmounted: move |event| super::protected::focus_on_mount(handles, &event),
                     oninput: move |event| {
                         let text = event.value();
                         let choices = crate::lists::namespace_choices(
@@ -770,7 +766,16 @@ pub enum Clear {
 }
 
 impl EmptyList {
-    /// Why a list that was read shows no row: its filter text, else its saved view, else
+    /// A list that holds no object at all: nothing hides one.
+    pub fn nothing(nothing: String) -> Self {
+        Self {
+            title: nothing,
+            note: None,
+            clear: None,
+        }
+    }
+
+    /// Why a list that may hold rows shows none: its filter text, else its saved view, else
     /// its namespaces, else it holds nothing (`nothing`).
     pub fn of(
         view: &View,
@@ -789,7 +794,7 @@ impl EmptyList {
         } else if let Some(title) = empty_namespace_text(catalog, namespace) {
             (title, None, Some(Clear::Namespaces))
         } else {
-            (nothing, None, None)
+            return Self::nothing(nothing);
         };
         Self { title, note, clear }
     }

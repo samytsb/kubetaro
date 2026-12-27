@@ -308,7 +308,7 @@ fn one_cluster_signs_in_and_the_others_wait() {
     in_order(
         &text(center(&html)),
         &[
-            "Clusters lus : 2 sur 5 Arrêter",
+            "Lecture : 2 sur 5 Arrêter",
             "6 problèmes critiques sur 2 clusters, lecture en cours.",
             "Une seule connexion à la fois demande votre accord ou votre navigateur. Les autres clusters attendent leur tour.",
             "eks-paris",
@@ -336,7 +336,7 @@ fn the_approval_names_its_cluster_and_is_asked_once() {
         &text(&html[at..]),
         &[
             "Lancer le plugin d'authentification ?",
-            "gke-gcloud-auth-plugin va s'exécuter pour se connecter à gke-analytics",
+            "gke-gcloud-auth-plugin va s'exécuter pour se connecter à gke-analytics.",
             "Programme : /opt/homebrew/bin/gke-gcloud-auth-plugin",
             "1 autre cluster attend son tour pour se connecter.",
             "Passer ce cluster",

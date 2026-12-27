@@ -402,6 +402,10 @@ pub struct KindView {
     /// The namespaces the rows are limited to (those picked for every list, for a
     /// namespaced kind), empty for "Tous les namespaces" and for a cluster-scoped kind.
     pub namespace: NamespaceFilter,
+    /// The namespaces the rows were listed in: empty for every namespace, else what the other
+    /// namespaces hold is not known (the kind is refused for the whole cluster).
+    #[serde(default)]
+    pub scope: NamespaceFilter,
     /// The columns, priority 0 first.
     pub columns: Vec<ColumnDef>,
     /// How many of the first columns are of priority 0 (shown by default; the others
@@ -429,6 +433,7 @@ impl KindView {
         KindView {
             kind: None,
             namespace: NamespaceFilter::all(),
+            scope: NamespaceFilter::all(),
             columns: Vec::new(),
             primary_columns: 0,
             table_format: true,

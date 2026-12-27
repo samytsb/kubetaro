@@ -89,8 +89,6 @@ pub mod keys {
     /// "{count} Applications already created stay as they were. A new one comes only once
     /// the error is fixed." (counted).
     pub const SUB_KEPT: &str = "application_set.sub.kept";
-    /// "No Application has been created yet.".
-    pub const SUB_NONE: &str = "application_set.sub.none";
     /// "The controller argocd-applicationset-controller may not be running, or does not
     /// watch this namespace.".
     pub const SUB_NOT_SEEN: &str = "application_set.sub.not_seen";
@@ -143,7 +141,6 @@ pub const ALL_KEYS: &[&str] = &[
     keys::STEPS_OFF,
     keys::SUB_EMPTY,
     keys::SUB_KEPT,
-    keys::SUB_NONE,
     keys::SUB_NOT_SEEN,
     keys::SUB_WAITING,
     keys::WAITS,

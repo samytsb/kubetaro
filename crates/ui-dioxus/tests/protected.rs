@@ -45,7 +45,7 @@ use kd_ui_dioxus::protected::{
     reconcile_popup, write_in_flight,
 };
 use kd_ui_dioxus::secret_values::show_click;
-use kd_ui_dioxus::source::{Fixture, Source};
+use kd_ui_dioxus::source::{Fixture, Source, YamlAnswer};
 use kd_ui_dioxus::state::{CLICK_GUARD, Clock, Region, UiState};
 use kd_ui_dioxus::ui::{App, AppContext};
 
@@ -699,6 +699,67 @@ fn with_an_unconfirmed_identity_every_protected_action_is_disabled_with_its_reas
     assert!(html.contains(&format!(
         "<span class=\"pmenu-exec\" title=\"{unconfirmed_reason}\">"
     )));
+}
+
+/// The object left the cluster while its page stayed open: what acts on it says so, its logs
+/// are there to read.
+#[test]
+fn the_actions_of_an_object_that_is_gone_are_disabled_with_the_reason() {
+    use kd_api::detail::DetailPresence;
+    let page = |presence: DetailPresence, tab: DetailTab| {
+        let mut detail = pod_detail();
+        detail.presence = presence;
+        let mut fixture = live_fixture(detail);
+        fixture.data.yaml = Some(std::sync::Arc::new(YamlAnswer::Ready {
+            key: detail_pod(),
+            text: kd_api::YamlText::new("kind: Pod\n".to_string()),
+            metadata_only: false,
+        }));
+        render(fixture, detail_ui(detail_pod(), tab))
+    };
+    let deleted = DetailPresence::Deleted { at: NOW - 60_000 };
+    let gone = page(deleted, DetailTab::Overview);
+    let there = page(DetailPresence::Present, DetailTab::Overview);
+    for action in [
+        keys::EXEC_ACTION,
+        keys::PORT_FORWARD_ACTION,
+        keys::EDIT_ACTION,
+        keys::DELETE_ACTION,
+    ] {
+        let label = catalog().text(action);
+        assert!(button_tag(&gone, &label).contains("disabled"), "{label}");
+        assert!(!button_tag(&there, &label).contains("disabled"), "{label}");
+    }
+    let reason = "title=\"Cet objet n&#39;existe plus\"";
+    assert!(gone.matches(&format!("class=\"dact\" {reason}")).count() >= 2);
+    assert!(!there.contains(reason));
+    assert!(!button_tag(&gone, "Logs").contains("disabled"));
+    // "Éditer" of the YAML.
+    assert!(page(deleted, DetailTab::Yaml).contains(&format!("class=\"dact edit\" {reason}")));
+
+    // The keys of the same actions.
+    let mut ui = detail_ui(detail_pod(), DetailTab::Overview);
+    ui.detail.as_mut().expect("a detail").gone = true;
+    let command = |key: KeyName| KeyInput {
+        command: true,
+        ..KeyInput::plain(key)
+    };
+    for input in [
+        KeyInput::char("s"),
+        KeyInput {
+            shift: true,
+            ..KeyInput::char("F")
+        },
+        command(KeyName::Char("e".to_string())),
+        command(KeyName::Backspace),
+    ] {
+        let outcome = press(&mut ui, input.clone(), None);
+        let said = Effect::ProtectedReason {
+            code: Code::ProtectedObjectGone,
+            params: Params::new(),
+        };
+        assert_eq!(outcome.effects, [said], "{input:?}");
+    }
 }
 
 #[test]

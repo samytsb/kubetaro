@@ -163,6 +163,7 @@ fn an_empty_list_speaks_of_argo_cd() {
     let (mut fixture, ui) = empty();
     let mut view = (*fixture.kind_view).clone();
     view.table.filter = "nope".to_string();
+    view.table.unfiltered_count = 3;
     fixture.kind_view = std::sync::Arc::new(view);
     let html = render_in("helm-filtered", fixture, ui, Locale::Fr);
     assert!(!html.contains("Argo CD applique"));

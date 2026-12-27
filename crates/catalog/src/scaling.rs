@@ -201,7 +201,7 @@ pub mod keys {
     pub const EDGE_WAITS: &str = "scaling.edge.waits";
     /// "counts the same Pods as": an autoscaler and the other one on the same Pods.
     pub const EDGE_SHARES: &str = "scaling.edge.shares";
-    /// "{ready}/{wanted} Pods ready": the state of a workload.
+    /// "{count}/{wanted} Pods ready" (counted): the state of a workload.
     pub const STATE_READY: &str = "scaling.state.ready";
     /// "{pods}/{maximum} Pods": the state of an autoscaler: its Pods and its maximum.
     pub const STATE_PODS: &str = "scaling.state.pods";

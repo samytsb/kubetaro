@@ -1197,7 +1197,10 @@ impl HostData {
             // The live connection is read from `HostStatus::connection` (v0.1 live host);
             // only what "Lancer dans un terminal" gave comes as an event alone.
             Event::Connection { change } => self.connection_change(change),
-            Event::DetailUpdated { detail } => self.detail = Some(detail),
+            Event::DetailUpdated { detail } => {
+                self.protected.note_detail(Some(&detail));
+                self.detail = Some(detail);
+            }
             Event::YamlReady {
                 key,
                 text,
@@ -1414,6 +1417,7 @@ impl HostData {
                 ..HostData::default()
             };
             self.protected.close_questions();
+            self.protected.note_detail(None);
         }
         changed
     }
@@ -1465,6 +1469,7 @@ impl HostData {
             open.is_none_or(|state| state.key != detail.key) && issue != Some(&detail.key)
         }) {
             self.detail = None;
+            self.protected.note_detail(None);
         }
         let yaml_wanted = |answer: &YamlAnswer| {
             open.is_some_and(|state| {
@@ -1679,6 +1684,32 @@ mod tests {
         assert!(data.logs.read().is_empty());
         let debug = format!("{data:?}");
         assert!(!debug.contains("ready"), "no log text in Debug");
+    }
+
+    /// The object of the detail left the cluster, then came back, or another one is shown.
+    #[test]
+    fn an_object_is_gone_as_long_as_its_detail_says_so() {
+        use kd_api::detail::DetailPresence;
+
+        let detail = |presence: DetailPresence| {
+            let mut detail = crate::fixture::pod_detail();
+            detail.presence = presence;
+            Box::new(detail)
+        };
+        let mut data = HostData::default();
+        let mut shows = |presence: DetailPresence| {
+            let event = Event::DetailUpdated {
+                detail: detail(presence),
+            };
+            assert!(data.apply(message(1, 0, event), 1));
+            data.protected.gone.clone()
+        };
+        let gone = DetailPresence::Deleted { at: 1_000 };
+        assert_eq!(shows(gone), Some(crate::fixture::detail_pod()));
+        assert_eq!(shows(DetailPresence::Present), None);
+        assert!(shows(gone).is_some());
+        data.prune_detail(&UiState::default());
+        assert_eq!(data.protected.gone, None, "the detail is closed");
     }
 
     #[test]

@@ -86,7 +86,6 @@ pub fn said(catalog: &Catalog, now: UnixMillis, depth: &ApplicationSetDepth) -> 
         SetWhy::Generator | SetWhy::Template if made > 0 => {
             Some(catalog.text_count(keys::SUB_KEPT, u64::try_from(made).unwrap_or(u64::MAX), &[]))
         }
-        _ if why.fails() && made == 0 && depth.listed => Some(catalog.text(keys::SUB_NONE)),
         SetWhy::Empty => Some(catalog.text(keys::SUB_EMPTY)),
         SetWhy::NotSeen => Some(catalog.text(keys::SUB_NOT_SEEN)),
         SetWhy::Waiting => Some(catalog.text(keys::SUB_WAITING)),

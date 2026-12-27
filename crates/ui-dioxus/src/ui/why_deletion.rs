@@ -18,7 +18,7 @@ use kd_catalog::deletion::{by_hand_key, keys, waits_key};
 use super::protected::{guarded_class, reason_text};
 use super::{View, banner};
 use crate::deletion::{force_command, read_of, remove_command, request_click};
-use crate::protected::{ActionKind, block_reason};
+use crate::protected::{ActionKind, block_reason, gone_block};
 use crate::text::display_safe;
 
 /// A value the popup waits for.
@@ -130,13 +130,10 @@ fn removed_by(view: &View, hop: &FinalizerHop) -> String {
         ControllerSeen::NotFound { label } => {
             catalog.text_with(keys::BY_MISSING, &[named, ("label", &safe(label))])
         }
-        ControllerSeen::Pods { ready, total, .. } => catalog.text_with(
+        ControllerSeen::Pods { ready, total, .. } => catalog.text_count(
             keys::BY_PODS,
-            &[
-                named,
-                ("ready", &ready.to_string()),
-                ("total", &total.to_string()),
-            ],
+            u64::from(*ready),
+            &[named, ("total", &catalog.count(u64::from(*total)))],
         ),
     }
 }
@@ -243,7 +240,9 @@ fn action_link(view: &View, text: String, action: ProtectedAction, kind: ActionK
         let unavailable = view.data.protected.unavailable.as_ref()?;
         (unavailable.action == action).then(|| (unavailable.code, unavailable.params.clone()))
     };
-    let blocked = block_reason(&view.frame, kind).or_else(refused);
+    let blocked = gone_block(&view.data.protected, action.object())
+        .or_else(|| block_reason(&view.frame, kind))
+        .or_else(refused);
     let reason = blocked.map(|(code, params)| reason_text(view, code, &params));
     let disabled = reason.is_some();
     let class = guarded_class(view, "dl-link hot");

@@ -236,6 +236,8 @@ pub struct Handles {
     pub filter_row: Signal<Option<Rc<MountedData>>>,
     /// The names of the two sides of the page "Compare", which stay under its filter row.
     pub compare_sides: Signal<Option<Rc<MountedData>>>,
+    /// The field of the namespace of the other cluster, on the page "Compare".
+    pub compare_field: Signal<Option<Rc<MountedData>>>,
     /// The field of the choice of the page "All my clusters".
     pub cluster_find: Signal<Option<Rc<MountedData>>>,
     /// The slab of the Overview: it scrolls when a sentence needs more than its place.
@@ -339,6 +341,7 @@ impl Handles {
             compare_scroll: CopyValue::new((String::new(), 0.0)),
             filter_row: Signal::new(None),
             compare_sides: Signal::new(None),
+            compare_field: Signal::new(None),
             cluster_find: Signal::new(None),
             deck: Signal::new(None),
             deck_stops: CopyValue::new(HashMap::new()),
@@ -1496,14 +1499,15 @@ fn reveal_under(handles: Handles, key: &str, second: Option<Rc<MountedData>>) {
     let Some(scroller) = handles.table.peek().clone() else {
         return;
     };
-    let bar = handles.filter_row.peek().clone();
-    let bars: Vec<Rc<MountedData>> = bar.into_iter().chain(second).collect();
     let key = key.to_string();
     spawn(async move {
-        // A row the same change adds is mounted once it is drawn: before the page answers.
+        // A row the same change adds, and the filter row of the page that opens on it, are
+        // mounted once they are drawn: before the page answers.
         if scroller.get_scroll_offset().await.is_err() {
             return;
         }
+        let bar = handles.filter_row.peek().clone();
+        let bars: Vec<Rc<MountedData>> = bar.into_iter().chain(second).collect();
         let item = handles.issue_rows.read().get(&key).cloned();
         if let Some(item) = item {
             let _ = scroll_below(&item, &scroller, &bars).await;
@@ -3330,6 +3334,32 @@ mod tests {
             protected::focus_on_mount(handles, &field);
         });
         rsx! {}
+    }
+
+    /// The other cluster has no such namespace: the page comes back with the field that is
+    /// there already, and the sentence that says why.
+    fn asks_again() -> Element {
+        let focused = use_context::<Rc<RefCell<Vec<&'static str>>>>();
+        use_hook(|| {
+            let mut handles = Handles::new();
+            let element = |name| Some(Rc::new(MountedData::new(Focusable(name, focused.clone()))));
+            handles.app.set(element("window"));
+            handles.table.set(element("page"));
+            handles.compare_field.set(element("field"));
+            focus(handles, FocusTarget::Table);
+            compare::correct(handles);
+        });
+        rsx! {}
+    }
+
+    /// The name to correct has the keyboard, not the page.
+    #[test]
+    fn a_namespace_refused_gives_the_keyboard_to_its_field() {
+        let focused = Rc::new(RefCell::new(Vec::new()));
+        let mut dom = VirtualDom::new(asks_again).with_root_context(focused.clone());
+        dom.rebuild_in_place();
+        settle(&mut dom);
+        assert_eq!(focused.borrow().last(), Some(&"field"), "{focused:?}");
     }
 
     /// "Créer depuis un YAML…" of the palette: what is typed goes in the field, not to the

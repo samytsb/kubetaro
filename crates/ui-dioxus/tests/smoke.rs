@@ -1221,7 +1221,8 @@ fn row_of<'h>(html: &'h str, name: &str) -> &'h str {
     &html[start..start + end.expect("the menu of the row")]
 }
 
-/// The strip over a list that was refused has the padlock of a refusal: nothing runs.
+/// The strip over a list has the padlock of a refusal, the exclamation mark of a failure and
+/// the clock of what was read once: the arrows are for what is being read.
 #[test]
 fn a_refused_list_has_the_icon_of_a_refusal() {
     let icon = |status: KindStatus, name: &str| {
@@ -1232,7 +1233,154 @@ fn a_refused_list_has_the_icon_of_a_refusal() {
     };
     let lock = "<rect x=\"3.5\" y=\"7\"";
     assert!(icon(refused(), "strip-refused").contains(lock));
-    assert!(!icon(KindStatus::Ok, "strip-loading").contains(lock));
+    let loading = icon(KindStatus::Ok, "strip-loading");
+    assert!(!loading.contains(lock));
+    let failed = KindStatus::Failed {
+        code: kd_api::Code::DetailTooLarge,
+    };
+    for (status, name) in [
+        (KindStatus::Offline, "strip-offline"),
+        (failed, "strip-failed"),
+    ] {
+        let icon = icon(status, name);
+        assert!(!icon.contains(lock), "{name}");
+        assert_ne!(icon, loading, "{name}: nothing is being read");
+    }
+    let mut taken = first_list(KindStatus::Ok, 2);
+    std::sync::Arc::make_mut(&mut taken.kind_view).mode = KindMode::Snapshot {
+        taken_at: fixture::NOW,
+        truncated: false,
+    };
+    let html = render(taken, certificates_ui(), "strip-snapshot");
+    assert!(html.contains("Rafraîchir</button>"));
+    assert!(!html.contains(&loading), "a snapshot is not being read");
+}
+
+/// The table of `list_of` for another kind: the one of `plural` in `group`.
+fn list_of_kind(
+    (group, plural): (&str, &str),
+    columns: &[(&str, ColumnType)],
+    rows: &[(&str, &[CellValue])],
+) -> (Fixture, UiState) {
+    let id = kd_api::ResourceId::of(group, plural);
+    let mut fixture = list_of(columns, rows);
+    let kinds = std::sync::Arc::make_mut(&mut fixture.kinds);
+    let kind = kinds.kinds.first_mut().expect("a kind");
+    (kind.id, kind.kind) = (id, Kind::Resource(id));
+    (kind.group, kind.plural) = (group.to_string(), plural.to_string());
+    std::sync::Arc::make_mut(&mut fixture.kind_view).kind = Some(id);
+    let ui = UiState {
+        screen: kd_ui_dioxus::state::Screen::Kind(id),
+        ..UiState::default()
+    };
+    (fixture, ui)
+}
+
+/// The row `name` of a list of `kind` whose column `column` holds `text`, for a row this
+/// severe.
+fn status_row(kind: (&str, &str), column: &str, text: &str, severity: Severity) -> String {
+    let columns = [("Name", ColumnType::String), (column, ColumnType::String)];
+    let (mut fixture, ui) = list_of_kind(kind, &columns, &[("one", &[cell("one"), cell(text)])]);
+    let view = std::sync::Arc::make_mut(&mut fixture.kind_view);
+    let mut row = view.table.rows.first().expect("a row").clone();
+    row.severity = severity;
+    view.table.rows = std::iter::once(row).collect();
+    let html = render(fixture, ui, &format!("list-status-{}-{text}", kind.1));
+    row_of(&html, "one").to_string()
+}
+
+/// The status of a row has the colour of its dot, whatever the kind the word comes from.
+#[test]
+fn a_status_has_the_colour_of_its_row() {
+    let rollouts = ("argoproj.io", "rollouts");
+    let sets = ("argoproj.io", "applicationsets");
+    let orders = ("acme.cert-manager.io", "orders");
+    for (kind, column, text, severity, class) in [
+        (sets, "Status", "Error", Severity::Failing, "st crit"),
+        (sets, "Status", "Empty", Severity::Warning, "st warn"),
+        (rollouts, "Phase", "Degraded", Severity::Failing, "st crit"),
+        (orders, "State", "invalid", Severity::Failing, "st crit"),
+        (
+            ("", "nodes"),
+            "Status",
+            "NotReady",
+            Severity::Failing,
+            "st crit",
+        ),
+    ] {
+        let row = status_row(kind, column, text, severity);
+        let toned = format!("<span class=\"{class}\"><span>{text}</span></span>");
+        assert!(row.contains(&toned), "{text} of {}", kind.1);
+    }
+    for (kind, column, text) in [
+        (rollouts, "Phase", "Healthy"),
+        (sets, "Status", "Up to date"),
+    ] {
+        let row = status_row(kind, column, text, Severity::Healthy);
+        assert!(!row.contains("class=\"st "), "{text} of {}", kind.1);
+    }
+    // The colour of another word than the one the row fails by would be a guess.
+    let columns = [
+        ("Name", ColumnType::String),
+        ("Ready", ColumnType::String),
+        ("Status", ColumnType::String),
+    ];
+    let said = "secret not found";
+    let rows: [(&str, &[CellValue]); 1] = [("one", &[cell("one"), cell("False"), cell(said)])];
+    let html = render(
+        list_of(&columns, &rows),
+        certificates_ui(),
+        "list-ready-status",
+    );
+    let row = row_of(&html, "one");
+    assert!(row.contains(">False</span>") && row.contains("class=\"st crit\""));
+    assert!(row.contains(&format!("title=\"{said}\"><span>{said}</span>")));
+}
+
+/// A sentence in the "Status" of a custom kind says nothing of its rows: it gives way, and the
+/// names stay whole.
+#[test]
+fn a_long_status_of_a_custom_kind_leaves_the_name_its_room() {
+    const SAID: &str = "waiting for the upstream registry to accept the credentials of the mirror";
+    const NAME: &str = "payments-api-mirror-eu-west-3-primary";
+    let columns = [
+        ("Name", ColumnType::String),
+        ("Status", ColumnType::String),
+        ("Class", ColumnType::String),
+    ];
+    let cells = [cell(NAME), cell(SAID), cell("standard")];
+    let mirrors = ("example.com", "mirrors");
+    let (fixture, mut ui) = list_of_kind(mirrors, &columns, &[(NAME, &cells)]);
+    let table = ui.table_mut(TableId::Resources);
+    table.resized = true;
+    table.viewport_width = 700.0;
+    let html = render(fixture, ui, "list-long-status");
+    assert!(html.contains(&format!(">{NAME}<")), "the name is whole");
+    // The box, the namespace, the status, the class, then the menu.
+    let widths = column_widths(&html);
+    assert_eq!(widths.len(), 5, "no column left: {widths:?}");
+    assert!(widths[2] < 300.0, "{widths:?}");
+}
+
+/// The commit an Application runs has the 12 characters it has on its page, and is whole in
+/// the tooltip.
+#[test]
+fn a_commit_of_the_applications_is_cut_as_on_their_page() {
+    const COMMIT: &str = "d9e5c9fde7821723ca7da4899e5032fd5837fcdc";
+    let columns = [
+        ("Name", ColumnType::String),
+        ("Revision", ColumnType::String),
+    ];
+    let rows: [(&str, &[CellValue]); 2] = [
+        ("git", &[cell("git"), cell(COMMIT)]),
+        ("chart", &[cell("chart"), cell("1.42.0")]),
+    ];
+    let (fixture, ui) = list_of_kind(("argoproj.io", "applications"), &columns, &rows);
+    let html = render(fixture, ui, "list-revisions");
+    let shown =
+        |whole: &str, text: &str| html.contains(&format!("title=\"{whole}\"><span>{text}</span>"));
+    assert!(shown(COMMIT, "d9e5c9fde782"));
+    assert!(shown("1.42.0", "1.42.0"));
 }
 
 /// The first list of the Certificates in `status`, `received` rows in.
@@ -1397,6 +1545,8 @@ fn a_column_of_numbers_is_at_the_right_whatever_its_type() {
             ("Data", ColumnType::String),
             ("Mixed", ColumnType::String),
             ("Unset", ColumnType::String),
+            ("Shares", ColumnType::String),
+            ("Nothing", ColumnType::String),
         ],
         &[
             (
@@ -1407,6 +1557,8 @@ fn a_column_of_numbers_is_at_the_right_whatever_its_type() {
                     CellValue::Integer(12),
                     CellValue::Integer(5),
                     CellValue::Empty,
+                    cell("128"),
+                    cell("<none>"),
                 ],
             ),
             (
@@ -1417,28 +1569,146 @@ fn a_column_of_numbers_is_at_the_right_whatever_its_type() {
                     CellValue::Empty,
                     cell("50%"),
                     CellValue::Empty,
+                    cell("<none>"),
+                    cell("<none>"),
                 ],
             ),
         ],
     );
     let html = render(fixture, certificates_ui(), "list-numbers");
-    let header = |name: &str| {
-        let label = format!("<span class=\"label\" title=\"{name}\">");
-        let before = html.split(&label).next().unwrap_or_default();
-        let class = before.rsplit("class=\"").next().unwrap_or_default();
-        class.split('"').next().unwrap_or_default().to_string()
-    };
     for (name, numeric) in [
         ("Ready", false),
         ("Data", true),
         ("Mixed", false),
         ("Unset", false),
+        ("Shares", true),
+        ("Nothing", false),
     ] {
-        assert_eq!(header(name).contains("num"), numeric, "{name}");
+        assert_eq!(header_is_numeric(&html, name), numeric, "{name}");
     }
     assert!(html.contains("class=\"cell num\" role=\"gridcell\" title=\"12\""));
     assert!(html.contains("class=\"cell\" role=\"gridcell\" title=\"1/1\""));
     assert!(html.contains("class=\"cell\" role=\"gridcell\" title=\"5\""));
+
+    // A name is a name, also when it is made of digits.
+    let columns = [("Type", ColumnType::String), ("Object", ColumnType::String)];
+    let rows: [(&str, &[CellValue]); 1] = [("one", &[cell("Normal"), cell("123")])];
+    let mut fixture = list_of(&columns, &rows);
+    std::sync::Arc::make_mut(&mut fixture.kind_view).columns[1].format = "name".to_string();
+    let html = render(fixture, certificates_ui(), "list-name-digits");
+    assert!(!header_is_numeric(&html, "Object"));
+}
+
+/// Whether the header `name` of the list is at the right, over numbers.
+fn header_is_numeric(html: &str, name: &str) -> bool {
+    let label = format!("<span class=\"label\" title=\"{name}\">");
+    let (before, _) = html.split_once(&label).expect("the header");
+    let class = before.rsplit("class=\"").next().unwrap_or_default();
+    class.split('"').next().unwrap_or_default().contains("num")
+}
+
+/// The first row of a list does not move the headers: the numbers the API server calls text
+/// are known before they come.
+#[test]
+fn the_headers_of_an_empty_list_are_where_its_rows_put_them() {
+    let columns = [
+        ("Name", ColumnType::String),
+        ("Ready", ColumnType::String),
+        ("Up-to-date", ColumnType::String),
+        ("Available", ColumnType::String),
+    ];
+    let rows: [(&str, &[CellValue]); 1] =
+        [("one", &[cell("one"), cell("1/1"), cell("1"), cell("1")])];
+    let deployments = ("apps", "deployments");
+    let (full, ui) = list_of_kind(deployments, &columns, &rows);
+    let (empty, _) = list_of_kind(deployments, &columns, &[]);
+    let (mut hidden, _) = list_of_kind(deployments, &columns, &[]);
+    let view = std::sync::Arc::make_mut(&mut hidden.kind_view);
+    view.table.filter = "zzzz".to_string();
+    view.table.unfiltered_count = 4;
+    for (name, fixture) in [("full", full), ("empty", empty), ("hidden", hidden)] {
+        let html = render(fixture, ui.clone(), &format!("list-headers-{name}"));
+        for (header, numeric) in [("Ready", false), ("Up-to-date", true), ("Available", true)] {
+            assert_eq!(
+                header_is_numeric(&html, header),
+                numeric,
+                "{name}: {header}"
+            );
+        }
+    }
+}
+
+/// An age that gets one letter longer moves no column.
+#[test]
+fn the_columns_stay_while_the_ages_grow() {
+    let ages = [94_000, 128_000, 133_000, 7 * 3_600_000 + 59 * 60_000];
+    let kinds = ages.map(|age| {
+        let columns = [
+            ("Name", ColumnType::String),
+            ("Data", ColumnType::Integer),
+            ("Age", ColumnType::Date),
+        ];
+        let at = CellValue::Date(fixture::NOW - age);
+        let rows: [(&str, &[CellValue]); 1] = [("one", &[cell("one"), CellValue::Integer(3), at])];
+        column_widths(&render(
+            list_of(&columns, &rows),
+            certificates_ui(),
+            "list-ages",
+        ))
+    });
+    let pods = ages.map(|age| {
+        let mut fixture = fixture::screen_two();
+        let mut pods = TableSnapshot::clone(&fixture.pods);
+        let mut pod = pods.rows.first().expect("a Pod").clone();
+        pod.created_at = fixture::NOW - age;
+        pods.rows = std::iter::once(pod).collect();
+        fixture.pods = pods.into();
+        column_widths(&render(fixture, UiState::default(), "pods-ages"))
+    });
+    for widths in [kinds, pods] {
+        for (width, age) in widths.iter().zip(ages) {
+            assert_eq!(width, &widths[0], "{age}");
+        }
+    }
+}
+
+/// A list says that a namespace, a view or a filter hides its rows when it has some; without
+/// any, there is no such object.
+#[test]
+fn a_list_that_holds_nothing_does_not_blame_what_is_picked() {
+    let page = |held: u32, scoped: bool, name: &str| {
+        let mut fixture = list_of(&[("Name", ColumnType::String)], &[]);
+        let view = std::sync::Arc::make_mut(&mut fixture.kind_view);
+        view.namespace = NamespaceFilter::one("web");
+        view.table.unfiltered_count = held;
+        if scoped {
+            view.scope = NamespaceFilter::one("web");
+        }
+        render(fixture, certificates_ui(), name)
+    };
+    let nowhere = page(0, false, "list-none-held");
+    assert!(nowhere.contains("<p class=\"empty-title\">Aucun objet</p>"));
+    assert!(!nowhere.contains("Effacer le filtre</button>"));
+    // Rows in another namespace, or the other namespaces not read at all.
+    for html in [
+        page(3, false, "list-elsewhere"),
+        page(0, true, "list-one-namespace-read"),
+    ] {
+        assert!(html.contains("Rien dans le namespace web"));
+        assert!(html.contains(">Effacer le filtre</button>"));
+    }
+    let mut fixture = fixture::screen_two();
+    let mut pods = TableSnapshot::empty(TableId::Pods);
+    pods.namespace = NamespaceFilter::one("web");
+    fixture.pods = pods.into();
+    fixture.status.phase = HostPhase::Live;
+    fixture.status.lists.clear();
+    let html = render(fixture, UiState::default(), "pods-none-held");
+    assert!(
+        html.contains("<p class=\"empty-title\">Aucun Pod"),
+        "no Pod"
+    );
+    assert!(!html.contains("Effacer le filtre</button>"));
 }
 
 /// The tone of a date that comes close does not move it out of its column.

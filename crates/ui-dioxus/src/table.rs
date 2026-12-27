@@ -442,6 +442,15 @@ pub fn cell_width(text: &str) -> f64 {
     face_width(text, CELL_FONT_SIZE, Face::Cell)
 }
 
+/// The widest an age gets in its first two years ([`kd_catalog::format::age`]).
+const LONGEST_AGE: &str = "7h59m";
+
+/// The width of an age, never less than the one of [`LONGEST_AGE`]: an age that gets a letter
+/// longer would move the other columns.
+pub fn age_width(text: &str) -> f64 {
+    cell_width(text).max(cell_width(LONGEST_AGE))
+}
+
 /// Whether a status is condensed so that it is never cut: more than [`LONG_STATUS`] letters
 /// (`.st.lg`, app.css).
 pub fn is_long_status(text: &str) -> bool {
@@ -769,6 +778,13 @@ mod tests {
         assert_eq!(window.len, 27);
         assert_eq!(window.top_spacer(), 0.0);
         assert_eq!(window.bottom_spacer(), rows_height(50_000 - 27));
+    }
+
+    #[test]
+    fn no_age_of_the_first_two_years_is_wider_than_its_column() {
+        for age in ["119s", "9m59s", "179m", "7h59m", "47h", "7d23h", "729d"] {
+            assert_eq!(age_width(age), age_width("1s"), "{age}");
+        }
     }
 
     #[test]

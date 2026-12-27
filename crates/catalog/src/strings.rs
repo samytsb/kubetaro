@@ -201,6 +201,8 @@ pub mod keys {
     /// "Ouvrir l'{kind}": the same before a kind that starts with a vowel
     /// ("Ouvrir l'ExternalSecret").
     pub const ACTION_OPEN_KIND_ELIDED: &str = "action.open_kind_elided";
+    /// "Ouvrir la {kind}": the same before a feminine kind ("Ouvrir la Gateway").
+    pub const ACTION_OPEN_KIND_FEMININE: &str = "action.open_kind_feminine";
     /// "Copier la chaîne".
     pub const ACTION_COPY_CHAIN: &str = "action.copy_chain";
     /// "Copier en JSON".
@@ -359,7 +361,7 @@ pub mod keys {
     // ---- live connection ----
     /// "Lancer le plugin d'authentification ?": title of the exec approval dialog.
     pub const APPROVAL_TITLE: &str = "approval.title";
-    /// "{plugin} va s'exécuter pour se connecter à {context}".
+    /// "{plugin} va s'exécuter pour se connecter à {context}.".
     pub const APPROVAL_BODY: &str = "approval.body";
     /// "Programme : {program}".
     pub const APPROVAL_PROGRAM: &str = "approval.program";
@@ -460,9 +462,9 @@ pub mod keys {
     pub const DETAIL_PROVIDER: &str = "detail.provider";
     /// "Clés".
     pub const DETAIL_KEYS: &str = "detail.keys";
-    /// "noms des clés non lus": `managedFields` gives no key name.
+    /// "Noms des clés non lus": `managedFields` gives no key name.
     pub const DETAIL_KEYS_UNKNOWN: &str = "detail.keys_unknown";
-    /// "aucune clé".
+    /// "Aucune clé".
     pub const DETAIL_KEYS_NONE: &str = "detail.keys_none";
     /// "Aucun événement".
     pub const DETAIL_NO_EVENTS: &str = "detail.no_events";
@@ -1215,6 +1217,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::ACTION_OPEN,
     keys::ACTION_OPEN_KIND,
     keys::ACTION_OPEN_KIND_ELIDED,
+    keys::ACTION_OPEN_KIND_FEMININE,
     keys::ACTION_COPY_CHAIN,
     keys::ACTION_COPY_JSON,
     keys::ACTION_REORDER,

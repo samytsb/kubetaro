@@ -77,7 +77,7 @@ use crate::argo_rollout::RolloutStage;
 use crate::keys::{Effect, FocusTarget, open_detail, select_tab};
 use crate::protected::{
     ActionKind, ProtectedData, block_reason, delete_block, drain_block, edit_block, exec_block,
-    write_block,
+    gone_block, write_block,
 };
 use crate::release_changes::{Wanted, start};
 use crate::shortcuts::Stroke;
@@ -442,8 +442,8 @@ pub fn has(key: &ObjectKey, action: ObjectAction) -> bool {
     of(key).contains(&action) || of_in(key, changed).contains(&action)
 }
 
-/// Why `action` of `key` is disabled: an identity not confirmed, offline (any action
-/// but the shell and the drain), a refusal of the host for this object (a shell, a
+/// Why `action` of `key` is disabled: the object is gone, an identity not confirmed, offline
+/// (any action but the shell and the drain), a refusal of the host for this object (a shell, a
 /// drain, a scale, a restart, a cordon, a suspend, a trigger, an edit or a delete: a
 /// kind it does not apply to, an unknown uid, kubectl missing…). `None`: enabled.
 pub fn block(
@@ -453,6 +453,9 @@ pub fn block(
     action: ObjectAction,
 ) -> Option<(Code, Params)> {
     let gate = action.gate()?;
+    if let Some(gone) = gone_block(data, key) {
+        return Some(gone);
+    }
     if frame.changing.contains(key) {
         return Some((Code::ProtectedReleaseBusy, Params::new()));
     }

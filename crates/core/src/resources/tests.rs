@@ -316,6 +316,8 @@ fn another_namespace_of_the_same_kind_keeps_the_saved_view() {
         kd_api::view::ListView::Unavailable,
         "the namespace token keeps the view"
     );
+    // What the other namespaces hold is not known: the page has to know it.
+    assert_eq!(cell.load().scope, NamespaceFilter::one("shop"));
     let services = resource_kind(
         &KindRef::namespaced("", "v1", "services", "Service"),
         kd_api::resources::KindCategory::Network,
@@ -354,6 +356,7 @@ fn the_namespace_picked_filters_in_memory_and_stays_across_kinds() {
     assert!(browser.scope().is_all(), "still listed in every namespace");
     browser.publish(&cell, 1_000, true);
     let view = cell.load();
+    assert!(view.scope.is_all());
     assert_eq!(view.namespace, web);
     assert_eq!(view.table.namespace, web);
     assert_eq!(view.table.unfiltered_count, 2);

@@ -153,7 +153,7 @@ pub mod keys {
     pub const WITHOUT_ADDRESS: &str = "reach.without_address";
     /// "Ready": the state of a ready Pod.
     pub const READY: &str = "reach.ready";
-    /// "{ready}/{pods} Pods ready": the state of a Service: its ready Pods.
+    /// "{count}/{pods} Pods ready" (counted): the state of a Service: its ready Pods.
     pub const PODS_READY: &str = "reach.pods_ready";
     /// "{count} replicas" (counted): counted: the replicas a workload asks for.
     pub const REPLICAS: &str = "reach.replicas";
@@ -253,9 +253,6 @@ pub mod keys {
     pub const REDIRECT: &str = "reach.redirect";
     /// "no backend": a rule that sends nowhere.
     pub const WITHOUT_BACKEND: &str = "reach.without_backend";
-    /// "Open Gateway": the button that opens the Gateway that is the cause (its kind has a
-    /// gender in some languages).
-    pub const OPEN_GATEWAY: &str = "reach.open_gateway";
 }
 
 /// Every key of this file.
@@ -362,5 +359,4 @@ pub const ALL_KEYS: &[&str] = &[
     keys::OTHER_BACKEND,
     keys::REDIRECT,
     keys::WITHOUT_BACKEND,
-    keys::OPEN_GATEWAY,
 ];

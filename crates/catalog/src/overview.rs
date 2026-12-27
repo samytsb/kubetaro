@@ -69,6 +69,8 @@ pub mod keys {
     pub const DURATION_HOURS: &str = "overview.duration_hours";
     /// "{hours} h {minutes} min".
     pub const DURATION_HOURS_MINUTES: &str = "overview.duration_hours_minutes";
+    /// "{count} j".
+    pub const DURATION_DAYS: &str = "overview.duration_days";
 
     /// "Ready".
     pub const NODE_READY: &str = "overview.node.ready";
@@ -117,6 +119,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::DURATION_MINUTES,
     keys::DURATION_HOURS,
     keys::DURATION_HOURS_MINUTES,
+    keys::DURATION_DAYS,
     keys::NODE_READY,
     keys::NODE_NOT_READY,
     keys::NODE_SCHEDULING_DISABLED,

@@ -253,6 +253,14 @@ fn list_rows(view: &View, list: &IssueList) -> Element {
     // tab the host cut (its issues beyond the cut are not known).
     let search = view.ui.issues.search.trim();
     let searching = !search.is_empty();
+    let partly = read_in_part(view);
+    // Nor does a tab whose issues are all in the other namespaces.
+    let whole = view.data.issues.as_deref();
+    let elsewhere = whole
+        .is_some_and(|whole| !tab_issues(whole, tab).is_empty())
+        .then(|| super::lists::empty_namespace_text(catalog, &view.ui.namespace))
+        .flatten();
+    let checked = !partly && elsewhere.is_none();
     let empty = items.is_empty().then(|| {
         if searching {
             return Some(catalog.filter_no_result(search));
@@ -260,7 +268,11 @@ fn list_rows(view: &View, list: &IssueList) -> Element {
         if cut.is_some() {
             return None;
         }
+        if elsewhere.is_some() {
+            return elsewhere;
+        }
         Some(catalog.text(match tab {
+            IssueTab::Open if partly => keys::NOTHING_OPEN_PARTLY,
             IssueTab::Open => keys::NOTHING_OPEN,
             IssueTab::Watching => keys::NOTHING_WATCHING,
             IssueTab::Resolved => keys::NOTHING_RESOLVED,
@@ -272,7 +284,7 @@ fn list_rows(view: &View, list: &IssueList) -> Element {
             p { class: "iempty", role: "status",
                 if searching {
                     {icons::search(16)}
-                } else {
+                } else if checked {
                     {icons::check_circle(16)}
                 }
                 span { "{empty}" }
@@ -499,18 +511,34 @@ fn quiet_lines(view: &View, list: &IssueList) -> Element {
 
 // ---------------------------------------------------------------- healthy strip
 
-/// "Everything else is healthy" (what could be read, when a source is missing) and the four
-/// stats with their sparklines; a click on a stat opens its list.
+/// Whether a source of the page was refused, or could not be read.
+fn read_in_part(view: &View) -> bool {
+    let summary = view.data.overview_summary.as_deref();
+    crate::issues::read_in_part(view.data.issues.as_deref(), summary)
+}
+
+/// What the strip says over its four figures, which are those of the cluster: "Everything else
+/// is healthy" only when every source was read and no open problem is hidden.
+fn heading(view: &View) -> &'static str {
+    let open = |list: Option<&IssueList>| list.map(|list| list.counts.open());
+    if read_in_part(view) {
+        keys::HEALTHY_PARTLY
+    } else if open(view.data.issues.as_deref()) != open(view.data.shown_issues()) {
+        keys::WHOLE_CLUSTER
+    } else {
+        keys::HEALTHY
+    }
+}
+
+/// The strip under the list: its heading, ticked when all is well, and the four stats with their
+/// sparklines; a click on a stat opens its list.
 fn healthy(view: &View) -> Element {
     let catalog = view.catalog();
     let summary = view.data.overview_summary.as_deref();
     let series = view.data.overview_series.as_deref();
-    let partly = crate::issues::read_in_part(view.data.issues.as_deref(), summary);
-    let heading = catalog.text(if partly {
-        keys::HEALTHY_PARTLY
-    } else {
-        keys::HEALTHY
-    });
+    let heading = heading(view);
+    let well = heading == keys::HEALTHY;
+    let heading = catalog.text(heading);
     let stats: Vec<Element> = crate::issues::stats(catalog, summary, series)
         .into_iter()
         .map(|stat| stat_element(view, stat))
@@ -518,7 +546,7 @@ fn healthy(view: &View) -> Element {
     rsx! {
         section { class: "healthy",
             div { class: "hh",
-                if !partly {
+                if well {
                     {icons::check_circle(15)}
                 }
                 span { "{heading}" }
@@ -1156,8 +1184,8 @@ system:serviceaccount:checkout:eso-reader --context";
         assert!(html.contains(note), "{html}");
         assert!(!html.contains("Rien ne requiert votre attention"));
         assert!(!html.contains("class=\"iempty\""), "no all-clear check");
-        // The whole list received (no issue beyond it, every affected object named):
-        // the all-clear is true there.
+        // The whole list received (no issue beyond it, every affected object named): the
+        // problems are in the other namespaces, and the tab says no more than that.
         let html = change(
             &mut dom,
             |list| {
@@ -1170,7 +1198,63 @@ system:serviceaccount:checkout:eso-reader --context";
             |_| {},
         );
         assert!(!html.contains(note));
-        assert!(html.contains("Rien ne requiert votre attention"));
+        assert!(html.contains("class=\"iempty\""), "{html}");
+        assert!(html.contains(ELSEWHERE) && !html.contains("Rien ne requiert votre attention"));
+        assert!(!has_check(&html), "no all-clear check");
+        // Nothing is open anywhere: the all-clear is true in every namespace.
+        let html = change(
+            &mut dom,
+            |list| {
+                list.open.clear();
+                list.counts.critical = 0;
+                list.counts.needs_attention = 0;
+            },
+            |_| {},
+        );
+        assert!(html.contains("Rien ne requiert votre attention pour l&#39;instant"));
+        assert!(has_check(&html) && !html.contains(ELSEWHERE));
+    }
+
+    /// What the page says of a namespace without a problem while others have some.
+    const ELSEWHERE: &str = "Rien dans le namespace nowhere";
+
+    /// Whether the line of an empty tab has an icon, the check of the all-clear.
+    fn has_check(html: &str) -> bool {
+        let line = html.split("class=\"iempty\"").nth(1).expect("the line");
+        line[..line.find("</p>").expect("its end")].contains("<svg")
+    }
+
+    /// The tabs of what is watched and of what ended say the same of a namespace that has none
+    /// of theirs.
+    #[test]
+    fn an_empty_tab_does_not_speak_for_the_namespaces_it_hides() {
+        for (tab, nothing) in [
+            (IssueTab::Watching, "Rien en observation"),
+            (IssueTab::Resolved, "Rien de résolu"),
+        ] {
+            let mut dom = app();
+            let html = change(
+                &mut dom,
+                |list| {
+                    for issue in &mut list.watching {
+                        issue.affected.count =
+                            u32::try_from(issue.affected.sample.len()).expect("a short sample");
+                    }
+                    for resolved in &mut list.resolved {
+                        let affected = &mut resolved.issue.affected;
+                        affected.count =
+                            u32::try_from(affected.sample.len()).expect("a short sample");
+                    }
+                },
+                |ui| {
+                    ui.issues.tab = tab;
+                    ui.namespace = kd_api::view::NamespaceFilter::one("nowhere");
+                },
+            );
+            assert_eq!(rows(&html), 0);
+            assert!(html.contains(ELSEWHERE), "{tab:?}: {html}");
+            assert!(!html.contains(nothing) && !has_check(&html), "{tab:?}");
+        }
     }
 
     /// The list is diffed in place (never drawn again from scratch) when an issue
@@ -1643,6 +1727,72 @@ system:serviceaccount:checkout:eso-reader --context";
         );
     }
 
+    /// The strip has the figures of the whole cluster: while a namespace or a search hides open
+    /// problems, it does not say that the rest is well.
+    #[test]
+    fn the_strip_does_not_call_well_the_problems_that_are_hidden() {
+        let strip = |html: &str| {
+            let strip = html.split("<div class=\"hh\">").nth(1).expect("the strip");
+            strip[..strip.find("</div>").expect("its end")].to_string()
+        };
+        let whole = "<span>Dans tout le cluster</span>";
+        let mut dom = app();
+        let html = change(
+            &mut dom,
+            |_| {},
+            |ui| ui.namespace = NamespaceFilter::one("payments"),
+        );
+        assert_eq!(strip(&html), whole);
+        let html = change(
+            &mut dom,
+            |_| {},
+            |ui| {
+                ui.namespace = NamespaceFilter::all();
+                ui.issues.search = "spark".to_string();
+            },
+        );
+        assert_eq!(strip(&html), whole);
+        // Nothing open is hidden.
+        let html = change(&mut dom, |_| {}, |ui| ui.issues.search.clear());
+        assert!(strip(&html).contains(">Tout le reste va bien<"));
+        // What could not be read comes first.
+        let html = change(
+            &mut dom,
+            |list| list.unreadable = vec![kd_api::issues::IssueSource::Nodes],
+            |ui| ui.namespace = NamespaceFilter::one("payments"),
+        );
+        assert!(strip(&html).contains("Rien d&#39;autre dans ce qui a pu être lu"));
+    }
+
+    /// A list without a problem is only all right when every source was read.
+    #[test]
+    fn an_empty_list_read_in_part_does_not_say_that_nothing_is_wrong() {
+        let empty = |html: &str| {
+            let empty = html.split("class=\"iempty\"").nth(1).expect("the words");
+            empty[..empty.find("</p>").expect("its end")].to_string()
+        };
+        let mut dom = app();
+        let nothing = |list: &mut IssueList| {
+            list.open.clear();
+            list.watching.clear();
+            list.counts = Default::default();
+        };
+        let html = empty(&change(&mut dom, nothing, |_| {}));
+        assert!(html.contains("<svg") && html.contains(">Rien ne requiert votre attention"));
+        let refused = |list: &mut IssueList| {
+            list.unreadable = vec![kd_api::issues::IssueSource::Nodes];
+        };
+        let html = empty(&change(&mut dom, refused, |_| {}));
+        assert!(!html.contains("<svg"), "{html}");
+        assert!(html.contains("dans ce qui a pu être lu"), "{html}");
+        let html = empty(&change(
+            &mut dom,
+            |_| {},
+            |ui| crate::issues::set_tab(ui, IssueTab::Watching, None),
+        ));
+        assert!(!html.contains("<svg"), "{html}");
+    }
+
     /// An element of the page, `top` pixels down, which notes where it is scrolled to.
     struct Placed {
         top: f64,
@@ -1671,6 +1821,37 @@ system:serviceaccount:checkout:eso-reader --context";
             self.scrolled.set(Some(to.y));
             Box::pin(async { Ok(()) })
         }
+    }
+
+    /// A page that opens on a problem mounts its rows before its filter row: the row stops
+    /// under it all the same.
+    #[test]
+    fn a_problem_opened_from_another_page_stops_under_the_filter_row() {
+        let scrolled = Rc::new(Cell::new(None));
+        let mut dom = VirtualDom::new(|| rsx! {});
+        dom.rebuild_in_place();
+        dom.in_scope(ScopeId::APP, || {
+            let placed = |top: f64, height: f64| {
+                Rc::new(MountedData::new(Placed {
+                    top,
+                    height,
+                    scrolled: Rc::clone(&scrolled),
+                }))
+            };
+            let mut handles = crate::ui::Handles::new();
+            handles.table.set(Some(placed(100.0, 400.0)));
+            let mut rows = handles.issue_rows;
+            rows.write()
+                .insert("crash".to_string(), placed(-660.0, 60.0));
+            crate::ui::reveal_issue(handles, "crash");
+            handles.filter_row.set(Some(placed(100.0, 44.0)));
+        });
+        for _ in 0..4 {
+            dom.mark_dirty(ScopeId::APP);
+            let _ = dom.render_immediate_to_vec();
+        }
+        // The top of the row is 760 px above the one of the list, scrolled by 900.
+        assert_eq!(scrolled.get(), Some(900.0 - 760.0 - 44.0));
     }
 
     /// The namespaces changed and no row of the list stays: the first issue takes the

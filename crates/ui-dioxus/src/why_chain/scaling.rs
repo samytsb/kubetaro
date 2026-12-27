@@ -853,8 +853,7 @@ impl Drawn<'_> {
                 node
             };
         }
-        let state = words_of(words::STATE_READY)
-            .with("ready", self.catalog.count(u64::from(hop.ready)))
+        let state = counted(words::STATE_READY, hop.ready)
             .with("wanted", self.catalog.count(u64::from(hop.wanted)));
         node = node.with_state(vec![part(state.text(self.catalog), Tone::Good)]);
         if let Some(said) = self.asked() {

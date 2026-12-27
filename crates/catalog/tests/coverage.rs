@@ -320,6 +320,7 @@ fn parity_pass_strings_are_listed_and_counted() {
         keys::CHAIN_COPY_CONTEXT,
         keys::ACTION_OPEN_KIND,
         keys::ACTION_OPEN_KIND_ELIDED,
+        keys::ACTION_OPEN_KIND_FEMININE,
         keys::CONTEXT_HEADING,
         keys::HINT_NAVIGATE,
         keys::HINT_OPEN,
@@ -735,7 +736,7 @@ fn log_states_and_errors_read_as_the_plan() {
     );
     assert_eq!(
         catalog.text(kd_catalog::keys::DETAIL_KEYS_UNKNOWN),
-        "noms des clés non lus"
+        "Noms des clés non lus"
     );
     assert_eq!(
         catalog.message(Code::DetailOffline, &Params::new(), NOW),

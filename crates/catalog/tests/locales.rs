@@ -595,10 +595,18 @@ fn elision_applies_in_french_only() {
             catalog.text_with(keys::ACTION_OPEN_KIND, &[("kind", "SecretStore")]),
             "{locale}"
         );
+        // So does the gender of a kind.
+        let plain = catalog.text_with(keys::ACTION_OPEN_KIND, &[("kind", "Gateway")]);
+        let same = catalog.open_kind("Gateway") == plain;
+        assert_eq!(same, locale != Locale::Fr, "{locale}");
     }
     assert_eq!(
         Catalog::french_utc().open_kind("ExternalSecret"),
         "Ouvrir l'ExternalSecret"
+    );
+    assert_eq!(
+        Catalog::french_utc().open_kind("NetworkPolicy"),
+        "Ouvrir la NetworkPolicy"
     );
 }
 

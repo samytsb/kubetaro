@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use dioxus::prelude::*;
 
-use kd_api::detail::DetailTab;
+use kd_api::detail::{DetailPresence, DetailTab};
 use kd_api::pod_files::{
     CopyDone, CopyKind, CopyState, FileCopy, FileEntry, FileKind, FilesEnd, Folder, FolderState,
     FolderView, LeftOut, LinkTo, SendProblem,
@@ -211,6 +211,49 @@ fn a_folder_shows_its_entries_and_what_each_allows() {
     let mut night = read("/srv/api", srv());
     night.1.light.system = Light::Night;
     render("files-night", night);
+}
+
+/// Without a Downloads folder no copy comes to this computer: the last line does not say where
+/// one goes.
+#[test]
+fn the_last_line_announces_no_copy_without_a_downloads_folder() {
+    let (fixture, ui) = read("/srv/api", srv());
+    let mut context = context(fixture, ui, Locale::Fr, WINDOW);
+    context.downloads = None;
+    let mut dom = VirtualDom::new(App).with_root_context(context);
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom);
+    let foot = html.split("class=\"limit\"").nth(1).expect("the last line");
+    let foot = foot[..foot.find("</div>").expect("its end")].replace("&#39;", "'");
+    assert!(
+        foot.contains(">Pas de dossier Téléchargements où enregistrer<"),
+        "{foot}"
+    );
+}
+
+/// The Pod is gone with its files on screen: nothing goes to it nor comes from it, and each
+/// button says why.
+#[test]
+fn the_files_of_a_pod_that_is_gone_are_not_copied() {
+    const GONE: &str = "Cet objet n'existe plus";
+    let (mut fixture, ui) = read("/srv/api", srv());
+    let mut detail = pod_detail();
+    detail.presence = DetailPresence::Deleted { at: now() - 60_000 };
+    fixture.data.protected.note_detail(Some(&detail));
+    fixture.data.detail = Some(Box::new(detail));
+    let html = render("files-gone", (fixture, ui));
+    let tag = |label: &str| {
+        let at = html.find(&format!(">{label}<")).expect("the button");
+        let start = html[..at].rfind("<button").expect("its tag");
+        html[start..at].to_string()
+    };
+    for label in ["Télécharger le dossier", "Envoyer un fichier…"] {
+        let tag = tag(label);
+        assert!(tag.contains("disabled") && tag.contains(GONE), "{tag}");
+    }
+    assert!(!html.contains("title=\"Télécharger "), "no copy of a row");
+    let foot = html.split("class=\"limit\"").nth(1).expect("the last line");
+    assert!(foot.starts_with(&format!(">{GONE}<")), "{}", &foot[..80]);
 }
 
 #[test]

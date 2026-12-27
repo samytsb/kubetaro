@@ -17,10 +17,12 @@ use kd_api::{Command, ObjectKey};
 use kd_catalog::keys as text;
 use kd_catalog::pod_files::keys;
 
+use super::protected::reason_text;
 use super::{View, icons};
 use crate::keys::{Effect, focus_back, focus_region};
 use crate::logs::line_window;
 use crate::pod_files::{self as tab, Field, FilesUi, NoCopy, ROW, shown_name};
+use crate::protected::gone_block;
 use crate::state::{DetailUi, Region};
 use crate::text::display_safe;
 
@@ -282,14 +284,18 @@ fn tools(view: &View, state: &DetailUi, folder: &Folder) -> Element {
     let catalog = view.catalog();
     let busy = copy_runs(view).then(|| catalog.text(keys::BUSY));
     let get_label = catalog.text(keys::GET_FOLDER);
-    let get_why = tab::folder_copy(&state.files.path, folder)
-        .err()
-        .map(|why| no_copy_text(view, why))
+    let gone = pod_gone(view);
+    let get_why = gone
+        .clone()
+        .or_else(|| {
+            let copy = tab::folder_copy(&state.files.path, folder);
+            copy.err().map(|why| no_copy_text(view, why))
+        })
         .or_else(|| no_downloads(view))
         .or_else(|| busy.clone());
     let send_label = catalog.text(keys::SEND);
-    let send_why = (!folder.writable)
-        .then(|| catalog.text(keys::READ_ONLY))
+    let send_why = gone
+        .or_else(|| (!folder.writable).then(|| catalog.text(keys::READ_ONLY)))
         .or(busy);
     let get_view = view.clone();
     let send_view = view.clone();
@@ -323,6 +329,13 @@ fn tools(view: &View, state: &DetailUi, folder: &Folder) -> Element {
             span { class: "t", "{send_label}" }
         }
     }
+}
+
+/// Why nothing goes to the Pod of the detail nor comes from it: it left the cluster.
+fn pod_gone(view: &View) -> Option<String> {
+    let pod = &view.ui.detail.as_ref()?.key;
+    let (code, params) = gone_block(&view.data.protected, pod)?;
+    Some(reason_text(view, code, &params))
 }
 
 /// Why nothing can be copied to this computer: it has no Downloads folder.
@@ -465,7 +478,9 @@ fn rows(view: &View, files: &FilesUi, folder: &Folder) -> Element {
         files.viewport_height,
         ROW,
     );
-    let blocked = no_downloads(view).or_else(|| copy_runs(view).then(|| catalog.text(keys::BUSY)));
+    let blocked = pod_gone(view)
+        .or_else(|| no_downloads(view))
+        .or_else(|| copy_runs(view).then(|| catalog.text(keys::BUSY)));
     let list: Vec<Element> = folder
         .entries
         .iter()
@@ -936,7 +951,8 @@ fn left_text(view: &View, left: LeftOut) -> String {
 
 // ------------------------------------------------------------------ the last line
 
-/// How much the folder holds, and how much a copy takes: said before the first one.
+/// How much the folder holds, and how much a copy takes, said before the first one, or why there
+/// is no copy to this computer.
 fn foot(view: &View, files: &FilesUi) -> Element {
     let Some(folder) = files.folder() else {
         return rsx! {};
@@ -948,13 +964,16 @@ fn foot(view: &View, files: &FilesUi) -> Element {
     } else {
         catalog.text_count(keys::COUNT, count, &[])
     };
-    let limit = catalog.text_with(
-        keys::LIMIT,
-        &[
-            ("size", &catalog.file_size(MAX_COPY_BYTES)),
-            ("count", &catalog.count(MAX_COPY_ENTRIES)),
-        ],
-    );
+    let blocked = pod_gone(view).or_else(|| no_downloads(view));
+    let limit = blocked.unwrap_or_else(|| {
+        catalog.text_with(
+            keys::LIMIT,
+            &[
+                ("size", &catalog.file_size(MAX_COPY_BYTES)),
+                ("count", &catalog.count(MAX_COPY_ENTRIES)),
+            ],
+        )
+    });
     let wrong = files.bad_path.then(|| catalog.text(keys::BAD_PATH));
     rsx! {
         div { class: "fl-foot",

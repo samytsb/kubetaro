@@ -266,7 +266,7 @@ fn an_application_whose_controller_does_not_run() {
             "Inconnu de l'app",
             "retenu par",
             "Partira seul une fois ses 2 finalizers retirés",
-            "argocd-application-controller · 0/1 Pods prêts",
+            "argocd-application-controller · 0/1 Pod prêt",
             "Ce que l'Application a déployé resterait dans le cluster",
             "Son domaine, platform.example.com, dit seulement",
             "l'app ne peut pas dire quoi",

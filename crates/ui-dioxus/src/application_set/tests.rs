@@ -64,19 +64,17 @@ fn two_generators_name_none() {
     assert!(sentence(&depth).lede.contains("le générateur matrix"));
 }
 
+/// The section of the Applications says that there is none, once.
 #[test]
-fn nothing_was_made_only_when_argo_cd_says_it() {
+fn a_set_that_made_nothing_leaves_it_to_its_applications() {
     let mut depth = ApplicationSetDepth {
         applications: Vec::new(),
         ..failing()
     };
-    assert_eq!(
-        sentence(&depth).sub.as_deref(),
-        Some("Aucune Application n'a encore été créée.")
-    );
-    // An Argo CD before 2.12 does not list them.
-    depth.listed = false;
-    assert_eq!(sentence(&depth).sub, None);
+    for listed in [true, false] {
+        depth.listed = listed;
+        assert_eq!(sentence(&depth).sub, None);
+    }
 }
 
 #[test]

@@ -655,6 +655,8 @@ def compare_clusters(many, two):
         many.fill("Namespace", "kd-win-not-there", role="entry")
         many.key("Return")
         many.see(f"{TWO} n'a pas de namespace kd-win-not-there.", timeout=60)
+        many.wait_for("the name to correct does not have the keyboard",
+                      lambda: (at := many.focused()) and at.name == "Namespace")
         assert many.find(an_object("api", "Deployment"), role="list item") is None, "something is compared"
 
 

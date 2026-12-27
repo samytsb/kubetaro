@@ -573,6 +573,9 @@ pub enum Code {
     /// `helm` already changes this release: one change at a time for each.
     #[serde(rename = "protected.release_busy")]
     ProtectedReleaseBusy,
+    /// The object of the detail is gone from the cluster: nothing can be done to it.
+    #[serde(rename = "protected.object_gone")]
+    ProtectedObjectGone,
 
     // ---- reveal.*: the full read of a Secret ("Afficher les valeurs", the YAML tab) ----
     /// The Secret cannot be read in full (403); the parameters carry the `kubectl auth
@@ -1177,7 +1180,7 @@ pub const RULE_PRIORITY: [Code; 15] = [
 
 impl Code {
     /// Every code, in declaration order.
-    pub const ALL: [Code; 274] = [
+    pub const ALL: [Code; 275] = [
         Code::AuthPluginTimeout,
         Code::AuthPluginNotFound,
         Code::AuthPluginFailed,
@@ -1292,6 +1295,7 @@ impl Code {
         Code::ProtectedInvalidTarget,
         Code::ProtectedUidUnknown,
         Code::ProtectedReleaseBusy,
+        Code::ProtectedObjectGone,
         Code::RevealForbidden,
         Code::RevealSecretAbsent,
         Code::RevealTooLarge,
@@ -1571,6 +1575,7 @@ impl Code {
             Code::ProtectedInvalidTarget => "protected.invalid_target",
             Code::ProtectedUidUnknown => "protected.uid_unknown",
             Code::ProtectedReleaseBusy => "protected.release_busy",
+            Code::ProtectedObjectGone => "protected.object_gone",
             Code::RevealForbidden => "reveal.forbidden",
             Code::RevealSecretAbsent => "reveal.secret_absent",
             Code::RevealTooLarge => "reveal.too_large",

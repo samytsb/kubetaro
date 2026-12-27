@@ -43,7 +43,7 @@ use std::time::Instant;
 
 use kd_api::codes::param;
 use kd_api::connection::{ConnectionState, LoginTerminalOutcome};
-use kd_api::detail::{DetailSummary, DetailTab, DetailView};
+use kd_api::detail::{DetailPresence, DetailSummary, DetailTab, DetailView};
 use kd_api::edit::EditCause;
 use kd_api::group::GroupAction;
 use kd_api::protected::{
@@ -420,6 +420,8 @@ pub struct ProtectedData {
     pub confirmation: Option<Box<ConfirmationRequest>>,
     /// The last action the host refused, shown disabled with its reason.
     pub unavailable: Option<Unavailable>,
+    /// The object of the detail, once it left the cluster: its actions are disabled.
+    pub gone: Option<ObjectKey>,
     /// The toast or banner of the last action.
     pub notice: Option<ProtectedNotice>,
     /// The object whose delete the host accepted: its detail, if open, goes back to its
@@ -441,6 +443,13 @@ pub struct ProtectedData {
 }
 
 impl ProtectedData {
+    /// Notes whether the object of `detail` is gone; `None`: no detail is shown.
+    pub fn note_detail(&mut self, detail: Option<&DetailView>) {
+        self.gone = detail
+            .filter(|detail| matches!(detail.presence, DetailPresence::Deleted { .. }))
+            .map(|detail| detail.key.clone());
+    }
+
     /// Folds one event of the host about a protected action (each one counts in
     /// [`ProtectedData::answers`]). Other events are ignored.
     pub fn apply(&mut self, event: Event) {
@@ -932,9 +941,14 @@ pub fn block_reason(frame: &Frame, kind: ActionKind) -> Option<(Code, Params)> {
     None
 }
 
-/// Why an exec into `pod` is disabled: [`block_reason`], or the host refused one.
+/// Why nothing can be done to `object`: it left the cluster while its detail was open.
+pub fn gone_block(data: &ProtectedData, object: &ObjectKey) -> Option<(Code, Params)> {
+    (data.gone.as_ref() == Some(object)).then(|| (Code::ProtectedObjectGone, Params::new()))
+}
+
+/// Why an exec into `pod` is disabled: [`gone_block`], [`block_reason`], or the host refused one.
 pub fn exec_block(frame: &Frame, data: &ProtectedData, pod: &ObjectKey) -> Option<(Code, Params)> {
-    if let Some(reason) = block_reason(frame, ActionKind::Exec) {
+    if let Some(reason) = gone_block(data, pod).or_else(|| block_reason(frame, ActionKind::Exec)) {
         return Some(reason);
     }
     let unavailable = data.unavailable.as_ref()?;
@@ -983,14 +997,15 @@ pub fn delete_block(
     }
 }
 
-/// Why the edit of `object` is disabled: [`block_reason`], or the host refused it (the
-/// same gate on the action bar, the menu of a row, the palette, ⌘E and "Vérifier…").
+/// Why the edit of `object` is disabled: [`gone_block`], [`block_reason`], or the host refused
+/// it (the same gate on the action bar, the menu of a row, the palette, ⌘E and "Vérifier…").
 pub fn edit_block(
     frame: &Frame,
     data: &ProtectedData,
     object: &ObjectKey,
 ) -> Option<(Code, Params)> {
-    if let Some(reason) = block_reason(frame, ActionKind::Edit) {
+    if let Some(reason) = gone_block(data, object).or_else(|| block_reason(frame, ActionKind::Edit))
+    {
         return Some(reason);
     }
     let unavailable = data.unavailable.as_ref()?;
@@ -1004,7 +1019,8 @@ pub fn edit_block(
 
 /// Why the write `kind` of `object` (a scale, a restart, a cordon or an uncordon, a
 /// suspend or a resume, a trigger, a rollback, a request of [`crate::operate`]) is
-/// disabled: [`block_reason`], or the host refused it (the same gate on the action bar, the menu of a row and the palette). Any other
+/// disabled: [`gone_block`], [`block_reason`], or the host refused it (the same gate on the
+/// action bar, the menu of a row and the palette). Any other
 /// `kind` is not gated here.
 pub fn write_block(
     frame: &Frame,
@@ -1012,7 +1028,7 @@ pub fn write_block(
     object: &ObjectKey,
     kind: ActionKind,
 ) -> Option<(Code, Params)> {
-    if let Some(reason) = block_reason(frame, kind) {
+    if let Some(reason) = gone_block(data, object).or_else(|| block_reason(frame, kind)) {
         return Some(reason);
     }
     let unavailable = data.unavailable.as_ref()?;

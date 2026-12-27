@@ -17,7 +17,7 @@ pub mod keys {
     pub const WHEN_AT: &str = "clusters.when.at";
     /// "Read between {from} and {to}".
     pub const WHEN_BETWEEN: &str = "clusters.when.between";
-    /// "Clusters read: {done} of {total}".
+    /// "Reading: {done} of {total}".
     pub const WHEN_PROGRESS: &str = "clusters.when.progress";
 
     // ---- the sentence ----

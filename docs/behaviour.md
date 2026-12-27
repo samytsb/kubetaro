@@ -1306,10 +1306,14 @@ the detail of an object (M4). A list without a row says why, once: the filter te
 nothing (with what it looks in), the saved view holds nothing, the namespaces hold
 nothing, or there is no such object; "Effacer le filtre" then takes away the one it names
 (the text, the view or the namespaces), as Escape in the field or the × of its token does.
+A list that holds no object at all says that there is none, whatever is picked: nothing is
+hidden. Where only the namespaces picked could be read, it speaks of them.
 While the first rows are read, the line over the table says how far it is and the rows to
 come are drawn without a word. A list that could not be read (refused, offline, failed)
-says why and nothing else: no word of loading, no row to come, no head of a table, and no
-count where a zero would be a guess. A refusal has a padlock before it, not the arrows of a reading that runs. When the list of a generic kind loses its watch, its failure
+says why and nothing else: no word of loading, no row to come, no head of a table, and no count
+where a zero would be a guess. The line over the table has the arrows of a reading while one runs, and only
+then: a refusal has a padlock, a cluster out of reach or a failure an exclamation mark, what was
+read once and is not followed a clock. When the list of a generic kind loses its watch, its failure
 shows over the rows it holds, until a watch opens again.
 
 **V2. Saved views.** The tabs of the top bar, "Tous" first, each with the count of
@@ -1330,7 +1334,7 @@ filter text, row by row (`TableSnapshot::view_counts`): no request, no walk of t
 at each publish. A view without row keeps its tab ("0") and the list says "Rien dans
 « En attente »". `1` to `4` show the n-th view (not in a text field; a list with fewer
 views takes the key and does nothing). A key that picks a view, a tab of a page, a period,
-the version of an upgrade or the level of a log gives the keyboard to the rows: no ring stays on the choice that was clicked before. A figure of the dashboard lands on its view: the
+the version of an upgrade, the ready question of "Droits d'accès" or the level of a log gives the keyboard to the rows: no ring stays on the choice that was clicked before. A figure of the dashboard lands on its view: the
 failing Pods on "En échec", the failing ExternalSecrets on "En échec", the restarts on
 "Redémarrés" sorted by restarts.
 
@@ -1571,7 +1575,7 @@ critical text, is on every object of a listed kind (an owner of the chain has no
 protected, it only opens the confirmation popup of L8. "Afficher les valeurs" of a
 Secret stays in its Keys section (D4), not on the bar. A button that cannot run
 (Shell, "Redirection de port…", "Mettre à l'échelle…", "Redémarrer…", "Éditer" or "Supprimer…" without a confirmed identity or offline,
-or refused by the host for this object) is dimmed, its reason its tooltip and the
+or refused by the host for this object, or the object is gone: "Cet objet n'existe plus") is dimmed, its reason its tooltip and the
 accessible description of its button, not a line of the bar. "⋯" ("Copier le nom",
 "Copier la chaîne `y`" where a chain applies) ends the line. The line never wraps: the
 actions it has no room for go into "⋯", above the copies, each with its key and its
@@ -1896,7 +1900,9 @@ does nothing in the drawer, "Voir le pourquoi complet" and the copy button of "V
 le droit" included).
 Below the
 list, "Tout le reste va bien" with a check ("Rien d'autre dans ce qui a pu être lu", without one,
-when a source of the page was refused or could not be read) and four stats side by side (Pods en exécution,
+when a source of the page was refused or could not be read; else "Dans tout le cluster", without
+one either, while the namespaces or the search hide open problems) and four stats of the whole
+cluster side by side (Pods en exécution,
 Nodes prêts, Redémarrages / h with "contre n" a day ago, Secrets synchronisés; a narrow
 cell puts the total under the value and its label on two lines, nothing is cut), each
 with a flat sparkline of the dashboard history (1.5 px, `--text-3`, in the critical
@@ -1909,7 +1915,10 @@ a styled tooltip, ×count, age); a click opens its object on its Events tab; "To
 
 **I2. Empty and quiet states.** No open issue: a check and "Rien ne requiert votre
 attention pour l'instant" above the healthy strip, and no pane; the other tabs say "Rien
-en observation" and "Rien de résolu aujourd'hui". Before the first list (not connected,
+en observation" and "Rien de résolu aujourd'hui". When a source was refused or could not be read,
+none has a check, and "Ouverts" says "Rien ne requiert votre attention dans ce qui a pu être lu". While
+the issues of a tab are all in the namespaces not picked, it says "Rien dans le namespace web",
+without a check. Before the first list (not connected,
 the Pods not read yet): four skeleton rows. A source refused with a 403 (a watch or a
 reading): one quiet line under the list ("Impossible de lire les Applications Argo CD :
 accès refusé"); its issues are missing. Refused Events are said the same way in "Événements
@@ -2198,8 +2207,9 @@ wrong, and since when. From top to bottom:
   the lane says so). A click on a lane opens its list: the Pods by restarts, the Events, the
   External Secrets on "En échec", the Nodes.
 - "Problèmes", at its right: the first five open issues, in the order and with the numbers of
-  the lead chart: title, object, since when and for how long. A click opens the issue as
-  "Pourquoi ?" does. Its row is then in sight in the list, whatever the scroll the list was left
+  the lead chart: title, object, since when and for how long, in the words of the periods ("3 min",
+  "2 h 43 min", "42 j"). A click opens the issue as
+  "Pourquoi ?" does. Its row is then in sight in the list, under the filter row, whatever the scroll the list was left
   at and the groups that were folded. With more than five, "Voir les 40 problèmes" opens the Issues screen.
   When nothing is open, it lists what ended in the period of the chart, the newest first, from
   the history the app keeps: from when to when, how many Pods, for how long ("moins d'une minute",
@@ -2957,7 +2967,8 @@ by one, and "Télécharger le dossier" is off and says why.
 **F6. To this computer.** The icon at the end of a row, ⌘S and "Télécharger le dossier" copy
 to `~/Downloads`, as D8 does: never over a file (`-1`, `-2`…), for its owner only (0600, 0700
 for a folder), never a program. Up to 5 GiB and 100 000 files, which the last line says before
-any copy; a file over it cannot be asked for. `/`, `/proc`, `/sys` and `/dev` are not copied
+any copy (without a Downloads folder, that there is none); a file over it cannot be asked for.
+Once the Pod is gone nothing is copied either way: the buttons and the last line say so. `/`, `/proc`, `/sys` and `/dev` are not copied
 whole: they have no end. Until it is whole a copy is named `….part`; stopped, refused or cut,
 it is removed.
 
@@ -3556,7 +3567,8 @@ its row, does what `argocd app rollback` does. The version in place has no butto
   an amber line says why, the button is dimmed, and nothing is sent. The app never turns
   the automatic sync off.
 - *The popup* (L8) opens at once and reads the Application (one GET). It shows "Version
-  14 → 12" with the age of the version, the revisions, and each source; then that Argo CD deploys
+  14 → 12" with the age of the version, then for each source its revisions, its repository, and its
+  path or its chart, before and after when it differs; then that Argo CD deploys
   that version with its settings of then, without running the hooks, and that the source of the
   Application does not change: the next sync puts back what Git asks for.
 - *The prune* is a box, off when the popup opens and never remembered. Off, what was added since
@@ -3675,7 +3687,8 @@ le message".
   Applications that are not valid, one that could not be written, generators that match nothing
   (Argo CD has no error for it), an ApplicationSet no controller has read, and a step that waits.
 - When a generator or the template fails, Argo CD creates and changes nothing: the Applications
-  already there stay as they were, and the sentence counts them. The generator is named only when
+  already there stay as they were, and the sentence counts them. When there is none, the section
+  of the Applications says it, once (G14). The generator is named only when
   there is one, because the message does not say which.
 - "Générateurs" has the kind of each, its repository, project or organisation, the paths and
   the revision, how many elements a list has, and whether labels filter it. The parameters, the
@@ -3749,7 +3762,8 @@ one on the way to the target, under what replaces it:
 - A version the cluster does not serve is used by nobody: one line counts them.
 - A version it serves without any of the three is "sans trace d'utilisation", unless the counter
   or the objects could not be read: then the page says that its use was not read to the end.
-- The counter is the one of the API server that answered; a cluster can have several.
+- The counter is the one of the API server that answered; a cluster can have several. The end of
+  the page says it where an API the cluster serves was counted ("Tout" and "API"), and nowhere else.
 
 **U6. The Helm releases.** An upgrade of a release fails when its last manifest names an API the
 cluster does not serve any more, even if the new chart does not. The manifests are in Secrets, so
@@ -3898,6 +3912,8 @@ namespace of the open cluster, unless it is on the left side by now. The cluster
 again, asks again: the way to another of its namespaces. "Annuler" then comes back to what was read.
 - What the page says of the approval is looked up in the files each time it asks: after an approval,
   a stop, a failure or a namespace that does not exist too. When it does not know, it says neither.
+- When the other cluster has no such namespace, the page says so and asks again: the name to correct
+  has the keyboard.
 - **An exec plugin that was not approved never runs.** The same dialog as when a context is opened
   asks first (L4), with the same approvals file: an approval given on one holds on the other. A
   refusal runs nothing.
@@ -4575,7 +4591,14 @@ track of 32 px, 16 px from the edge; the name starts at 42 px. A
   name (the type of an Event) is as wide as its words, and a message takes the most of the
   room to spare.
 - On a generic list a column that holds only numbers is at the right, its header too,
-  whatever the type the server gives it; so are the dates, those in a colour as well.
+  whatever the type the server gives it; so are the dates, those in a colour as well. A
+  "<none>" among them changes nothing. Without a row, the headers are where the first one puts
+  them.
+- On a generic list the word a row is severe by (the status of a Job, a Node or an
+  ApplicationSet, the phase of a Rollout) has the colour of its dot, and is never cut. The
+  "Status" of a custom kind may be a sentence: it gives way like any other text.
+- A column of ages has the room of the longest one from the start, so that no column moves as
+  they grow.
 - "Rechercher ou lancer…", the second row of the sidebar, shows the ⌘K keycap and
   opens the command palette (K2); `/` focuses the filter of the list on screen (the
   search field on the Issues screen).
