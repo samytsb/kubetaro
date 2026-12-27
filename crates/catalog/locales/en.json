@@ -3358,6 +3358,8 @@
   "issues.nothing_open": "Nothing needs you right now",
   "issues.nothing_resolved": "Nothing resolved today",
   "issues.nothing_watching": "Nothing to watch",
+  "issues.open_count.one": "{count} open",
+  "issues.open_count.other": "{count} open",
   "issues.pane": "Issue",
   "issues.part.cannot_start.one": "{count} {kinds} can't start",
   "issues.part.cannot_start.other": "{count} {kinds} can't start",

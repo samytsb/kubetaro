@@ -1414,6 +1414,77 @@ fn show_values_of_the_palette_opens_the_secret_then_asks_its_values() {
     assert!(!html.contains("kd-secret-value-"));
 }
 
+/// The number of "Problèmes" counts its open problems, some of which only need attention, and
+/// the one of the port-forwards those that run: the palette and the rail say so, not the words
+/// of their colour.
+#[test]
+fn a_count_that_is_not_of_failing_objects_has_its_own_words() {
+    use kd_api::port_forward::{ForwardKind, ForwardState, PortForward};
+    use kd_ui_dioxus::fixture;
+    let mut fixture = fixture::issues_view();
+    let issues = fixture.data.issues.as_mut().expect("the issues");
+    issues.counts.critical = 26;
+    issues.counts.needs_attention = 1;
+    let (summary, _) = fixture::overview::fixture(fixture.now, kd_api::OverviewRange::Day);
+    let failing = Catalog::french_utc().count(u64::from(summary.pods.counts.failing()));
+    fixture.data.overview_summary = Some(Box::new(summary));
+    let forward = |id: u64, state: ForwardState| PortForward {
+        id,
+        object: detail_pod(),
+        kind: ForwardKind::Pod,
+        local_port: 8080,
+        remote_port: 8080,
+        state,
+    };
+    fixture.status.forwards = vec![
+        forward(1, ForwardState::Active),
+        forward(
+            2,
+            ForwardState::Reconnecting {
+                since: fixture.now,
+                code: Code::PortForwardPodGone,
+                params: Params::new(),
+                stderr: Vec::new(),
+            },
+        ),
+    ];
+    let mut ui = UiState {
+        fold: kd_ui_dioxus::frame::SidebarFold::Folded,
+        ..UiState::default()
+    };
+    let _ = kd_ui_dioxus::palette::open_palette(&mut ui, PaletteMode::Search);
+    let context = AppContext {
+        source: Source::fixture(fixture),
+        catalog: Catalog::french_utc(),
+        preferences: None,
+        initial: ui,
+        downloads: None,
+    };
+    let mut dom = VirtualDom::new(App).with_root_context(context);
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom).replace('\u{a0}', " ");
+    let row = |name: &str| {
+        html.split("role=\"option\"")
+            .skip(1)
+            .find(|row| row.contains(&format!(">{name}<")))
+            .unwrap_or_else(|| panic!("no row {name}: {html}"))
+    };
+    assert!(row("Problèmes").contains(">27 ouverts<"), "{html}");
+    assert!(html.contains("<span class=\"nl\">Problèmes : 27 ouverts</span>"));
+    assert!(!html.contains("27 en échec"), "{html}");
+    let lost = "1 redirection se reconnecte";
+    assert!(row("Redirections de port").contains(&format!(">{lost}<")));
+    assert!(html.contains(&format!(
+        "<span class=\"nl\">Redirections de port : {lost}</span>"
+    )));
+    // The Pods are what fails.
+    let failing = failing.replace('\u{a0}', " ");
+    assert!(
+        row("Pods").contains(&format!(">{failing} en échec<")),
+        "{html}"
+    );
+}
+
 // ------------------------------------------------------------------ re-render
 
 /// The rows of the palette in `html` (role "option"), each with whether it is the

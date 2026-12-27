@@ -1011,6 +1011,9 @@ fn row_body(view: &View, model: &Model, row: &PaletteRow, enter: bool, twin: boo
                 .and_then(|item| item.count.as_ref())
                 .filter(|count| !count.tone.is_empty())
                 .map(|count| {
+                    if let Some(words) = &count.words {
+                        return words.clone();
+                    }
                     let number = catalog.count(count.value);
                     let key = if count.tone == "bad" {
                         keys::PALETTE_FAILING

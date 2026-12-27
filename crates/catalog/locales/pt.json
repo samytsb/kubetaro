@@ -3358,6 +3358,8 @@
   "issues.nothing_open": "Nada precisa da sua atenção agora",
   "issues.nothing_resolved": "Nada resolvido hoje",
   "issues.nothing_watching": "Nada em observação",
+  "issues.open_count.one": "{count} aberto",
+  "issues.open_count.other": "{count} abertos",
   "issues.pane": "Problema",
   "issues.part.cannot_start.one": "{count} {kinds} não consegue iniciar",
   "issues.part.cannot_start.other": "{count} {kinds} não conseguem iniciar",

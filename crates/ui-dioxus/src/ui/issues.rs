@@ -1073,7 +1073,7 @@ system:serviceaccount:checkout:eso-reader --context";
             .find(">Vue d&#39;ensemble</span>")
             .expect("the dashboard");
         assert!(overview < issues);
-        assert!(html.contains("<span class=\"n bad\">5</span>"));
+        assert!(html.contains("<span class=\"n bad\" title=\"5 ouverts\">5</span>"));
     }
 
     /// The head, the tag of the chain and the button name one object (I5). The title keeps the
@@ -1555,7 +1555,7 @@ system:serviceaccount:checkout:eso-reader --context";
         assert!(open > 0, "the fixture has open issues");
         assert!(
             html.contains(&format!(
-                "<span class=\"nl\">Problèmes</span><span class=\"n {tone}\">{open}</span>"
+                "<span class=\"nl\">Problèmes</span><span class=\"n {tone}\" title=\"{open} ouverts\">{open}</span>"
             )),
             "the Issues entry shows its count on Pods: {html}"
         );

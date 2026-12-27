@@ -4608,7 +4608,9 @@ track of 32 px, 16 px from the edge; the name starts at 42 px. A
   Certificates not Ready failing, ending within 30 days to watch, up to a few minutes
   old), or, before a reading, from the rows of their table while it is open;
   "Problèmes" its open issues, on every screen (the issue list is subscribed for the
-  session, I7; critical text when one is Critical, warning text otherwise); "Redirections de port" the number running,
+  session, I7; critical text when one is Critical, warning text otherwise), said "27 ouverts"
+  in its tooltip, in the rail and in the palette, never "en échec": some only need attention;
+  "Redirections de port" the number running,
   in warning text with the two arrows of a sync while one reconnects (L3). A
   folded section or group adds up the counts of the entries it hides (objects only: not
   the issues, nor the port-forwards).

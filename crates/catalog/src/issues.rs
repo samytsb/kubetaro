@@ -119,6 +119,8 @@ pub mod keys {
 
     /// "Everything else is healthy": the heading of the strip under the list.
     pub const HEALTHY: &str = "issues.healthy";
+    /// "{count} open" (counted): the count of the entry of the sidebar.
+    pub const OPEN_COUNT: &str = "issues.open_count";
     /// "Nothing needs you right now": the Open tab without an issue.
     pub const NOTHING_OPEN: &str = "issues.nothing_open";
     /// "Nothing to watch".
@@ -255,6 +257,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::PART_UNSCHEDULED,
     keys::PART_NOT_SYNCING,
     keys::HEALTHY,
+    keys::OPEN_COUNT,
     keys::NOTHING_OPEN,
     keys::NOTHING_WATCHING,
     keys::NOTHING_RESOLVED,
