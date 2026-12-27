@@ -4742,7 +4742,7 @@
   "room.nodes_refused.one": "Not allowed to list Nodes. Only the {count} Node that runs your Pods is shown: zones, free room and empty Nodes are not known.",
   "room.nodes_refused.other": "Not allowed to list Nodes. Only the {count} Nodes that run your Pods are shown: zones, free room and empty Nodes are not known.",
   "room.nodes_refused_none": "Not allowed to list Nodes, and no Pod is visible to you: there is no Node to show.",
-  "room.none_ended": "No failing or pending Pod was counted in this period.",
+  "room.none_ended": "No failure or wait that ended was counted in this period.",
   "room.none_failing": "none failing",
   "room.none_waiting": "No Pod waiting or failing",
   "room.not_running.one": "{count} Pod not Running",

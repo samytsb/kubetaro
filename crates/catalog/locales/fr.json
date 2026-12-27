@@ -4742,7 +4742,7 @@
   "room.nodes_refused.one": "Vous n'avez pas le droit de lister les Nodes. Seul le Node où tournent vos Pods est montré ({count}) : zones, place libre et Nodes vides ne sont pas connus.",
   "room.nodes_refused.other": "Vous n'avez pas le droit de lister les Nodes. Seuls les {count} Nodes où tournent vos Pods sont montrés : zones, place libre et Nodes vides ne sont pas connus.",
   "room.nodes_refused_none": "Vous n'avez pas le droit de lister les Nodes, et aucun Pod ne vous est visible : il n'y a aucun Node à montrer.",
-  "room.none_ended": "Aucun Pod en échec ou en attente n'a été compté sur cette période.",
+  "room.none_ended": "Aucun échec ni aucune attente terminés n'ont été comptés sur cette période.",
   "room.none_failing": "aucun échec",
   "room.none_waiting": "Aucun Pod en attente ou en échec",
   "room.not_running.one": "{count} Pod hors Running",

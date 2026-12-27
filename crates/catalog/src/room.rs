@@ -159,7 +159,7 @@ pub mod keys {
     pub const ENDED_DAY: &str = "room.ended_day";
     /// "Ended in the last 7 days": the same over a week.
     pub const ENDED_WEEK: &str = "room.ended_week";
-    /// "No failing or pending Pod was counted in this period.": when nothing ended.
+    /// "No failure or wait that ended was counted in this period.": a Pod can still wait.
     pub const NONE_ENDED: &str = "room.none_ended";
 
     // Around a figure.

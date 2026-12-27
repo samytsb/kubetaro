@@ -4742,7 +4742,7 @@
   "room.nodes_refused.one": "Sem permissão para listar os Nodes. Apenas o Node onde estão seus Pods é mostrado ({count}): zonas, espaço livre e Nodes vazios não são conhecidos.",
   "room.nodes_refused.other": "Sem permissão para listar os Nodes. Apenas os {count} Nodes onde estão seus Pods são mostrados: zonas, espaço livre e Nodes vazios não são conhecidos.",
   "room.nodes_refused_none": "Sem permissão para listar os Nodes e nenhum Pod visível para você: não há nenhum Node para mostrar.",
-  "room.none_ended": "Nenhum Pod com falha ou pendente foi contado neste período.",
+  "room.none_ended": "Nenhuma falha ou espera encerrada foi contada neste período.",
   "room.none_failing": "nenhuma falha",
   "room.none_waiting": "Nenhum Pod pendente ou com falha",
   "room.not_running.one": "{count} Pod fora de Running",

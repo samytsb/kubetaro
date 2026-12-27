@@ -2179,7 +2179,7 @@ wrong, and since when. From top to bottom:
   at and the groups that were folded. With more than five, "Voir les 40 problèmes" opens the Issues screen.
   When nothing is open, it lists what ended in the period of the chart, the newest first, from
   the history the app keeps: from when to when, how many Pods. A click on one pins that moment
-  (O5).
+  (O5). Without any, it says that none ended, never that no Pod fails or waits: one can right now.
 - Under them: the Nodes in their cabinets (O2); "Hors Running par namespace" (six rows; with
   more namespaces, five and "n autres", which opens the table; a namespace whose last Pod is gone
   is not counted); "Place libre" (cores, memory and
