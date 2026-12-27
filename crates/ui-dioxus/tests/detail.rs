@@ -323,6 +323,31 @@ fn the_pods_of_a_workload_agree_with_their_number() {
     assert!(page("0", "1").contains(">0 Pod prêt sur 1<"));
 }
 
+/// A flag reads as the state of a condition, and a time as every other time of the page.
+#[test]
+fn a_fact_is_in_the_words_and_the_time_of_the_app() {
+    let suspend = |value| {
+        let fields = [("kinds.field.suspend", value)];
+        generic_page("cronjobs", "batch", "CronJob", &fields)
+    };
+    let flag = |label: &str, value: &str| format!("<dt>{label}</dt><dd class=\"\">{value}</dd>");
+    let suspended = suspend("true");
+    assert!(suspended.contains(&flag("Suspendu", "oui")), "{suspended}");
+    assert!(suspend("false").contains(&flag("Suspendu", "non")));
+    let paused = [("kinds.field.paused", "true")];
+    let held = generic_page("deployments", "apps", "Deployment", &paused);
+    assert!(held.contains(&flag("En pause", "oui")));
+    let started = [("kinds.field.started_at", "2026-11-13 18:31:29 UTC")];
+    let job = generic_page("jobs", "batch", "Job", &started);
+    let since = "<dt>Démarré le</dt><dd class=\"mono\">13/11 18:31</dd>";
+    assert!(job.contains(since), "{job}");
+    assert!(!job.contains(" UTC"));
+    // Any other value stays as it is in the object.
+    let schedule = [("kinds.field.schedule", "0 3 * * *")];
+    let nightly = generic_page("cronjobs", "batch", "CronJob", &schedule);
+    assert!(nightly.contains("<dd class=\"mono\">0 3 * * *</dd>"));
+}
+
 #[test]
 fn a_missing_or_deleted_object_says_so() {
     let mut missing = pod_detail();

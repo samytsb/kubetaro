@@ -276,6 +276,28 @@ const PROSE_FIELDS: [&str; 7] = [
     "kinds.field.event_message",
 ];
 
+/// The value of a field and whether it is set in mono: a flag is a word, the one of the state
+/// of a condition ("oui"); a time is written as every other time of the app; any other value
+/// stays as it is in the object.
+fn fact(view: &View, value: &str) -> (String, bool) {
+    let catalog = view.catalog();
+    let flag = |state| (catalog.text(condition_state_key(&state)), false);
+    match value {
+        "true" => return flag(ConditionState::True),
+        "false" => return flag(ConditionState::False),
+        _ => {}
+    }
+    let is_time = value.ends_with(" UTC") || value.ends_with('Z');
+    let at = is_time
+        .then(|| crate::why_chain::parse_utc(value))
+        .flatten();
+    let text = at.map_or_else(
+        || value.to_string(),
+        |at| catalog.date_time(at, view.frame.now),
+    );
+    (text, true)
+}
+
 /// The kinds whose objects have no `status.conditions`: their detail draws no
 /// Conditions section.
 const KINDS_WITHOUT_CONDITIONS: [&str; 20] = [
@@ -327,10 +349,10 @@ fn shown_elsewhere(label: &str, value: &str, summary: &ResourceSummary, badges: 
 }
 
 /// The Overview part of an object of the generic browser: its API version and the key
-/// fields of its kind (those the page shows nowhere else; prose in the UI font), the
-/// part of its group file, its declared ports (each with its forward), then its
-/// conditions (for a kind that has some). The kind itself is in the line of
-/// facts of the detail.
+/// fields of its kind (those the page shows nowhere else; prose and flags in the UI
+/// font), the part of its group file, its declared ports (each with its forward), then its
+/// conditions (for a kind that has some). The kind itself is in the line of facts of the
+/// detail.
 pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
     let catalog = view.catalog();
     let key = view.ui.detail.as_ref().map(|detail| detail.key.clone());
@@ -355,11 +377,12 @@ pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
             // The "Ports" section draws the ports of a Service, one row each.
             .filter(|field| summary.ports.is_empty() || field.label != SERVICE_PORT)
             .map(|field| {
-                (
-                    catalog.text(&field.label),
-                    field.value.clone(),
-                    !PROSE_FIELDS.contains(&field.label.as_str()),
-                )
+                let label = catalog.text(&field.label);
+                if PROSE_FIELDS.contains(&field.label.as_str()) {
+                    return (label, field.value.clone(), false);
+                }
+                let (value, mono) = fact(view, &field.value);
+                (label, value, mono)
             }),
     );
     let kind = key
