@@ -1027,14 +1027,81 @@ fn no_number_of_the_scale_stands_beside_the_legend() {
         let mut ui = overview_ui();
         ui.window = SMALL;
         let html = render(&format!("scale-{nodes}"), fixture, ui);
-        let (_, legend) = legend_at(&html);
-        let lead = between(&html, "class=\"lead-svg", "</svg>");
-        assert!(lead.contains("class=\"grid\""), "{nodes}: the lines stay");
-        for tick in lead.split("<text class=\"tick halo\"").skip(1) {
-            let y = number(tick, "y");
-            // A line of the legend is 20 px high, a figure 8.
-            let beside = y > legend && y - 8.0 < legend + 20.0;
-            assert!(!beside, "{nodes}: at {y} beside a legend at {legend}");
+        assert_scale_apart(&nodes.to_string(), &html);
+    }
+}
+
+/// The scale has a number, and none is near the legend: what stands at its height, or just
+/// under it, is far from its end.
+fn assert_scale_apart(name: &str, html: &str) {
+    let (left, legend) = legend_at(html);
+    let lead = between(html, "class=\"lead-svg", "</svg>");
+    // In French its three values take less than 400 px here.
+    let end = left + 400.0;
+    let ticks: Vec<&str> = lead.split("<text class=\"tick halo\"").skip(1).collect();
+    assert!(!ticks.is_empty(), "{name}: the lines have a number");
+    for tick in ticks {
+        let (x, y) = (number(tick, "x"), number(tick, "y"));
+        // A line of the legend is 20 px high, a figure 8.
+        let level = y > legend && y - 8.0 < legend + 35.0;
+        assert!(
+            !level || x > end + 40.0,
+            "{name}: {x}, {y} by a legend at {legend}"
+        );
+    }
+}
+
+/// With 32 Pods on the scale there is one line, at 20: no other can say the scale.
+#[test]
+fn the_only_line_of_the_scale_keeps_its_number() {
+    let unwell = PodCounts {
+        running: 33,
+        pending: 7,
+        crash_loop_back_off: 3,
+        image_pull_back_off: 4,
+        failed: 18,
+        ..PodCounts::default()
+    };
+    let well = PodCounts {
+        running: 65,
+        ..PodCounts::default()
+    };
+    let windows = [
+        ("usual", overview_ui().window),
+        ("small", SMALL),
+        (
+            "wide",
+            WindowSize {
+                width: 1920.0,
+                height: 930.0,
+            },
+        ),
+    ];
+    for (name, window) in windows {
+        // The app was opened within the hour, or all was well until then.
+        for (since, before) in [("opened", None), ("began", Some(well))] {
+            let (mut fleet, issues) = fleet::with_issues(6);
+            fleet.counts = unwell;
+            let mut fixture = page_of(fleet, issues, OverviewRange::Day);
+            let series = fixture.data.overview_series.as_mut().expect("a history");
+            let last = series.buckets.len() - 1;
+            for bucket in &mut series.buckets[..last] {
+                *bucket = OverviewBucket {
+                    start: bucket.start,
+                    covered: before.map_or(0, |_| 60 * MINUTE),
+                    pods: before,
+                    ..OverviewBucket::default()
+                };
+            }
+            let first = if before.is_some() { 0 } else { last };
+            series.collecting_since = Some(series.buckets[first].start);
+            let mut ui = overview_ui();
+            ui.window = window;
+            let name = format!("scale-one-{name}-{since}");
+            let html = render(&name, fixture, ui);
+            let lead = between(&html, "class=\"lead-svg", "</svg>");
+            assert_eq!(count(lead, "class=\"grid\""), 1, "{name}: one line");
+            assert_scale_apart(&name, &html);
         }
     }
 }

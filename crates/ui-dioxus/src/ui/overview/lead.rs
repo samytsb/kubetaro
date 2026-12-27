@@ -325,9 +325,9 @@ fn holes(
 }
 
 /// The lines of the scale and their numbers. A line starts at the foot of the first hole,
-/// where nothing is written, else after the words. A number that would lie on the threads, or
-/// stand beside the legend as one of its values, is left out: its line is there, and the others
-/// say the scale. The flow of a calm cluster has no scale: its sentence says what one line
+/// where nothing is written, else after the words. Its number stands as far from the legend as
+/// the threads leave it, where it does not read as one of its values, and is left out when it
+/// would lie on them. The flow of a calm cluster has no scale: its sentence says what one line
 /// stands for.
 fn grid(page: &Page<'_>, plot: &Plot, curves: &Curves, words: Words) -> Element {
     let (x0, x1) = (plot.x0, plot.x1);
@@ -355,6 +355,10 @@ fn grid(page: &Page<'_>, plot: &Plot, curves: &Curves, words: Words) -> Element 
         let pods = page.points.iter().filter(near).map(Point::total).max();
         threads.y(f64::from(pods.unwrap_or(0)))
     };
+    // A hole has its own words.
+    let in_hole = |x: f64| {
+        (page.gaps.iter()).any(|gap| plot.x(gap.from) < x + 4.0 && plot.x(gap.to) > x - 24.0)
+    };
     let lines = ticks(threads.max, wanted).into_iter().map(|value| {
         let y = threads.y(value);
         let (free, legend) = if y > words.foot + 8.0 {
@@ -379,7 +383,15 @@ fn grid(page: &Page<'_>, plot: &Plot, curves: &Curves, words: Words) -> Element 
         let clear = |&(_, x, anchor, dy): &(f64, f64, &str, f64)| {
             y + dy < crest(x) - 3.0 && (anchor == "end" || x + 7.0 * text.len() as f64 <= x1)
         };
-        let places: Vec<_> = [after, before, end, alone].into_iter().flatten().collect();
+        // Else before the last period that rises over the line, 40 px or more from the words.
+        let ahead = (page.points.iter().rev())
+            .map(|point| (free + 8.0, plot.x(point.start) - 26.0, "end", -3.0))
+            .take_while(|(_, x, ..)| x - free > 40.0 + 7.0 * text.len() as f64)
+            .find(|place| clear(place) && !in_hole(place.1));
+        let places: Vec<_> = [after, before, end, ahead, alone]
+            .into_iter()
+            .flatten()
+            .collect();
         let place = places.iter().copied().find(clear);
         let start = place.or(places.first().copied());
         let start = start.map_or(free + 8.0, |(start, ..)| start);
