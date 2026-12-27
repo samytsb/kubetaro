@@ -59,13 +59,14 @@ use crate::text::display_safe;
 
 /// The sidebar.
 pub fn render(view: &View) -> Element {
-    let has_focus = view.ui.focus == Region::Sidebar;
+    let inert = super::behind_inert(view);
+    // Behind a dialog, the focus of the window is on a button of the dialog.
+    let has_focus = view.ui.focus == Region::Sidebar && inert.is_none();
     let class = if has_focus {
         "side on-air has-focus"
     } else {
         "side on-air"
     };
-    let inert = super::behind_inert(view);
     let focus_view = view.clone();
     let mut handle = view.handles.sidebar;
     let items = entries(view);

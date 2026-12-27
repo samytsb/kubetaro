@@ -212,8 +212,8 @@
 .recap dt { font-size: 12.5px; color: var(--text-3); line-height: 20px; }
 .recap dd { line-height: 20px; color: var(--text) !important; }
 /* Enter activates the focused button only: it always shows its ring, even when the
-   popup gave it the focus after a click. */
-.dialog.protected-confirm .dialog-actions .btn:focus {
+   dialog gave it the focus after a click. */
+.dialog .dialog-actions .btn:focus {
   outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 1px;
 }
 .dialog .verdict { color: var(--critical-text); font-size: var(--fs-sm); }

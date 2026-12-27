@@ -600,7 +600,8 @@ T11) say that the cluster refuses, with its reason, and a port-forward that a ru
 refuses it.
 Leaving a changed draft (another object, another tab, the drawer closed, a key that
 moves away) asks first: "Abandonner les modifications ?" names the object, with
-"Abandonner" and "Continuer l'édition" (focused; Escape too). A context switch asks in
+"Abandonner" and "Continuer l'édition" (focused, and the only thing with the ring of the
+keyboard; Escape too). A context switch asks in
 its own confirmation, which says the draft will be lost. The draft goes without a
 question only when the app must drop it: the object was deleted, the read of the tab
 failed or holds the metadata only, or the context changed. When the YAML read goes (a

@@ -502,6 +502,29 @@ fn leaving_a_changed_draft_asks_first() {
     );
 }
 
+/// A click in the sidebar asks the question: the sidebar has the focus of the window, and the
+/// ring of the keyboard is on the button of the dialog alone.
+#[test]
+fn the_question_takes_the_ring_of_the_sidebar() {
+    let draft = POD_YAML.replace("replicas: 1", "replicas: 3");
+    let mut ui = yaml_ui(Some(&draft));
+    ui.focus = Region::Sidebar;
+    let ring = "class=\"side on-air has-focus\"";
+    let page = || with_yaml(live_fixture(pod_detail()));
+    assert!(render(page(), ui.clone()).contains(ring));
+
+    let next = ui.clone();
+    if let Some(edit) = ui.detail.as_mut().and_then(|detail| detail.edit.as_mut()) {
+        edit.leaving = Some(Box::new(Leave {
+            next,
+            effects: Vec::new(),
+        }));
+    }
+    let html = render(page(), ui);
+    assert!(html.contains("class=\"dialog leave-edit on-slab\""));
+    assert!(!html.contains(ring), "{html}");
+}
+
 /// The dialog holds the change as the state was before it. What the host said meanwhile is not
 /// undone by "Abandonner".
 #[test]
