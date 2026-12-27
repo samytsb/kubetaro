@@ -764,7 +764,7 @@ impl Io {
         let (metrics_found, metrics_served) =
             tokio::sync::watch::channel(kd_core::usage::MetricsServed::Unknown);
         let mut kinds = super::kinds_io::KindTasks::new(
-            Arc::clone(&transport),
+            cluster_session.clone(),
             self.inputs.clone(),
             served_crds.clone(),
             metrics_found,

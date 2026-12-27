@@ -24,15 +24,16 @@ use kd_core::yaml::yaml_tab_with_base;
 use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::AbortHandle;
 
-use super::EngineInput;
+use super::detail_io::add_yaml_check;
 use super::discovery::follow_kinds;
+use super::{ClusterSession, EngineInput};
 use crate::detail::{DetailInput, YamlOutcome};
 use crate::helm_content::ReleaseInput;
 use crate::kinds::{KindAction, KindInput, TableRef, WhyRead};
 
 /// The generic browser requests of one connected session.
 pub(super) struct KindTasks {
-    transport: Arc<dyn ApiTransport>,
+    session: ClusterSession,
     inputs: Sender<EngineInput>,
     tables: BTreeMap<TableRef, (AbortHandle, Arc<Notify>)>,
     detail: Option<AbortHandle>,
@@ -47,14 +48,14 @@ pub(super) struct KindTasks {
 impl KindTasks {
     /// The tasks of a session; discovery starts at once ([`follow_kinds`]).
     pub(super) fn new(
-        transport: Arc<dyn ApiTransport>,
+        session: ClusterSession,
         inputs: Sender<EngineInput>,
         served: ServedCrds,
         metrics: watch::Sender<MetricsServed>,
     ) -> Self {
         let (read_kinds, asks) = mpsc::unbounded_channel();
         let discovery = tokio::spawn(follow_kinds(
-            Arc::clone(&transport),
+            Arc::clone(&session.transport),
             inputs.clone(),
             served,
             metrics,
@@ -62,7 +63,7 @@ impl KindTasks {
         ))
         .abort_handle();
         KindTasks {
-            transport,
+            session,
             inputs,
             tables: BTreeMap::new(),
             detail: None,
@@ -91,7 +92,7 @@ impl KindTasks {
                 if let Some(task) = self.detail.take() {
                     task.abort();
                 }
-                let transport = Arc::clone(&self.transport);
+                let transport = Arc::clone(&self.session.transport);
                 let inputs = self.inputs.clone();
                 let task = tokio::spawn(async move {
                     let outcome = fetch_object(&*transport, &kind, &key).await;
@@ -118,10 +119,11 @@ impl KindTasks {
                 if let Some(task) = self.yaml.take() {
                     task.abort();
                 }
-                let transport = Arc::clone(&self.transport);
+                let session = self.session.clone();
                 let inputs = self.inputs.clone();
                 let task = tokio::spawn(async move {
-                    let outcome = fetch_yaml(&*transport, &kind, &key).await;
+                    let mut outcome = fetch_yaml(&*session.transport, &kind, &key).await;
+                    add_yaml_check(&mut outcome, &kind.group, &kind.plural, &key, &session);
                     let _ = inputs.send(EngineInput::Detail(DetailInput::Yaml {
                         request,
                         key,
@@ -136,7 +138,7 @@ impl KindTasks {
                 revision,
             } => {
                 self.cancel_release();
-                let transport = Arc::clone(&self.transport);
+                let transport = Arc::clone(&self.session.transport);
                 let inputs = self.inputs.clone();
                 let task = tokio::spawn(async move {
                     let outcome = read_content(&*transport, &release, revision).await;
@@ -172,7 +174,7 @@ impl KindTasks {
         let inputs = self.inputs.clone();
         let feed_table = table.clone();
         let task = tokio::spawn(run_table(
-            Arc::clone(&self.transport),
+            Arc::clone(&self.session.transport),
             kind,
             table.namespace.clone(),
             move |feed| {

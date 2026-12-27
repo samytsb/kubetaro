@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use kd_api::codes::param;
 use kd_api::detail::{LogLine, LogState};
+use kd_api::resources::ResourceId;
 use kd_api::{Code, Command, Event, EventMessage, Generation, Kind, ObjectKey};
 use kd_core::decode_meta::{METADATA_KIND, METADATA_OBJECT_MEDIA_TYPE};
 use kd_core::live::TransportError;
@@ -207,6 +208,19 @@ fn yaml_and_logs_of_the_live_host_follow_the_plan() {
         RouteMatch::get(&format!("{api}/secrets/hidden")),
         FakeResponse::kube_status(403, "Forbidden", "secrets \"hidden\" is forbidden"),
     );
+    // Two objects the account may list and not read.
+    let deployment = format!("/apis/apps/v1/namespaces/{namespace}/deployments/web");
+    let unread = format!(
+        "/api/v1/namespaces/{}/pods/{}",
+        namespace_of(&pods[1]),
+        name_of(&pods[1])
+    );
+    for path in [&deployment, &unread] {
+        server.always(
+            RouteMatch::get(path),
+            FakeResponse::kube_status(403, "Forbidden", "is forbidden"),
+        );
+    }
     // An object that is not there.
     server.always(
         RouteMatch::get(&format!("{api}/configmaps/no-such-map")),
@@ -383,6 +397,24 @@ fn yaml_and_logs_of_the_live_host_follow_the_plan() {
         ),
         "{absent:?}"
     );
+
+    // A refused one: the command that checks the right, on this context.
+    let web = ObjectKey::namespaced(
+        Kind::Resource(ResourceId::of("apps", "deployments")),
+        &namespace,
+        "web",
+    );
+    for (key, plural) in [(pod_key(&pods[1]), "pods"), (web, "deployments.apps")] {
+        let Event::YamlFailed { code, params, .. } = yaml_answer(&host, &key) else {
+            panic!("a 403 fails");
+        };
+        assert_eq!(code, Code::RbacForbidden);
+        let check = format!(
+            "kubectl auth can-i get {plural} --namespace={} --context=token-context",
+            key.namespace.as_deref().unwrap_or_default()
+        );
+        assert_eq!(params.get(param::COMMAND), Some(&check));
+    }
 
     // Logs: a cut, then "Reprendre" from the time of the last line.
     host.events().drain();

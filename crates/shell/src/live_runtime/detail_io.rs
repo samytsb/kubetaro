@@ -25,7 +25,6 @@
 //!   [`WAIT_RETRY`]; a resumed stream drops the lines already received.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 use std::time::Duration;
 
 use crossbeam_channel::Sender;
@@ -81,12 +80,17 @@ impl DetailTasks {
         match action {
             DetailAction::FetchYaml { request, key } => {
                 self.abort_yaml();
-                let transport = Arc::clone(&self.session.transport);
+                let session = self.session.clone();
                 let inputs = self.inputs.clone();
                 let eso_version = self.eso_version.clone();
                 let task_key = key.clone();
                 let task = tokio::spawn(async move {
-                    let outcome = fetch_yaml(&*transport, &task_key, eso_version.as_deref()).await;
+                    let version = eso_version.as_deref();
+                    let mut outcome = fetch_yaml(&*session.transport, &task_key, version).await;
+                    if let Some(resource) = resource_of(task_key.kind, version) {
+                        let (group, plural) = (&resource.group, &resource.plural);
+                        add_yaml_check(&mut outcome, group, plural, &task_key, &session);
+                    }
                     let _ = inputs.send(EngineInput::Detail(DetailInput::Yaml {
                         request,
                         key: task_key,
@@ -293,6 +297,24 @@ pub(super) async fn secret_yaml(transport: &dyn ApiTransport, key: &ObjectKey) -
     }
 }
 
+/// Adds to a refused YAML GET of `key` the command that checks the right.
+pub(super) fn add_yaml_check(
+    outcome: &mut YamlOutcome,
+    group: &str,
+    plural: &str,
+    key: &ObjectKey,
+    session: &ClusterSession,
+) {
+    if let YamlOutcome::Failed {
+        code: Code::RbacForbidden,
+        params,
+    } = outcome
+    {
+        let namespace = key.namespace.as_deref();
+        add_can_i(params, "get", group, plural, namespace, session);
+    }
+}
+
 /// The failure of a YAML GET of `key` on `resource` (`outcome` is not `Found`).
 fn yaml_failure(key: &ObjectKey, resource: &ResourceSpec, outcome: GetOutcome) -> YamlOutcome {
     let scope_params = || {
@@ -408,6 +430,8 @@ async fn run_stream(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use kd_api::detail::LogTarget;
     use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 

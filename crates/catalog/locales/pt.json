@@ -1488,6 +1488,7 @@
     "Verificar as permissões com kubectl auth can-i"
   ],
   "code.rbac.forbidden.cluster_scope.action": [
+    "Verificar as permissões: {command}",
     "Verificar as permissões com kubectl auth can-i"
   ],
   "code.rbac.forbidden.cluster_scope.message": [
