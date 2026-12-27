@@ -173,11 +173,14 @@ impl Open {
 
 /// Whether the network cut this read, which says nothing of the cluster.
 pub(crate) fn was_cut(read: &ChainRead) -> bool {
+    matches!(read, ChainRead::Failed { code } if is_cut(*code))
+}
+
+/// Whether a read that failed with `code` never reached the cluster.
+pub(crate) fn is_cut(code: Code) -> bool {
     matches!(
-        read,
-        ChainRead::Failed {
-            code: Code::WatchUnreachable | Code::WatchProxyFailed | Code::AuthTlsFailed
-        }
+        code,
+        Code::WatchUnreachable | Code::WatchProxyFailed | Code::AuthTlsFailed
     )
 }
 
