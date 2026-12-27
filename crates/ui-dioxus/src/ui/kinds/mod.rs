@@ -452,8 +452,7 @@ fn group_summary(view: &View, kind: &ResourceKind, summary: &ResourceSummary) ->
 /// Whether `True` is the bad state of a condition type: the pressure conditions of a
 /// Node (`MemoryPressure`, `DiskPressure`, `PIDPressure`), `NetworkUnavailable`,
 /// `ReplicaFailure` of a Deployment, `Failed` and `FailureTarget` of a Job, `ErrorOccurred` and
-/// `InvalidRolloutConfig` of an ApplicationSet, `InvalidSpec` of a Rollout, `ScalingLimited` of
-/// an autoscaler, `Fallback` of KEDA.
+/// `InvalidRolloutConfig` of an ApplicationSet, `InvalidSpec` of a Rollout, `Fallback` of KEDA.
 fn true_is_bad(condition_type: &str) -> bool {
     condition_type.ends_with("Pressure")
         || matches!(
@@ -465,7 +464,6 @@ fn true_is_bad(condition_type: &str) -> bool {
                 | "ErrorOccurred"
                 | "InvalidRolloutConfig"
                 | "InvalidSpec"
-                | "ScalingLimited"
                 | "Fallback"
         )
 }
@@ -481,7 +479,8 @@ fn condition_tone(condition_type: &str, status: &ConditionState) -> StatusTone {
 }
 
 /// The conditions of `summary` that say where it is, not how it goes: a paused canary is not
-/// "Completed", and nothing is wrong; a Certificate is `Issuing` when its issuance fails too.
+/// "Completed", and nothing is wrong; a Certificate is `Issuing` when its issuance fails too; an
+/// autoscaler that has nothing to do is `ScalingLimited` by its minimum.
 fn calm(summary: &ResourceSummary) -> &'static [&'static str] {
     if summary.rollout.is_some() {
         &["Paused", "Completed", "Healthy"]
@@ -493,6 +492,7 @@ fn calm(summary: &ResourceSummary) -> &'static [&'static str] {
             "PersistentVolumeClaim" => &["Unused"],
             "Job" => &["Suspended"],
             "Certificate" => &["Issuing"],
+            "HorizontalPodAutoscaler" => &["ScalingLimited"],
             _ => &[],
         }
     }
@@ -586,7 +586,7 @@ mod tests {
     /// These are fine when they are false.
     #[test]
     fn a_condition_that_is_false_in_its_good_state_is_no_failure() {
-        for kind in ["Fallback", "InvalidRolloutConfig", "ScalingLimited"] {
+        for kind in ["Fallback", "InvalidRolloutConfig"] {
             assert_eq!(
                 condition_tone(kind, &ConditionState::False),
                 StatusTone::Good,
@@ -614,6 +614,8 @@ mod tests {
             ("PersistentVolumeClaim", &["Unused"]),
             ("Job", &["Suspended"]),
             ("Certificate", &["Issuing"]),
+            // At its minimum, or at its maximum: both are where it was told to stay.
+            ("HorizontalPodAutoscaler", &["ScalingLimited"]),
         ] {
             summary.kind_name = kind.to_string();
             let calm = calm(&summary);
