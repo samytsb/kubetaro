@@ -1453,7 +1453,7 @@
     "This object no longer exists or has ended"
   ],
   "code.port_forward.unreachable.message": [
-    "The cluster or the node of the Pod does not answer"
+    "The cluster or the Node of the Pod does not answer"
   ],
   "code.port_forward.woke_up.message": [
     "The computer woke up"
