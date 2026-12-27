@@ -10,7 +10,7 @@ use std::time::Duration;
 use dioxus::prelude::*;
 use kd_api::resources::{KindMode, KindStatus};
 use kd_api::rows::{PodRow, ReadyCount, Severity};
-use kd_api::view::{NamespaceFilter, TableId, TableSnapshot};
+use kd_api::view::{NamespaceFilter, SortColumn, SortDirection, SortSpec, TableId, TableSnapshot};
 use kd_api::{Kind, ObjectKey};
 use kd_catalog::Catalog;
 use kd_shell::{AuthKind, HostPhase};
@@ -1256,6 +1256,21 @@ fn the_command_of_a_refused_list_is_copied_and_names_the_context() {
         command(&html),
         r"kubectl auth can-i list certificates --namespace web --context='it'\''s prod'"
     );
+}
+
+/// The sort by a column of the server has the words of the other lists.
+#[test]
+fn a_sort_by_a_column_of_the_server_says_that_it_is_a_sort() {
+    let mut fixture = cert_manager_fixture();
+    let view = std::sync::Arc::make_mut(&mut fixture.kind_view);
+    view.table.sort = SortSpec {
+        column: SortColumn::Cell(2),
+        direction: SortDirection::Ascending,
+    };
+    let html = render(fixture, certificates_ui(), "list-sorted");
+    let label = format!("Tri{NBSP}: Issuer ↑");
+    assert!(html.contains(&format!(">{label}<")));
+    assert!(html.contains(&format!("title=\"{label}\"")));
 }
 
 /// The API server sends the columns as the CRD declares them: two may have one name (the name

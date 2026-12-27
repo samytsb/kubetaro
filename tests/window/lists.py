@@ -429,11 +429,11 @@ def the_list(window, cluster):
         assert rows_that_are(window, "selected") == [], "a row is chosen before any key"
         window.key("j")
         chosen(window, "blue")
-        sort(window, "Data", "Data ↑")
+        sort(window, "Data", "Tri : Data ↑")
         shows(window, ["kube-root-ca.crt", "green", "blue"])
-        sort(window, "Data", "Data ↓")
+        sort(window, "Data", "Tri : Data ↓")
         shows(window, ["blue", "green", "kube-root-ca.crt"])
-        sort(window, "Name", "Name ↑")
+        sort(window, "Name", "Tri : Name ↑")
         shows(window, MAPS)
 
     with window.step("hide a column with the mouse: the filter still reads it"):

@@ -501,7 +501,10 @@ pub(in crate::ui) fn table_bar(
                 .columns
                 .get(usize::from(index))
                 .map_or_else(String::new, |column| column.name.clone());
-            let label = format!("{name} {}", arrow_of(sort.direction));
+            let label = catalog.text_with(
+                keys::TABLE_SORT_BY,
+                &[("column", &name), ("arrow", arrow_of(sort.direction))],
+            );
             (label.clone(), label)
         }
         _ => (catalog.sort_label_short(sort), catalog.sort_label(sort)),
