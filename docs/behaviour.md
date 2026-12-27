@@ -4624,8 +4624,9 @@ track of 32 px, 16 px from the edge; the name starts at 42 px. A
   room to spare.
 - On a generic list a column that holds only numbers is at the right, its header too,
   whatever the type the server gives it; so are the dates, those in a colour as well. A
-  "<none>" among them changes nothing. Without a row, the headers are where the first one puts
-  them.
+  "<none>" among them changes nothing. A column of ports is at the left whatever it holds, like
+  the other texts: a port is a name, and "80, 443" may follow "80". Without a row, the headers
+  are where the first one puts them.
 - On a generic list the word a row is severe by (the status of a Job, a Node or an
   ApplicationSet, the phase of a Rollout) has the colour of its dot, and is never cut. The
   "Status" of a custom kind may be a sentence: it gives way like any other text.

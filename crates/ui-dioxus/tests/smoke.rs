@@ -1590,6 +1590,20 @@ fn a_column_of_numbers_is_at_the_right_whatever_its_type() {
     assert!(html.contains("class=\"cell\" role=\"gridcell\" title=\"1/1\""));
     assert!(html.contains("class=\"cell\" role=\"gridcell\" title=\"5\""));
 
+    // A port is a name: its column does not jump to the left once a row has two of them.
+    let ports = [
+        ("Ports", ColumnType::String, cell("80")),
+        ("PORT(S)", ColumnType::String, cell("443")),
+        ("Port", ColumnType::Integer, CellValue::Integer(8080)),
+    ];
+    for (name, column_type, port) in ports {
+        let columns = [("Name", ColumnType::String), (name, column_type)];
+        let rows: [(&str, &[CellValue]); 1] = [("one", &[cell("one"), port])];
+        let html = render(list_of(&columns, &rows), certificates_ui(), "list-ports");
+        assert!(!header_is_numeric(&html, name), "{name}");
+        assert!(!html.contains("class=\"cell num"), "{name}");
+    }
+
     // A name is a name, also when it is made of digits.
     let columns = [("Type", ColumnType::String), ("Object", ColumnType::String)];
     let rows: [(&str, &[CellValue]); 1] = [("one", &[cell("Normal"), cell("123")])];

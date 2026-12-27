@@ -526,10 +526,12 @@ fn name_tone(row: &GenericRow) -> Option<StatusTone> {
 /// says "string" of many of them (`Data` of the ConfigMaps, `Available` of the Deployments).
 /// A snapshot has more rows than a drawing may walk: its first ones answer for it. Without a
 /// value to look at, the columns known to hold numbers do ([`holds_numbers`]). A name is one,
-/// also when it is made of digits.
+/// also when it is made of digits, and so is a port.
 fn typed(kind_view: &KindView, index: usize, column: &ColumnDef) -> ColumnDef {
     let mut column = column.clone();
-    if !is_numeric(&column) && column.format != "name" {
+    if holds_ports(&column.name) {
+        column.column_type = ColumnType::String;
+    } else if !is_numeric(&column) && column.format != "name" {
         let table = &kind_view.table;
         let mut values = table
             .window(0, WATCH_ROW_LIMIT)
@@ -546,6 +548,14 @@ fn typed(kind_view: &KindView, index: usize, column: &ColumnDef) -> ColumnDef {
         }
     }
     column
+}
+
+/// Whether the column `name` holds ports ("Ports", "PORT(S)", "Node Port").
+fn holds_ports(name: &str) -> bool {
+    let last = name.rsplit(' ').next().unwrap_or_default();
+    ["port", "ports", "port(s)"]
+        .iter()
+        .any(|word| last.eq_ignore_ascii_case(word))
 }
 
 /// Whether a cell holds no value: empty, or one of the words the server writes for it.
