@@ -51,7 +51,7 @@
 /* As many buttons as rows: only the one of the row looked at shows, over the end of its message,
    which has the whole width otherwise. */
 .ov-main .rul-t .act { position: relative; width: 0; padding-inline: 0; overflow: visible; }
-.ov-main .rul-t .act .btn { position: absolute; top: 5px; right: 0; opacity: 0; background: linear-gradient(var(--r-slab-wash-2), var(--r-slab-wash-2)), var(--app); box-shadow: 0 0 0 8px var(--app); }
+.ov-main .rul-t .act .btn { position: absolute; top: 5px; right: 0; opacity: 0; background: linear-gradient(var(--r-slab-wash-2), var(--r-slab-wash-2)), var(--app); box-shadow: -8px 0 0 var(--app); }
 .ov-main .rul-t tr:is(:hover, :focus-within, :has(.on)) .act .btn { opacity: 1; }
 .rul-more { padding: 10px 0 0; color: var(--text-3); }
 .rul-none { margin: 0; font-size: 12.8px; line-height: 19px; color: var(--text-3); text-wrap: pretty; }
