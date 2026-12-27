@@ -589,10 +589,12 @@ impl<'a> Page<'a> {
 
     // -------------------------------------------------------------- the keyboard
 
-    /// The stop has the mark of the keyboard.
+    /// The stop has the mark of the keyboard. Behind a dialog, the keys are for the dialog.
     pub fn at_stop(&self, stop: Stop) -> bool {
         let ui = &self.view.ui;
-        ui.focus == Region::Table && ui.overview.cursor == Some(stop)
+        ui.focus == Region::Table
+            && ui.overview.cursor == Some(stop)
+            && super::super::behind_inert(self.view).is_none()
     }
 
     /// The index the mark of the keyboard has in `stop`.

@@ -2336,7 +2336,8 @@ drawer over it), and never while K5 holds them:
 
 Each stop says its current mark as a sentence ("06:20 : 280 hors Running", "eu-west-1a : 167
 Nodes, 41 Pods en échec"). `T` shows every chart as a real table, Pods succeeded or of
-unknown state included. The keys of the window (K1) keep their meaning.
+unknown state included. The keys of the window (K1) keep their meaning. Behind a dialog the
+mark is not drawn; it comes back with the page.
 
 **O7. The light: the mode.** The app has two modes, light and dark. The whole window takes the
 mode: the sidebar, the bars, and the panels that hold data.

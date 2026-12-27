@@ -562,6 +562,19 @@ fn the_keyboard_mark_is_drawn_and_the_charts_follow_it() {
     assert!(APP_CSS.contains(ink), "a ring one can see by day");
 }
 
+/// Behind a dialog the mark of the keyboard is not drawn: the keys are for the dialog.
+#[test]
+fn the_keyboard_mark_is_not_drawn_behind_a_dialog() {
+    let mut ui = overview_ui();
+    ui.focus = Region::Table;
+    ui.overview.cursor = Some(Stop::Namespaces);
+    let mark = "class=\"deck-names cur\"";
+    assert!(render("mark-alone", broken(40), ui.clone()).contains(mark));
+    ui.shortcuts_open = true;
+    let html = render("mark-behind", broken(40), ui);
+    assert!(html.contains("class=\"deck-names\"") && !html.contains(mark));
+}
+
 /// Each mark reaches every chart that knows the thing.
 #[test]
 fn what_is_marked_shows_in_all_the_charts() {
