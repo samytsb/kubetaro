@@ -5,11 +5,10 @@
 use dioxus::prelude::*;
 use kd_api::catalog::container_role_key;
 use kd_api::detail::ContainerRole;
-use kd_catalog::lists::keys as list_keys;
 use kd_catalog::scans::keys;
 
-use super::View;
 use super::scans::{again, flaw_id, fold_class, gaps, note, tag};
+use super::{View, with_key};
 use crate::scans::tab::{Broken, Container, FlawFold, FlawRow, Rules, TabPage};
 
 /// How many grey rows stand for the tab before its first answer.
@@ -41,7 +40,7 @@ pub fn tab(view: &View) -> Element {
         _ => catalog.text(keys::READING),
     };
     let label = catalog.text(keys::REFRESH);
-    let title = catalog.text_with(list_keys::VIEW_TITLE, &[("view", &label), ("key", "r")]);
+    let title = with_key(&label, "r");
     let click_view = view.clone();
     rsx! {
         div { class: "scn-tab",

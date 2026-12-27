@@ -11,7 +11,7 @@ use kd_catalog::compare::keys;
 
 use super::icons::frame::FrameIcon;
 use super::upgrade::parts;
-use super::{View, icons};
+use super::{View, icons, with_key};
 use crate::clipboard;
 use crate::compare::{
     Cell, Center, Choice, Cluster, Detail, Door, Fold, GapText, Inside, Line, Lone, Offer, Page,
@@ -88,11 +88,6 @@ pub fn shown(view: &View) -> Shown {
             .map(crate::compare::stops)
             .unwrap_or_default(),
     }
-}
-
-/// The text of a control and the key that does the same.
-fn with_key(label: &str, key: &str) -> String {
-    format!("{label} ({key})")
 }
 
 // ---------------------------------------------------------------- the page

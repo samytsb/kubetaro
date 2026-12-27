@@ -14,7 +14,7 @@ use kd_catalog::lists::keys as list_keys;
 use kd_catalog::rights::keys as rights_keys;
 use kd_catalog::talk::keys;
 
-use super::{View, icons};
+use super::{View, icons, with_key};
 use crate::keys::KeyInput;
 use crate::state::Region;
 use crate::talk::words::{
@@ -284,7 +284,7 @@ fn end_token(view: &View, field: Field, word: &str) -> Element {
 fn swap_button(view: &View) -> Element {
     let catalog = view.catalog();
     let label = catalog.text(keys::SWAP);
-    let title = catalog.text_with(list_keys::VIEW_TITLE, &[("view", &label), ("key", "x")]);
+    let title = with_key(&label, "x");
     let click_view = view.clone();
     let icon = FrameIcon::Talk.draw(14);
     rsx! {
@@ -323,7 +323,7 @@ fn read_at(view: &View) -> Element {
         _ => String::new(),
     };
     let label = catalog.text(rights_keys::REFRESH);
-    let title = catalog.text_with(list_keys::VIEW_TITLE, &[("view", &label), ("key", "r")]);
+    let title = with_key(&label, "r");
     let click_view = view.clone();
     rsx! {
         div { class: "rgt-read", role: "status",
@@ -357,9 +357,7 @@ fn token(
     let open = menu.is_some_and(|menu| menu.field == field);
     let menu = open.then(|| popover(view, &word));
     let title = match key {
-        Some(key) => view
-            .catalog()
-            .text_with(list_keys::VIEW_TITLE, &[("view", &word), ("key", key)]),
+        Some(key) => with_key(&word, key),
         None => word.clone(),
     };
     let click_view = view.clone();

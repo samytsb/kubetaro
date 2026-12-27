@@ -6,10 +6,9 @@
 use dioxus::html::geometry::PixelsVector2D;
 use dioxus::prelude::*;
 use kd_api::scans::ScansReport;
-use kd_catalog::lists::keys as list_keys;
 use kd_catalog::scans::keys;
 
-use super::{View, icons};
+use super::{View, icons, with_key};
 use crate::clipboard;
 use crate::keys::Effect;
 use crate::scans::{
@@ -186,7 +185,7 @@ fn floors(view: &View) -> Element {
 fn fixable(view: &View) -> Element {
     let catalog = view.catalog();
     let text = catalog.text(keys::FIXABLE);
-    let title = catalog.text_with(list_keys::VIEW_TITLE, &[("view", &text), ("key", "f")]);
+    let title = with_key(&text, "f");
     let on = view.ui.scans.fixable;
     let click_view = view.clone();
     rsx! {
@@ -286,7 +285,7 @@ fn read_at(view: &View) -> Element {
         _ => String::new(),
     };
     let label = catalog.text(keys::REFRESH);
-    let title = catalog.text_with(list_keys::VIEW_TITLE, &[("view", &label), ("key", "r")]);
+    let title = with_key(&label, "r");
     let click_view = view.clone();
     rsx! {
         div { class: "scn-read",

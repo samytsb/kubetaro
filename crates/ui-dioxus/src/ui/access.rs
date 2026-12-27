@@ -13,7 +13,7 @@ use kd_api::{Kind, ObjectKey};
 use kd_catalog::lists::keys as list_keys;
 use kd_catalog::rights::keys;
 
-use super::{View, icons};
+use super::{View, icons, with_key};
 use crate::access::{
     AccessTab, Asked, Choice, Field, Fold, GapText, Icon, Line, Link, Page, Part, Row, Tone,
 };
@@ -295,7 +295,7 @@ fn who_tokens(view: &View) -> Element {
 fn rights_control(view: &View) -> Element {
     let catalog = view.catalog();
     let label = catalog.text(keys::QUESTIONS);
-    let title = catalog.text_with(list_keys::VIEW_TITLE, &[("view", &label), ("key", "n")]);
+    let title = with_key(&label, "n");
     let buttons: Vec<Element> = Asked::ALL
         .into_iter()
         .map(|asked| {
@@ -375,7 +375,7 @@ fn read_at(view: &View) -> Element {
         _ => catalog.text(keys::READING),
     };
     let label = catalog.text(keys::REFRESH);
-    let title = catalog.text_with(list_keys::VIEW_TITLE, &[("view", &label), ("key", "r")]);
+    let title = with_key(&label, "r");
     let click_view = view.clone();
     rsx! {
         div { class: "rgt-read", role: "status",
@@ -414,9 +414,7 @@ fn token(
     let open = menu.is_some();
     let menu = open.then(|| popover(view, &word));
     let title = match key {
-        Some(key) => view
-            .catalog()
-            .text_with(list_keys::VIEW_TITLE, &[("view", &word), ("key", key)]),
+        Some(key) => with_key(&word, key),
         None => word.clone(),
     };
     let click_view = view.clone();

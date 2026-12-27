@@ -11,7 +11,7 @@ use kd_catalog::lists::keys as list_keys;
 use kd_catalog::upgrade::keys;
 
 use super::icons::frame::FrameIcon;
-use super::{View, icons};
+use super::{View, icons, with_key};
 use crate::clipboard;
 use crate::keys::{Effect, focus_region};
 use crate::state::{Region, UiState};
@@ -211,7 +211,7 @@ fn target_control(view: &View) -> Option<Element> {
     let current = answer.current.to_string();
     let from = catalog.text_with(keys::FROM, &[("current", &current)]);
     let label = catalog.text(keys::TARGET);
-    let title = catalog.text_with(list_keys::VIEW_TITLE, &[("view", &label), ("key", "p")]);
+    let title = with_key(&label, "p");
     let buttons: Vec<Element> = answer
         .targets
         .iter()
@@ -317,7 +317,7 @@ fn read_at(view: &View) -> Element {
         _ => catalog.text(keys::READING),
     };
     let label = catalog.text(keys::REFRESH);
-    let title = catalog.text_with(list_keys::VIEW_TITLE, &[("view", &label), ("key", "r")]);
+    let title = with_key(&label, "r");
     let click_view = view.clone();
     rsx! {
         div { class: "upg-read", role: "status",

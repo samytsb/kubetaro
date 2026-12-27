@@ -1670,6 +1670,11 @@ pub fn focus(handles: Handles, target: FocusTarget) {
     });
 }
 
+/// The tooltip of a button or of a field: its name, then the key that does the same.
+fn with_key(label: &str, key: &str) -> String {
+    format!("{label} ({key})")
+}
+
 /// Gives the DOM focus to a field that just came on screen, unless it is asked for again
 /// meanwhile.
 pub(super) fn take_focus(handles: Handles, element: Rc<MountedData>) {
