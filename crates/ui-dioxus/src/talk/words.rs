@@ -963,6 +963,8 @@ impl Words<'_> {
             _ => safe(&check.wanted),
         };
         let (found, is_said) = match &check.found {
+            // Only an address has something there, and it is in the title already.
+            Some(_) if check.what == CheckWhat::Pods => (catalog.text(keys::OUTSIDE), true),
             Some(found) => (safe(found), false),
             None if check.what == CheckWhat::Pods => (catalog.text(keys::GATE_HOST), true),
             None if check.passes == Sure::Unknown => (catalog.text(keys::FOUND_UNKNOWN), true),
