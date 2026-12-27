@@ -464,10 +464,13 @@ fn a_refused_step_names_the_right_and_the_rest_stays() {
     let notes = notes(&chain);
     assert_eq!(
         notes[0],
-        "EndpointSlice : pas vérifié, list est refusé sur endpointslices.discovery.k8s.io. Pour \
-         vérifier le droit : kubectl auth can-i list endpointslices.discovery.k8s.io --namespace \
-         shop"
+        "Pas vérifié : list est refusé sur endpointslices.discovery.k8s.io."
     );
+    // The command is apart, on the context that refused it.
+    let copied = plain_spaces(&chain.markdown());
+    let command = "`kubectl auth can-i list endpointslices.discovery.k8s.io --namespace shop \
+                   --context=kind-dev`";
+    assert!(copied.contains(command), "{copied}");
     assert!(notes[1].starts_with("NetworkPolicy : lecture impossible"));
     let outcome = chain.outcome.as_deref().expect("what was checked");
     assert!(!outcome.contains("EndpointSlice"), "{outcome}");
@@ -576,8 +579,8 @@ fn before_and_after_the_way() {
     };
     assert!(chain.lines.is_empty() && chain.open.is_none());
     assert!(
-        chain.notes[0]
-            .text
-            .contains("kubectl auth can-i get services")
+        chain
+            .markdown()
+            .contains("`kubectl auth can-i get services --namespace shop`")
     );
 }

@@ -37,8 +37,9 @@ fn report(view: &View) -> Option<&TalkReport> {
 /// The rules for the keyboard, while the page has the focus.
 pub fn stops(view: &View) -> Vec<crate::talk::Stop> {
     let ui = view.state.peek();
+    let context = view.frame.context_name();
     crate::talk::shown(view.data.talk.as_deref(), &ui.talk)
-        .and_then(|report| crate::talk::page(view.catalog(), report, &ui.talk))
+        .and_then(|report| crate::talk::page(view.catalog(), report, &ui.talk, context))
         .map(|page| crate::talk::stops(&page))
         .unwrap_or_default()
 }
@@ -163,8 +164,9 @@ pub fn screen(view: &View) -> Element {
         "center tlk on-slab"
     };
     let query = view.ui.talk.query();
-    let page =
-        report(view).and_then(|report| crate::talk::page(view.catalog(), report, &view.ui.talk));
+    let context = view.frame.context_name();
+    let page = report(view)
+        .and_then(|report| crate::talk::page(view.catalog(), report, &view.ui.talk, context));
     let about = page.is_some().then(|| format!("{query:?}"));
     let content = match (&page, &about) {
         (Some(page), Some(about)) => answer(view, page, about),

@@ -50,6 +50,7 @@ use kd_catalog::TextSegment;
 use kd_catalog::keys;
 use kd_catalog::why::keys as why_keys;
 
+use super::banner::can_i;
 use super::icons::frame::FrameIcon;
 use super::{View, icons, remember_chain_item};
 use crate::chain::{
@@ -666,8 +667,11 @@ fn shown_with(
                 {other_leads(view, others, focused)}
             }
             for (index , note) in chain.notes.iter().enumerate() {
-                p { key: "{index}", class: "why-note",
+                p { key: "{index}", class: if note.command.is_some() { "why-note check-line" } else { "why-note" },
                     "{note.text}"
+                    if let Some(command) = &note.command {
+                        {can_i(view, &format!("kd-why-command-{index}"), command.clone())}
+                    }
                     if let Some(service) = &note.service {
                         {super::talk::why_link(view, service)}
                     }

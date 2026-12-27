@@ -218,12 +218,13 @@ fn a_route_that_is_refused_says_why_in_plain_words() {
     let plain = "Le contrôleur de la Gateway donne la raison :";
     assert!(said("UnsupportedValue", &[], true).starts_with(plain));
     assert!(said("NoMatchingParent", &["web"], false).starts_with(plain));
-    let notes = notes(&refused("NotAllowedByListeners", &[], false));
+    let copied = refused("NotAllowedByListeners", &[], false).markdown();
     assert!(
-        notes[0].contains("kubectl auth can-i get gateways.gateway.networking.k8s.io"),
-        "{notes:?}"
+        copied.contains(
+            "kubectl auth can-i get gateways.gateway.networking.k8s.io --namespace infra"
+        ),
+        "its own namespace: {copied}"
     );
-    assert!(notes[0].contains("--namespace infra"), "its own namespace");
 }
 
 #[test]
@@ -316,11 +317,8 @@ fn a_service_of_another_namespace_without_a_grant() {
         title(&chain),
         "shop : rien ne bloque dans ce qui a pu être lu"
     );
-    assert!(
-        notes(&chain)[0].contains("--namespace pay"),
-        "{:?}",
-        notes(&chain)
-    );
+    let copied = chain.markdown();
+    assert!(copied.contains("--namespace pay --context"), "{copied}");
 }
 
 #[test]

@@ -230,16 +230,13 @@ fn the_objects_of_a_definition_are_asked_for_in_every_namespace() {
     deletion.kind_name = "CustomResourceDefinition".to_string();
     deletion.resource = "customresourcedefinitions.apiextensions.k8s.io".to_string();
     deletion.unread = vec![forbidden("widgets.example.com"), forbidden("nodes")];
-    let notes = notes(&draw(deletion));
-    assert!(
-        notes[0].contains("kubectl auth can-i list widgets.example.com --all-namespaces"),
-        "{notes:?}"
-    );
-    assert!(
-        notes[1].contains("kubectl auth can-i list nodes"),
-        "{notes:?}"
-    );
-    assert!(!notes[1].contains("--"), "{notes:?}");
+    let copied = draw(deletion).markdown();
+    for command in [
+        "`kubectl auth can-i list widgets.example.com --all-namespaces --context=kind-dev`",
+        "`kubectl auth can-i list nodes --context=kind-dev`",
+    ] {
+        assert!(copied.contains(command), "{command} in {copied}");
+    }
 }
 
 /// "remain" holds the name of this Namespace: only the name is in mono.

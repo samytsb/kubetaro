@@ -239,10 +239,20 @@ fn a_list_that_was_cut_is_named_and_nothing_is_said_to_be_fine() {
 fn a_refused_step_says_the_right_with_the_namespace_that_was_read() {
     let mut scaling = pod_waits_full();
     scaling.unread = vec![refused("events"), refused("configmaps")];
-    let copied = plain_spaces(&draw(scaling).markdown());
+    let chain = draw(scaling);
+    // What was refused is said once.
+    let notes = chain.notes.iter().map(|note| plain_spaces(&note.text));
+    assert_eq!(
+        notes.collect::<Vec<_>>(),
+        [
+            "Pas vérifié : get est refusé sur events.",
+            "Pas vérifié : get est refusé sur configmaps."
+        ]
+    );
+    let copied = plain_spaces(&chain.markdown());
     for command in [
-        "kubectl auth can-i get events --namespace shop",
-        "kubectl auth can-i get configmaps --namespace kube-system",
+        "`kubectl auth can-i get events --namespace shop --context=kind-dev`",
+        "`kubectl auth can-i get configmaps --namespace kube-system --context=kind-dev`",
     ] {
         assert!(copied.contains(command), "{command} in {copied}");
     }
