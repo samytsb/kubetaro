@@ -710,8 +710,13 @@ def overview(window, cluster):
         # The list is left on its last problem: it is longer than the window.
         window.key("End")
         title = plain(open_second())
-        window.wait_for(f"{title!r} is out of sight in the list",
-                        lambda: any(node.in_sight() for node in items(window, "^" + re.escape(title))), timeout=6)
+
+        def under_the_filter():
+            # The filter row stays over the top of the list, whatever its scroll.
+            _, top, _, height = window.find(re.compile("^Filtrer"), role="entry").box
+            return any(node.in_sight() and node.box[1] >= top + height
+                       for node in items(window, "^" + re.escape(title)))
+        window.wait_for(f"{title!r} is out of sight in the list", under_the_filter, timeout=6)
 
     with window.step("a namespace of the overview, marked, then its Pods alone (V3)"):
         bar, remove = re.compile(rf"^{OTHER}, "), f"Retirer le filtre Namespace {OTHER}"

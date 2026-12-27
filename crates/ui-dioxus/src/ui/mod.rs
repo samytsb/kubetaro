@@ -1499,14 +1499,15 @@ fn reveal_under(handles: Handles, key: &str, second: Option<Rc<MountedData>>) {
     let Some(scroller) = handles.table.peek().clone() else {
         return;
     };
-    let bar = handles.filter_row.peek().clone();
-    let bars: Vec<Rc<MountedData>> = bar.into_iter().chain(second).collect();
     let key = key.to_string();
     spawn(async move {
-        // A row the same change adds is mounted once it is drawn: before the page answers.
+        // A row the same change adds, and the filter row of the page that opens on it, are
+        // mounted once they are drawn: before the page answers.
         if scroller.get_scroll_offset().await.is_err() {
             return;
         }
+        let bar = handles.filter_row.peek().clone();
+        let bars: Vec<Rc<MountedData>> = bar.into_iter().chain(second).collect();
         let item = handles.issue_rows.read().get(&key).cloned();
         if let Some(item) = item {
             let _ = scroll_below(&item, &scroller, &bars).await;

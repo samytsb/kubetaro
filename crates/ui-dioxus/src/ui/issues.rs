@@ -1673,6 +1673,37 @@ system:serviceaccount:checkout:eso-reader --context";
         }
     }
 
+    /// A page that opens on a problem mounts its rows before its filter row: the row stops
+    /// under it all the same.
+    #[test]
+    fn a_problem_opened_from_another_page_stops_under_the_filter_row() {
+        let scrolled = Rc::new(Cell::new(None));
+        let mut dom = VirtualDom::new(|| rsx! {});
+        dom.rebuild_in_place();
+        dom.in_scope(ScopeId::APP, || {
+            let placed = |top: f64, height: f64| {
+                Rc::new(MountedData::new(Placed {
+                    top,
+                    height,
+                    scrolled: Rc::clone(&scrolled),
+                }))
+            };
+            let mut handles = crate::ui::Handles::new();
+            handles.table.set(Some(placed(100.0, 400.0)));
+            let mut rows = handles.issue_rows;
+            rows.write()
+                .insert("crash".to_string(), placed(-660.0, 60.0));
+            crate::ui::reveal_issue(handles, "crash");
+            handles.filter_row.set(Some(placed(100.0, 44.0)));
+        });
+        for _ in 0..4 {
+            dom.mark_dirty(ScopeId::APP);
+            let _ = dom.render_immediate_to_vec();
+        }
+        // The top of the row is 760 px above the one of the list, scrolled by 900.
+        assert_eq!(scrolled.get(), Some(900.0 - 760.0 - 44.0));
+    }
+
     /// The namespaces changed and no row of the list stays: the first issue takes the
     /// highlight, and the list, scrolled down, comes back to it. Its row is only mounted
     /// once it is drawn.
