@@ -3456,8 +3456,13 @@ pub fn cert_chain(
         Some(Cause::Request) => 1,
         _ => 0,
     };
+    // How bad is the Certificate, not the step that holds it, which may only wait (I3).
+    let fails = ready == "False" || expiry == Expiry::Past;
     let header = WhyHeader {
-        gravity: cause_node.as_ref().and_then(|node| gravity_of(node.tone)),
+        gravity: (cause_node.as_ref()).and_then(|node| match fails {
+            true => Some(Gravity::Critical),
+            false => gravity_of(node.tone),
+        }),
         probable: false,
         since,
         headline,
@@ -4774,7 +4779,8 @@ mod tests {
                 .message
                 .contains("wrong status code '404'")
         );
-        assert_eq!(why.header.gravity, Some(Gravity::Attention));
+        // The Certificate is not ready: critical, as in "Problèmes" (I3).
+        assert_eq!(why.header.gravity, Some(Gravity::Critical));
         assert_eq!(
             node_kinds(&why),
             vec!["Challenge", "Order", "CertificateRequest", "Certificate"]

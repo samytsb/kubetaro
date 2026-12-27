@@ -148,9 +148,11 @@ pane of the Issues screen draw one component (`ui::why`) from one model
   carries a message (a Challenge pending on "wrong status code '404'", turned amber; a
   CertificateRequest "Failed to sign…"); with none of them, the Certificate when its
   issuance fails (its `Issuing` message in the box), when it is not ready, when it
-  expires within 30 days or when its renewal time has passed (no box). The steps under
-  a step cause are left out, except a step that was not read or that is not fine and
-  says why (and the steps between it and the cause): they stay above it. When the
+  expires within 30 days or when its renewal time has passed (no box). The header says how
+  bad the Certificate is: "Critique" when it is not ready or expired (I3), also over a step
+  that only waits, in amber. The steps under a step cause are left out, except a step that
+  was not read or that is not fine and says why (and the steps between it and the cause):
+  they stay above it. When the
   Certificate is its own cause it is the only node of the chain; the steps of its
   issuance under way (read or not, each with its state, its sentence and its message)
   are a second trace under it, "Émission en cours", with the `Issuing` line of a
