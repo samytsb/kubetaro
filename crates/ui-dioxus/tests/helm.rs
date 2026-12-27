@@ -82,6 +82,32 @@ fn the_list_shows_each_release_with_its_status_and_revision() {
     assert!(!html.contains("Chart"));
 }
 
+/// A row that the frozen order keeps after its object went says so in words, as in Pods.
+#[test]
+fn a_release_that_is_gone_says_so_on_its_row() {
+    let page = || {
+        let (mut fixture, ui) = list();
+        let mut view = (*fixture.kind_view).clone();
+        let mut gone = view.table.rows.first().cloned().expect("a release");
+        gone.deleted = true;
+        view.table.rows.set_mut(0, gone);
+        fixture.kind_view = std::sync::Arc::new(view);
+        (fixture, ui)
+    };
+    let html = render("helm-gone", page);
+    let rows: Vec<&str> = html
+        .split("<div ")
+        .filter_map(|tag| tag.split_once('>').map(|(tag, _)| tag))
+        .filter(|tag| tag.contains("class=\"row grid"))
+        .collect();
+    assert_eq!(rows.len(), 7);
+    for (index, row) in rows.iter().enumerate() {
+        let gone = index == 0;
+        assert_eq!(row.contains(" deleted\""), gone, "{row}");
+        assert_eq!(row.contains("title=\"supprimé\""), gone, "{row}");
+    }
+}
+
 #[test]
 fn an_empty_list_speaks_of_argo_cd() {
     let html = render("helm-empty", empty);

@@ -830,6 +830,9 @@ fn row_element(
             }
         })
         .collect();
+    let deleted_title = row
+        .deleted
+        .then(|| view.catalog().text(keys::TABLE_ROW_DELETED));
     let aria_selected = if marks.selected { "true" } else { "false" };
     let click_view = view.clone();
     let open_view = view.clone();
@@ -851,6 +854,7 @@ fn row_element(
             key: "{dom_key}",
             class: "{class}",
             role: "row",
+            title: deleted_title,
             grid_template_columns: "{template}",
             "aria-selected": aria_selected,
             oncontextmenu: move |event: MouseEvent| {
