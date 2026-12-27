@@ -1212,8 +1212,9 @@ fn problem_block(view: &View, problem: &ChangeProblem, reloads: bool) -> Element
     let reload_button =
         reloads.then(|| small_button(view, view.catalog().text(keys::EDIT_RELOAD), false, reload));
     rsx! {
-        div { id: PROBLEM_ID, class: "edit-problem hu-problem", role: "alert",
-            p { class: "fail-title", "{sentence}" }
+        div { class: "edit-problem hu-problem", role: "alert",
+            // The id is on the sentence: WebKitGTK reads nothing of an element with that role.
+            p { id: PROBLEM_ID, class: "fail-title", "{sentence}" }
             if let Some(said) = said {
                 pre { class: "hu-said selectable", "{said}" }
             }

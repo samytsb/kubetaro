@@ -329,6 +329,10 @@ fn every_problem_says_its_line_and_what_to_do() {
             "Vérifier…",
         ],
     );
+    // What describes the field is the sentence, not the alert around it: WebKitGTK reads
+    // nothing of an element with that role.
+    let described = "<p id=\"create-problems\" class=\"fail-title\">3 problèmes";
+    assert!(shown.contains(described));
     // The text stays, and can be checked again.
     assert!(shown.contains("registry.example.com/shop/api:2.4.0"));
     assert!(!button(shown, "Vérifier…").contains("disabled"));

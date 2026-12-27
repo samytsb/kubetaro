@@ -215,6 +215,9 @@ fn a_refused_check_shows_why_in_the_editor_and_keeps_the_draft() {
     assert!(html.contains(">Recharger</button>"));
     assert!(html.contains("replicas: 3"), "the draft stays");
     assert!(html.contains("aria-describedby=\"detail-yaml-problem\""));
+    // On the message, not on the alert: WebKitGTK reads nothing of an element with that role.
+    let described = "<p id=\"detail-yaml-problem\" class=\"fail-title\">";
+    assert!(html.contains(&format!("{described}{}", esc(&message))));
 
     // A 403: the `kubectl auth can-i patch` command once, with "Copier la commande".
     let command = format!("kubectl auth can-i patch pods --namespace=payments --context={CONTEXT}");
@@ -272,7 +275,7 @@ fn a_refused_check_shows_why_in_the_editor_and_keeps_the_draft() {
     assert!(html.contains("class=\"edit-problem note\" role=\"status\""));
     let message = catalog().message(Code::EditNoChange, &Params::new(), NOW);
     assert!(message.starts_with("Rien n'a changé"));
-    assert!(html.contains(&format!("<p class=\"fail-title\">{}</p>", esc(&message))));
+    assert!(html.contains(&format!("{described}{}</p>", esc(&message))));
     assert!(!html.contains("edit.no_change"));
 }
 

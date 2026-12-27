@@ -254,8 +254,9 @@ fn problem_block(view: &View, problem: &EditProblem) -> Element {
     let reload_view = view.clone();
     let copy_view = view.clone();
     rsx! {
-        div { id: PROBLEM_ID, class: class, role: role,
-            p { class: "fail-title", "{message}" }
+        div { class: class, role: role,
+            // The id is on the sentence: WebKitGTK reads nothing of an element with that role.
+            p { id: PROBLEM_ID, class: "fail-title", "{message}" }
             if let Some(action) = action {
                 p { "{action}" }
             }

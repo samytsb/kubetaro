@@ -311,8 +311,9 @@ fn problems_block(view: &View, problems: &[CreateProblem]) -> Element {
         .catalog()
         .text_count(keys::REJECTED, plural(problems.len()), &[]);
     rsx! {
-        div { id: PROBLEMS_ID, class: "edit-problem create-problems", role: "alert",
-            p { class: "fail-title", "{head}" }
+        div { class: "edit-problem create-problems", role: "alert",
+            // The id is on the sentence: WebKitGTK reads nothing of an element with that role.
+            p { id: PROBLEMS_ID, class: "fail-title", "{head}" }
             for (index , problem) in problems.iter().enumerate() {
                 {problem_item(view, index, problem)}
             }
@@ -336,8 +337,9 @@ fn report_block(view: &View, report: &CreateReport) -> Element {
         .as_ref()
         .map(|problem| problem_item(view, 0, problem));
     rsx! {
-        div { id: PROBLEMS_ID, class: "edit-problem create-problems", role: "alert",
-            p { class: "fail-title", "{head}" }
+        div { class: "edit-problem create-problems", role: "alert",
+            // The id is on the sentence: WebKitGTK reads nothing of an element with that role.
+            p { id: PROBLEMS_ID, class: "fail-title", "{head}" }
             {stopped}
             if let Some(created) = created {
                 p { "{created}" }
