@@ -84,9 +84,10 @@
 .ag-few-row:first-child { border-top: 0; }
 .ag-few-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-few .nm { display: flex; align-items: center; gap: 9px; padding-left: 4px; }
-.ag-few .nm > b, .ag-few .rlink { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 540; }
+/* The room at the right keeps the last letter whole: what overflows is cut. */
+.ag-few .nm > b, .ag-few .rlink { min-width: 0; padding: 0 2px 0 0; overflow: hidden; text-overflow: ellipsis; font-weight: 540; }
 .ag-few .rlink {
-  padding: 0; border: 0; background: none; color: var(--text); line-height: 24px; font-size: inherit; font-stretch: inherit; cursor: pointer;
+  border: 0; background: none; color: var(--text); line-height: 24px; font-size: inherit; font-stretch: inherit; cursor: pointer;
   text-decoration: underline 1px color-mix(in srgb, var(--text) 32%, transparent); text-underline-offset: 4px;
 }
 .ag-few .rlink:hover { text-decoration-color: currentColor; }
