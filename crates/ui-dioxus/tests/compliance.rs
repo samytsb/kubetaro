@@ -382,9 +382,17 @@ fn the_button_of_a_row_is_not_cut_to_nothing() {
 /// last one could keep its line: the engine has to look at it again when another goes away.
 #[test]
 fn the_last_row_of_a_section_has_no_line_to_hide() {
-    assert!(APP_CSS.contains("\n.scn-row + .scn-row::after {"));
-    let looks_ahead = |line: &&str| line.contains(".scn-row") && line.contains(":has(+");
-    assert_eq!(APP_CSS.lines().find(looks_ahead), None);
+    for row in [
+        "scn-row", "tlk-row", "rgt-row", "cmp-row", "upg-row", "rsz-row", "chg-row", "clu-row",
+        "pf-row", "helm-rev", "wrow", "irow",
+    ] {
+        let line = format!("\n.{row} + .{row}::after {{ content: \"\"; }}");
+        assert!(APP_CSS.contains(&line), "{row}");
+        let looks_ahead = format!(".{row}:has(+");
+        let last = format!(".{row}:not(:has(+");
+        let line = |line: &&str| line.contains(&looks_ahead) || line.contains(&last);
+        assert_eq!(APP_CSS.lines().find(line), None);
+    }
 }
 
 /// What the reports left out may break the rule: it is said on its page, and before it blocks.

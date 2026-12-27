@@ -45,10 +45,11 @@
   font-size: 12.5px; font-stretch: 89%; color: var(--text-2); white-space: nowrap; cursor: pointer;
 }
 .rsz-row { font-variant-numeric: tabular-nums; }
-.rsz-row::after { content: ""; position: absolute; left: 39px; right: 12px; bottom: 0; height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.rsz-row::after { position: absolute; left: 39px; right: 12px; top: calc(-1 * var(--border)); height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.rsz-row + .rsz-row::after { content: ""; }
 .rsz-row:hover, .rsz-fold:hover { background: var(--hover-wash); }
 .rsz-row.on, .rsz-fold.on { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
-.rsz-row.on::after, .rsz-row.open::after, .rsz-row:has(+ .rsz-row.on)::after, .rsz-row:not(:has(+ .rsz-row))::after { display: none; }
+.rsz-row.on::after, .rsz-row.on + .rsz-row::after { display: none; }
 .rsz-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .rsz-row > .rsz-chev, .rsz-fold > .rsz-chev { flex: none; display: flex; overflow: visible; color: var(--text-3); }
 .rsz-row.open > .rsz-chev, .rsz-fold.open > .rsz-chev { transform: rotate(90deg); }

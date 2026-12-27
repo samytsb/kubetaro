@@ -19,10 +19,11 @@
   grid-template-columns: 38px 17px minmax(0, 0.8fr) minmax(0, 1fr) 112px 132px; border-radius: var(--r-radius-row);
   font-size: 12.5px; font-stretch: 89%; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer;
 }
-.chg-row::after { content: ""; position: absolute; left: 81px; right: 12px; bottom: 0; height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.chg-row::after { position: absolute; left: 81px; right: 12px; top: calc(-1 * var(--border)); height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.chg-row + .chg-row::after { content: ""; }
 .chg-row:hover { background: var(--hover-wash); }
 .chg-row.on { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
-.chg-row.on::after, .chg-row:has(+ .chg-row.on)::after, .chg-row:has(+ .chg-day)::after, .chg-row:has(+ .chg-gap)::after, .chg-row:last-of-type::after { display: none; }
+.chg-row.on::after, .chg-row.on + .chg-row::after { display: none; }
 .chg-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .chg-row .chg-at { color: var(--text-3); text-align: right; }
 .chg-row .chg-what b { font-weight: 540; color: var(--text); }

@@ -73,11 +73,12 @@
   position: relative; height: 34px; margin: 0 6px; padding: 0 12px; border-radius: var(--r-radius-row);
   font-size: 12.5px; font-stretch: 89%; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer;
 }
-.cmp-row::after { content: ""; position: absolute; left: 39px; right: 12px; bottom: 0; height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.cmp-row::after { position: absolute; left: 39px; right: 12px; top: calc(-1 * var(--border)); height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.cmp-row + .cmp-row::after { content: ""; }
 .cmp-row:hover, .cmp-fold:hover { background: var(--hover-wash); }
 .cmp-row.still { cursor: default; }
 .cmp-row.on, .cmp-fold.on { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
-.cmp-row.on::after, .cmp-row.open::after, .cmp-row:has(+ .cmp-row.on)::after, .cmp-row:not(:has(+ .cmp-row))::after { display: none; }
+.cmp-row.on::after, .cmp-row.on + .cmp-row::after { display: none; }
 .cmp-row > span, .cmp-line > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cmp-row > .cmp-chev, .cmp-fold > .cmp-chev { flex: none; display: flex; overflow: visible; color: var(--text-3); }
 .cmp-row.open > .cmp-chev, .cmp-fold.open > .cmp-chev { transform: rotate(90deg); }
