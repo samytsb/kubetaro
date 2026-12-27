@@ -522,14 +522,19 @@ pub(crate) fn change_value(value: &Value) -> String {
 /// What two long values have in common that is shown before what differs.
 const CHARS_BEFORE_A_CHANGE: usize = 40;
 
-/// The two sides of a change as [`change_value`] shows them. When the cut would hide what
-/// differs, they start shortly before it.
+/// The two sides of a change as [`change_value`] shows them; in JSON when the type alone
+/// changes ("8080" and 8080). When the cut would hide what differs, they start shortly
+/// before it.
 pub(crate) fn change_values(
     before: Option<&Value>,
     after: Option<&Value>,
 ) -> (Option<String>, Option<String>) {
-    if let (Some(before), Some(after)) = (before, after) {
-        let (before, after) = (value_text(before), value_text(after));
+    if let (Some(old), Some(new)) = (before, after) {
+        let (mut before, mut after) = (value_text(old), value_text(new));
+        if before == after {
+            let json = |value: &Value| display_safe(&value.to_string()).into_owned();
+            (before, after) = (json(old), json(new));
+        }
         let same = (before.chars().zip(after.chars()))
             .take_while(|(old, new)| old == new)
             .count();
@@ -545,6 +550,8 @@ pub(crate) fn change_values(
             };
             return (around(before), around(after));
         }
+        let whole = |text: String| Some(cut(text, MAX_CHANGE_VALUE_CHARS));
+        return (whole(before), whole(after));
     }
     (before.map(change_value), after.map(change_value))
 }

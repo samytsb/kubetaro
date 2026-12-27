@@ -578,7 +578,8 @@ for a value of a Secret, and "+n autres changements" past the list. A list is wr
 the popup still says what changes in it, its entries by their names:
 `spec.template.spec.containers[app].image`. Entries that changed places are told by the whole
 list, beside what changes in them: the order of `env` counts. Two long values are shown around
-what differs. Once "Appliquer" is pressed, "Modification de api-token en cours…" until the answer. Success closes the
+what differs, and a value whose type alone changes with its quotes: `"8080"`, then `8080`. Once
+"Appliquer" is pressed, "Modification de api-token en cours…" until the answer. Success closes the
 editor with the toast "Modification appliquée : Secret api-token" and the tab reads
 the object again. A failure (409, 403, 404, 422, no answer) closes the popup and shows
 why in the editor, the draft kept. "Annuler" leaves edit mode and drops the draft.

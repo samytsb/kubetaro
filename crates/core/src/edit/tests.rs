@@ -136,6 +136,30 @@ fn a_removed_key_is_null_and_a_list_is_written_whole() {
     );
 }
 
+/// A text that becomes a number reads the same: the popup writes both as they are in the YAML.
+#[test]
+fn a_value_that_changes_its_type_alone_is_told_apart() {
+    let object = json!({
+        "apiVersion": "example.com/v1",
+        "kind": "Tool",
+        "metadata": {"name": "tool", "uid": "u-tool", "resourceVersion": "7"},
+        "spec": {"port": "8080", "level": "8"}
+    });
+    let kind = Kind::Resource(ResourceId::of("example.com", "tools"));
+    let (text, base) = yaml_tab_with_base(kind, &object.to_string()).expect("valid JSON");
+    let draft = (text.as_str())
+        .replace("\"8080\"", "8080")
+        .replace("\"8\"", "9");
+    let plan = plan_edit(&base, &draft).expect("a valid edit");
+    let shown: Vec<_> = (plan.changes.iter())
+        .map(|change| (change.before.as_deref(), change.after.as_deref()))
+        .collect();
+    assert_eq!(
+        shown,
+        [(Some("8"), Some("9")), (Some("\"8080\""), Some("8080")),]
+    );
+}
+
 /// Two long values that begin the same are shown around what differs.
 #[test]
 fn a_change_far_in_a_long_text_is_shown() {
