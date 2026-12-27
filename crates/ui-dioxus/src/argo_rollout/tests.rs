@@ -201,12 +201,12 @@ fn the_pods_that_come_are_those_of_a_new_version_only_while_one_comes() {
     let mut depth = RolloutDepth { why, ..canary() };
     assert_eq!(
         sentence(&depth, None).lede,
-        "Les Pods de la nouvelle version arrivent : 1 prêts sur 4."
+        "Les Pods de la nouvelle version arrivent : 1 prêt sur 4."
     );
     depth.in_progress = false;
     assert_eq!(
         sentence(&depth, None).lede,
-        "Ses Pods arrivent : 1 prêts sur 4."
+        "Ses Pods arrivent : 1 prêt sur 4."
     );
 }
 
