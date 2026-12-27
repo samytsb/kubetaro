@@ -226,7 +226,7 @@ pub(crate) struct Held<'a> {
     pub(crate) kinds: &'a KindHost,
     /// The context of the host.
     pub(crate) context: Option<&'a str>,
-    /// The host is connected.
+    /// The host is connected, and its watches reach the cluster.
     pub(crate) connected: bool,
     pub(crate) now: UnixMillis,
 }

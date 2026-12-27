@@ -276,7 +276,7 @@ fn probe(parsed: &CliArgs, rest: &[String]) -> ExitCode {
     let _ = host.shutdown();
     let _ = std::fs::remove_dir_all(&cache);
     print_report(&status);
-    if status.connection.state == ConnectionState::Connected {
+    if *status.connection.shown_state() == ConnectionState::Connected {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
@@ -442,7 +442,7 @@ fn print_report(status: &HostStatus) {
         "context     {}",
         connection.context.as_deref().unwrap_or("-")
     );
-    say!("connection  {}", state_label(&connection.state));
+    say!("connection  {}", state_label(connection.shown_state()));
     say!("identity    {}", identity_label(&connection.identity));
     say!(
         "server      {}",
