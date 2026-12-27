@@ -62,13 +62,13 @@ LISTS = [
 ]
 
 # A language, the end of the id of its line in the menu, then three texts of the page "Problèmes" in it: the title,
-# the search of the sidebar and the first tab.
+# the search of the sidebar (the title of the palette too) and the first tab. Last, the button of the palette.
 LANGUAGES = [
-    ("English", "en", "Issues", "Search or run…", "Open"),
-    ("Español", "es", "Incidencias", "Buscar o ejecutar…", "Abiertas"),
-    ("Deutsch", "de", "Probleme", "Suchen oder starten…", "Offen"),
-    ("Português", "pt", "Problemas", "Buscar ou executar…", "Abertos"),
-    ("Français", "fr", "Problèmes", "Rechercher ou lancer…", "Ouverts"),
+    ("English", "en", "Issues", "Search or run…", "Open", "All shortcuts"),
+    ("Español", "es", "Incidencias", "Buscar o ejecutar…", "Abiertas", "Todos los atajos"),
+    ("Deutsch", "de", "Probleme", "Suchen oder starten…", "Offen", "Alle Tastenkürzel"),
+    ("Português", "pt", "Problemas", "Buscar ou executar…", "Abertos", "Todos os atalhos"),
+    ("Français", "fr", "Problèmes", "Rechercher ou lancer…", "Ouverts", "Tous les raccourcis"),
 ]
 
 
@@ -791,7 +791,7 @@ def the_custom_resources(window):
         window.go("CRD")
         window.click(window.row("secretstores.external-secrets.io"))
         opened(window, "secretstores.external-secrets.io")
-        window.click("Ouvrir le tableau des SecretStore", "push button")
+        window.click("Ouvrir le tableau des SecretStores", "push button")
         on_page(window, "SecretStores")
         window.wait_for("the SecretStores are not there", lambda: sorted(names(window)) == ["source", "vault"])
         window.click(window.row("vault"))
@@ -892,6 +892,13 @@ def the_palette(window):
         window.key("Return")
         on_page(window, "StatefulSets")
 
+    with window.step("the palette finds the pages that have accents, typed without them"):
+        for typed, page in (("problemes", "Problèmes"), ("evenements", "Événements")):
+            ask(window, typed, page)
+            window.shot(f"the answers to {typed}")
+            window.key("Return")
+            on_page(window, page)
+
     with window.step("the palette opens an object, or shows its row (Ctrl+Enter)"):
         pods(window)
         window.go("Nodes")
@@ -987,6 +994,18 @@ def the_picker(window, cluster):
         window.type("zzqqxx")
         window.see("Aucun contexte trouvé pour")
         assert by_id(window, "picker-row-") == [], "a context is left"
+        window.key("Escape")
+        closed(window, "picker-heading")
+        on_page(window, "Nodes")
+
+    with window.step("the field of the picker has the keys again after its button for a file"):
+        window.go("Nodes")
+        rest()
+        window.key("ctrl+o")
+        # The runner has nothing to choose a file with: it is as if somebody cancelled.
+        window.click("Ouvrir un fichier kubeconfig…", "push button", whole=False)
+        window.type("zzqqxx")
+        window.see("Aucun contexte trouvé pour « zzqqxx »")
         window.key("Escape")
         closed(window, "picker-heading")
         on_page(window, "Nodes")
@@ -1114,9 +1133,23 @@ def the_sheet(window):
         window.key("Escape")
 
 
+def foot_is_whole(window, title, button):
+    """The palette `title` with its answers: `button` ends its foot, and nothing there is cut (K2)."""
+    palette = window.dialog(title)
+    last = window.find(button, "push button", within=palette)
+    assert last, f"no {button!r} in the palette"
+    x, y, width, height = last.box
+    assert x + width <= palette.box[0] + palette.box[2], f"{last} goes out of {palette}"
+    # A hint without room leaves whole, under the foot: those of its line end before the button.
+    hints = [node for node in palette.all() if node.role == "section" and y <= node.centre()[1] < y + height]
+    assert hints, "the foot has no hint"
+    over = [node for node in hints if node.box[0] + node.box[2] > x]
+    assert not over, f"under the button {last}: {over}"
+
+
 def the_languages(window):
     button = re.compile("^(Langue|Language|Idioma|Sprache)$")
-    for language, code, title, sidebar, tab in LANGUAGES:
+    for language, code, title, sidebar, tab, shortcuts in LANGUAGES:
         with window.step(f"read the app in {language}"):
             # The first time only: the entries have other names afterwards.
             if entry(window, "Vue d'ensemble"):
@@ -1127,6 +1160,12 @@ def the_languages(window):
             closed(window, "kd-language-menu")
             assert window.find(sidebar, "push button", whole=False), f"no {sidebar!r}"
             assert window.find(re.compile(rf"^{tab} \d+$"), "page tab"), f"no tab {tab!r}"
+            # The answers have an object: the foot of the palette then has its four hints.
+            ask(window, "alpha", "alpha")
+            window.shot(f"the palette in {language}")
+            foot_is_whole(window, sidebar, shortcuts)
+            window.key("Escape")
+            closed(window, "palette-list")
     with window.step("change the language from the keyboard"):
         # The button has the focus after a choice. English is the first line, French the second one.
         try:

@@ -55,13 +55,13 @@ MODES = {"Passer en mode sombre": "light", "Passer en mode clair": "dark"}
 # On the title bar of the window: nothing of the page is pointed at, and no tooltip shows.
 AWAY = ("720", "10")
 
-# The pages that have no entry in the sidebar, and what to type in the palette: a part of the name
-# without an accent, since it does not find "Résultats" from "resultats".
+# The pages that have no entry in the sidebar, and what to type in the palette: a part of the name, or
+# the name without its accents.
 FROM_PALETTE = {
     "Avant une mise à jour": "avant une mise",
     "Comparer": "comparer",
     "Tous mes clusters": "tous mes clusters",
-    "Résultats des scans": "sultats des scans",
+    "Résultats des scans": "resultats des scans",
 }
 
 WEB = f"""

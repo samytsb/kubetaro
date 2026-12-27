@@ -1,7 +1,8 @@
 """Several rows at once: the boxes, the bar under the list, and one popup for all of them (V10, L8).
 
 Everything happens in `kd-win-groups`. A rule of admission, on this namespace only, says no to the
-delete of one ConfigMap: that is how one object of a group is refused.
+delete of one ConfigMap: that is how one object of a group is refused. It refuses another one with a
+403, the answer that a missing right gives too.
 """
 
 from cluster import BUSYBOX
@@ -99,7 +100,7 @@ spec:
 ---"""
 
 
-# For a delete the object is `oldObject`. Without a `reason` the API server answers 422.
+# For a delete the object is `oldObject`. Without a `reason` the API server answers 422, and 403 with this one.
 RULE = f"""
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
@@ -111,6 +112,7 @@ spec:
     - {{apiGroups: [""], apiVersions: [v1], operations: [DELETE], resources: [configmaps]}}
   validations:
   - {{expression: "oldObject.metadata.name != 'kept'", message: this one stays}}
+  - {{expression: "oldObject.metadata.name != 'guarded'", message: this one is guarded, reason: Forbidden}}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
@@ -124,7 +126,7 @@ spec:
 
 
 def prepare(window, cluster):
-    maps = [*LEAVES, "old-1", "old-2", "old-3", "gone-1", "gone-2", "free-1", "free-2", "kept"]
+    maps = [*LEAVES, "old-1", "old-2", "old-3", "gone-1", "gone-2", "free-1", "free-2", "kept", "guarded"]
     apps = {"app-1": 1, "app-2": 1, "app-3": 2}
     jobs = {"tick-1": "false", "tick-2": "false", "tick-3": "true"}
     cluster.apply("".join([*map(config_map, maps), *(deployment(*app) for app in apps.items()),
@@ -272,7 +274,7 @@ def act_on_rows(window, cluster):
         checks(window)
         assert there("leaf-1"), "a row that was not checked is deleted"
 
-    with window.step("delete two ConfigMaps with the keyboard: x, Shift+Down, Ctrl+BackSpace"):
+    with window.step("delete two ConfigMaps with the keyboard: x, Shift+Down, Ctrl+BackSpace, then Ctrl+Suppr"):
         title = "Supprimer 2 ConfigMaps"
         open_list(window, "ConfigMaps")
         window.open_object("ConfigMaps", "gone-1")
@@ -285,7 +287,7 @@ def act_on_rows(window, cluster):
         window.key("Return")
         window.closed(title)
         assert there("gone-1") and there("gone-2"), "Return deleted them"
-        window.key("ctrl+BackSpace")
+        window.key("ctrl+Delete")
         window.press("Supprimer", within=ask(window, title, "gone-1", "gone-2"))
         cluster.wait("one of them is still there", lambda: not (there("gone-1") or there("gone-2")))
         checks(window)
@@ -316,7 +318,7 @@ def act_on_rows(window, cluster):
         window.type("2")
         window.press("Continuer…", within=asked)
         asked = ask(window, title, "app-1", "app-2", "app-3",
-                    facts=["1 → 2", f"{ALREADY}à ce nombre de replicas"])
+                    facts=["1 → 2", f"{ALREADY}à ce nombre de réplicas"])
         window.shot("the popup of a group with one left out")
         assert [app(name)["replicas"] for name in ("app-1", "app-2")] == [1, 1], "scaled before the popup"
         window.press("Mettre à l'échelle", within=asked)
@@ -356,6 +358,19 @@ def act_on_rows(window, cluster):
         checks(window, "kept")
         window.key("Escape")
         checks(window)
+
+    with window.step("delete a ConfigMap that a rule refuses with a 403: the cluster says no, no right is missing"):
+        window.open_object("ConfigMaps", "guarded")
+        window.click("Supprimer…", role="push button", whole=False)
+        window.press("Supprimer", within=window.popup(PROTECTED, "Supprimer ConfigMap guarded"))
+        window.see(f"Échec de la suppression de ConfigMap {NAMESPACE}/guarded (HTTP 403)",
+                   "Réponse du cluster : ", "this one is guarded")
+        window.shot("a 403 that is no missing right")
+        assert "auth can-i" not in window.said(), "it says that a right is missing"
+        assert there("guarded"), "it is deleted"
+        # What it said stays until somebody closes it.
+        window.click("Fermer", role="push button")
+        window.gone("this one is guarded")
 
 
 def play(window, cluster):

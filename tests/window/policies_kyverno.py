@@ -136,6 +136,15 @@ def patch(cluster, kind, name, spec):
     cluster.kubectl("patch", kind, name, "--type=merge", "-p", json.dumps({"spec": spec}))
 
 
+def written(name, policy, namespace=NAMESPACE, **more):
+    """A PolicyException that somebody wrote by hand: neither a reason, nor the condition the app writes."""
+    return json.dumps({
+        "apiVersion": "policies.kyverno.io/v1", "kind": "PolicyException",
+        "metadata": {"name": name, "namespace": namespace},
+        "spec": {"policyRefs": [{"kind": "ValidatingPolicy", "name": policy}], **more},
+    })
+
+
 def modes(cluster, name):
     """The mode of a ValidatingPolicy, as Kyverno writes it."""
     found = cluster.get(VALIDATING, name)
@@ -514,7 +523,7 @@ def play(window, cluster):
 
     with window.step("look at the form of a new rule at the keyboard, then at the empty YAML (X18)"):
         form = new_rule(window)
-        window.popup("Nouvelle règle", "Chaque modèle commence en mode observe : le créer ne refuse rien.")
+        window.popup("Nouvelle règle", "Chaque modèle commence en mode « Observe » : le créer ne refuse rien.")
         radios = [node for node in form.all() if node.role == "radio button"]
         # Kyverno 1.19 serves both families: each has its models.
         families, models = radios[:2], radios[2:]
@@ -527,6 +536,7 @@ def play(window, cluster):
         window.click("kyverno.io", role="radio button", within=form)
         old = window.find("kyverno.io", role="radio button")
         assert "checked" in old.states, "the models of the old family cannot be picked"
+        window.shot("the form of a new rule with the two families")
         escape(window, "Nouvelle règle")
         form = new_rule(window)
         window.click("Un YAML vide", role="radio button", whole=False, within=form)
@@ -539,7 +549,7 @@ def play(window, cluster):
 
     for name, model in MODELS.items():
         with window.step(f"make a rule from the model {model!r} (X18)"):
-            shown = write(window, model, "ValidatingPolicy", name, "Chaque modèle commence en mode observe")
+            shown = write(window, model, "ValidatingPolicy", name, "Chaque modèle commence en mode « Observe »")
             if name == "require-app-label":
                 shown = think_again(window, shown, f"Créer ValidatingPolicy {name}", f"name: {name}")
                 assert cluster.get(VALIDATING, name) is None, "Annuler creates the rule"
@@ -731,8 +741,8 @@ def play(window, cluster):
 
     with window.step("who has to fix what: a workload, its rules, then its page (X14)"):
         rules(window, "Qui les enfreint")
-        window.see(re.compile(r"\d+ workloads? enfrei\w+ au moins une règle"))
-        window.see("Ce qui bloque vient d'abord.")
+        window.see(re.compile(r"\d+ objets? enfrei\w+ au moins une règle"))
+        window.see("Pour chaque objet, ce qui bloque vient d'abord.")
         unfolded(window, "bare")
         window.see(NO_TEAM, SAYS["require-app-label"], SAYS["require-requests"])
         assert window.find("Exception…", role="push button"), "no way to an exception"
@@ -746,7 +756,7 @@ def play(window, cluster):
         opened(window, "bare")
         assert window.heading() == "Deployments", window.heading()
 
-    block = (f"Passer en mode bloque : ValidatingPolicy {TEAM}", "Observe → Bloque",
+    block = (f"Passer en mode « Bloque » : ValidatingPolicy {TEAM}", "Observe → Bloque",
              "Ce qui tourne continue de tourner.", "1 objet ne la respecte pas aujourd'hui", "bare")
     with window.step("the popup that makes a rule block says first what it would refuse (X16)"):
         open_rule(window, TEAM)
@@ -777,7 +787,7 @@ def play(window, cluster):
         rules(window)
         reread(window, "the page does not say that the rule blocks", lambda: rule(window, TEAM, "Bloque"), 60)
         open_rule(window, TEAM)
-        shown = ask_mode(window, "Observer…", f"Passer en mode observe : ValidatingPolicy {TEAM}",
+        shown = ask_mode(window, "Observer…", f"Passer en mode « Observe » : ValidatingPolicy {TEAM}",
                          "Bloque → Observe", "Rien n'est refusé : ce qui ne la respecte pas est seulement noté.")
         window.press("Observer", within=shown)
         window.see(f"Elle observe maintenant : ValidatingPolicy {TEAM}")
@@ -852,3 +862,42 @@ def play(window, cluster):
             window.see("tout le namespace", f"« {REASON} »", timeout=60)
         finally:
             cluster.kubectl("-n", NAMESPACE, "delete", EXCEPTIONS, whole, "--ignore-not-found")
+
+    with window.step("an exception without a condition covers everything its rule is about (X13)"):
+        name = "kd-win-everything"
+        try:
+            apply(cluster, written(name, WARN))
+            rules(window)
+            reread(window, "the rule is not there any more", lambda: rule(window, WARN), 60)
+            open_rule(window, WARN)
+            window.see("Tout ce qu'elle vise", "Personne n'a écrit pourquoi.", f"{NAMESPACE}/{name}", timeout=60)
+            window.shot("an exception that covers everything")
+        finally:
+            cluster.kubectl("-n", NAMESPACE, "delete", EXCEPTIONS, name, "--ignore-not-found")
+
+    with window.step("two exceptions of one name: the page names the one that kept a workload out, and its date (X13)"):
+        name, elsewhere = "kd-win-late", f"{NAMESPACE}-other"
+
+        def about(workload):
+            return [{"name": "one", "expression": f"object.metadata.name == '{workload}'"}]
+        late = deployment("late", {"app.kubernetes.io/name": "late"})
+        late["spec"]["replicas"] = 0
+        try:
+            # The exceptions first: Kyverno then looks at the workload as it arrives.
+            cluster.kubectl("create", "namespace", elsewhere)
+            apply(cluster, written(name, TEAM, expiresAt="2026-01-01T00:00:00Z", matchConditions=about("late")))
+            apply(cluster, written(name, TEAM, elsewhere, matchConditions=about("nobody")))
+            cluster.apply(json.dumps(late), NAMESPACE)
+            # Past its date, an exception lets nothing in, and the reports of Kyverno go on with it.
+            cluster.wait("no report leaves out the workload of the exception that is past",
+                         lambda: reported(cluster, TEAM, "late") == "skip", 240)
+            rules(window)
+            reread(window, "the rule is not there any more", lambda: rule(window, TEAM))
+            open_rule(window, TEAM)
+            window.see(f"Dans les rapports lus, 1 objet n'a pas été vérifié : l'exception {NAMESPACE}/{name} "
+                       "l'a laissé de côté, alors que sa date est passée.", f"{elsewhere}/{name}", timeout=60)
+            window.shot("two exceptions of one name")
+        finally:
+            cluster.kubectl("-n", NAMESPACE, "delete", EXCEPTIONS, name, "--ignore-not-found")
+            cluster.kubectl("-n", NAMESPACE, "delete", "deployment", "late", "--ignore-not-found")
+            cluster.kubectl("delete", "namespace", elsewhere, "--ignore-not-found", "--wait=false")

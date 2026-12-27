@@ -1,5 +1,5 @@
 """Argo Rollouts: a canary that takes each order (G11), one that its analyses stop (G10), a
-blue-green, and a Rollout whose Pods come from a Deployment.
+blue-green, a Rollout whose Pods come from a Deployment, and one whose Pods take their time.
 
 The Rollouts are the ones of crates/shell/tests/kind_rollouts.rs, all in one namespace. The app
 has no order to pause: a pause is in the steps, or in the manifest (`spec.paused`).
@@ -15,6 +15,7 @@ from cluster import BUSYBOX
 NS = "kd-win-rollouts"
 KIND = "rollouts.argoproj.io"
 CANARY, CHECKED, BLUE, BORROWED = "canary", "checked", "blue-green", "borrowed"
+SLOW, TURNS = "slow", "ping-pong"
 # What somebody typed as an argument of an analysis: the app never shows it.
 WITNESS = "kd-win-witness-argument-2f6b"
 
@@ -129,6 +130,15 @@ def wait_pods(cluster, name, **wanted):
                  lambda: collections.Counter(pods(cluster, name).values()) == wanted, 120)
 
 
+def let_in(cluster, name, count):
+    """Makes the `count` Pods of `name` ready: their probe looks for a file, which nobody else writes."""
+    wait_pods(cluster, name, one=count)
+    cluster.kubectl("-n", NS, "wait", "pod", "-l", f"app={name}", "--for=jsonpath={.status.phase}=Running",
+                    "--timeout=60s")
+    for pod in pods(cluster, name):
+        cluster.kubectl("-n", NS, "exec", pod, "--", "touch", "/tmp/ready")
+
+
 def sends_to(cluster, name):
     """The version that a Service sends to."""
     return cluster.get("service", name, NS)["spec"]["selector"].get("rollouts-pod-template-hash")
@@ -220,6 +230,8 @@ def play(window, cluster):
     analyses(window, cluster)
     blue_green(window, cluster)
     borrowed(window, cluster)
+    slow(window, cluster)
+    takes_turns(window, cluster)
 
 
 def canary(window, cluster):
@@ -520,3 +532,49 @@ def borrowed(window, cluster):
         wait_pods(cluster, BORROWED, two=2)
         healthy(cluster, BORROWED)
         settled(window)
+
+
+def slow(window, cluster):
+    with window.step("more Pods for a Rollout, which take their time: it counts the ready ones, its Service too"):
+        # One Pod of three stays ready for as long as the pictures need, on a slow runner and on a fast one.
+        waiting = rollout(SLOW, 1, {"canary": {"steps": [{"setWeight": 50}]}})
+        waiting["spec"]["template"]["spec"]["containers"][0]["readinessProbe"] = {
+            "exec": {"command": ["test", "-f", "/tmp/ready"]}, "periodSeconds": 1}
+        try:
+            apply(cluster, waiting, service(SLOW, SLOW))
+            let_in(cluster, SLOW, 1)
+            healthy(cluster, SLOW)
+            change(cluster, SLOW, {"replicas": 3})
+            wait_pods(cluster, SLOW, one=3)
+            window.open_object("Rollouts", SLOW)
+            window.see("Ses Pods arrivent : 1 prêt sur 3.", "1 Pod prêt sur 3", timeout=60)
+            window.shot("a Rollout whose Pods come")
+            window.open_object("Services", SLOW)
+            window.see("Endpoints : 1 prêt sur 3")
+            window.shot("a Service with one ready Pod of three")
+            let_in(cluster, SLOW, 3)
+            window.see("Endpoints : 3 prêts sur 3", timeout=60)
+            window.open_object("Rollouts", SLOW)
+            settled(window)
+            window.see("3 Pods prêts sur 3")
+        finally:
+            cluster.kubectl("-n", NS, "delete", f"{KIND}/{SLOW}", f"service/{SLOW}", "--ignore-not-found")
+
+
+def takes_turns(window, cluster):
+    with window.step("the two Services of a canary that take turns are in its links"):
+        # No traffic router and no Pod: whatever Argo Rollouts makes of it, the manifest names the two.
+        services = "ping", "pong"
+        turns = {"pingPong": {"pingService": services[0], "pongService": services[1]}}
+        try:
+            apply(cluster, *(service(name, TURNS) for name in services), rollout(TURNS, 0, {"canary": turns}))
+            window.open_object("Rollouts", TURNS)
+            for name in services:
+                link = window.wait_for(f"no link to {name}", lambda one=name: window.find(one, role="link"), 60)
+                assert link.tip == f"Ouvrir Service {name}", str(link)
+            window.shot("the links of a Rollout with two Services")
+            window.click("pong", role="link")
+            window.wait_for("the link does not open the Service", lambda: window.object() == "pong")
+        finally:
+            cluster.kubectl("-n", NS, "delete", f"{KIND}/{TURNS}", *(f"service/{name}" for name in services),
+                            "--ignore-not-found")

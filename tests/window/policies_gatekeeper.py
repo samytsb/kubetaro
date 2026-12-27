@@ -41,6 +41,7 @@ SCOPED, RESPECTED = "kd-it-scoped", "kd-it-respected"
 # The rule that most steps change: it is about Deployments, and `bare` breaks it.
 LABEL = "require-app-label"
 LEFT_OUT = ["kube-system", "gatekeeper-system"]
+NOT_ALL = "Gatekeeper ne liste qu'une partie des violations de chaque règle : des objets peuvent manquer."
 
 
 # --- the cluster ------------------------------------------------------------------------------
@@ -118,7 +119,7 @@ def play(window, cluster):
         window.go("Conformité")
         window.see("Aucune règle ici pour l'instant", timeout=60)
         window.see(re.compile(r"0 règles? de Gatekeeper 3\.24\."))
-        window.see("Gatekeeper compte des violations, pas des objets, et en liste 20 au plus par règle.",
+        window.see("Gatekeeper compte des violations, pas des objets.",
                    "Les ValidatingAdmissionPolicy de Kubernetes ne sont pas montrées.")
         assert "Kyverno" not in window.said(), "a word about a tool that is not there"
         window.shot("no rule yet")
@@ -240,9 +241,17 @@ def play(window, cluster):
         open_rule(window, "require-requests")
         window.see(SAYS["require-requests"], "main has no memory request")
 
+    with window.step("a rule with more violations than Gatekeeper lists: the last line of the table says it (X13)"):
+        open_rule(window, DRYRUN)
+        window.see(NOT_ALL, "Ne la respectent pas", timeout=60)
+        assert len(window.rows()) == 20, f"the table has {len(window.rows())} rows"
+        # A click on the words does nothing. It brings them in sight.
+        window.click(re.compile("^" + re.escape(NOT_ALL[:40])), role="paragraph")
+        assert window.object() == DRYRUN, "the last line of the table opens something"
+
     with window.step("who has to fix what: a workload, its rules, then its page (X12, X14)"):
         rules(window, "Qui les enfreint")
-        window.see("Gatekeeper liste 20 violations par règle au plus : des workloads peuvent manquer.")
+        window.see(NOT_ALL)
         unfolded(window, "bare")
         window.see(SAYS[LABEL], "at least 2 replicas are needed")
         window.click("Ouvrir le Deployment", role="push button")
@@ -257,7 +266,7 @@ def play(window, cluster):
 
     named = f"{KINDS[LABEL]} {LABEL}"
     with window.step("make a rule block: Escape changes nothing, the button does (X16)"):
-        block = (f"Passer en mode bloque : {named}", "Observe → Bloque", "Ce qui tourne continue de tourner.",
+        block = (f"Passer en mode « Bloque » : {named}", "Observe → Bloque", "Ce qui tourne continue de tourner.",
                  "au dernier audit", "bare")
         open_rule(window, LABEL)
         ask_mode(window, "Bloquer…", *block)
@@ -279,7 +288,7 @@ def play(window, cluster):
         rules(window)
         reread(window, "the page does not say that the rule blocks", lambda: rule(window, LABEL, "Bloque"), 60)
         open_rule(window, LABEL)
-        shown = ask_mode(window, "Observer…", f"Passer en mode observe : {named}", "Bloque → Observe",
+        shown = ask_mode(window, "Observer…", f"Passer en mode « Observe » : {named}", "Bloque → Observe",
                          "Rien n'est refusé : ce qui ne la respecte pas est seulement noté.")
         window.press("Observer", within=shown)
         window.see(f"Elle observe maintenant : {named}")

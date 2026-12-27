@@ -118,7 +118,7 @@ jobs:
           TOOLS: ${{ matrix.tools }}
         run: for tool in $TOOLS; do tests/kind/tools.sh "$tool"; done
       - name: Play
-        timeout-minutes: 25
+        timeout-minutes: 30
         env:
           SCENARIOS: ${{ matrix.scenarios }}
         run: |

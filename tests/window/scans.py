@@ -44,16 +44,21 @@ def sleeper(name, image):
     })
 
 
+def by_hand(owner):
+    """What the operator writes over a report, to say which container it is about."""
+    return {"name": "replicaset-by-hand", "labels": {
+        "trivy-operator.container.name": "main",
+        "trivy-operator.resource.kind": "ReplicaSet",
+        "trivy-operator.resource.name": owner,
+        "trivy-operator.resource.namespace": SPACE,
+    }}
+
+
 def exposed_secret(owner):
     """The report that the operator writes when it finds a secret in an image."""
     return json.dumps({
         "apiVersion": f"{GROUP}/v1alpha1", "kind": "ExposedSecretReport",
-        "metadata": {"name": "replicaset-by-hand", "labels": {
-            "trivy-operator.container.name": "main",
-            "trivy-operator.resource.kind": "ReplicaSet",
-            "trivy-operator.resource.name": owner,
-            "trivy-operator.resource.namespace": SPACE,
-        }},
+        "metadata": by_hand(owner),
         "report": {
             "artifact": {"repository": "library/alpine", "tag": "3.18.0"},
             "registry": {"server": "index.docker.io"},
@@ -68,11 +73,54 @@ def exposed_secret(owner):
     })
 
 
+# Packages that are fixed in several versions: the texts of Trivy, one for each flaw, then what the page
+# makes of them. The highest first, a release before its candidates, and a constraint whole. The image
+# of Alpine has no such text.
+MANY = {
+    ("stdlib", "1.22.0"): (["1.24.4", "1.23.12, 1.24.6"], "1.24.6, 1.24.4, 1.23.12"),
+    ("candidate", "1.9.0"): (["2.0.0-rc.1", "2.0.0"], "2.0.0, 2.0.0-rc.1"),
+    ("rails", "7.0.1"): (["~> 7.0.8, >= 7.0.8.7"], "~> 7.0.8, >= 7.0.8.7"),
+}
+
+
+def many_versions(owner):
+    """The report of an image with the packages of `MANY`."""
+    flaws = []
+    for (package, installed), (texts, _) in MANY.items():
+        for fixed in texts:
+            flaws.append({
+                "vulnerabilityID": f"CVE-2026-{90001 + len(flaws)}", "resource": package,
+                "installedVersion": installed, "fixedVersion": fixed, "severity": "CRITICAL",
+                "target": "", "title": f"A flaw of {package}", "publishedDate": "2026-12-01T00:00:00Z",
+                "lastModifiedDate": "2026-12-01T00:00:00Z",
+            })
+    return json.dumps({
+        "apiVersion": f"{GROUP}/v1alpha1", "kind": "VulnerabilityReport",
+        "metadata": by_hand(owner),
+        "report": {
+            "artifact": {"repository": "shop/api", "tag": "1.0"},
+            "os": {"family": "alpine", "name": "3.18.0"},
+            "registry": {"server": "kd-it.invalid"},
+            "scanner": {"name": "Trivy", "vendor": "Aqua Security", "version": "0.77.0"},
+            "summary": {"criticalCount": len(flaws), "highCount": 0, "mediumCount": 0, "lowCount": 0,
+                        "unknownCount": 0},
+            "updateTimestamp": "2026-12-26T00:00:00Z",
+            "vulnerabilities": flaws,
+        },
+    })
+
+
 # --- what the operator wrote ----------------------------------------------------------------
 
 
 def items(cluster, kind):
     return json.loads(cluster.kubectl("-n", SPACE, "get", kind, "-o", "json"))["items"]
+
+
+def replicaset(cluster, app):
+    """The owner of the Pods of `app`: the operator writes its reports about it."""
+    return cluster.kubectl("-n", SPACE, "get", "replicasets", "-l", f"app={app}",
+                           "-o", "jsonpath={.items[0].metadata.name}")
 
 
 def packages(flaws):
@@ -182,10 +230,8 @@ def play(window, cluster):
         # The first scan downloads the database of the flaws.
         for kind, timeout in ((FLAWS, 600), (CHECKS, 120), (EXPOSED, 120)):
             cluster.wait(f"no {kind}", lambda k=kind: items(cluster, k), timeout)
-        owner = cluster.kubectl("-n", SPACE, "get", "replicasets", "-l", "app=api",
-                                "-o", "jsonpath={.items[0].metadata.name}")
         # What it looks like when a password was left in the image.
-        cluster.apply(exposed_secret(owner), SPACE)
+        cluster.apply(exposed_secret(replicaset(cluster, "api")), SPACE)
 
     with window.step("read the reports again: the old image comes first"):
         found = Found(cluster)
@@ -358,3 +404,21 @@ def play(window, cluster):
         window.gone("VulnerabilityReport")
         assert "ExposedSecret" not in window.said(), "in the palette"
         window.key("Escape")
+
+    # Last: for this step only, there is a report on the image that nobody can scan.
+    with window.step("a package that is fixed in several versions: all of them, the highest first"):
+        cluster.apply(many_versions(replicaset(cluster, "absent")), SPACE)
+        try:
+            scans(window)
+            read_again(window)
+            row = image_row(window, "kd-it.invalid")
+            assert "pas de rapport" not in row.words(), row.words()
+            window.click(row)
+            window.see(UNFOLDED, "Corrigé dans", *(shown for _, shown in MANY.values()))
+            window.shot("the versions that fix a package")
+            window.click(image_row(window, "kd-it.invalid"))
+            window.gone(UNFOLDED)
+        finally:
+            cluster.kubectl("-n", SPACE, "delete", FLAWS, "replicaset-by-hand", "--ignore-not-found")
+        read_again(window)
+        window.see("1 n'a pas de rapport")

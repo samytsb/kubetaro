@@ -4,12 +4,15 @@
 It reads the Pods that the fixtures of tests/kind/it.sh broke, and breaks a few of its own.
 """
 
+import os
 import pathlib
 import re
 import stat
+import tempfile
+from unittest import mock
 
 from cluster import BUSYBOX
-from window import clipboard, flat, put_clipboard, says
+from window import clipboard, flat, open_app, put_clipboard, says
 
 HERE, APP, GOLDEN, OTHER = "kd-win-understand", "kd-it-app", "kd-it-golden", "kd-it-other"
 WITNESS = "kd-win-witness-understand"
@@ -186,14 +189,25 @@ def change(window, pattern, timeout=45):
     return found[0]
 
 
+def again(window, cluster, home, out):
+    """The app over the first window, for a `with`. It keeps what it counts in the folder `home`: the next
+    one on this folder finds it. `out`: the folder of its pictures."""
+    told = {f"XDG_{name}_HOME": f"{home}/{name.lower()}" for name in ("CONFIG", "DATA", "STATE", "CACHE")}
+    with mock.patch.dict(os.environ, told):
+        return open_app(window.app.args[0], window.out / out, "--kubeconfig", cluster.kubeconfig,
+                        "--context", cluster.context, "--lang", "fr", "--window-bounds", "0,0,1440,900")
+
+
 # --- the scenario --------------------------------------------------------------------------------
 
 
 def play(window, cluster):
+    home = tempfile.mkdtemp(prefix="kd-win-understand-")
     with window.step("what the scenario changes and breaks is there"):
         cluster.apply(OBJECTS, HERE)
         cluster.ready("deployment", "shop", HERE)
     listed(window)
+    counted(window, cluster, home)
     # J2: a version is a change once the app saw the one before, which it did meanwhile.
     changed(window, cluster)
     report(window)
@@ -204,6 +218,7 @@ def play(window, cluster):
         cluster.ready("deployment", "shop", HERE)
     overview(window, cluster)
     solved(window)
+    away(window, cluster, home)
     cluster.kubectl("delete", "namespace", HERE, "--wait=false", check=False)
 
 
@@ -302,6 +317,12 @@ def listed(window):
         titled(window, PROBLEMS)
         opened(window, title)
 
+    with window.step("the problem of an evicted Pod says why: the words of the kubelet (I5)"):
+        window.go(PROBLEMS)
+        problem(window, "evicted a été évincé")
+        window.see("Cause racine", "Pod kd-it-golden/evicted", "The node was low on resource: memory.")
+        window.shot("the problem of an evicted Pod")
+
     with window.step("the numbers under the problems open their list (I1)"):
         for name, page in [("Pods en exécution", "Pods"), ("Secrets synchronisés", "External Secrets")]:
             window.go(PROBLEMS)
@@ -323,6 +344,16 @@ def listed(window):
         window.go(PROBLEMS)
         window.click("Tous les événements", role="push button")
         titled(window, EVENTS)
+
+
+def counted(window, cluster, home):
+    """The first of the two runs of an app that somebody closes: `away` is the second one."""
+    with window.step("an app counts two minutes, then somebody closes it (O5)"):
+        with again(window, cluster, home, "first-run") as other:
+            other.go(OVERVIEW)
+            # The minute under way may be one of the two: the other one is written.
+            other.wait_for("no minute is counted", lambda: re.search(
+                r"L'historique se remplit : [2-9] min enregistrées", other.said()), timeout=200)
 
 
 def changed(window, cluster):
@@ -498,7 +529,7 @@ def whys(window):
         on_tab(window, "Pourquoi")
         window.see("Le Secret est absent", "Secret kd-it-app/missing-db", "L'objet n'existe pas",
                    "lit la clé password via secretKeyRef", "Conteneur api en CreateContainerConfigError")
-        assert window.find(re.compile("^Ouvrir le Secret"), role="push button"), "no button opens the Secret"
+        assert not window.find(re.compile("^Ouvrir le Secret"), role="push button"), "a button opens what is not there"
         window.tab(OVERVIEW)
         # The chain is there now: the overview starts with the cause.
         window.click("Voir la chaîne", role="push button", whole=False)
@@ -732,3 +763,19 @@ def solved(window):
         window.tab("Ouverts")
         window.wait_for("no open problem", lambda: problems(window))
         assert not items(window, f"^{title}"), "the problem is still open"
+
+
+def away(window, cluster, home):
+    """The app that `counted` closed, some ten minutes later."""
+    with window.step("an app that was closed says that nothing was counted, over the hole of its graph (O5)"):
+        with again(window, cluster, home, "second-run") as other:
+            other.go(OVERVIEW)
+            other.key("1")
+            becomes(other, "checked", "1 h", "radio button")
+            other.see("rien de compté")
+            other.shot("the hole of an app that was closed")
+            # The mark comes on the minute under way: three before it, the app was closed.
+            other.key("Home", "j")
+            other.key("l", "h", "h", "h")
+            other.see("Rien n'a été compté à ", "app fermée, ou liste en cours de relecture")
+            other.shot("a minute that nobody counted")

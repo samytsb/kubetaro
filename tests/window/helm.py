@@ -94,16 +94,19 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
 
 @contextlib.contextmanager
 def repository(chart):
-    """A repository of this computer that holds `chart`, and that helm knows as `local`."""
+    """A repository of this computer that holds `chart`, and that helm knows as `local`. Gives what
+    publishes another chart there."""
     with tempfile.TemporaryDirectory() as folder:
-        local("package", chart, "--destination", folder)
-        local("repo", "index", folder)
+        def publish(one):
+            local("package", one, "--destination", folder)
+            local("repo", "index", folder)
+        publish(chart)
         server = http.server.ThreadingHTTPServer(
             ("127.0.0.1", 0), functools.partial(Quiet, directory=folder))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         local("repo", "add", "local", f"http://127.0.0.1:{server.server_port}")
         try:
-            yield
+            yield publish
         finally:
             local("repo", "remove", "local")
             server.shutdown()
@@ -286,9 +289,20 @@ def play(window, cluster):
         window.click("Masquer", role="push button")
         window.gone("greeting: one", FIRST)
 
+    with window.step("Escape right after the content of a release is shown: back to the list"):
+        open_release(window, "web")
+        window.click("Afficher le contenu", role="push button")
+        window.see("Valeurs définies", "Masquer")
+        # The button that was pressed says "Masquer" now: the keys are still read (V10, Focus).
+        window.key("Escape")
+        window.wait_for("the page of the release stays", lambda: not window.object())
+        assert "selected" in window.row("web").states, "web is not the current row"
+
     with window.step("open an object of a release, then come back to the release"):
         open_release(window, "web")
         open_deployment(window)
+        window.see("1 Pod prêt sur 1")
+        window.shot("a Deployment with one Pod")
         # One press: nobody opened the list of the Deployments (K4, D1).
         window.key("ctrl+bracketleft")
         window.see("Contenu de la révision 1", "Afficher le contenu")
@@ -424,6 +438,33 @@ def play(window, cluster):
         assert greeting(cluster, "web") == "three"
         window.click("Afficher le contenu", role="push button")
         window.see("kd-it-web 1.1.0")
+
+    with window.step("read the versions of a repository again with Enter, then go on with Tab"):
+        def is_read():
+            """What was asked is there: "Actualiser" is dimmed until then, and keeps the keys."""
+            window.wait_for("the versions are still being read", lambda: (
+                window.find("Actualiser", role="push button") and not is_off(window, "Actualiser")), 60)
+            held = window.focused()
+            assert held and held.name == "Actualiser", f"the keys went to {held and held.name!r}"
+        with repository(copy_of_chart(folder, "1.1.5")) as publish:
+            prepare(window, "web")
+            window.click("Une autre version", whole=False)
+            window.see("local/kd-it-web", "1.1.5", timeout=60)
+            window.click("Actualiser", role="push button")
+            is_read()
+            # The next one is there only if Enter asks helm once more.
+            publish(copy_of_chart(folder, "1.1.6"))
+            window.key("Return")
+            window.see("1.1.6", timeout=60)
+            is_read()
+            window.shot("the versions of a repository, read again")
+        # Tab goes to the next region, Shift+Tab comes back: Escape is then for the page.
+        window.key("Tab")
+        window.wait_for("Tab goes nowhere", lambda: (
+            (held := window.focused()) and held.name != "Actualiser"))
+        window.key("shift+Tab", "Escape")
+        window.see("Historique")
+        window.gone("Préparer la révision")
 
     with window.step("upgrade to another version of a repository"):
         old = last(cluster, "web")

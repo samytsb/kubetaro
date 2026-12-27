@@ -21,6 +21,7 @@ SHOP, HOME = "kd-win-shop", "kd-win-argo"
 BOTH, OTHER = "kd-win-both", "kd-win-other"
 LOST, NOWHERE = "kd-win-lost", "kd-win-nowhere"
 STEPS, DEV, PROD = "kd-win-steps", "kd-win-argo-dev", "kd-win-argo-prod"
+OLD = "kd-win-old"
 # What somebody typed where the app must not show it.
 ELEMENT_WITNESS = "kd-win-witness-element-4d18"
 ADDRESS_WITNESS = "kd-win-witness-address-b3f0"
@@ -28,6 +29,8 @@ ADDRESS_WITNESS = "kd-win-witness-address-b3f0"
 FORCED = "Actualisation forcée : reconstruire aussi les manifestes qu'Argo CD garde en cache"
 PRUNE = "Supprimer aussi ce qui n'est plus dans la source (prune)"
 PRUNE_BACK = "Supprimer aussi ce qui n'est pas dans cette version (prune)"
+# The two buttons at the top of an object that fails.
+AFTER_A_FAILURE = ("Ce qui a changé juste avant", "Rapport d'incident…")
 
 
 # --- what the cluster gets ----------------------------------------------------------------------
@@ -163,6 +166,14 @@ def names(window):
     return [row[0] for row in window.rows()]
 
 
+def well_again(window):
+    """The page of an Application that was just synced has nothing left of its failure."""
+    window.see("Synced", "Healthy", "Dernières versions", timeout=60)
+    window.wait_for("the tab « Pourquoi » stays",
+                    lambda: window.find("Pourquoi", role="page tab", whole=False) is None, 60)
+    window.gone(*AFTER_A_FAILURE)
+
+
 def tab_by_key(window, key, name):
     """Shows the tab `name` of the detail with its key."""
     def shown():
@@ -228,6 +239,7 @@ def play(window, cluster):
     several(window, cluster)
     failing(window, cluster)
     sets(window, cluster)
+    what_changed(window)
 
 
 def applications(window, cluster):
@@ -358,6 +370,10 @@ def applications(window, cluster):
         window.key("Escape")
         window.row("settings")
         window.shot("the resources of an Application")
+        # Nothing is broken, it only drifts: the tag of the cause is amber, not red.
+        window.tab("Pourquoi")
+        window.see("Cause racine", "Diffère de ce que déclare Git")
+        window.shot("why an Application that only drifts")
 
     with window.step("open a resource and come back"):
         window.open_object("Applications", SHOP)
@@ -495,6 +511,8 @@ def several(window, cluster):
 
     with window.step("a version with two sources"):
         window.open_object("Applications", BOTH)
+        # It drifted for minutes: the list of the problems still has it, and its page knows better.
+        well_again(window)
         window.tab("Historique")
         # G5: the revision of the first source, and how many others.
         window.wait_for("the row does not count the other source",
@@ -515,6 +533,12 @@ def failing(window, cluster):
         window.see("Copié dans le presse-papiers")
         copied = clipboard()
         assert LOST in copied and "ComparisonError" in copied, copied
+        # The word beside the button has no end of its own: it goes with the tab, for good.
+        window.tab("YAML")
+        window.gone("Copié dans le presse-papiers", timeout=2)
+        window.tab("Pourquoi")
+        window.see("Copier la chaîne")
+        window.gone("Copié dans le presse-papiers", timeout=2)
 
     with window.step("why the last sync of an Application failed"):
         window.open_object("Applications", NOWHERE)
@@ -529,6 +553,32 @@ def failing(window, cluster):
         window.tab("Historique")
         # G5: only the syncs that succeeded are there.
         window.see("L'historique est vide : aucune synchronisation complète n'a encore réussi")
+
+    with window.step("the health of a resource quotes an address and a token: neither is shown"):
+        # Argo CD 3 keeps the health of the resources for itself. This is what an older one writes, in an
+        # Application that the one of the cluster leaves alone.
+        old = application(OLD, HOME, source=source("one"))
+        old["metadata"]["annotations"] = {"argocd.argoproj.io/skip-reconcile": "true"}
+        message = f"cannot pull https://reader:{ADDRESS_WITNESS}@kd-it.invalid/shop with Bearer {ADDRESS_WITNESS}"
+        broken = {"group": "apps", "version": "v1", "kind": "Deployment", "namespace": HOME, "name": "web",
+                  "status": "Synced", "health": {"status": "Degraded", "message": message}}
+        try:
+            apply(cluster, old)
+            cluster.kubectl("-n", "argocd", "patch", APPS, OLD, "--type=merge", "-p", json.dumps({"status": {
+                "sync": {"status": "Synced"}, "health": {"status": "Degraded"}, "resources": [broken]}}))
+            window.open_object("Applications", OLD)
+            for tab, words in (("Ressources", "cannot pull https://kd-it.invalid/shop with Bearer [redacted]"),
+                               ("Vue d'ensemble", "Ressources à regarder")):
+                window.tab(tab)
+                window.see(words, "web", "Degraded")
+                window.shot(f"a resource that fails, {tab}")
+                # The Overview has the message in a tooltip only.
+                said = " ".join(text for node in window.nodes()
+                                for text in (node.name, node.text, node.value, node.tip) if text)
+                assert "[redacted]" in said, f"« {tab} » does not have the message: this proves nothing"
+                assert ADDRESS_WITNESS not in said and "reader:" not in said, f"« {tab} » shows a password"
+        finally:
+            cluster.kubectl("-n", "argocd", "delete", APPS, OLD, "--ignore-not-found")
 
 
 def sets(window, cluster):
@@ -571,10 +621,12 @@ def sets(window, cluster):
         window.tab("Applications")
         window.click(window.row(PROD))
         is_open(window, PROD)
+        window.see(*AFTER_A_FAILURE)
         sync(window, cluster, PROD)
         window.press("Synchroniser")
         window.see(f"Synchronisation demandée : Application {PROD}")
         wait_deployed(cluster, "settings", "one", PROD)
+        well_again(window)
 
     with window.step("open an Application of the set and come back"):
         window.open_object("ApplicationSets", STEPS)
@@ -639,6 +691,20 @@ def sets(window, cluster):
     # G14: this Argo CD writes the Applications of a set. The app says "none", not that it is too old.
     with window.step("an ApplicationSet that made nothing says none"):
         window.open_object("ApplicationSets", "kd-win-no-parameter")
-        window.see("Aucune Application n'a été créée.", "Aucune Application n'a encore été créée.")
+        window.see("Aucune Application n'a été créée.")
         assert "à partir de la version 2.12" not in window.said()
         assert cluster.get(APPS, "kd-win-never", "argocd") is None
+
+
+def what_changed(window):
+    with window.step("what changed has the syncs, with a commit cut as everywhere (J1)"):
+        window.go("Ce qui a changé")
+        tab_by_key(window, "3", "Argo CD")
+        # Not one character more than the 12 of the other pages.
+        commit = rf"révision\s*{COMMIT[:12]}(?![0-9a-f])"
+        line = re.compile(rf"({SHOP}|{OTHER})\s*synchronisée.*{commit}.*lancée à la main")
+        # The app reads the Applications every two minutes: a sync comes here some time after it.
+        window.wait_for("no sync has the 12 characters of its commit", lambda: any(
+            node.role == "list item" and line.search(node.name) for node in window.nodes()), 150)
+        window.shot("the syncs among what changed")
+        tab_by_key(window, "1", "Tout")

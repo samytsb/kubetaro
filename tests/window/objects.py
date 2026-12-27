@@ -22,6 +22,12 @@ from window import FIELDS, GUARD, Atspi, Failed, clipboard, flat, open_app, put_
 NAMESPACE = "kd-win-objects"
 NODE = "kd-it-control-plane"
 HOLD = "kd-win.test/hold"
+# A Node that has no machine: nothing on it ever says that a Pod has stopped.
+SILENT = "kd-win-silent"
+# Too long for the title of a page and for a row.
+LONG = "the-settings-of-a-service-whose-name-is-far-too-long-for-any-line-" * 2 + "end"
+# With its digest it is longer than what a popup shows of a value. Nobody pulls it: no Pod runs it.
+IMAGE = "registry.kd-win.test/a-team-with-a-long-name/the-worker-of-the-storefront:1.36.1@" + BUSYBOX.split("@")[1]
 SPOKEN = "witness-opens-the-door"
 # The title of the popup of every action on one object (L8).
 PROTECTED = "Action protégée sur kind-kd-it"
@@ -97,12 +103,16 @@ def paste(window, name, text):
     window.wait_for("the text is not in the field", lambda: last in field(window, name).value)
 
 
+def lines_of(node):
+    """The lines of a text field: its `value` is on one line, so they are asked for again."""
+    return Atspi.Text.get_text(node.item.get_text_iface(), 0, -1).split("\n")
+
+
 def edit_line(window, old, new):
     """Writes `new` for `old` in the YAML, at the keyboard: down to its line, then the line again."""
     node = field(window, "YAML")
     window.click(node)
-    # `value` is on one line: the lines are asked for again.
-    lines = Atspi.Text.get_text(node.item.get_text_iface(), 0, -1).split("\n")
+    lines = lines_of(node)
     at = next((at for at, line in enumerate(lines) if old in line), None)
     if at is None:
         raise Failed(f"no line {old!r} in the YAML: {lines}")
@@ -162,6 +172,40 @@ spec:
 ---"""
 
 
+# No Pod: its page is there for its YAML, which has what the popup of an edit says in its own way.
+WORKER = f"""
+apiVersion: apps/v1
+kind: Deployment
+metadata: {{name: worker, namespace: {NAMESPACE}}}
+spec:
+  replicas: 0
+  selector: {{matchLabels: {{app: worker}}}}
+  template:
+    metadata: {{labels: {{app: worker}}}}
+    spec:
+      containers:
+      - name: main
+        image: {IMAGE}
+        env: [{{name: FIRST, value: ants}}, {{name: SECOND, value: bees}}, {{name: THIRD, value: cows}}]
+        resources: {{limits: {{cpu: "1"}}}}
+---"""
+
+# The Node has no label: the DaemonSets of the system leave it alone.
+LEFT = f"""
+apiVersion: v1
+kind: Node
+metadata: {{name: {SILENT}}}
+---
+apiVersion: v1
+kind: Pod
+metadata: {{name: left, namespace: {NAMESPACE}}}
+spec:
+  nodeName: {SILENT}
+  terminationGracePeriodSeconds: 1
+  containers: [{{name: main, image: "{BUSYBOX}", command: [sleep, "86400"]}}]
+---"""
+
+
 OTHERS = f"""
 apiVersion: v1
 kind: Secret
@@ -196,9 +240,12 @@ rules: []
 
 def prepare(window, cluster):
     maps = [config_map(name) for name in ("old-one", "old-two", "colours", "shared", "draft")]
-    maps.append(config_map("frozen", "immutable: true"))
-    first = [deployment("web"), deployment("api"), deployment("held", replicas=0)]
+    maps += [config_map("frozen", "immutable: true"), config_map(LONG)]
+    first = [deployment("web"), deployment("api"), deployment("held", replicas=0), WORKER]
     cluster.apply("".join(maps + first) + OTHERS, NAMESPACE)
+    # The Pod is late two minutes after the moment it had to be gone (B1): the last step finds it so.
+    cluster.apply(LEFT)
+    cluster.kubectl("-n", NAMESPACE, "delete", "pod", "left", "--wait=false")
     for name in ("web", "api", "held"):
         cluster.ready("deployment", name, NAMESPACE)
     # A second version of two of them; the one of `held` is then paused.
@@ -259,7 +306,7 @@ def deletes(window, cluster):
         window.wait_for("the page of old-one stays open", lambda: not window.object())
         window.wait_for("old-one is still in the list", lambda: not listed(window, "old-one"))
 
-    with window.step("delete the current row with Ctrl+BackSpace: Return right after it cancels"):
+    with window.step("delete the current row with Ctrl+BackSpace, where Return cancels, then with Ctrl+Suppr"):
         window.open_object("ConfigMaps", "old-two")
         back_to_list(window, "old-two")
         window.key("BackSpace")
@@ -269,7 +316,8 @@ def deletes(window, cluster):
         window.key("Return")
         window.closed(PROTECTED)
         assert there("old-two"), "Return deleted it"
-        window.key("ctrl+BackSpace")
+        # The other name of the key: the buttons of Linux and Windows show this one.
+        window.key("ctrl+Delete")
         window.press("Supprimer", within=window.popup(PROTECTED, "Supprimer ConfigMap old-two"))
         cluster.wait("old-two is still there", lambda: there("old-two") is None)
         window.wait_for("old-two is still in the list", lambda: not listed(window, "old-two"))
@@ -305,6 +353,52 @@ def edits(window, cluster):
         cluster.wait("it is not green", lambda: data("colours") == {"main": "green", "other": "ours"})
         no_editor(window)
         window.see("main: green")
+
+    with window.step("edit an image, the order of a list and a type alone: the popup says these three"):
+        def swap(text, one, other):
+            return text.replace(one, "\0").replace(other, one).replace("\0", other)
+
+        window.open_object("Deployments", "worker")
+        window.key("ctrl+e")
+        text = "\n".join(lines_of(field(window, "YAML")))
+        image = f"{IMAGE[:-4]}0000"
+        # The first two entries of `env` change places, and what each of them says stays.
+        draft = swap(swap(text, "FIRST", "SECOND"), "ants", "bees").replace(IMAGE, image)
+        paste(window, "YAML", draft.replace('cpu: "1"', "cpu: 1"))
+        window.wait_for("the YAML does not have the new image", lambda: image in field(window, "YAML").value)
+        check()
+        first, second, third = (f'{{"name":"{name}","value":"{value}"}}' for name, value in
+                                (("FIRST", "ants"), ("SECOND", "bees"), ("THIRD", "cows")))
+        path = "spec.template.spec.containers[main]"
+        shown = window.popup(
+            PROTECTED, "Modifier Deployment worker",
+            # Two long values are shown around what differs, and a type with its quotes.
+            f"{path}.image …{IMAGE[-44:]} → …{image[-44:]}",
+            f"{path}.env [{first},{second},{third}] → [{second},{first},{third}]",
+            f'{path}.resources.limits.cpu "1" → 1')
+        changes = [node.said() for node in shown.all() if node.role == "list item"]
+        assert len(changes) == 3, changes
+        window.shot("the popup of an edit inside a list")
+        cancel(window, shown)
+        window.click("Annuler", role="push button")
+        no_editor(window)
+        container = cluster.get("deployment", "worker", NAMESPACE)["spec"]["template"]["spec"]["containers"][0]
+        assert container["image"] == IMAGE, "a check, then Annuler, changed it"
+
+    with window.step("Éditer in the menu of a row: the editor has the keys at once"):
+        def writing():
+            node = window.focused()
+            return node is not None and node.role in FIELDS and node.name == "YAML"
+
+        window.go("ConfigMaps")
+        window.click(window.row("draft"), button=3)
+        menu_items(window)
+        window.click("Éditer")
+        window.wait_for("the editor does not have the keys", writing)
+        window.type("typed at once ")
+        window.wait_for("the keys went elsewhere", lambda: "typed at once" in field(window, "YAML").value)
+        window.click("Annuler", role="push button")
+        no_editor(window)
 
     with window.step("a change that the API server refuses: said over the text, the draft kept"):
         window.open_object("ConfigMaps", "frozen")
@@ -359,6 +453,18 @@ def edits(window, cluster):
 
 
 # --- create ----------------------------------------------------------------------------------
+
+
+LAMPS = """apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: lamps.kd-win.test}
+spec:
+  group: kd-win.test
+  scope: Namespaced
+  names: {plural: lamps, singular: lamp, kind: Lamp}
+  versions:
+  - {name: v1, served: true, storage: true, schema: {openAPIV3Schema: {type: object}}}
+"""
 
 
 def creates(window, cluster):
@@ -424,6 +530,31 @@ def creates(window, cluster):
         window.closed(leaving)
         window.closed(title)
 
+    with window.step("create a kind: it comes in the sidebar by itself, and goes with its definition"):
+        definition = "lamps.kd-win.test"
+
+        def group():
+            return window.find("kd-win.test", role="push button")
+
+        assert group() is None, "the sidebar has it before it exists"
+        window.palette("depuis un yaml")
+        window.popup(title)
+        paste(window, text, LAMPS)
+        check()
+        window.press("Créer", within=window.popup(f"Créer CustomResourceDefinition {definition}"))
+        window.see(f"Créé : CustomResourceDefinition {definition}")
+        # The app asks for the kinds again 1, 5, 15 and 30 s after it made one. Nobody presses `r`.
+        window.wait_for("the new kind does not come", group, timeout=60)
+        window.go("Lamp")
+        window.shot("a kind that came by itself")
+        window.open_object("CRD", definition)
+        act(window, "Supprimer…")
+        shown = window.popup(PROTECTED, f"Supprimer CustomResourceDefinition {definition}",
+                             "du cluster sont supprimés avec cette définition")
+        window.press("Supprimer", within=shown)
+        cluster.wait("the definition is still there", lambda: there("crd", definition) is None)
+        window.wait_for("the kind stays in the sidebar", lambda: group() is None, timeout=60)
+
     with window.step("Escape right after a check that is refused: it asks before the text is lost"):
         window.palette("depuis un yaml")
         window.popup(title)
@@ -461,6 +592,14 @@ def workloads(window, cluster):
         no_menu(window)
         assert not window.object(), "the menu opened the page of its row"
         assert clipboard() == "web", f"the clipboard has {clipboard()!r}"
+
+    with window.step("copy the name of an object from the ⋯ of its page: the whole name, where its title is cut"):
+        window.open_object("ConfigMaps", LONG)
+        window.click("Plus d'actions", role="push button")
+        window.shot("a name that is cut, and the menu that copies it")
+        window.click("Copier le nom")
+        # Nothing on this page says that the name was copied: only the clipboard does.
+        window.wait_for(lambda: f"the clipboard has {clipboard()!r}", lambda: clipboard() == LONG)
 
     with window.step("scale a Deployment from the button at the end of its row"):
         asked = "Mettre à l'échelle Deployment web"
@@ -525,6 +664,17 @@ def workloads(window, cluster):
         cluster.wait("api still runs the version two", lambda: version("api") == "one")
         # Its old version comes back under a new number.
         window.see("Version 3")
+
+    with window.step("the ReplicaSets of old versions, at zero, are not listed before those that work"):
+        found = json.loads(cluster.kubectl("-n", NAMESPACE, "get", "replicasets", "-o", "json"))["items"]
+        wanted = {each["metadata"]["name"]: each["spec"]["replicas"] for each in found}
+        old, working = ({name for name, count in wanted.items() if (count == 0) is empty} for empty in (True, False))
+        assert min(working) < max(old), f"the names alone cannot tell: {wanted}"
+        window.go("ReplicaSets")
+        # All of them are well: the order is the one of their names.
+        window.wait_for(lambda: f"not in the order of the names: {[row[0] for row in window.rows()]}",
+                        lambda: [row[0] for row in window.rows()] == sorted(wanted), timeout=60)
+        window.shot("old ReplicaSets among those that work")
 
     with window.step("suspend a CronJob, then resume it"):
         def suspended():
@@ -638,15 +788,20 @@ class Relay:
     """A way to the API server that the scenario cuts, as a network that goes down."""
 
     def __init__(self, host, port):
-        self.server, self.ends = (host, port), []
-        self.door = socket.create_server(("127.0.0.1", 0))
+        self.server, self.ends, self.port = (host, port), [], 0
+        self.open()
+
+    def open(self):
+        """The way is there, or there again: on the port it had, the one the app knows."""
+        self.door = socket.create_server(("127.0.0.1", self.port))
         self.port = self.door.getsockname()[1]
         threading.Thread(target=self._serve, daemon=True).start()
 
     def _serve(self):
+        door = self.door
         with contextlib.suppress(OSError):
             while True:
-                here, _ = self.door.accept()
+                here, _ = door.accept()
                 there = socket.create_connection(self.server)
                 self.ends += [here, there]
                 for way in ((here, there), (there, here)):
@@ -666,11 +821,13 @@ class Relay:
             with contextlib.suppress(OSError):
                 end.shutdown(socket.SHUT_RDWR)
             end.close()
+        self.ends = []
 
 
 @contextlib.contextmanager
-def second_window(window, cluster):
-    """The app a second time, behind a relay. One data folder has one app: this one has its own."""
+def second_window(window, cluster, out="offline", token=None):
+    """The app a second time, behind a relay. One data folder has one app: this one has its own.
+    `token`: the one of a ServiceAccount, for another user than the first window. `out`: its pictures."""
     # The folder holds the keys of the cluster: it goes away with the window.
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         home = pathlib.Path(folder)
@@ -679,11 +836,13 @@ def second_window(window, cluster):
         host, port = re.fullmatch(r"https://([^:/]+):(\d+)/?", server["server"]).groups()
         relay = Relay(host, int(port))
         server["server"] = f"https://127.0.0.1:{relay.port}"
+        if token:
+            config["users"][0]["user"] = {"token": token}
         (home / "config.json").write_text(json.dumps(config))
         folders = {f"XDG_{name}_HOME": str(home / name.lower()) for name in ("CONFIG", "DATA", "STATE", "CACHE")}
         try:
             with mock.patch.dict(os.environ, folders), open_app(
-                    window.app.args[0], window.out / "offline", "--kubeconfig", str(home / "config.json"),
+                    window.app.args[0], window.out / out, "--kubeconfig", str(home / "config.json"),
                     "--context", cluster.context, "--lang", "fr", "--window-bounds", "0,0,1440,900") as second:
                 yield second, relay
         finally:
@@ -718,7 +877,7 @@ def dimmed_actions(window, cluster):
         window.wait_for("the version is dimmed without its reason",
                         lambda: paused in dimmed(window, "Revenir à la version 1…"))
 
-    with window.step("the connection goes down: every action of a page is dimmed with the reason"):
+    with window.step("the connection goes down: every action of a page is dimmed with the reason, until it is back"):
         with second_window(window, cluster) as (second, relay):
             actions = ("Redirection de port…", "Mettre à l'échelle…", "Redémarrer…", "Revenir en arrière…",
                        "Éditer", "Supprimer…")
@@ -740,6 +899,14 @@ def dimmed_actions(window, cluster):
             second.key("ctrl+BackSpace")
             second.wait_for("Ctrl+BackSpace says nothing", lambda: second.said().count(reason) > before)
             assert second.dialog(PROTECTED) is None, "the popup opens offline"
+            # The network is back: nobody touches the app, which tries again every 30 s at most.
+            relay.open()
+            second.wait_for("the actions stay dimmed",
+                            lambda: not any(dimmed(second, label) for label in actions), timeout=90)
+            second.wait_for("it does not say that it is connected",
+                            lambda: second.find("Connecté", whole=False) and "live" in second.said(), timeout=60)
+            second.gone("Hors ligne")
+            second.shot("connected again by itself")
 
 
 # --- the Pod that does not end ---------------------------------------------------------------------
@@ -772,6 +939,27 @@ def finalizer(window, cluster):
         window.see("stuck supprimé à ", "Cet objet n'existe plus")
 
 
+def forced(window, cluster):
+    def pod():
+        return cluster.get("pod", "left", NAMESPACE)
+
+    with window.step("a Pod whose Node does not answer: force its delete, Annuler, then for good"):
+        def ask():
+            window.click("Forcer la suppression…", role="push button")
+            return window.popup(PROTECTED, "Forcer la suppression de Pod left",
+                                f"Le Node {SILENT} n'a pas dit que le Pod était arrêté",
+                                "un StatefulSet pourrait en lancer un second", "Une suppression ne s'annule pas")
+
+        window.open_object("Pods", "left", "Pourquoi")
+        window.see(f"Le Node {SILENT} ne répond plus : rien ne dit que left est arrêté", timeout=60)
+        shown = ask()
+        window.shot("the popup of a forced delete")
+        cancel(window, shown)
+        assert pod(), "Annuler deleted it"
+        window.press("Forcer la suppression", within=ask())
+        cluster.wait("the Pod is still there", lambda: pod() is None)
+
+
 def play(window, cluster):
     with window.step("prepare what the scenario changes"):
         prepare(window, cluster)
@@ -782,4 +970,7 @@ def play(window, cluster):
     node_and_secret(window, cluster)
     dimmed_actions(window, cluster)
     finalizer(window, cluster)
-    cluster.kubectl("delete", "clusterrole", "kd-win:odd", "--ignore-not-found", check=False)
+    forced(window, cluster)
+    # What is not in the namespace.
+    for kind, name in (("clusterrole", "kd-win:odd"), ("node", SILENT), ("crd", "lamps.kd-win.test")):
+        cluster.kubectl("delete", kind, name, "--ignore-not-found", check=False)
