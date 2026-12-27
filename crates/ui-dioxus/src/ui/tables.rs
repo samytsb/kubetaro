@@ -870,7 +870,11 @@ fn empty_state<T: TableKind>(view: &View) -> Element {
     }
     let nothing = view.catalog().text(T::EMPTY_KEY);
     let (filter, namespace) = (&snapshot.filter, &snapshot.namespace);
-    let empty = EmptyList::of(view, filter, snapshot.view, namespace, nothing);
+    let empty = if snapshot.unfiltered_count == 0 {
+        EmptyList::nothing(nothing)
+    } else {
+        EmptyList::of(view, filter, snapshot.view, namespace, nothing)
+    };
     empty_list(view, T::TABLE, empty)
 }
 

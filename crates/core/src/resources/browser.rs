@@ -466,6 +466,7 @@ impl KindBrowser {
         cell.publish(KindView {
             kind: self.kind.as_ref().map(|kind| kind.id),
             namespace: self.rows_namespace(),
+            scope: self.scope.clone(),
             columns: self.columns.clone(),
             primary_columns: self.primary,
             table_format: self.table_format,

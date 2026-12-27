@@ -726,9 +726,15 @@ pub(in crate::ui) fn table(
             kind_keys::EMPTY
         });
         let (filter, namespace) = (&snapshot.filter, &kind_view.namespace);
-        let mut empty = EmptyList::of(view, filter, snapshot.view, namespace, nothing);
+        // Read in some namespaces only, it does not know what the others hold.
+        let none = snapshot.unfiltered_count == 0 && kind_view.scope.is_all();
+        let mut empty = if none {
+            EmptyList::nothing(nothing)
+        } else {
+            EmptyList::of(view, filter, snapshot.view, namespace, nothing)
+        };
         // An application Argo CD deploys has no release: nothing is broken.
-        if releases && filter.is_empty() && snapshot.view == ListView::All {
+        if releases && (none || filter.is_empty() && snapshot.view == ListView::All) {
             empty.note = Some(argo_note(view));
         }
         empty_list(view, TABLE, empty)

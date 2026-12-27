@@ -1306,6 +1306,8 @@ the detail of an object (M4). A list without a row says why, once: the filter te
 nothing (with what it looks in), the saved view holds nothing, the namespaces hold
 nothing, or there is no such object; "Effacer le filtre" then takes away the one it names
 (the text, the view or the namespaces), as Escape in the field or the × of its token does.
+A list that holds no object at all says that there is none, whatever is picked: nothing is
+hidden. Where only the namespaces picked could be read, it speaks of them.
 While the first rows are read, the line over the table says how far it is and the rows to
 come are drawn without a word. A list that could not be read (refused, offline, failed)
 says why and nothing else: no word of loading, no row to come, and no count where a zero

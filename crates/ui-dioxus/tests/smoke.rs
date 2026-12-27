@@ -1610,6 +1610,45 @@ fn the_columns_stay_while_the_ages_grow() {
     }
 }
 
+/// A list says that a namespace, a view or a filter hides its rows when it has some; without
+/// any, there is no such object.
+#[test]
+fn a_list_that_holds_nothing_does_not_blame_what_is_picked() {
+    let page = |held: u32, scoped: bool, name: &str| {
+        let mut fixture = list_of(&[("Name", ColumnType::String)], &[]);
+        let view = std::sync::Arc::make_mut(&mut fixture.kind_view);
+        view.namespace = NamespaceFilter::one("web");
+        view.table.unfiltered_count = held;
+        if scoped {
+            view.scope = NamespaceFilter::one("web");
+        }
+        render(fixture, certificates_ui(), name)
+    };
+    let nowhere = page(0, false, "list-none-held");
+    assert!(nowhere.contains("<p class=\"empty-title\">Aucun objet</p>"));
+    assert!(!nowhere.contains("Effacer le filtre</button>"));
+    // Rows in another namespace, or the other namespaces not read at all.
+    for html in [
+        page(3, false, "list-elsewhere"),
+        page(0, true, "list-one-namespace-read"),
+    ] {
+        assert!(html.contains("Rien dans le namespace web"));
+        assert!(html.contains(">Effacer le filtre</button>"));
+    }
+    let mut fixture = fixture::screen_two();
+    let mut pods = TableSnapshot::empty(TableId::Pods);
+    pods.namespace = NamespaceFilter::one("web");
+    fixture.pods = pods.into();
+    fixture.status.phase = HostPhase::Live;
+    fixture.status.lists.clear();
+    let html = render(fixture, UiState::default(), "pods-none-held");
+    assert!(
+        html.contains("<p class=\"empty-title\">Aucun Pod"),
+        "no Pod"
+    );
+    assert!(!html.contains("Effacer le filtre</button>"));
+}
+
 /// The tone of a date that comes close does not move it out of its column.
 #[test]
 fn every_expiry_of_the_certificates_is_on_the_same_side() {

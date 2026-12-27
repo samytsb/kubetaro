@@ -766,7 +766,16 @@ pub enum Clear {
 }
 
 impl EmptyList {
-    /// Why a list that was read shows no row: its filter text, else its saved view, else
+    /// A list that holds no object at all: nothing hides one.
+    pub fn nothing(nothing: String) -> Self {
+        Self {
+            title: nothing,
+            note: None,
+            clear: None,
+        }
+    }
+
+    /// Why a list that may hold rows shows none: its filter text, else its saved view, else
     /// its namespaces, else it holds nothing (`nothing`).
     pub fn of(
         view: &View,
@@ -785,7 +794,7 @@ impl EmptyList {
         } else if let Some(title) = empty_namespace_text(catalog, namespace) {
             (title, None, Some(Clear::Namespaces))
         } else {
-            (nothing, None, None)
+            return Self::nothing(nothing);
         };
         Self { title, note, clear }
     }
