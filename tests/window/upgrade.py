@@ -359,9 +359,6 @@ def before_an_upgrade(window, cluster):
         window.wait_for("the budget is not open", lambda: titled(window, "never"))
         window.key("ctrl+bracketleft")
         window.wait_for("the budget is still open", lambda: not titled(window, "never"))
-        # The step with the release asks that one press is enough: this one is about the tab.
-        if window.heading() != TITLE:
-            window.key("ctrl+bracketleft")
         opened(window)
         parts(window, "Drain des Nodes")
 

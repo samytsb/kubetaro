@@ -1195,7 +1195,8 @@ palette says "Pas de filtre de namespace sur cet écran".
 **K4. History.** The places reached by navigation (a screen shown from the sidebar,
 the palette or the G keys, the drawer of an object opened) are kept, the last 20; ⌘[
 goes back to the last one that is not the place shown (a drawer opens again on its "Vue
-d'ensemble" tab, its row selected in its list). Going
+d'ensemble" tab, its row selected in its list). The list that shows under an object opened
+from elsewhere (V4) is not a place: one press comes back to where the object was opened from. Going
 back adds nothing to the history; a context switch forgets it.
 
 **K5. Text fields and locks.** Single-letter keys and `?` never act while the focus is

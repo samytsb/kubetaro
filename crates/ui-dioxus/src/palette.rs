@@ -60,7 +60,7 @@ use kd_api::{Code, Command, Kind, ObjectKey, Params};
 use kd_shell::palette::PaletteIndex;
 use kd_tokens::room::Light;
 
-use crate::drawer::{open_object, show_list_of};
+use crate::drawer::{one_place, open_object, show_list_of};
 use crate::keys::{
     Effect, FocusTarget, KeyContext, KeyInput, KeyName, KeyOutcome, NavTable, focus_region, go_to,
     open_picker, select_row, start_exec,
@@ -806,12 +806,12 @@ pub fn run_row(ui: &mut UiState, row: &PaletteRow, current_context: Option<&str>
     let acted = match row.action.clone() {
         RowAction::Open(key) => open_object(ui, row.list, key, DetailTab::Overview),
         RowAction::Logs(key) => open_object(ui, row.list, key, DetailTab::Logs),
-        RowAction::Shell(pod) => {
+        RowAction::Shell(pod) => one_place(ui, |ui| {
             let mut acted = show_list_of(ui, row.list, &pod);
             let table = ui.active_table();
             acted.extend(start_exec(ui, table, pod));
             acted
-        }
+        }),
         RowAction::ShowValues(secret) => {
             // The drawer first: the host reads only the Secret open in the drawer.
             let command = crate::secret_values::show(&secret);

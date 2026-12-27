@@ -507,9 +507,7 @@ fn the_keys_move_unfold_and_open() {
     press(&mut ui, named(KeyName::Enter));
     let detail = ui.detail.as_ref().expect("the detail of the Node");
     assert_eq!(detail.key, object("nodes", "", "worker-1"));
-    // As from every page, the list of the object is between the two: ⌘[ twice comes back to the
-    // page as it was.
-    crate::keys::go_back(&mut ui);
+    // ⌘[ comes back to the page as it was.
     crate::keys::go_back(&mut ui);
     assert_eq!((ui.screen, ui.focus), (Screen::Upgrade, Region::Table));
     assert_eq!(ui.upgrade.unfolded.len(), 1);

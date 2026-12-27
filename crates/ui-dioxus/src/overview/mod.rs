@@ -311,14 +311,8 @@ pub fn open(ui: &mut UiState, target: Target) -> Vec<Effect> {
             effects
         }
         Target::Chain(key) => {
-            let mut effects = show(ui, Screen::ExternalSecrets);
-            effects.extend(crate::drawer::open_object(
-                ui,
-                Some(Screen::ExternalSecrets),
-                key,
-                DetailTab::Why,
-            ));
-            effects
+            let list = Some(Screen::ExternalSecrets);
+            crate::drawer::open_object(ui, list, key, DetailTab::Why)
         }
         Target::Detail(key, tab, list) => crate::drawer::open_object(ui, list, key, tab),
     }
