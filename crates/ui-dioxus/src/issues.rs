@@ -61,7 +61,7 @@ use kd_api::resources::{KindCategory, KindList, argo, cert_manager};
 use kd_api::search::{SearchQuery, Searchable};
 use kd_api::view::{ListView, NamespaceFilter, TableId};
 use kd_api::volume_usage::VolumeLimit;
-use kd_api::{Command, Freshness, Kind, ObjectKey, UnixMillis};
+use kd_api::{Code, Command, Freshness, Kind, ObjectKey, UnixMillis};
 use kd_catalog::Catalog;
 use kd_catalog::issues::keys;
 
@@ -1327,6 +1327,28 @@ pub fn events_refused(catalog: &Catalog) -> String {
 }
 
 // ---------------------------------------------------------------- the healthy strip
+
+/// Whether a source of the page was refused, or could not be read. A kind that the cluster
+/// does not serve has nothing to read.
+pub fn read_in_part(list: Option<&IssueList>, summary: Option<&OverviewSummary>) -> bool {
+    fn missing<T>(reading: &Reading<T>) -> bool {
+        match reading {
+            Reading::Forbidden { .. } => true,
+            Reading::Failed { code, .. } => *code != Code::DetailNotFound,
+            _ => false,
+        }
+    }
+    list.is_some_and(|list| !list.unreadable.is_empty())
+        || summary.is_some_and(|summary| {
+            let kinds = &summary.kinds;
+            matches!(summary.warnings.freshness, Freshness::Forbidden { .. })
+                || missing(&kinds.nodes)
+                || missing(&kinds.deployments)
+                || missing(&kinds.persistent_volume_claims)
+                || missing(&kinds.applications)
+                || missing(&kinds.certificates)
+        })
+}
 
 /// The four stats of the healthy strip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

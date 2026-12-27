@@ -3351,6 +3351,7 @@
   "issues.filtered_cut.other": "Solo se filtraron las {count} incidencias recibidas: pueden faltar otras",
   "issues.full_why": "Ver el porqué completo",
   "issues.healthy": "Todo lo demás está bien",
+  "issues.healthy_partly": "Nada más en lo que se pudo leer",
   "issues.lasted": "duró {duration}",
   "issues.loading": "Leyendo el clúster…",
   "issues.more.one": "y {count} más",

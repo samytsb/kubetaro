@@ -1877,7 +1877,8 @@ the drawer over the row (the click guard of the lists: while it runs, the second
 does nothing in the drawer, "Voir le pourquoi complet" and the copy button of "Vérifier
 le droit" included).
 Below the
-list, "Tout le reste va bien" and four stats side by side (Pods en exécution,
+list, "Tout le reste va bien" with a check ("Rien d'autre dans ce qui a pu être lu", without one,
+when a source of the page was refused or could not be read) and four stats side by side (Pods en exécution,
 Nodes prêts, Redémarrages / h with "contre n" a day ago, Secrets synchronisés; a narrow
 cell puts the total under the value and its label on two lines, nothing is cut), each
 with a flat sparkline of the dashboard history (1.5 px, `--text-3`, in the critical

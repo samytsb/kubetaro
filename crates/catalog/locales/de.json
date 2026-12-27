@@ -3351,6 +3351,7 @@
   "issues.filtered_cut.other": "Nur die {count} empfangenen Probleme wurden gefiltert: andere können fehlen",
   "issues.full_why": "Vollständiges Warum anzeigen",
   "issues.healthy": "Alles andere ist in Ordnung",
+  "issues.healthy_partly": "Sonst nichts in dem, was gelesen werden konnte",
   "issues.lasted": "dauerte {duration}",
   "issues.loading": "Cluster wird gelesen…",
   "issues.more.one": "und {count} weiteres",

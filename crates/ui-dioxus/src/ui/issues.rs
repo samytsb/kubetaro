@@ -499,13 +499,18 @@ fn quiet_lines(view: &View, list: &IssueList) -> Element {
 
 // ---------------------------------------------------------------- healthy strip
 
-/// "Everything else is healthy" and the four stats with their sparklines; a click on a
-/// stat opens its list.
+/// "Everything else is healthy" (what could be read, when a source is missing) and the four
+/// stats with their sparklines; a click on a stat opens its list.
 fn healthy(view: &View) -> Element {
     let catalog = view.catalog();
     let summary = view.data.overview_summary.as_deref();
     let series = view.data.overview_series.as_deref();
-    let heading = catalog.text(keys::HEALTHY);
+    let partly = crate::issues::read_in_part(view.data.issues.as_deref(), summary);
+    let heading = catalog.text(if partly {
+        keys::HEALTHY_PARTLY
+    } else {
+        keys::HEALTHY
+    });
     let stats: Vec<Element> = crate::issues::stats(catalog, summary, series)
         .into_iter()
         .map(|stat| stat_element(view, stat))
@@ -513,7 +518,9 @@ fn healthy(view: &View) -> Element {
     rsx! {
         section { class: "healthy",
             div { class: "hh",
-                {icons::check_circle(15)}
+                if !partly {
+                    {icons::check_circle(15)}
+                }
                 span { "{heading}" }
             }
             div { class: "stats", {stats.into_iter()} }
@@ -1613,6 +1620,27 @@ system:serviceaccount:checkout:eso-reader --context";
         );
         assert!(html.contains("aria-busy=\"true\""));
         assert_eq!(html.matches("class=\"irow wait\"").count(), SKELETON_ROWS);
+    }
+
+    /// A source that was refused may hold problems: the strip does not say that all is well.
+    #[test]
+    fn what_could_not_be_read_is_not_called_well() {
+        let mut dom = app();
+        let strip = |html: &str| {
+            let strip = html.split("<div class=\"hh\">").nth(1).expect("the strip");
+            strip[..strip.find("</div>").expect("its end")].to_string()
+        };
+        let read = strip(&dioxus_ssr::render(&dom));
+        assert!(read.contains("<svg") && read.contains(">Tout le reste va bien<"));
+        let html = change(
+            &mut dom,
+            |list| list.unreadable = vec![kd_api::issues::IssueSource::Nodes],
+            |_| {},
+        );
+        assert_eq!(
+            strip(&html),
+            "<span>Rien d&#39;autre dans ce qui a pu être lu</span>"
+        );
     }
 
     /// An element of the page, `top` pixels down, which notes where it is scrolled to.
