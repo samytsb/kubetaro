@@ -600,7 +600,8 @@ T11) say that the cluster refuses, with its reason, and a port-forward that a ru
 refuses it.
 Leaving a changed draft (another object, another tab, the drawer closed, a key that
 moves away) asks first: "Abandonner les modifications ?" names the object, with
-"Abandonner" and "Continuer l'édition" (focused; Escape too). A context switch asks in
+"Abandonner" and "Continuer l'édition" (focused, and the only thing with the ring of the
+keyboard; Escape too). A context switch asks in
 its own confirmation, which says the draft will be lost. The draft goes without a
 question only when the app must drop it: the object was deleted, the read of the tab
 failed or holds the metadata only, or the context changed. When the YAML read goes (a
@@ -1307,7 +1308,7 @@ nothing, or there is no such object; "Effacer le filtre" then takes away the one
 While the first rows are read, the line over the table says how far it is and the rows to
 come are drawn without a word. A list that could not be read (refused, offline, failed)
 says why and nothing else: no word of loading, no row to come, and no count where a zero
-would be a guess. When the list of a generic kind loses its watch, its failure
+would be a guess. A refusal has a padlock before it, not the arrows of a reading that runs. When the list of a generic kind loses its watch, its failure
 shows over the rows it holds, until a watch opens again.
 
 **V2. Saved views.** The tabs of the top bar, "Tous" first, each with the count of
@@ -1495,7 +1496,7 @@ every generic kind; not Problems, not the overview) starts with a box, seen on h
 current row, and on every row once one is checked. The box of the header checks every row
 shown, or unchecks them when they all are; it shows none, some or all. The current row (the
 cursor, the detail) and the checked rows are two things, drawn in two ways: the current row
-keeps its wash and its 2 px edge, a checked row has a filled box and a light wash of the
+keeps its wash and its ring, a checked row has a filled box and a light wash of the
 accent. A click on the box toggles the row and moves nothing else: it never opens the detail;
 ⌘click on a row (Ctrl+click outside macOS) does the same; ⇧click gives the rows between the
 last one toggled and this one the state of the last one (it toggles this one alone when there
@@ -1651,8 +1652,8 @@ a Pod have the same rows;
 condition in its bad state under it, "[redacted]" in place of what looks like a token, as in
 the message of an event; a condition that only says where the object is, not how it goes, has no
 tone and its message in its tooltip: `Paused` and `Active` of KEDA, `Unused` of a claim,
-`Suspended` of a Job, `Issuing` of a Certificate, `ScalingLimited` of an autoscaler; no section
-for a kind that has no conditions, a ConfigMap, a Secret, a ServiceAccount…); "Versions" for a Deployment (below); "Derniers événements" (the 3 newest, "Tous (n)"
+`Suspended` of a Job, `Issuing` of a Certificate, `ScalingLimited` of an autoscaler; the tooltip
+of every condition has its whole type, then its message; no section for a kind that has no conditions, a ConfigMap, a Secret, a ServiceAccount…); "Versions" for a Deployment (below); "Derniers événements" (the 3 newest, "Tous (n)"
 opens the Events tab; the count column as wide as its widest count in the language
 shown; a message on one line, whole in its tooltip). The Events tab draws every event
 in the same rows, each message whole, wrapped. The key fields of a generic kind leave out what the detail shows elsewhere (its
@@ -1663,7 +1664,9 @@ field, in "Propriétés") and set prose (a message) in the
 UI font, names, versions and dates in mono; a flag says "oui" or "non" and a time is written
 as everywhere in the app, as in the conditions. A duration that somebody chose (a refresh interval,
 the pause of a step, the window of an autoscaler, a grace period) keeps its units, "1h" or "1h30m",
-and is never rounded as an age is ("60m"). Then (on the right in two columns): "Liés", "Propriétés" (the fields
+and is never rounded as an age is ("60m"). The type and the number of keys of a Secret are
+among the facts. A CustomResourceDefinition has a button to the table of its kind, by the name of its
+entry in the sidebar ("Ouvrir le tableau des SecretStores"). Then (on the right in two columns): "Liés", "Propriétés" (the fields
 shown nowhere else: the creation is in the meta line, its date in its tooltip; no
 section when none is left), "Labels" (mono chips) and the annotations, each only when
 there are some.
@@ -1786,8 +1789,8 @@ takes one away). `⇧E` shows the errors only, or every line again, and moves to
 match among the lines shown, as a click on the control does. The level filter combines
 with the search: "3 / 9" counts the matches among the lines shown. A line: its time in
 `--text-3` (Horodatage), its level word coloured (error red, warning amber, info
-`--text-3`), its text; every match highlighted, the line of the current match washed
-with a 2 px accent bar. Rows are 22 px (`--log-line-h`): off "Retour à la ligne" one
+`--text-3`), its text; every match highlighted, the line of the current match
+washed. Rows are 22 px (`--log-line-h`): off "Retour à la ligne" one
 row per line and the pane scrolls sideways (a new line leaves it there); on, long lines wrap like a terminal, at the
 last character that fits (spaces included), so that the rows of each line follow from
 its own width: its columns are read once when it arrives, and a hidden probe row
@@ -1858,10 +1861,10 @@ terms; the tabs count what stays; a search that leaves nothing says "Aucun résu
 The list: on "Ouverts", the headers "Critique n" and "À surveiller n" (34 px, folded
 and unfolded with the mouse, with Enter on a header, ← and →), then rows of 58 px, on two
 lines: the severity (a full red hexagon, a hollow amber one, an eye when watched, a check
-when resolved), the title sentence over the mono `ns/name` of the cause and the area (the
-sidebar section of the kind of the cause), "N concernés", the age ("2h 41m", "19h", "6m":
+when resolved), the title sentence over the mono `ns/name` of the object of the problem and
+the area (the sidebar section of its kind), "N concernés", the age ("2h 41m", "19h", "6m":
 kubectl units in every language) over "depuis HH:MM" ("vu depuis" when the cluster did not
-give the start), then "⋮", the menu of its cause (V9; none when the cause is an owner the
+give the start), then "⋮", the menu of that object (V9; none when it is an owner the
 app cannot open). A title or a name too long is cut in its middle, so that what is wrong
 and the end of the name stay in sight; the area is there when it fits whole; "N concernés"
 and the times never move. A resolved row says "résolu à HH:MM" over "a duré 2h 41m" in
@@ -1874,12 +1877,13 @@ aujourd'hui (50 sent). Coming back from a detail or another screen, the list scr
 back to where it was. When the highlighted issue leaves its tab, the highlight goes to
 the issue that takes its place (the next row, the previous one when it was the last)
 and the list keeps its scroll; merged into another issue, it follows it there. A
-double click on a row opens its cause, also under 1 280 px where the first click opens
+double click on a row opens its cause (I5), also under 1 280 px where the first click opens
 the drawer over the row (the click guard of the lists: while it runs, the second click
 does nothing in the drawer, "Voir le pourquoi complet" and the copy button of "Vérifier
 le droit" included).
 Below the
-list, "Tout le reste va bien" and four stats side by side (Pods en exécution,
+list, "Tout le reste va bien" with a check ("Rien d'autre dans ce qui a pu être lu", without one,
+when a source of the page was refused or could not be read) and four stats side by side (Pods en exécution,
 Nodes prêts, Redémarrages / h with "contre n" a day ago, Secrets synchronisés; a narrow
 cell puts the total under the value and its label on two lines, nothing is cut), each
 with a flat sparkline of the dashboard history (1.5 px, `--text-3`, in the critical
@@ -1976,7 +1980,11 @@ opens and Escape closes. Top to bottom: the eyebrow (severity, "depuis 06:05 · 
 "vu depuis" when the cluster gives no time and the start is when the app first saw it;
 "Résolu · résolu à … · a duré …"), the title (17 px, semibold), "Cause racine" (or
 "Cause probable", mono `Kind ns/name`) and "Concernés" ("6 objets · 3 Pods ne peuvent
-pas démarrer"), then the shared "Pourquoi ?" (R9): the chain the core computed, carried
+pas démarrer"). The cause named there is the object that the chain below tags, sure of it
+or not; it is the object of the problem when there is no chain, and when the chain ends on
+the Pod it starts from, which stands for those of its workload. The button of the pane, ↵,
+a double click and the incident report take the same one; the title, the row and its "⋮"
+menu keep the object of the problem. Then the shared "Pourquoi ?" (R9): the chain the core computed, carried
 in the list (cause on top, the start at the bottom, sibling Pods folded); for an
 Application or a Certificate, a one-node "Pourquoi ?" from its reading and "Voir le
 pourquoi complet `w`", which asks for its detail as their views do, then its full
@@ -2180,8 +2188,9 @@ wrong, and since when. From top to bottom:
   "Pourquoi ?" does. Its row is then in sight in the list, whatever the scroll the list was left
   at and the groups that were folded. With more than five, "Voir les 40 problèmes" opens the Issues screen.
   When nothing is open, it lists what ended in the period of the chart, the newest first, from
-  the history the app keeps: from when to when, how many Pods. A click on one pins that moment
-  (O5). Without any, it says that none ended, never that no Pod fails or waits: one can right now.
+  the history the app keeps: from when to when, how many Pods, for how long ("moins d'une minute",
+  never "0 min"). A click on one pins that moment (O5). Without any, it says that none ended, never
+  that no Pod fails or waits: one can right now.
 - Under them: the Nodes in their cabinets (O2); "Hors Running par namespace" (six rows; with
   more namespaces, five and "n autres", which opens the table; a namespace whose last Pod is gone
   is not counted); "Place libre" (cores, memory and
@@ -2332,7 +2341,8 @@ drawer over it), and never while K5 holds them:
 
 Each stop says its current mark as a sentence ("06:20 : 280 hors Running", "eu-west-1a : 167
 Nodes, 41 Pods en échec"). `T` shows every chart as a real table, Pods succeeded or of
-unknown state included. The keys of the window (K1) keep their meaning.
+unknown state included. The keys of the window (K1) keep their meaning. Behind a dialog the
+mark is not drawn; it comes back with the page.
 
 **O7. The light: the mode.** The app has two modes, light and dark. The whole window takes the
 mode: the sidebar, the bars, and the panels that hold data.
@@ -2677,7 +2687,8 @@ deployed by Argo CD usually has none, since Argo CD applies the chart itself. On
 that serves the Applications of Argo CD, "Cherchez-la dans Applications." follows.
 
 **H3. A release.** A detail (V4) with its Overview only: no Events, no YAML. Its status in
-the header; its history, the last revision first, each with its number, its status and its
+the header, and "Release Helm dans <namespace>": a release is no kind of Kubernetes, so its
+name follows the language of the app; its history, the last revision first, each with its number, its status and its
 date (100 at most, then how many are older); then its content. No Edit and no Delete: the
 objects of a release are Helm's. Its two actions are "Mettre à jour…" and "Revenir en
 arrière…" (H5). The app does not install a release, does not uninstall one, and does not add
@@ -4435,7 +4446,7 @@ newer one, close it and open it again.
 
 | Part | What it says |
 |---|---|
-| "Résumé" | the state and the severity; since when and how long, or from when to when for a resolved one; the context, the namespace and the time zone; the root cause; how many objects; the container that fails, its restarts and how it ended last |
+| "Résumé" | the state and the severity; since when and how long, or from when to when for a resolved one; the context, the namespace and the time zone; the cause, root or probable, that its pane names (I5); how many objects; the container that fails, its restarts and how it ended last |
 | "Pourquoi" | the chain, as `y` copies it (R9) |
 | "Ce qui a changé juste avant" | the changes of J5, the last first |
 | "Événements" | the warnings of the cluster about the objects of the problem, from one hour before it; the same one on several Pods is one line with their number |
@@ -4612,7 +4623,9 @@ track of 32 px, 16 px from the edge; the name starts at 42 px. A
   Certificates not Ready failing, ending within 30 days to watch, up to a few minutes
   old), or, before a reading, from the rows of their table while it is open;
   "Problèmes" its open issues, on every screen (the issue list is subscribed for the
-  session, I7; critical text when one is Critical, warning text otherwise); "Redirections de port" the number running,
+  session, I7; critical text when one is Critical, warning text otherwise), said "27 ouverts"
+  in its tooltip, in the rail and in the palette, never "en échec": some only need attention;
+  "Redirections de port" the number running,
   in warning text with the two arrows of a sync while one reconnects (L3). A
   folded section or group adds up the counts of the entries it hides (objects only: not
   the issues, nor the port-forwards).

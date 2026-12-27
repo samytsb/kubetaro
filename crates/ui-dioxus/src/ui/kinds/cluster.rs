@@ -7,7 +7,8 @@
 //!   healthy, in transition, to watch or failing, and the ones to look at first;
 //! - Namespace: the count of the loaded objects of each kind in the namespace;
 //! - Event: its type, and a button that opens the involved object;
-//! - CustomResourceDefinition: a button that opens the list of its kind.
+//! - CustomResourceDefinition: a button that opens the list of its kind, by the name of its
+//!   entry of the sidebar.
 //!
 //! Every text comes from the catalog (`kd_catalog`, file `kinds/cluster.rs`).
 
@@ -26,7 +27,6 @@ const NODE_CORDONED: &str = "kinds.field.node_cordoned";
 const NODE_PRESSURE: &str = "kinds.field.node_pressure";
 const EVENT_TYPE: &str = "kinds.field.event_type";
 const CRD_GROUP: &str = "kinds.field.crd_group";
-const CRD_KIND: &str = "kinds.field.crd_kind";
 const CRD_PLURAL: &str = "kinds.field.crd_plural";
 const NODE_POD_HEALTHY: &str = "kinds.relation.node_pod_healthy";
 const NODE_POD_PROGRESSING: &str = "kinds.relation.node_pod_progressing";
@@ -310,7 +310,6 @@ fn crd_part(view: &View, summary: &ResourceSummary) -> Element {
     else {
         return rsx! {};
     };
-    let kind_name = field(summary, CRD_KIND).unwrap_or(plural);
     let served = view
         .frame
         .kinds
@@ -325,10 +324,12 @@ fn crd_part(view: &View, summary: &ResourceSummary) -> Element {
             }
         };
     };
-    let label = catalog.text_with(
-        CRD_OPEN_TABLE,
-        &[("kind", display_safe(kind_name).as_ref())],
-    );
+    let entry = super::Entry {
+        screen: super::entry_screen(served),
+        kind: Some(served),
+    };
+    let name = crate::ui::sidebar::entry_label(view, &entry);
+    let label = catalog.text_with(CRD_OPEN_TABLE, &[("kind", display_safe(&name).as_ref())]);
     let click_view = view.clone();
     let served = served.clone();
     rsx! {

@@ -4,7 +4,7 @@
 //! - The main bar: "Issues", the tabs Open n, Watching n, Resolved today n ([`tabs`]).
 //! - The list: the group headers "Critical n" and "Needs attention n" (34 px, foldable),
 //!   rows of 44 px (severity icon, title sentence, mono `ns/name`, "N affected", area,
-//!   age); the highlighted row has the selection wash and the 2 px accent bar. Below:
+//!   age); the highlighted row has the ground and the ring of a current row. Below:
 //!   "Everything else is healthy" with four stats and their sparklines, then the recent
 //!   Warning Events. Empty states: one sentence with an icon, skeleton rows before the
 //!   first data, a quiet line per refused source.
@@ -499,13 +499,18 @@ fn quiet_lines(view: &View, list: &IssueList) -> Element {
 
 // ---------------------------------------------------------------- healthy strip
 
-/// "Everything else is healthy" and the four stats with their sparklines; a click on a
-/// stat opens its list.
+/// "Everything else is healthy" (what could be read, when a source is missing) and the four
+/// stats with their sparklines; a click on a stat opens its list.
 fn healthy(view: &View) -> Element {
     let catalog = view.catalog();
     let summary = view.data.overview_summary.as_deref();
     let series = view.data.overview_series.as_deref();
-    let heading = catalog.text(keys::HEALTHY);
+    let partly = crate::issues::read_in_part(view.data.issues.as_deref(), summary);
+    let heading = catalog.text(if partly {
+        keys::HEALTHY_PARTLY
+    } else {
+        keys::HEALTHY
+    });
     let stats: Vec<Element> = crate::issues::stats(catalog, summary, series)
         .into_iter()
         .map(|stat| stat_element(view, stat))
@@ -513,7 +518,9 @@ fn healthy(view: &View) -> Element {
     rsx! {
         section { class: "healthy",
             div { class: "hh",
-                {icons::check_circle(15)}
+                if !partly {
+                    {icons::check_circle(15)}
+                }
                 span { "{heading}" }
             }
             div { class: "stats", {stats.into_iter()} }
@@ -760,19 +767,12 @@ fn pane_head(view: &View, issue: &Issue, resolved: Option<&ResolvedIssue>) -> El
     let now = view.frame.now;
     let eyebrow = crate::issues::eyebrow(catalog, issue, resolved, now);
     let title = crate::issues::title(catalog, issue, now);
-    let probable = issue
-        .chain_cause
-        .as_ref()
-        .is_some_and(|cause| cause.certainty == kd_api::chain::Certainty::Probable);
-    let root = if probable {
-        catalog.text(why_keys::PROBABLE_CAUSE)
-    } else {
-        catalog.text(ui_keys::CHAIN_ROOT_CAUSE)
-    };
+    let root = crate::issues::root_cause(issue);
+    let root_label = catalog.text(root.label());
     let cause = format!(
         "{} {}",
-        display_safe(&issue.cause.kind),
-        crate::issues::qualified(&issue.cause.key)
+        display_safe(&root.kind),
+        crate::issues::qualified(&root.key)
     );
     let affected_label = catalog.text(why_keys::AFFECTED);
     let affected = crate::issues::affected_text(catalog, &issue.affected);
@@ -785,7 +785,7 @@ fn pane_head(view: &View, issue: &Issue, resolved: Option<&ResolvedIssue>) -> El
             h2 { class: "why-title", "{title}" }
             dl { class: "why-kv",
                 div { class: "why-kv-row",
-                    dt { "{root}" }
+                    dt { "{root_label}" }
                     dd { class: "mono", "{cause}" }
                 }
                 div { class: "why-kv-row",
@@ -1080,7 +1080,37 @@ system:serviceaccount:checkout:eso-reader --context";
             .find(">Vue d&#39;ensemble</span>")
             .expect("the dashboard");
         assert!(overview < issues);
-        assert!(html.contains("<span class=\"n bad\">5</span>"));
+        assert!(html.contains("<span class=\"n bad\" title=\"5 ouverts\">5</span>"));
+    }
+
+    /// The head, the tag of the chain and the button name one object (I5). The title keeps the
+    /// object of the problem.
+    #[test]
+    fn the_pane_names_the_cause_that_its_chain_tags() {
+        let shown = |issue: Issue| {
+            let mut ui = fixture::issues_ui();
+            crate::issues::select(&mut ui, issue.id.clone());
+            let mut fixture = fixture::issues_view();
+            fixture.data.issues.as_mut().expect("the issues").open[0] = issue;
+            page(fixture, ui)
+        };
+        let store = "<dd class=\"mono\">SecretStore checkout/aws-sm-checkout</dd>";
+        for (issue, label) in [
+            (fixture::lone_issue(), "Cause racine"),
+            (fixture::unsure_issue(), "Cause probable"),
+        ] {
+            let html = shown(issue);
+            assert!(html.contains(&format!("<dt>{label}</dt>{store}")), "{html}");
+            assert!(html.contains(&format!(">{label}</span>")), "the tag");
+            assert!(html.contains(">Ouvrir le SecretStore<"));
+            assert!(!html.contains(">Ouvrir le Pod<"));
+            assert!(html.contains(&format!("{} ne peut pas démarrer", fixture::S1_START_POD)));
+        }
+        // The Pod of the chain stands for those of its workload.
+        let html = shown(fixture::workload_issue());
+        let own = "<dt>Cause racine</dt><dd class=\"mono\">Deployment checkout/checkout-api</dd>";
+        assert!(html.contains(own), "{html}");
+        assert!(html.contains(">Ouvrir le Deployment<"));
     }
 
     /// The filter row has the search field next to the namespace token; a search
@@ -1532,7 +1562,7 @@ system:serviceaccount:checkout:eso-reader --context";
         assert!(open > 0, "the fixture has open issues");
         assert!(
             html.contains(&format!(
-                "<span class=\"nl\">Problèmes</span><span class=\"n {tone}\">{open}</span>"
+                "<span class=\"nl\">Problèmes</span><span class=\"n {tone}\" title=\"{open} ouverts\">{open}</span>"
             )),
             "the Issues entry shows its count on Pods: {html}"
         );
@@ -1590,6 +1620,27 @@ system:serviceaccount:checkout:eso-reader --context";
         );
         assert!(html.contains("aria-busy=\"true\""));
         assert_eq!(html.matches("class=\"irow wait\"").count(), SKELETON_ROWS);
+    }
+
+    /// A source that was refused may hold problems: the strip does not say that all is well.
+    #[test]
+    fn what_could_not_be_read_is_not_called_well() {
+        let mut dom = app();
+        let strip = |html: &str| {
+            let strip = html.split("<div class=\"hh\">").nth(1).expect("the strip");
+            strip[..strip.find("</div>").expect("its end")].to_string()
+        };
+        let read = strip(&dioxus_ssr::render(&dom));
+        assert!(read.contains("<svg") && read.contains(">Tout le reste va bien<"));
+        let html = change(
+            &mut dom,
+            |list| list.unreadable = vec![kd_api::issues::IssueSource::Nodes],
+            |_| {},
+        );
+        assert_eq!(
+            strip(&html),
+            "<span>Rien d&#39;autre dans ce qui a pu être lu</span>"
+        );
     }
 
     /// An element of the page, `top` pixels down, which notes where it is scrolled to.

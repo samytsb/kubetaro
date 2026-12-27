@@ -321,6 +321,16 @@ fn a_popover_offers_the_workloads_and_the_ports() {
     );
 }
 
+/// "View" is the word of a tab of the page, not of its buttons and its fields.
+#[test]
+fn a_button_or_a_field_says_its_name_then_its_key() {
+    let html = page("talk-buttons", &blocked(), &talk_ui());
+    for title in ["Échanger les deux (x)", "Port (p)", "Actualiser (r)"] {
+        assert!(html.contains(&format!("title=\"{title}\"")), "{title}");
+    }
+    assert!(!center(&html).contains("Vue «"));
+}
+
 #[test]
 fn it_holds_in_a_small_window_in_every_language_and_with_many_rules() {
     for locale in Locale::ALL {

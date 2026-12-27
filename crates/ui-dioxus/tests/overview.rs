@@ -562,6 +562,19 @@ fn the_keyboard_mark_is_drawn_and_the_charts_follow_it() {
     assert!(APP_CSS.contains(ink), "a ring one can see by day");
 }
 
+/// Behind a dialog the mark of the keyboard is not drawn: the keys are for the dialog.
+#[test]
+fn the_keyboard_mark_is_not_drawn_behind_a_dialog() {
+    let mut ui = overview_ui();
+    ui.focus = Region::Table;
+    ui.overview.cursor = Some(Stop::Namespaces);
+    let mark = "class=\"deck-names cur\"";
+    assert!(render("mark-alone", broken(40), ui.clone()).contains(mark));
+    ui.shortcuts_open = true;
+    let html = render("mark-behind", broken(40), ui);
+    assert!(html.contains("class=\"deck-names\"") && !html.contains(mark));
+}
+
 /// Each mark reaches every chart that knows the thing.
 #[test]
 fn what_is_marked_shows_in_all_the_charts() {
@@ -783,6 +796,27 @@ fn a_pod_that_waits_is_not_denied_by_the_list_of_what_ended() {
         ),
         "{list}"
     );
+}
+
+/// A problem that ended in its first minute did not last "0 min".
+#[test]
+fn an_ended_problem_shorter_than_a_minute_says_so() {
+    let mut fixture = page_of(fleet::calm(40), Vec::new(), OverviewRange::Hour);
+    let series = fixture.data.overview_series.as_deref_mut();
+    let series = series.expect("the history");
+    series.bucket_ms = 20_000;
+    for (index, bucket) in series.buckets.iter_mut().enumerate() {
+        if let Some(pods) = bucket.pods.as_mut() {
+            (pods.pending, pods.crash_loop_back_off) = (0, 0);
+            (pods.image_pull_back_off, pods.failed) = (0, u32::from(index == 30));
+        }
+    }
+    let mut ui = overview_ui();
+    ui.overview.range = OverviewRange::Hour;
+    let html = render("ended-at-once", fixture, ui);
+    let list = between(&html, "<ol class=\"ended\">", "</ol>");
+    assert_eq!(count(list, "<li "), 1, "{list}");
+    assert!(list.contains("<b>moins d&#39;une minute</b>"), "{list}");
 }
 
 /// An issue without a start has its rank and its words, but no place on the time axis: no

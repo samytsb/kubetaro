@@ -321,6 +321,23 @@ fn the_filters_say_what_they_keep() {
     assert_eq!(center(&html).matches("aria-pressed=\"true\"").count(), 2);
 }
 
+/// "View" is the word of a saved view of a list.
+#[test]
+fn a_button_says_its_name_then_its_key() {
+    let html = page("scans-buttons", &report(), &scans_ui());
+    for title in ["Relire les rapports (r)", "Avec un correctif (f)"] {
+        assert!(html.contains(&format!("title=\"{title}\"")), "{title}");
+    }
+    assert!(!html.contains("Vue «"));
+    let tab = both_lights(
+        "scans-tab-buttons",
+        || tab_fixture(Some(workload_scans())),
+        &tab_ui(),
+    );
+    assert!(drawer(&tab).contains("title=\"Relire les rapports (r)\""));
+    assert!(!drawer(&tab).contains("Vue «"));
+}
+
 #[test]
 fn the_page_holds_in_a_small_window_and_in_every_language() {
     let ui = unfolded(Unfolded::Image(CHECKOUT.to_string()));

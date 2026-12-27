@@ -8,10 +8,14 @@ use std::sync::Arc;
 use dioxus::prelude::*;
 use kd_api::codes::param;
 use kd_api::detail::{
-    ContainerRole, DetailPresence, DetailSummary, DetailTab, DetailView, KeyList, LogLine, LogPods,
-    LogPodsChange, LogState, WorkloadContainer, WorkloadPod, WorkloadPods,
+    ConditionState, ConditionView, ContainerRole, DetailPresence, DetailSummary, DetailTab,
+    DetailView, KeyList, LogLine, LogPods, LogPodsChange, LogState, WorkloadContainer, WorkloadPod,
+    WorkloadPods,
 };
-use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind, SummaryField};
+use kd_api::resources::{
+    CellValue, ColumnDef, ColumnType, GenericRow, KindCategory, KindList, KindView, ResourceId,
+    ResourceKind, SummaryField,
+};
 use kd_api::rows::Severity;
 use kd_api::{Code, Kind, ObjectKey, Params};
 use kd_catalog::Catalog;
@@ -1768,5 +1772,166 @@ fn the_logs_of_a_workload_draw_in_every_light_and_layout() {
         // Wrap measures its columns on a hidden row.
         let probe = count(&html, "class=\"ll probe\"");
         assert_eq!(rendered_lines(&html) - probe, 12, "{name}");
+    }
+}
+
+/// What the app says of a Secret is one list of facts: its API version, then what its row of the
+/// open table holds.
+#[test]
+fn the_facts_of_a_secret_are_one_list() {
+    let key = ObjectKey::namespaced(Kind::Secret, "payments", "login");
+    let mut detail = fixture::resource_detail(key.clone(), Vec::new(), None);
+    if let DetailSummary::Resource(summary) = &mut detail.summary {
+        summary.kind_name = "Secret".to_string();
+        summary.api_version = "v1".to_string();
+    }
+    let mut fixture = detail_fixture(detail);
+    let secrets = ResourceKind {
+        kind: Kind::Secret,
+        category: KindCategory::Config,
+        ..generic_kind("", "secrets", "Secret")
+    };
+    let column = |name: &str| ColumnDef {
+        name: name.to_string(),
+        column_type: ColumnType::String,
+        format: String::new(),
+        priority: 0,
+    };
+    let mut table = KindView::closed();
+    table.kind = Some(secrets.id);
+    table.columns = ["Name", "Type", "Data"].into_iter().map(column).collect();
+    table.primary_columns = 3;
+    table.table.rows.push_back_mut(GenericRow {
+        key: key.clone(),
+        uid: None,
+        resource_version: None,
+        cells: ["login", "Opaque", "2"]
+            .into_iter()
+            .map(|text| CellValue::Text(text.to_string()))
+            .collect(),
+        primary_cells: 3,
+        created_at: None,
+        deleting_at: None,
+        severity: Severity::Unknown,
+        marks: Default::default(),
+        labels: Vec::new(),
+        owners: Vec::new(),
+        volume: None,
+        meters: Default::default(),
+        deleted: false,
+    });
+    fixture.kind_view = Arc::new(table);
+    fixture.kinds = Arc::new(KindList {
+        kinds: vec![secrets],
+        ..KindList::default()
+    });
+    let html = render(fixture, detail_ui(key, DetailTab::Overview));
+    assert_eq!(count(&html, "<dl class=\"kv\">"), 1, "{html}");
+    let list = html.split("<dl class=\"kv\">").nth(1).expect("the facts");
+    let list = list.split("</dl>").next().expect("its end");
+    let mut last = 0;
+    for part in [
+        ">Version d&#39;API</dt><dd class=\"mono\">v1<",
+        ">Type de Secret</dt><dd class=\"mono\">Opaque<",
+        ">Nombre de clés</dt><dd class=\"mono\">2<",
+    ] {
+        let at = list[last..]
+            .find(part)
+            .unwrap_or_else(|| panic!("{part} missing or out of order: {list}"));
+        last += at;
+    }
+}
+
+/// The button of a CustomResourceDefinition names the table as its entry of the sidebar does.
+#[test]
+fn the_table_of_a_definition_has_the_name_of_its_entry() {
+    let group = "external-secrets.io";
+    for (plural, name, label) in [
+        ("secretstores", "SecretStore", "SecretStores"),
+        ("externalsecrets", "ExternalSecret", "External Secrets"),
+        // The catalog has no word for it: its Kubernetes kind.
+        ("widgets", "Widget", "Widget"),
+    ] {
+        let fields = [
+            ("kinds.field.crd_group", group),
+            ("kinds.field.crd_kind", name),
+            ("kinds.field.crd_plural", plural),
+        ]
+        .map(|(label, value)| SummaryField {
+            label: label.to_string(),
+            value: value.to_string(),
+        });
+        let definitions = ResourceKind {
+            namespaced: false,
+            category: KindCategory::Cluster,
+            ..generic_kind(
+                "apiextensions.k8s.io",
+                "customresourcedefinitions",
+                "CustomResourceDefinition",
+            )
+        };
+        let key = ObjectKey::cluster(definitions.kind, &format!("{plural}.{group}"));
+        let detail = fixture::resource_detail(key.clone(), fields.to_vec(), None);
+        let mut served = ResourceKind {
+            category: KindCategory::Custom,
+            ..generic_kind(group, plural, name)
+        };
+        if name == "ExternalSecret" {
+            served.kind = Kind::ExternalSecret;
+        }
+        let mut fixture = detail_fixture(detail);
+        fixture.kinds = Arc::new(KindList {
+            kinds: vec![definitions, served],
+            ..KindList::default()
+        });
+        let html = render(fixture, detail_ui(key, DetailTab::Overview));
+        let button = format!(">Ouvrir le tableau des {label}</button>");
+        assert!(html.contains(&button), "{button}: {html}");
+    }
+}
+
+/// The type of a condition may be cut: its tooltip has it whole, then the message.
+#[test]
+fn the_tooltip_of_a_condition_has_its_whole_type() {
+    let long = "accesscontextmanager.cnrm.cloud.google.com/AccessLevelConditionsReconciled";
+    let conditions = |message: Option<&str>| {
+        vec![ConditionView {
+            condition_type: long.to_string(),
+            status: ConditionState::True,
+            reason: None,
+            message: message.map(str::to_string),
+            last_transition_at: None,
+        }]
+    };
+    let deployments = generic_kind("apps", "deployments", "Deployment");
+    let key = ObjectKey::namespaced(deployments.kind, "payments", "api");
+    for (message, title) in [
+        (Some("Up to date"), format!("title=\"{long}\nUp to date\"")),
+        (None, format!("title=\"{long}\"")),
+    ] {
+        let mut pod = pod_detail();
+        let DetailSummary::Pod(summary) = &mut pod.summary else {
+            panic!("the summary of a Pod");
+        };
+        summary.conditions = conditions(message);
+        let html = render(
+            detail_fixture(pod),
+            detail_ui(detail_pod(), DetailTab::Overview),
+        );
+        assert!(html.contains(&format!("class=\"cond\" {title}")), "{html}");
+
+        let mut detail = fixture::resource_detail(key.clone(), Vec::new(), None);
+        let DetailSummary::Resource(summary) = &mut detail.summary else {
+            panic!("the summary of a resource");
+        };
+        summary.kind_name = "Deployment".to_string();
+        summary.conditions = conditions(message);
+        let mut fixture = detail_fixture(detail);
+        fixture.kinds = Arc::new(KindList {
+            kinds: vec![deployments.clone()],
+            ..KindList::default()
+        });
+        let html = render(fixture, detail_ui(key.clone(), DetailTab::Overview));
+        assert!(html.contains(&format!("class=\"cond\" {title}")), "{html}");
     }
 }

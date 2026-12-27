@@ -198,11 +198,16 @@ pub(in crate::ui) fn banner(
     if lines.is_empty() {
         return rsx! {};
     }
+    let refused = matches!(kind_view.status, KindStatus::Forbidden { .. });
     let refresh_label = catalog.text(kind_keys::REFRESH);
     let refresh_view = view.clone();
     rsx! {
         div { class: "fresh kind-banner", role: "status",
-            {icons::sync(14)}
+            if refused {
+                {icons::lock(14)}
+            } else {
+                {icons::sync(14)}
+            }
             for (index , (text , command)) in lines.into_iter().enumerate() {
                 Fragment { key: "{index}",
                     span { "{text}" }
@@ -830,6 +835,9 @@ fn row_element(
             }
         })
         .collect();
+    let deleted_title = row
+        .deleted
+        .then(|| view.catalog().text(keys::TABLE_ROW_DELETED));
     let aria_selected = if marks.selected { "true" } else { "false" };
     let click_view = view.clone();
     let open_view = view.clone();
@@ -851,6 +859,7 @@ fn row_element(
             key: "{dom_key}",
             class: "{class}",
             role: "row",
+            title: deleted_title,
             grid_template_columns: "{template}",
             "aria-selected": aria_selected,
             oncontextmenu: move |event: MouseEvent| {

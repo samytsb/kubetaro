@@ -10,7 +10,7 @@ use kd_api::changes::{Change, ChangeFocus, ChangeGap, ChangeList, ChangeRange, C
 use kd_catalog::changes::keys;
 use kd_catalog::lists::keys as list_keys;
 
-use super::{View, icons};
+use super::{View, icons, with_key};
 use crate::changes::{Item, Part, TABS, Tone};
 use crate::keys::focus_region;
 use crate::state::Region;
@@ -211,7 +211,7 @@ fn failure_token(view: &View, asked: &ChangeFocus) -> Element {
 fn range_control(view: &View) -> Element {
     let catalog = view.catalog();
     let label = catalog.text(keys::RANGE);
-    let title = catalog.text_with(list_keys::VIEW_TITLE, &[("view", &label), ("key", "p")]);
+    let title = with_key(&label, "p");
     let buttons: Vec<Element> = ChangeRange::ALL
         .into_iter()
         .map(|range| {

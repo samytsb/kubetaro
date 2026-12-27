@@ -212,8 +212,8 @@
 .recap dt { font-size: 12.5px; color: var(--text-3); line-height: 20px; }
 .recap dd { line-height: 20px; color: var(--text) !important; }
 /* Enter activates the focused button only: it always shows its ring, even when the
-   popup gave it the focus after a click. */
-.dialog.protected-confirm .dialog-actions .btn:focus {
+   dialog gave it the focus after a click. */
+.dialog .dialog-actions .btn:focus {
   outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 1px;
 }
 .dialog .verdict { color: var(--critical-text); font-size: var(--fs-sm); }
@@ -248,9 +248,9 @@
 .write-notes {
   display: flex; flex-direction: column; gap: var(--space-1);
   padding: var(--space-2) var(--space-3); border-radius: var(--r-radius-control);
-  background: var(--r-slab-wash); box-shadow: inset 2px 0 0 var(--warning);
+  background: var(--warning-wash);
 }
-.write-notes.plain { background: var(--well); box-shadow: none; }
+.write-notes.plain { background: var(--well); }
 .dialog .write-notes p { color: var(--text); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 /* The box to tick of a refresh or a sync (src/ui/operate.rs): the box of a list, then its
    words; the whole line is the target. */
@@ -299,6 +299,8 @@
   margin: 0; padding: 0 0 var(--space-1); list-style: none; flex: 0 1 auto; min-height: 100px; max-height: calc(27px + 8.5 * 24px);
   overflow-y: auto; overscroll-behavior: contain; border-radius: var(--r-radius-control); background: var(--well); box-shadow: inset 0 0 0 1px var(--line);
 }
+/* One or two objects: the box is as high as they are. */
+.group-list:not(:has(> :nth-child(4))) { flex: none; min-height: 0; }
 .group-list:focus { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 1px; }
 .group-list > li { height: 24px; padding: 0 var(--space-3); display: flex; align-items: center; gap: var(--space-3); min-width: 0; white-space: nowrap; font-family: var(--mono); font-size: 12px; font-stretch: 100%; }
 .group-list > .head {
@@ -331,11 +333,11 @@
 .group-reasons { flex: 0 1 auto; min-height: 100px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; overscroll-behavior: contain; }
 .group-refusal {
   flex: none; padding: var(--space-2) var(--space-3); display: flex; flex-direction: column; gap: 6px;
-  border-radius: var(--r-radius-control); background: var(--r-slab-wash); box-shadow: inset 2px 0 0 var(--r-danger);
+  border-radius: var(--r-radius-control); background: var(--critical-wash);
 }
 /* No answer and not sent: nothing was refused. */
-.group-refusal.silent { box-shadow: inset 2px 0 0 var(--warning); }
-.group-refusal.unsent { box-shadow: inset 2px 0 0 var(--line-strong); }
+.group-refusal.silent { background: var(--warning-wash); }
+.group-refusal.unsent { background: var(--r-slab-wash); }
 .dialog .group-refusal .why { font-weight: 560; color: var(--critical-text); }
 .dialog .group-refusal.silent .why { color: var(--warning-text); }
 .dialog .group-refusal.unsent .why { color: var(--text); }

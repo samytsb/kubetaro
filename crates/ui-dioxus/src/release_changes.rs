@@ -250,8 +250,9 @@ impl ChangeUi {
                 self.todo.push(Ask::Versions { update: false });
             }
         }
-        let known = self.view.as_ref().map(|view| view.id);
-        if known != Some(view.id)
+        // A change has its number before its review.
+        let before = self.view.as_ref().filter(|view| view.review().is_some());
+        if before.map(|view| view.id) != Some(view.id)
             && let Some(review) = view.review()
         {
             // The first object with something to say is unfolded.

@@ -791,7 +791,7 @@ def the_custom_resources(window):
         window.go("CRD")
         window.click(window.row("secretstores.external-secrets.io"))
         opened(window, "secretstores.external-secrets.io")
-        window.click("Ouvrir le tableau des SecretStore", "push button")
+        window.click("Ouvrir le tableau des SecretStores", "push button")
         on_page(window, "SecretStores")
         # The store that is not ready comes first, and has its view (V2).
         shows(window, ["source", "vault"])

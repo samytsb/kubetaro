@@ -9,7 +9,7 @@ use kd_api::view::SortColumn;
 use kd_catalog::lists::keys as list_keys;
 use kd_catalog::sizing::keys;
 
-use super::{Handles, View, icons};
+use super::{Handles, View, icons, with_key};
 use crate::sizing::{
     Cells, ContainerRow, End, Group, Line, Note, Page, Panel, Proposed, Row, Side, SizingTab, Stop,
     StopOn, Tone, Trouble, Use,
@@ -280,7 +280,7 @@ fn read_at(view: &View) -> Element {
     let service = target.map(ToString::to_string).unwrap_or_default();
     let source = catalog.text_with(keys::SOURCE_TITLE, &[("service", &service)]);
     let label = catalog.text(keys::REFRESH);
-    let title = catalog.text_with(list_keys::VIEW_TITLE, &[("view", &label), ("key", "r")]);
+    let title = with_key(&label, "r");
     let click_view = view.clone();
     let source_view = view.clone();
     rsx! {

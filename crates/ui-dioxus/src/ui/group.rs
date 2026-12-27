@@ -13,12 +13,13 @@ use kd_api::codes::param;
 use kd_api::group::{
     GroupAction, GroupConfirmation, GroupEnd, GroupNote, GroupReason, GroupReport,
 };
+use kd_api::helm::is_release;
 use kd_api::protected::MAX_REPLICAS;
 use kd_api::view::TableId;
 use kd_api::{Kind, ObjectKey};
 use kd_catalog::group::{effect_key, end_key, keys, title_key, unanswered_key};
 use kd_catalog::operate::keys as operated;
-use kd_catalog::{Catalog, keys as words};
+use kd_catalog::{Catalog, PluralForm, keys as words};
 
 use super::protected::{
     cancel, focus_on_mount, leave, popup_blurred, popup_focused, press, reason_text,
@@ -51,8 +52,13 @@ fn plural(count: usize) -> u64 {
 
 /// The Kubernetes word for `count` objects of `kind`.
 fn word(view: &View, kind: Kind, count: usize) -> String {
+    let catalog = view.catalog();
+    let one = catalog.locale().plural_form(plural(count)) == PluralForm::One;
+    if is_release(kind) && !one {
+        return catalog.text(kd_catalog::compare::keys::RELEASES);
+    }
     let name = super::kinds::kind_name(view, kind);
-    kind_word(view.catalog(), &view.frame.kinds, &name, count)
+    kind_word(catalog, &view.frame.kinds, &name, count)
 }
 
 /// "5 Pods sélectionnés".

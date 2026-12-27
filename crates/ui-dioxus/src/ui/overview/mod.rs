@@ -543,10 +543,12 @@ fn history_note(view: &View, series: Option<&OverviewSeries>) -> Option<String> 
     }
 }
 
-/// A duration in minutes: "47 min", "2 h", "3 h 15 min".
+/// A duration in minutes: "moins d'une minute", "47 min", "2 h", "3 h 15 min".
 pub(super) fn minutes_text(view: &View, minutes: i64) -> String {
     let catalog = view.catalog();
-    if minutes < 60 {
+    if minutes < 1 {
+        catalog.text(keys::DURATION_UNDER_MINUTE)
+    } else if minutes < 60 {
         catalog.text_with(keys::DURATION_MINUTES, &[("count", &minutes.to_string())])
     } else if minutes % 60 == 0 {
         catalog.text_with(

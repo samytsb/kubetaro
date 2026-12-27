@@ -2048,6 +2048,55 @@ pub fn issue(
     }
 }
 
+/// A Pod that cannot start, the only one to reach the store its chain ends on: nothing
+/// merges, so the problem is the Pod and its chain tags the store.
+pub fn lone_issue() -> kd_api::issues::Issue {
+    use kd_api::issues::{IssueArea, IssueReason, IssueSeverity};
+    let store = issue_list().open.swap_remove(0);
+    let mut pod = issue(
+        "Pod",
+        ObjectKey::namespaced(Kind::Pod, ESO_NAMESPACE, S1_START_POD),
+        IssueReason::CannotStart,
+        IssueSeverity::Critical,
+        IssueArea::Workloads,
+        1,
+        161,
+    );
+    pod.cause.state = Some(POD_REASON.to_string());
+    pod.chain = store.chain;
+    pod.chain_cause = store.chain_cause;
+    pod
+}
+
+/// [`lone_issue`], when the core is not sure of the store.
+pub fn unsure_issue() -> kd_api::issues::Issue {
+    let mut issue = lone_issue();
+    if let Some(chain) = issue.chain.as_deref_mut() {
+        chain.tracks[0].certainty = Certainty::Probable;
+        chain.nodes[0].certainty = Certainty::Probable;
+    }
+    if let Some(cause) = issue.chain_cause.as_mut() {
+        cause.certainty = Certainty::Probable;
+    }
+    issue
+}
+
+/// The crash-looping Deployment of [`issue_list`], with the chain of one of its Pods, which
+/// ends where it starts.
+pub fn workload_issue() -> kd_api::issues::Issue {
+    let mut crash = issue_list().open.swap_remove(1);
+    let mut chain = s1_pod_chain();
+    chain.tracks.truncate(1);
+    chain.tracks[0].nodes = vec![3];
+    crash.chain_cause = Some(kd_api::issues::ChainCause {
+        object: chain.start.clone(),
+        certainty: Certainty::Certain,
+        rule: chain.tracks[0].rule,
+    });
+    crash.chain = Some(Box::new(chain));
+    crash
+}
+
 /// The issue list of the Issues screen (frame A1, on the clock of the ESO view): the
 /// store denied with its ExternalSecret, Secret and Pods merged into one issue (the S1
 /// chain of a Pod, the standard denial in its message), a crash-looping Deployment, a

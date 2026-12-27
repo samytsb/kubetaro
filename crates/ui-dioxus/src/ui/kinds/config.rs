@@ -2,9 +2,9 @@
 //!
 //! [`summary`] draws an extra part of the Overview tab above the generic one
 //! (conditions, fields, metadata):
-//! - Secret: its type and key count, read from its row of the open table, then its
-//!   keys with "Afficher les valeurs" ([`crate::ui::secret_values::values_part`]; the
-//!   values are read only on that click);
+//! - Secret: its keys with "Afficher les valeurs"
+//!   ([`crate::ui::secret_values::values_part`]; the values are read only on that click); its
+//!   type and key count ([`secret_facts`]) are with the facts of the generic part;
 //! - HPA: the replicas between their bounds, as a gauge;
 //! - PDB: a warning when no disruption is allowed;
 //! - ResourceQuota: one gauge per resource (used against hard).
@@ -41,7 +41,7 @@ const WARNING_RATIO: f64 = 0.9;
 /// The extra part of the Overview tab of a kind of the group, `None` for none.
 pub fn summary(view: &View, kind: &ResourceKind, summary: &ResourceSummary) -> Option<Element> {
     match kind.plural.as_str() {
-        "secrets" => secret_part(view, kind),
+        "secrets" => secret_part(view),
         "horizontalpodautoscalers" => hpa_part(view, summary),
         "poddisruptionbudgets" => pdb_part(view, summary),
         "resourcequotas" => quota_part(view, summary),
@@ -68,29 +68,31 @@ fn cell_text(cell: &CellValue) -> Option<String> {
     }
 }
 
-/// Type and key count of a Secret (from its row in the open table, when the open table
-/// is the Secrets one), then its keys with "Afficher les valeurs", always (the key
-/// names come with the values).
-fn secret_part(view: &View, kind: &ResourceKind) -> Option<Element> {
+/// The keys of a Secret with "Afficher les valeurs", always (the key names come with the
+/// values).
+fn secret_part(view: &View) -> Option<Element> {
     let key = &view.ui.detail.as_ref()?.key;
-    let lines = secret_lines(view, kind, key);
-    let values = crate::ui::secret_values::values_part(view, key, &KeyList::Unknown);
-    Some(rsx! {
-        if let Some(lines) = lines {
-            {lines}
-        }
-        {values}
-    })
+    Some(crate::ui::secret_values::values_part(
+        view,
+        key,
+        &KeyList::Unknown,
+    ))
 }
 
-/// Type and key count of a Secret, from its row in the open table.
-fn secret_lines(view: &View, kind: &ResourceKind, key: &kd_api::ObjectKey) -> Option<Element> {
-    let catalog = view.catalog();
+/// Type and key count of a Secret, each after its label: from its row in the open table, when
+/// the open table is the one of the Secrets.
+pub(super) fn secret_facts(
+    view: &View,
+    kind: &ResourceKind,
+    key: &kd_api::ObjectKey,
+) -> Vec<(String, String)> {
     let kind_view = &view.frame.kind_view;
-    if kind_view.kind != Some(kind.id) {
-        return None;
+    if kind.plural != "secrets" || kind_view.kind != Some(kind.id) {
+        return Vec::new();
     }
-    let row = kind_view.table.rows.iter().find(|row| row.key == *key)?;
+    let Some(row) = kind_view.table.rows.iter().find(|row| row.key == *key) else {
+        return Vec::new();
+    };
     let cell = |name: &str| {
         let index = kind_view
             .columns
@@ -98,26 +100,10 @@ fn secret_lines(view: &View, kind: &ResourceKind, key: &kd_api::ObjectKey) -> Op
             .position(|column| column.name.eq_ignore_ascii_case(name))?;
         row.cells.get(index).and_then(cell_text)
     };
-    let mut lines = Vec::new();
-    if let Some(secret_type) = cell("Type") {
-        lines.push((catalog.text(SECRET_TYPE), secret_type));
-    }
-    if let Some(count) = cell("Data") {
-        lines.push((catalog.text(SECRET_KEY_COUNT), count));
-    }
-    if lines.is_empty() {
-        return None;
-    }
-    Some(rsx! {
-        dl { class: "kv",
-            for (index , (label , value)) in lines.into_iter().enumerate() {
-                div { key: "{index}", class: "kv-row",
-                    dt { "{label}" }
-                    dd { class: "mono", "{value}" }
-                }
-            }
-        }
-    })
+    [("Type", SECRET_TYPE), ("Data", SECRET_KEY_COUNT)]
+        .into_iter()
+        .filter_map(|(column, label)| Some((view.catalog().text(label), cell(column)?)))
+        .collect()
 }
 
 /// A horizontal gauge: the share filled, its color by the ratio.

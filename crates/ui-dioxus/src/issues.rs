@@ -50,6 +50,7 @@
 
 use std::collections::BTreeSet;
 
+use kd_api::chain::Certainty;
 use kd_api::detail::DetailTab;
 use kd_api::issues::{
     Affected, Issue, IssueArea, IssueId, IssueList, IssueReason, IssueSeverity, IssueSource,
@@ -60,7 +61,7 @@ use kd_api::resources::{KindCategory, KindList, argo, cert_manager};
 use kd_api::search::{SearchQuery, Searchable};
 use kd_api::view::{ListView, NamespaceFilter, TableId};
 use kd_api::volume_usage::VolumeLimit;
-use kd_api::{Command, Freshness, Kind, ObjectKey, UnixMillis};
+use kd_api::{Code, Command, Freshness, Kind, ObjectKey, UnixMillis};
 use kd_catalog::Catalog;
 use kd_catalog::issues::keys;
 
@@ -629,13 +630,55 @@ pub fn set_folded(ui: &mut UiState, group: IssueGroup, folded: bool) {
     }
 }
 
+/// The cause of a problem, as every place that names or opens it says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RootCause {
+    /// The object.
+    pub key: ObjectKey,
+    /// Its Kubernetes kind.
+    pub kind: String,
+    /// The core is not sure of it.
+    pub probable: bool,
+}
+
+impl RootCause {
+    /// The key of "Root cause", or of "Probable cause".
+    pub fn label(&self) -> &'static str {
+        if self.probable {
+            kd_catalog::why::keys::PROBABLE_CAUSE
+        } else {
+            kd_catalog::keys::CHAIN_ROOT_CAUSE
+        }
+    }
+}
+
+/// The cause of `issue`: the object its chain ends on, the one the chain tags. The object
+/// of the problem when it has no chain, and when the chain ends where it starts: that Pod
+/// stands for all those of its workload.
+pub fn root_cause(issue: &Issue) -> RootCause {
+    let found = issue.chain_cause.as_ref();
+    let end =
+        issue.chain.as_deref().zip(found).filter(|(chain, cause)| {
+            cause.object != chain.start && cause.object.kind != Kind::Owner
+        });
+    let (key, kind) = match end {
+        Some((_, cause)) => (&cause.object, cause.object.kind.as_str()),
+        None => (&issue.cause.key, issue.cause.kind.as_str()),
+    };
+    RootCause {
+        key: key.clone(),
+        kind: kind.to_string(),
+        probable: found.is_some_and(|cause| cause.certainty == Certainty::Probable),
+    }
+}
+
 /// A click on the row of `issue`: under 1 280 px it opens the drawer over the row, so
 /// the second click of a double click lands in the drawer. The click is remembered (the
 /// click guard of the lists, [`crate::keys::note_row_click`]): until it passes, the
 /// clicks in the drawer are ignored and its double click opens the cause
 /// ([`drawer_double_click`]).
 pub fn note_row_click(ui: &mut UiState, issue: &Issue) {
-    let key = issue.cause.key.clone();
+    let key = root_cause(issue).key;
     // A docked pane covers nothing.
     if !ui.pane_docked() {
         crate::keys::note_row_click(ui, table_of(&key), key);
@@ -658,12 +701,12 @@ pub fn drawer_double_click(ui: &mut UiState, kinds: &KindList) -> Vec<Effect> {
     crate::drawer::open_object(ui, list, origin.key, DetailTab::Overview)
 }
 
-/// Opens the cause of `issue` in its drawer, over its own list when it has one
+/// Opens the cause of `issue` ([`root_cause`]) in its drawer, over its own list when it has one
 /// ([`crate::drawer::open_object`]; `kinds`: the kinds the cluster serves); nothing
 /// for an owner kind the app cannot open. An object that does not go away opens on its Why
 /// tab ([`opened_on`]).
 pub fn open_cause(ui: &mut UiState, issue: &Issue, kinds: &KindList) -> Vec<Effect> {
-    let key = issue.cause.key.clone();
+    let key = root_cause(issue).key;
     if key.kind == Kind::Owner {
         return Vec::new();
     }
@@ -679,9 +722,9 @@ pub fn opened_on(issue: &Issue) -> DetailTab {
     }
 }
 
-/// The menu of the row of `issue` ([`crate::row_menu`]): the actions of its cause, and
-/// "Copier la chaîne" when its pane shows the chain of that cause. `None` for an owner
-/// kind the app cannot open (no API path).
+/// The menu of the row of `issue` ([`crate::row_menu`]): the actions of the object that the
+/// row names, and "Copier la chaîne" when its pane shows the chain of that object. `None`
+/// for an owner kind the app cannot open (no API path).
 pub fn row_menu(issue: &Issue) -> Option<crate::row_menu::RowMenu> {
     let key = issue.cause.key.clone();
     if key.kind == Kind::Owner {
@@ -1284,6 +1327,28 @@ pub fn events_refused(catalog: &Catalog) -> String {
 }
 
 // ---------------------------------------------------------------- the healthy strip
+
+/// Whether a source of the page was refused, or could not be read. A kind that the cluster
+/// does not serve has nothing to read.
+pub fn read_in_part(list: Option<&IssueList>, summary: Option<&OverviewSummary>) -> bool {
+    fn missing<T>(reading: &Reading<T>) -> bool {
+        match reading {
+            Reading::Forbidden { .. } => true,
+            Reading::Failed { code, .. } => *code != Code::DetailNotFound,
+            _ => false,
+        }
+    }
+    list.is_some_and(|list| !list.unreadable.is_empty())
+        || summary.is_some_and(|summary| {
+            let kinds = &summary.kinds;
+            matches!(summary.warnings.freshness, Freshness::Forbidden { .. })
+                || missing(&kinds.nodes)
+                || missing(&kinds.deployments)
+                || missing(&kinds.persistent_volume_claims)
+                || missing(&kinds.applications)
+                || missing(&kinds.certificates)
+        })
+}
 
 /// The four stats of the healthy strip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

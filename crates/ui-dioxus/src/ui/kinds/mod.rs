@@ -27,6 +27,7 @@ use kd_api::Kind;
 use kd_api::catalog::condition_state_key;
 use kd_api::compliance::ComplianceTools;
 use kd_api::detail::{ConditionState, ConditionView};
+use kd_api::helm::is_release;
 use kd_api::resources::argo::fields::AUTO_SYNC;
 use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind, ResourceSummary};
 use kd_api::scans::ScanTools;
@@ -248,9 +249,11 @@ pub fn kind_screen(view: &View, kind: ResourceId) -> Element {
     table::list_page(view, kind)
 }
 
-/// The Kubernetes name of a kind for the detail header (`Deployment`).
+/// The Kubernetes name of a kind for the detail header (`Deployment`). A release is no
+/// kind of Kubernetes: its name follows the language.
 pub fn kind_name(view: &View, kind: Kind) -> String {
     match kind {
+        _ if is_release(kind) => view.catalog().text(kd_catalog::compare::keys::RELEASE),
         Kind::Resource(id) => view
             .frame
             .kinds
@@ -369,6 +372,13 @@ pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
     let badges = key.as_ref().is_some_and(|key| {
         super::badges::find_row(&view.frame.kind_view.table, key, scroll_top).is_some()
     });
+    let kind = key
+        .as_ref()
+        .and_then(|key| match key.kind {
+            Kind::Resource(id) => view.frame.kinds.get(id),
+            other => view.frame.kinds.by_kind(other),
+        })
+        .cloned();
     let mut fields = Vec::new();
     if !has_own_page(summary) {
         fields.push((
@@ -376,6 +386,10 @@ pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
             summary.api_version.clone(),
             true,
         ));
+    }
+    if let (Some(kind), Some(key)) = (&kind, &key) {
+        let facts = config::secret_facts(view, kind, key).into_iter();
+        fields.extend(facts.map(|(label, value)| (label, value, true)));
     }
     fields.extend(
         summary
@@ -399,13 +413,6 @@ pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
                 (label, value, mono)
             }),
     );
-    let kind = key
-        .as_ref()
-        .and_then(|key| match key.kind {
-            Kind::Resource(id) => view.frame.kinds.get(id),
-            other => view.frame.kinds.by_kind(other),
-        })
-        .cloned();
     let group_part = kind
         .as_ref()
         .and_then(|kind| group_summary(view, kind, summary));
@@ -552,7 +559,8 @@ fn conditions(view: &View, list: &[ConditionView], calm: &[&str]) -> Element {
                 .message
                 .as_deref()
                 .map(|message| display_safe(message).into_owned());
-            // The message of a condition in its bad state shows under it; any other in
+            let whole = crate::ui::detail::condition_title(&kind, message.as_deref());
+            // The message of a condition in its bad state shows under it; any other only in
             // the tooltip of its row.
             let shown_message = message
                 .clone()
@@ -566,7 +574,7 @@ fn conditions(view: &View, list: &[ConditionView], calm: &[&str]) -> Element {
                 li {
                     key: "{index}",
                     class: "cond",
-                    title: message.clone().unwrap_or_default(),
+                    title: "{whole}",
                     span { class: "ct", i { class: "d0 {tone}", "aria-hidden": "true" } "{kind}" }
                     span { class: "cs", "{status}" }
                     span { class: "rs", "{reason}" }

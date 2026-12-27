@@ -715,9 +715,11 @@ pub mod keys {
     /// "Redirections de port": the sidebar entry of the page of the port-forwards (in
     /// "Network"), its title and the palette row that opens it.
     pub const PORT_FORWARD_SECTION: &str = "port_forward.section";
-    /// "Aucune redirection de port. Lancez-en une depuis un Service, un Pod, un
-    /// Deployment ou un StatefulSet ({keys}).": the page of the port-forwards with none.
+    /// "Aucune redirection de port": the page of the port-forwards with none.
     pub const PORT_FORWARD_EMPTY: &str = "port_forward.empty";
+    /// "Lancez-en une depuis un Service, un Pod, un Deployment ou un StatefulSet ({keys}).":
+    /// under it.
+    pub const PORT_FORWARD_EMPTY_NOTE: &str = "port_forward.empty_note";
     /// "Redirection de port sur {context}": the title of the dialog.
     pub const PORT_FORWARD_TITLE: &str = "port_forward.title";
     /// "Rediriger un port de cet ordinateur vers {kind} {name}.".
@@ -1443,6 +1445,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::PORT_FORWARD_PALETTE_HINT,
     keys::PORT_FORWARD_SECTION,
     keys::PORT_FORWARD_EMPTY,
+    keys::PORT_FORWARD_EMPTY_NOTE,
     keys::PORT_FORWARD_TITLE,
     keys::PORT_FORWARD_OBJECT_LINE,
     keys::PORT_FORWARD_REMOTE_PORT,

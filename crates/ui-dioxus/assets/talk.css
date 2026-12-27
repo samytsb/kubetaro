@@ -53,7 +53,7 @@
 .tlk-row .fate.ask { color: var(--warning-text); }
 .tlk-row .by { display: flex; align-items: center; gap: 5px; }
 .tlk-more.open .chev-r { transform: rotate(90deg); }
-.tlk-line { display: flex; align-items: center; gap: 13px; margin: 0; padding: 7px 18px 0 21px; font-size: 12.5px; font-stretch: 91%; color: var(--text-2); }
+.tlk-line { display: flex; align-items: center; gap: 17px; margin: 0; padding: 7px 18px 0 21px; font-size: 12.5px; font-stretch: 91%; color: var(--text-2); }
 .tlk-line i { flex: none; width: 7px; height: 7px; margin: 0 2px; border-radius: 50%; background: var(--r-mark-good); }
 .tlk-line.ask i { background: var(--warning-text); }
 .tlk-line.grey i { background: var(--text-3); }
@@ -84,6 +84,7 @@
 /* A narrow window: the two ends keep their name, the rules the room of their ports. */
 @container (max-width: 860px) {
   .tlk-row { --tlk-cols: 17px minmax(0, 1.6fr) 104px minmax(0, 1.1fr) minmax(0, 0.9fr); column-gap: 10px; }
+  .tlk-line { gap: 13px; }
   .tlk-way { grid-template-columns: minmax(118px, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(118px, 1fr); }
 }
 

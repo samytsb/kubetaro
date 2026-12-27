@@ -200,10 +200,10 @@ fn summary(sheet: &Sheet<'_>) -> Says {
     let subject = &sheet.report.subject;
     let catalog = sheet.catalog;
     let mut items = Vec::new();
-    let cause = object(&subject.cause.kind, qualified(&subject.cause.key));
+    let cause = object(&subject.root.kind, qualified(&subject.root.key));
     match &subject.affected {
         Some(affected) => {
-            let label = sheet.text(kd_catalog::keys::CHAIN_ROOT_CAUSE);
+            let label = sheet.text(subject.root.label());
             items.push(sheet.pair(label, cause));
             let label = sheet.text(kd_catalog::why::keys::AFFECTED);
             let text = crate::issues::affected_text(catalog, affected);

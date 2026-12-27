@@ -44,6 +44,7 @@ use dioxus::prelude::*;
 use kd_api::overview::OverviewBucket;
 use kd_api::resources::{KindCategory, ResourceId, argo, cert_manager};
 use kd_api::rows::EsoSyncState;
+use kd_catalog::issues::keys as is_keys;
 use kd_catalog::keys;
 use kd_catalog::overview::keys as ov_keys;
 use kd_catalog::room::keys as room_keys;
@@ -59,13 +60,14 @@ use crate::text::display_safe;
 
 /// The sidebar.
 pub fn render(view: &View) -> Element {
-    let has_focus = view.ui.focus == Region::Sidebar;
+    let inert = super::behind_inert(view);
+    // Behind a dialog, the focus of the window is on a button of the dialog.
+    let has_focus = view.ui.focus == Region::Sidebar && inert.is_none();
     let class = if has_focus {
         "side on-air has-focus"
     } else {
         "side on-air"
     };
-    let inert = super::behind_inert(view);
     let focus_view = view.clone();
     let mut handle = view.handles.sidebar;
     let items = entries(view);
@@ -283,6 +285,9 @@ pub(crate) struct Count {
     pub(crate) tone: &'static str,
     /// What it counts, in its tooltip.
     pub(crate) title: Option<String>,
+    /// What the rail and the palette say of it when the words of its colour ("failing", "to
+    /// watch") are not what it counts.
+    pub(crate) words: Option<String>,
     /// It counts port-forwards and some reconnect: the sync sign stands before it.
     pub(crate) reconnecting: bool,
 }
@@ -297,6 +302,7 @@ fn status_count(view: &View, failing: u64, watch: u64) -> Option<Count> {
             value: failing,
             tone: "bad",
             title: Some(title),
+            words: None,
             reconnecting: false,
         });
     }
@@ -304,6 +310,7 @@ fn status_count(view: &View, failing: u64, watch: u64) -> Option<Count> {
         value: watch,
         tone: "warn",
         title: Some(catalog.text_count(ov_keys::HEALTH_WATCH, watch, &[])),
+        words: None,
         reconnecting: false,
     })
 }
@@ -368,11 +375,15 @@ pub(crate) fn screen_count(view: &View, screen: Screen) -> Option<Count> {
             } else {
                 "warn"
             };
-            (open > 0).then_some(Count {
-                value: open,
-                tone,
-                title: None,
-                reconnecting: false,
+            (open > 0).then(|| {
+                let words = view.catalog().text_count(is_keys::OPEN_COUNT, open, &[]);
+                Count {
+                    value: open,
+                    tone,
+                    title: Some(words.clone()),
+                    words: Some(words),
+                    reconnecting: false,
+                }
             })
         }
         Screen::PortForwards => {
@@ -381,13 +392,15 @@ pub(crate) fn screen_count(view: &View, screen: Screen) -> Option<Count> {
             let running = number(crate::port_forward::running(forwards));
             let lost = number(crate::port_forward::reconnecting(forwards));
             let catalog = view.catalog();
+            let words = (lost > 0).then(|| {
+                let count = catalog.count(lost);
+                catalog.text_count(keys::PORT_FORWARD_RECONNECTING, lost, &[("count", &count)])
+            });
             (running > 0).then(|| Count {
                 value: running,
                 tone: if lost > 0 { "warn" } else { "" },
-                title: (lost > 0).then(|| {
-                    let count = catalog.count(lost);
-                    catalog.text_count(keys::PORT_FORWARD_RECONNECTING, lost, &[("count", &count)])
-                }),
+                title: words.clone(),
+                words,
                 reconnecting: lost > 0,
             })
         }
@@ -526,15 +539,14 @@ fn count_element(view: &View, count: Option<Count>) -> Element {
 }
 
 /// The name of an entry as it is drawn: alone in the open sidebar, with its count in the
-/// rail ("Pods: 280 failing"), where the dot does not say it; how many forwards reconnect
-/// rather than how many run.
+/// rail ("Pods: 280 failing"), where the dot does not say it.
 fn told(view: &View, name: &str, count: Option<&Count>) -> String {
     let Some(count) = count.filter(|_| rail(view)) else {
         return name.to_string();
     };
     let catalog = view.catalog();
-    if let Some(lost) = count.title.as_deref().filter(|_| count.reconnecting) {
-        return catalog.text_with(room_keys::RAIL_COUNT, &[("name", name), ("count", lost)]);
+    if let Some(words) = &count.words {
+        return catalog.text_with(room_keys::RAIL_COUNT, &[("name", name), ("count", words)]);
     }
     let key = match count.tone {
         "bad" => room_keys::RAIL_FAILING,

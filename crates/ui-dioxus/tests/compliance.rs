@@ -215,6 +215,22 @@ fn a_mode_keeps_its_rules_and_the_checks_have_none() {
     in_order(&page, &["add-default-labels", "KSV-0014", "Trivy"]);
 }
 
+/// The word of a rule without a mode keeps the place of the others, which have an icon before it.
+#[test]
+fn a_rule_without_a_mode_keeps_the_place_of_the_icon() {
+    let mut ui = compliance_ui();
+    ui.compliance.groups.insert(Group::Changes);
+    let html = page("compliance-changes", &report(), &ui);
+    let bare = "class=\"rul-mode bare\" title=\"Modifie\"><span>Modifie</span></span>";
+    assert_eq!(center(&html).matches(bare).count(), 1, "{html}");
+    let observes = cut(
+        center(&html),
+        "class=\"rul-mode\" title=\"Observe\"",
+        "<span>",
+    );
+    assert!(observes.contains("<svg"), "{observes}");
+}
+
 /// Who breaks them: a workload unfolded has each rule with what it says and its exception (X14).
 #[test]
 fn a_workload_has_its_rules_and_an_exception_for_each() {

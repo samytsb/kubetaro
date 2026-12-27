@@ -1525,7 +1525,7 @@ pub(super) fn popup_note(view: &View, action: &ProtectedAction) -> Element {
     let any = runs.iter().any(Option::is_some);
     rsx! {
         if let Some(flux) = flux {
-            div { class: "write-notes hu-warn", role: "note",
+            div { class: "write-notes", role: "note",
                 p { "{flux}" }
             }
         }
