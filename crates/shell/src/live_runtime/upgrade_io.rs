@@ -56,6 +56,7 @@ impl UpgradeTasks {
                         .collect();
                     UpgradePart::Cluster(Box::new(reading), gaps)
                 });
+                let line = line.part();
                 let (session, reads) = (of_session, line.clone());
                 self.spawn(id, &line, async move {
                     let calls = read_calls(&reads).await;
@@ -103,5 +104,72 @@ impl UpgradeTasks {
 impl Drop for UpgradeTasks {
     fn drop(&mut self) {
         self.cancel();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use kd_core::live::TransportError;
+    use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
+
+    use super::*;
+
+    /// Whether the network cut the cluster, then the counter, of a reading of `server`.
+    async fn cut_parts(server: &FakeApiServer) -> (bool, bool) {
+        let (inputs, told) = crossbeam_channel::unbounded();
+        let mut tasks = UpgradeTasks::new(inputs);
+        let session = ClusterSession {
+            transport: Arc::new(server.clone()),
+            context: "dev".to_string(),
+            user: None,
+        };
+        tasks.execute(UpgradeTask::Read { id: 1 }, Some(&session));
+        while tasks.running.iter().any(|own| !own.is_finished()) {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        let (mut cluster, mut calls) = (None, None);
+        for input in told.try_iter() {
+            let (input, cut) = match input {
+                EngineInput::Cut(input) => (*input, true),
+                input => (input, false),
+            };
+            match input {
+                EngineInput::Upgrade(UpgradeInput {
+                    part: UpgradePart::Cluster(..),
+                    ..
+                }) => cluster = Some(cut),
+                EngineInput::Upgrade(UpgradeInput {
+                    part: UpgradePart::Calls(_),
+                    ..
+                }) => calls = Some(cut),
+                _ => panic!("another input"),
+            }
+        }
+        (
+            cluster.expect("the cluster answers"),
+            calls.expect("the counter answers"),
+        )
+    }
+
+    #[tokio::test]
+    async fn the_network_cuts_the_counter_and_the_cluster_one_by_one() {
+        // The other part ends after the one that is cut.
+        for (lost, slow, cut) in [
+            ("/version", "/metrics", (true, false)),
+            ("/metrics", "/version", (false, true)),
+        ] {
+            let server = FakeApiServer::new();
+            let error = TransportError::Unreachable {
+                server: "https://cluster.test".to_string(),
+                reason: "no route".to_string(),
+            };
+            server.always(RouteMatch::get(lost), FakeResponse::fail(error));
+            let later = FakeResponse::status(403).delay(Duration::from_millis(20));
+            server.always(RouteMatch::get(slow), later);
+            assert_eq!(cut_parts(&server).await, cut, "{lost}");
+        }
     }
 }

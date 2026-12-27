@@ -95,6 +95,8 @@ pub(crate) struct UpgradeHost {
     /// The manifests were asked for, and are being read.
     manifests_due: bool,
     reading_manifests: Option<u64>,
+    /// The counter of the reading in flight, that the network cut.
+    cut_calls: Option<Result<Calls, UpgradeGap>>,
     /// The network cut a part of what is on the page.
     cut: bool,
     /// The page must be told again.
@@ -189,6 +191,7 @@ impl UpgradeHost {
             self.last_id += 1;
             self.reading = Some(self.last_id);
             self.reading_calls = Some(self.last_id);
+            self.cut_calls = None;
             // One that runs is of the reading before: the new task stops it.
             self.reading_manifests = None;
             Some(UpgradeTask::Read { id: self.last_id })
@@ -228,6 +231,9 @@ impl UpgradeHost {
         match input.part {
             UpgradePart::Cluster(reading, gaps) => {
                 self.manifests = None;
+                if let Some(calls) = self.cut_calls.take() {
+                    self.calls = Some(calls);
+                }
                 // Due already: its counter was cut.
                 self.cut = self.due;
                 self.kept = Some(Kept {
@@ -265,10 +271,14 @@ impl UpgradeHost {
             return false;
         }
         if self.reading == id && self.kept.is_some() {
-            // Both parts are read again.
-            self.reading = None;
             self.reading_calls = None;
             self.changed = true;
+            match input.part {
+                // The cluster may still answer: it is told then.
+                UpgradePart::Calls(calls) => self.cut_calls = Some(calls),
+                // Both parts are read again.
+                _ => self.reading = None,
+            }
         } else {
             self.apply(input, now);
             self.cut = true;

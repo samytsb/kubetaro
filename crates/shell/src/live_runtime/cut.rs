@@ -31,6 +31,8 @@ const TRIES: u8 = 3;
 pub(super) struct Line {
     transport: Arc<dyn ApiTransport>,
     said: Arc<Said>,
+    /// A request was answered.
+    answered: Arc<AtomicBool>,
 }
 
 /// What came of the requests of a reading.
@@ -40,8 +42,6 @@ struct Said {
     lost: AtomicBool,
     /// One waited for nothing.
     silent: AtomicBool,
-    /// One was answered.
-    answered: AtomicBool,
 }
 
 impl Said {
@@ -77,19 +77,28 @@ impl Line {
         Line {
             transport: session.transport.clone(),
             said: Arc::default(),
+            answered: Arc::default(),
+        }
+    }
+
+    /// The transport of another part of the same reading: what cuts one leaves the other.
+    pub(super) fn part(&self) -> Self {
+        Line {
+            said: Arc::default(),
+            ..self.clone()
         }
     }
 
     /// The cluster answered a request of the reading that is not of this line.
     pub(super) fn note_answer(&self) {
-        self.said.answered.store(true, Ordering::Relaxed);
+        self.answered.store(true, Ordering::Relaxed);
     }
 
     /// Whether the network cut the reading. A cluster that answered a part of it is slow, not
     /// away.
     fn was_cut(&self) -> bool {
         let is = |flag: &AtomicBool| flag.load(Ordering::Relaxed);
-        is(&self.said.lost) || (is(&self.said.silent) && !is(&self.said.answered))
+        is(&self.said.lost) || (is(&self.said.silent) && !is(&self.answered))
     }
 
     /// What the engine thread is told of the reading that gave `input`.

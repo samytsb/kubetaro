@@ -309,7 +309,7 @@ fn calls_cut(id: u64) -> UpgradeInput {
 
 #[test]
 fn a_reading_that_the_network_cuts_leaves_the_answer_on_the_page() {
-    // Whichever part says it first; the other one then speaks of a reading that is over.
+    // Whichever part says it first: the counter is of no use without its cluster.
     for (first, second) in [
         (cluster_cut(2), calls_cut(2)),
         (calls_cut(2), cluster_cut(2)),
@@ -325,13 +325,43 @@ fn a_reading_that_the_network_cuts_leaves_the_answer_on_the_page() {
         let later = NOW + 60_000;
         host.handle(&Command::RefreshUpgrade, false, later);
         assert_eq!(host.tick(true), Some(UpgradeTask::Read { id: 2 }));
+        let calls_first = matches!(first.part, UpgradePart::Calls(_));
         assert!(host.cut(first, later));
-        assert!(!host.cut(second, later));
+        assert_eq!(host.cut(second, later), calls_first);
         assert!(host.holds());
         assert_eq!(host.tick(false), None);
         assert_eq!(told(&mut host), Some(before));
         assert_eq!(host.tick(true), Some(UpgradeTask::Read { id: 3 }));
     }
+}
+
+/// The counter is the longest answer: a proxy can cut it each time and let the others go.
+#[test]
+fn a_counter_that_the_network_cuts_does_not_lose_the_cluster_read_beside_it() {
+    let mut host = read_once();
+    let later = NOW + 60_000;
+    host.handle(&Command::RefreshUpgrade, false, later);
+    assert_eq!(host.tick(true), Some(UpgradeTask::Read { id: 2 }));
+    assert!(host.cut(calls_cut(2), later));
+    assert_eq!(host.tick(false), None);
+    let report = told(&mut host).expect("a report");
+    assert_eq!((report.reading, report.read_at), (true, Some(NOW)));
+    assert_eq!(report.gaps, [refused(GapWhy::Forbidden)]);
+    assert_eq!(host.tick(true), None, "the cluster is still being read");
+
+    host.apply(cluster(2), later);
+    assert_eq!(host.tick(false), None);
+    let report = told(&mut host).expect("a report");
+    assert_eq!((report.reading, report.read_at), (false, Some(later)));
+    assert_eq!(report.gaps, [refused(GapWhy::Failed)]);
+    assert_eq!(host.tick(true), Some(UpgradeTask::Read { id: 3 }));
+
+    // What was cut of one reading does not speak of the next one.
+    host.apply(calls(3), later);
+    host.apply(cluster(3), later);
+    host.tick(true);
+    let report = told(&mut host).expect("a report");
+    assert_eq!(report.gaps, [refused(GapWhy::Forbidden)]);
 }
 
 #[test]
