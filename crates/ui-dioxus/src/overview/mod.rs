@@ -308,6 +308,7 @@ pub fn open(ui: &mut UiState, target: Target) -> Vec<Effect> {
             let mut effects = show(ui, Screen::Issues);
             effects.extend(crate::issues::uncover(ui, namespace.as_deref()));
             crate::issues::select(ui, id);
+            ui.issues.reveal = true;
             effects
         }
         Target::Chain(key) => {
@@ -1137,17 +1138,24 @@ mod tests {
         open(&mut ui, Target::Issue(issue.clone(), None));
         assert_eq!(ui.screen, Screen::Issues);
         assert_eq!(ui.issues.selected, Some(issue));
+        // Its row comes into view; a plain return to the list keeps its scroll.
+        assert!(ui.issues.reveal);
+        open(&mut ui, Target::Screen(Screen::Pods));
+        open(&mut ui, Target::Screen(Screen::Issues));
+        assert!(!ui.issues.reveal);
 
         // Whatever the screen was left on: its tab, its search and the namespaces would hide it.
         let mut ui = overview_ui();
         ui.issues.tab = crate::issues::IssueTab::Resolved;
         ui.issues.search = "spark".to_string();
+        ui.issues.folded.insert(crate::issues::IssueGroup::Critical);
         ui.namespace = NamespaceFilter::one("payments");
         let issue = IssueId("Pod:checkout/api#crash_loop_back_off".to_string());
         let target = Target::Issue(issue.clone(), Some("checkout".to_string()));
         let effects = open(&mut ui, target.clone());
         assert_eq!(ui.issues.tab, crate::issues::IssueTab::Open);
         assert_eq!(ui.issues.search, "");
+        assert!(ui.issues.folded.is_empty(), "its row is drawn");
         assert!(ui.namespace.is_all(), "{:?}", ui.namespace);
         assert_eq!(ui.issues.selected, Some(issue));
         // The choice saved for the context stays.

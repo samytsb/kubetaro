@@ -188,11 +188,15 @@ pub struct IssuesUi {
     /// field has the focus when the table of the screen (the Pods one, whose generation
     /// the subscription carries) has `filter_focused`, as the filter of a list.
     pub search: String,
+    /// The issue highlighted was picked on another page: its row comes into view once it is
+    /// drawn, whatever the scroll the list was left at.
+    pub reveal: bool,
 }
 
 impl IssuesUi {
     /// Forgets the state of the pane (another issue is highlighted).
     fn reset_pane(&mut self) {
+        self.reveal = false;
         self.cursor = None;
         self.expanded_groups.clear();
         self.other_leads_open = false;
@@ -585,11 +589,12 @@ pub fn select(ui: &mut UiState, id: IssueId) {
 }
 
 /// Shows the page as an issue whose cause is in `namespace` needs it: on the tab of the open
-/// ones, with no search, and with every namespace when the ones picked would hide it. The
-/// choice of namespaces saved for the context stays as it is.
+/// ones, with no search, no folded group, and every namespace when the ones picked would hide
+/// it. The choice of namespaces saved for the context stays as it is.
 pub fn uncover(ui: &mut UiState, namespace: Option<&str>) -> Vec<Effect> {
     ui.issues.tab = IssueTab::Open;
     ui.issues.search.clear();
+    ui.issues.folded.clear();
     ui.table_mut(TableId::Pods).filter_draft.clear();
     if ui.namespace.is_all() || namespace.is_some_and(|own| ui.namespace.contains(own)) {
         return Vec::new();

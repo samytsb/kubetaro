@@ -1218,6 +1218,7 @@ impl UiState {
         // its screen: the Pods list does not start in a text field.
         if self.screen == Screen::Issues {
             self.pods.filter_focused = false;
+            self.issues.reveal = false;
         }
         let owner = if self.screen.has_chain() {
             self.screen

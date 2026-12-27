@@ -2119,7 +2119,8 @@ wrong, and since when. From top to bottom:
   External Secrets on "En échec", the Nodes.
 - "Problèmes", at its right: the first five open issues, in the order and with the numbers of
   the lead chart: title, object, since when and for how long. A click opens the issue as
-  "Pourquoi ?" does. With more than five, "Voir les 40 problèmes" opens the Issues screen.
+  "Pourquoi ?" does. Its row is then in sight in the list, whatever the scroll the list was left
+  at and the groups that were folded. With more than five, "Voir les 40 problèmes" opens the Issues screen.
   When nothing is open, it lists what ended in the period of the chart, the newest first, from
   the history the app keeps: from when to when, how many Pods. A click on one pins that moment
   (O5).

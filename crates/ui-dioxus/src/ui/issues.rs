@@ -397,6 +397,9 @@ fn issue_row(view: &View, issue: &Issue, resolved: Option<&ResolvedIssue>) -> El
     let key = issue.id.as_str().to_string();
     let mount_key = key.clone();
     let rows = view.handles.issue_rows;
+    let handles = view.handles;
+    let reveal = on && view.ui.issues.reveal;
+    let state = view.state;
     let click_view = view.clone();
     let double_view = view.clone();
     let double_issue = issue.clone();
@@ -416,6 +419,11 @@ fn issue_row(view: &View, issue: &Issue, resolved: Option<&ResolvedIssue>) -> El
             onmounted: move |event| {
                 let mut rows = rows;
                 rows.write().insert(mount_key.clone(), event.data());
+                if reveal {
+                    super::reveal_issue(handles, &mount_key);
+                    let mut state = state;
+                    state.write().issues.reveal = false;
+                }
             },
             oncontextmenu: move |event: MouseEvent| {
                 if let Some(menu) = menu.clone() {
