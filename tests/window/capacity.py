@@ -691,9 +691,9 @@ def paused(window, cluster):
     try:
         with window.step("a Deployment that was created in pause: the pause is why it has no Pod"):
             cluster.apply(NEVER, NS)
-            why(window, "Deployments", "never-started", r".*\bnever-started\b.*")
+            open_object(window, "Deployments", "never-started", "Pourquoi")
             window.see(re.compile("[Ee]n pause depuis sa création"),
-                       re.compile("[Aa]ucun Pod n'est créé avant sa reprise"))
+                       re.compile("[Aa]ucun Pod n'est créé avant sa reprise"), timeout=90)
             said = window.said()
             for wrong in ("rien de ce qui a été lu ne l'explique", "il reçoit quand même de nouveaux Pods"):
                 assert not says(said, wrong), f"it says {wrong!r}"

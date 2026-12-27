@@ -11,6 +11,7 @@ import pathlib
 import re
 import shutil
 import tempfile
+import time
 
 from cluster import BUSYBOX, Cluster
 from objects import paste
@@ -709,6 +710,8 @@ def another_user(window, cluster, login):
         window.open_object("Pods", "web", "Logs")
         window.see(LOGGED)
         login.becomes(window, "fifth")
+        # The foot may name it a moment before the lines of the other one go.
+        time.sleep(3)
         window.wait_for("the lines do not come back", lambda: LOGGED in (said := window.said())
                         and "Connexion au flux…" not in said, timeout=60)
 

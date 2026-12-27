@@ -623,6 +623,7 @@ def play(window, cluster):
 
     lost = "allowed-registries"
     with window.step("delete a rule: Escape leaves it, the button takes it away (X15, L8)"):
+        assert cluster.get(VALIDATING, lost), f"no model made {lost}"
         # The next step is about what its reports become.
         cluster.wait(f"no report names {lost}", lambda: in_reports(cluster, lost), 180)
         delete_rule(window, cluster, "ValidatingPolicy", VALIDATING, lost)

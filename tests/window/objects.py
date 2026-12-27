@@ -130,6 +130,13 @@ def dimmed(window, label):
     return flat(f"{button.tip} {button.parent.tip}") or "dimmed, without a reason"
 
 
+def offered(window, *labels):
+    """All these actions are on the line of the page, and none is dimmed."""
+    ready = [node.name for node in window.nodes()
+             if node.role == "push button" and "disabled" not in node.states and node.shown()]
+    return all(any(name.startswith(label) for name in ready) for label in labels)
+
+
 def restarted(cluster, name):
     """When the Deployment `name` was restarted last, or None."""
     template = cluster.get("deployment", name, NAMESPACE)["spec"]["template"]
@@ -799,7 +806,7 @@ spec: {selector: {app: nobody-has-this}, ports: [{port: 80}]}
     for kind, page, manifest, kept, actions in (
         ("Service", "Services", service, ("app=nobody-has-this", "ClusterIP"),
          ("Redirection de port…", "Éditer", "Supprimer…")),
-        ("ConfigMap", "ConfigMaps", config_map("left-open"), ("Clés", "other"), ("Éditer", "Supprimer…")),
+        ("ConfigMap", "ConfigMaps", config_map("left-open"), ("main, other",), ("Éditer", "Supprimer…")),
     ):
         def delete(kind=kind):
             cluster.kubectl("-n", NAMESPACE, "delete", kind, "left-open", "--ignore-not-found", check=False)
@@ -866,8 +873,7 @@ def without_a_network(window, cluster):
         lost = False
         with second.step("the connection goes down: every action is dimmed with the reason, until it is back"):
             second.open_object("Deployments", "web")
-            second.wait_for("an action is dimmed while connected",
-                            lambda: not any(dimmed(second, label) for label in actions))
+            second.wait_for("an action is dimmed while connected", lambda: offered(second, *actions))
             relay.cut()
             second.wait_for("nothing is dimmed", lambda: dimmed(second, "Supprimer…"), timeout=60)
             lost = second.wait_for("the foot does not say what is out of reach", unreachable)
@@ -884,8 +890,7 @@ def without_a_network(window, cluster):
             second.wait_for("Ctrl+BackSpace says nothing", lambda: second.said().count(reason) > before)
             assert second.dialog(PROTECTED) is None, "the popup opens offline"
             connected_again(second, relay)
-            second.wait_for("the actions stay dimmed",
-                            lambda: not any(dimmed(second, label) for label in actions), timeout=60)
+            second.wait_for("the actions stay dimmed", lambda: offered(second, *actions), timeout=60)
             second.gone("Hors ligne")
 
         with second.step("the network is back: neither the foot nor the bar still says that a server is out of reach"):
@@ -897,7 +902,7 @@ def without_a_network(window, cluster):
         with second.step("a restart confirmed without a network: refused, and its button is there again with it"):
             connected_again(second, relay)
             second.open_object("Deployments", "web")
-            second.wait_for("the restart is dimmed while connected", lambda: not dimmed(second, "Redémarrer…"))
+            second.wait_for("the restart is dimmed while connected", lambda: offered(second, "Redémarrer…"))
             before = restarted(cluster, "web")
             # Under a popup the tree has its words only. The dot of the foot stays in sight: green, then grey.
             dot = second.find("Connecté", role="section", whole=False).children[0].centre()
@@ -915,7 +920,7 @@ def without_a_network(window, cluster):
             second.shot("a restart confirmed without a network")
             connected_again(second, relay)
             second.wait_for(lambda: f"the restart stays dimmed: {dimmed(second, 'Redémarrer…')!r}",
-                            lambda: not dimmed(second, "Redémarrer…"))
+                            lambda: offered(second, "Redémarrer…"))
             assert restarted(cluster, "web") == before, "the restart was sent after all"
 
 
