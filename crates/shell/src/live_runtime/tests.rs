@@ -172,7 +172,7 @@ impl Fixture {
 }
 
 /// A list body.
-fn list_body(kind: &str, api_version: &str, items: &[Value]) -> String {
+pub(super) fn list_body(kind: &str, api_version: &str, items: &[Value]) -> String {
     json!({
         "kind": kind,
         "apiVersion": api_version,

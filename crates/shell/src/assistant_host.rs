@@ -167,6 +167,23 @@ impl Refusal {
             ]),
         }
     }
+
+    /// `rbac.forbidden`: the Events of `namespace` (every one without it) cannot be read.
+    pub(crate) fn events(namespace: Option<&str>) -> Refusal {
+        let mut params = Params::from([
+            (param::VERB.to_string(), "list".to_string()),
+            (param::RESOURCE.to_string(), "events".to_string()),
+        ]);
+        if let Some(namespace) = namespace {
+            params.insert(param::NAMESPACE.to_string(), namespace.to_string());
+        }
+        Refusal {
+            sentence: "the user of this context may not read these events (403 Forbidden)."
+                .to_string(),
+            code: Code::RbacForbidden,
+            params,
+        }
+    }
 }
 
 /// The object of a read, as the engine knows it.
@@ -856,6 +873,9 @@ fn scope_events(held: &Held<'_>, namespace: Option<&str>) -> HeldAnswer {
                 && namespace.is_none_or(|namespace| event_namespace(event) == Some(namespace))
         })
         .collect();
+    if events.is_empty() && held.engine.state().events_refused(namespace) {
+        return HeldAnswer::Refused(Refusal::events(namespace));
+    }
     events.sort_by_key(|event| Reverse(event.last_at.or(event.first_at)));
     let scope = namespace.map_or_else(
         || "the whole context".to_string(),
