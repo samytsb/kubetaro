@@ -135,7 +135,8 @@ pub(crate) fn build_entries(engine: &Engine, kinds: &KindHost) -> Vec<PaletteEnt
         entries.push(PaletteEntry::new(row.key.clone(), state_text, row.severity));
     }
     for key in engine.read_objects() {
-        if seen.insert(key.clone()) {
+        // Deleted since the reading, when the table that is watched does not have it.
+        if !kinds.watches(key) && seen.insert(key.clone()) {
             let entry = PaletteEntry::new(key.clone(), String::new(), Severity::Unknown);
             entries.push(entry);
         }
@@ -208,8 +209,8 @@ fn generic_state(columns: &[ColumnDef], row: &GenericRow) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kd_api::resources::{ColumnType, KindList, KindMode};
-    use kd_api::{Command, CommandMessage, Generation};
+    use kd_api::resources::{ColumnType, KindList, KindMode, KindStatus};
+    use kd_api::{Code, Command, CommandMessage, Generation};
     use kd_core::changes::{ApplicationReading, DeploymentReading};
     use kd_core::engine::{EngineChannels, EngineConfig};
     use kd_core::kinds::builtin_kinds;
@@ -393,6 +394,19 @@ mod tests {
             kinds.apply(KindInput::Feed { table, feed });
         }
         assert_eq!(found(&engine, &kinds), [own("web", "2/2"), own("site", "")]);
+
+        // An object deleted since the last reading is gone from the table that is watched.
+        read(&mut engine, &["web", "old"], false);
+        assert_eq!(found(&engine, &kinds), [own("web", "2/2"), own("site", "")]);
+        // The watch stops: the reading knows more.
+        let feed = KindFeed::Status(KindStatus::Failed {
+            code: Code::WatchUnreachable,
+        });
+        kinds.apply(KindInput::Feed { table, feed });
+        assert_eq!(
+            found(&engine, &kinds),
+            [own("web", "2/2"), own("old", ""), own("site", "")]
+        );
     }
 
     fn column(name: &str) -> ColumnDef {

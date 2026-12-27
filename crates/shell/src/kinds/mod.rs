@@ -428,6 +428,17 @@ impl KindHost {
         self.browser.uncheck(keys);
     }
 
+    /// Whether a table watched now lists every object of the kind and the namespace of `key`: when
+    /// [`KindHost::held_rows`] does not have it, it does not exist.
+    pub(crate) fn watches(&self, key: &ObjectKey) -> bool {
+        self.caches.iter().any(|(table, cache)| {
+            Kind::Resource(table.kind) == key.kind
+                && (table.namespace.is_none() || table.namespace == key.namespace)
+                && cache.mode == Some(KindMode::Watching)
+                && cache.status == Some(KindStatus::Ok)
+        })
+    }
+
     /// Whether a table of `kind` runs now (its rows are in [`KindHost::held_rows`]).
     pub(crate) fn holds_kind(&self, kind: ResourceId) -> bool {
         self.caches.keys().any(|table| table.kind == kind)

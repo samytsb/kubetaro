@@ -1168,9 +1168,9 @@ de l'assistant…", which opens its settings, C2). With a query: "Ressources", t
 objects of what the app already holds (Pods, Deployments, ExternalSecrets, SecretStores,
 the Secrets it watches, Argo CD Applications, Certificates, the rows of the generic
 tables still loaded; the Deployments and the Applications are those of the last periodic
-reading, without a state until their table is loaded), then "Actions sur <nom>" for the highlighted object, then the
-screens whose label matches (every entry of the sidebar, so every kind the user can
-list: "Services" finds Services), "Contextes" (the contexts whose name or host holds the
+reading, without a state until their table is loaded, which then says alone which ones exist),
+then "Actions sur <nom>" for the highlighted object, then the screens whose label matches (every
+entry of the sidebar, so every kind the user can list: "Services" finds Services), "Contextes" (the contexts whose name or host holds the
 query, each with its host and "ouvert" on the open one; all of
 them when the query matches "Changer de contexte…"; Enter picks it as the picker does,
 L2), then the actions whose label matches. Before a pick (P2) it lists the contexts

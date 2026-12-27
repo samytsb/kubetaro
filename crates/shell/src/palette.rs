@@ -7,7 +7,7 @@
 //! ClusterSecretStores, the Secrets it watches), the rows of the tables the generic
 //! browser holds right now (cert-manager Certificates, any kind whose table was opened and
 //! still runs), and the Deployments and the Argo CD Applications of the last periodic
-//! reading, by name only while their table is not held. Each entry is a key (kind,
+//! reading, by name only while their table is not watched. Each entry is a key (kind,
 //! namespace, name), a short state as the cluster writes it (`CrashLoopBackOff`,
 //! `SecretSyncedError`, `Degraded`), its severity (the tone), and the name lowercased for
 //! matching ([`match_key`]).
