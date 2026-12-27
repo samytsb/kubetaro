@@ -259,11 +259,13 @@ STATES = {
 
 
 class Window:
-    # Every window that `open_app` opened, and the title of the step under way: they share both.
+    # Every window that `start_app` opened, and the title of the step under way: they share both.
     opened, doing = [], ""
 
     def __init__(self, app, out):
         self.app, self.out = app, pathlib.Path(out)
+        # Its screen: xdotool and import only see the one of this process.
+        self.screen = os.environ.get("DISPLAY")
         self.steps, self.pictures, self.began = [], 0, time.time()
         self.id = None
         # The last answer of the bus that was an error, for a page that cannot be read.
@@ -275,7 +277,7 @@ class Window:
         return self
 
     def __exit__(self, _kind, error, _trace):
-        """A second window closes with its block (`with open_app(...) as other:`), after its picture if
+        """A second window closes with its block (`with second_app(...) as other:`), after its picture if
         the block failed, and the window before it gets the keys."""
         if error is not None and pictured(error) is None:
             with contextlib.suppress(Exception):
@@ -283,40 +285,72 @@ class Window:
         self.app.terminate()
         with contextlib.suppress(subprocess.TimeoutExpired):
             self.app.wait(10)
-        before = [other for other in self.opened if other is not self and other.app.poll() is None]
+        before = self._beside()
         if before:
             before[-1].front()
 
     # --- the start ----------------------------------------------------------------------
 
+    def ready(self):
+        """The window is open, in front, and its page is there."""
+        self.wait_open()
+        self.wait_page()
+
     def wait_open(self, timeout=60):
-        end = time.time() + timeout
-        while time.time() < end:
-            if self.app.poll() is not None:
-                raise Failed(f"the app stopped by itself: {self.app.returncode}")
-            found = subprocess.run(
+        def look():
+            return subprocess.run(
                 ["xdotool", "search", "--all", "--onlyvisible", "--pid", str(self.app.pid),
                  "--name", f"^{TITLE}$"],
                 capture_output=True, text=True, check=False,
             ).stdout.split()
-            if found:
-                self.id = found[0]
-                self.front()
-                return
-            time.sleep(0.3)
-        raise Failed("no window")
+        self.id = self.wait_for("no window", look, timeout)[0]
+        self.front()
 
     def wait_page(self, timeout=60):
-        """The page is on the bus of the screen readers. Without it no step can say anything."""
+        """The page is on the bus of the screen readers, then its words are drawn: they come later. Without
+        the first no step can say anything, without the second its picture shows nothing."""
         try:
             self.wait_for("the page says nothing to the screen readers", lambda: len(self.nodes()) > 20, timeout)
         except Failed as error:
             seen = [f"{p.get_process_id()} {p.get_name()!r} {p.get_child_count()}" for p in programs()]
             raise Failed(f"{error}\nthe app is {self.app.pid}, on the bus: {seen}\n{self.trouble}") from error
+        self.wait_for("the words of the page are not drawn", self._drawn, timeout)
+
+    def _drawn(self):
+        """The button at the top of the sidebar has the colours of its words. A page whose fonts are not
+        read yet has its grounds only: one colour there."""
+        first = next((node for node in self.nodes()
+                      if node.role in ("combo box", "push button") and node.shown() and node.id != "skip"), None)
+        if first is None:
+            return False
+        x, y, width, height = first.box
+        # Without its arrow, at the right end, which is not a word.
+        part = f"{width * 3 // 4}x{height}+{x}+{y}"
+        dots = run("import", "-window", "root", "-crop", part, "-depth", "8", "txt:-")
+        return len(set(re.findall(r"#[0-9A-F]{6}", dots))) > 10
 
     def front(self):
         """This window gets the keys (a scenario may open a second one)."""
         run("xdotool", "windowactivate", "--sync", self.id)
+
+    def _beside(self):
+        """The other windows that are open on this screen."""
+        return [other for other in self.opened
+                if other is not self and other.id and other.screen == self.screen and other.app.poll() is None]
+
+    @contextlib.contextmanager
+    def _on_top(self):
+        """This window is in front for a picture, when another one has the keys. They go back to it."""
+        active = subprocess.run(["xdotool", "getactivewindow"], capture_output=True, text=True, check=False)
+        over = [other for other in self._beside() if self.id and other.id == active.stdout.strip()]
+        if over:
+            self.front()
+            time.sleep(SETTLE)
+        try:
+            yield
+        finally:
+            for other in over:
+                other.front()
 
     def resize(self, width, height):
         run("xdotool", "windowsize", "--sync", self.id, str(width), str(height))
@@ -441,7 +475,7 @@ class Window:
             if found:
                 return found
             if self.app.poll() is not None:
-                raise Failed(f"the app stopped by itself: {self.app.returncode}")
+                raise Failed(f"the app does not run any more: {self.app.returncode}")
             if time.time() > began + timeout:
                 raise self._late(f"after {timeout:.0f} s: {what() if callable(what) else what}", began)
             time.sleep(0.4)
@@ -750,9 +784,10 @@ class Window:
     # --- what is kept ----------------------------------------------------------------------
 
     def shot(self, name, nodes=None):
-        """A picture of the window and what its page says (`nodes`, if they were just read), side by side."""
+        """A picture of this window and what its page says (`nodes`, if they were just read), side by side."""
         stem = self._stem(name)
-        run("import", "-window", "root", str(self.out / f"{stem}.png"))
+        with self._on_top():
+            run("import", "-window", "root", str(self.out / f"{stem}.png"))
         self._keep(stem, self.nodes() if nodes is None else nodes)
         return stem
 
@@ -767,15 +802,14 @@ class Window:
         (self.out / f"{stem}.txt").write_text("\n".join(map(str, nodes)) + "\n")
 
     def _pictures(self, title, error):
-        """The pictures of a step. When it failed: the one of the moment it failed, if there is one, and
-        one of each other window."""
+        """The picture of a step: this window at its end, or the moment a wait failed, in the window that
+        waited."""
         kept = pictured(error)
-        found = [kept.window.out / kept.picture] if kept else []
-        for window in [self, *(other for other in self.opened if error and other is not self)]:
-            if not (kept and window is kept.window):
-                with contextlib.suppress(Exception):
-                    found.append(window.out / window._picture(title))
-        return [os.path.relpath(path, self.out) for path in found]
+        if kept:
+            return [os.path.relpath(kept.window.out / kept.picture, self.out)]
+        with contextlib.suppress(Exception):
+            return [self._picture(title)]
+        return []
 
     def _picture(self, title):
         """A picture, or the last page that the window said when it is closed by now."""
@@ -787,14 +821,15 @@ class Window:
 
     @contextlib.contextmanager
     def step(self, title):
-        """One thing somebody does. Its failure is kept, and the scenario goes on."""
-        Window.doing, started, failure = title, time.time(), None
+        """One thing somebody does in this window. Its failure is kept, and the scenario goes on."""
+        around, started, failure = Window.doing, time.time(), None
+        Window.doing = title
         self.opened[:] = [window for window in self.opened if window is self or window.app.poll() is None]
         try:
             yield
         except Exception as error:  # noqa: BLE001: a step may fail in any way
             failure = error
-        seconds, Window.doing = time.time() - started, ""
+        seconds, Window.doing = time.time() - started, around
         stems = self._pictures(title, failure)
         problem = self._tidy(told(failure)) if failure else None
         self.steps.append((title, problem, stems, seconds))
@@ -824,14 +859,12 @@ class Window:
         return failed
 
 
-def open_app(program, out, *arguments):
-    """The app, its window open and its page read. What it prints goes to `<out>/app.txt`."""
+def start_app(program, out, *arguments):
+    """The app, just started: `ready` waits for its window. What it prints goes to `<out>/app.txt`."""
     out = pathlib.Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    log = open(out / "app.txt", "w")  # noqa: SIM115: it lives as long as the app
-    app = subprocess.Popen([program, *arguments], stdout=log, stderr=subprocess.STDOUT, env=os.environ)
+    with open(out / "app.txt", "w") as log:
+        app = subprocess.Popen([program, *arguments], stdout=log, stderr=subprocess.STDOUT, env=os.environ)
     window = Window(app, out)
-    window.wait_open()
-    window.wait_page()
     Window.opened.append(window)
     return window

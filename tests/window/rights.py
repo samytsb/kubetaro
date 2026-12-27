@@ -7,16 +7,15 @@ takes some of its helpers here.
 """
 
 import json
-import os
 import pathlib
 import re
 import shutil
 import tempfile
-from unittest import mock
 
 from cluster import BUSYBOX, Cluster
 from objects import paste
-from window import FIELDS, Failed, clipboard, open_app, put_clipboard
+from second import second_app
+from window import FIELDS, Failed, clipboard, put_clipboard
 
 NAMESPACE = "kd-win-rights"
 # Its quota has no room for one more ConfigMap.
@@ -33,21 +32,6 @@ POD = "running"
 
 
 # --- the helpers ----------------------------------------------------------------------------
-
-
-def second_app(window, name, *arguments, programs=None):
-    """The app once more, over the first window, with folders of its own: one app runs for one
-    folder of settings. Its steps and its pictures go in the report of the first. `programs`: a
-    folder of programs that come before the ones of the system."""
-    own = pathlib.Path(tempfile.mkdtemp(prefix=f"kd-win-{name}-"))
-    told = {f"XDG_{folder}_HOME": str(own / folder.lower()) for folder in ("CONFIG", "DATA", "STATE", "CACHE")}
-    if programs:
-        told["PATH"] = f"{programs}:{os.environ['PATH']}"
-    with mock.patch.dict(os.environ, told):
-        other = open_app(window.app.args[0], window.out / name, *arguments,
-                         "--lang", "fr", "--window-bounds", "0,0,1440,900")
-    other.out, other.steps = window.out, window.steps
-    return other
 
 
 def is_now(window, state, name, **where):
@@ -742,22 +726,16 @@ def play(window, cluster):
     full_quota(window, cluster)
 
     restricted = str(pathlib.Path(cluster.kubeconfig).parent / "kd-it-restricted.kubeconfig")
-    small = None
-    with window.step("open the app with an account that may do little"):
-        small = second_app(window, "small-account", "--kubeconfig", restricted, "--context", cluster.context)
-    if small:
-        with small:
-            what_it_sees(small, Cluster(restricted, cluster.context))
-            what_it_tries(small, cluster)
+    with second_app(window, "small-account", "open the app with an account that may do little",
+                    restricted, cluster.context) as small:
+        what_it_sees(small, Cluster(restricted, cluster.context))
+        what_it_tries(small, cluster)
 
-    login = other = None
-    with window.step("open the app with an account whose token is in a file"):
+    login = None
+    with window.step("an account whose token is in a file"):
         login = Login(cluster, "first")
-        other = second_app(window, "another-user", "--kubeconfig", login.config, "--context", cluster.context)
-        other.wait_for("the foot does not name the account",
-                       lambda: f"{NAMESPACE}:first" in other.said(sidebar=True), timeout=60)
-    if other:
-        with other:
-            another_user(other, cluster, login)
     if login:
+        with second_app(window, "another-user", "open the app with that account",
+                        login.config, cluster.context, says=f"{NAMESPACE}:first") as other:
+            another_user(other, cluster, login)
         shutil.rmtree(login.home, ignore_errors=True)

@@ -4,20 +4,14 @@ Everything happens in `kd-win-objects`, but for the only Node, cordoned then unc
 drained), and for one ClusterRole of the scenario. `groups.py` takes its helpers here.
 """
 
-import contextlib
 import json
-import os
-import pathlib
 import re
-import socket
-import tempfile
-import threading
 import time
 from datetime import UTC, datetime
-from unittest import mock
 
 from cluster import BUSYBOX
-from window import FIELDS, GUARD, Atspi, Failed, clipboard, flat, open_app, put_clipboard, run
+from second import app_behind_relay
+from window import FIELDS, GUARD, Atspi, Failed, clipboard, flat, put_clipboard, run
 
 NAMESPACE = "kd-win-objects"
 NODE = "kd-it-control-plane"
@@ -784,71 +778,6 @@ def node_and_secret(window, cluster):
 # --- why an action is dimmed ---------------------------------------------------------------------
 
 
-class Relay:
-    """A way to the API server that the scenario cuts, as a network that goes down."""
-
-    def __init__(self, host, port):
-        self.server, self.ends, self.port = (host, port), [], 0
-        self.open()
-
-    def open(self):
-        """The way is there, or there again: on the port it had, the one the app knows."""
-        self.door = socket.create_server(("127.0.0.1", self.port))
-        self.port = self.door.getsockname()[1]
-        threading.Thread(target=self._serve, daemon=True).start()
-
-    def _serve(self):
-        door = self.door
-        with contextlib.suppress(OSError):
-            while True:
-                here, _ = door.accept()
-                there = socket.create_connection(self.server)
-                self.ends += [here, there]
-                for way in ((here, there), (there, here)):
-                    threading.Thread(target=self._pass, args=way, daemon=True).start()
-
-    @staticmethod
-    def _pass(source, target):
-        with contextlib.suppress(OSError):
-            while data := source.recv(65536):
-                target.sendall(data)
-        with contextlib.suppress(OSError):
-            target.shutdown(socket.SHUT_RDWR)
-
-    def cut(self):
-        for end in [self.door, *self.ends]:
-            # `shutdown` wakes the thread that waits on it, `close` does not.
-            with contextlib.suppress(OSError):
-                end.shutdown(socket.SHUT_RDWR)
-            end.close()
-        self.ends = []
-
-
-@contextlib.contextmanager
-def second_window(window, cluster, out="offline", token=None):
-    """The app a second time, behind a relay. One data folder has one app: this one has its own.
-    `token`: the one of a ServiceAccount, for another user than the first window. `out`: its pictures."""
-    # The folder holds the keys of the cluster: it goes away with the window.
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-        home = pathlib.Path(folder)
-        config = json.loads(cluster.kubectl("config", "view", "--raw", "--minify", "-o", "json"))
-        server = config["clusters"][0]["cluster"]
-        host, port = re.fullmatch(r"https://([^:/]+):(\d+)/?", server["server"]).groups()
-        relay = Relay(host, int(port))
-        server["server"] = f"https://127.0.0.1:{relay.port}"
-        if token:
-            config["users"][0]["user"] = {"token": token}
-        (home / "config.json").write_text(json.dumps(config))
-        folders = {f"XDG_{name}_HOME": str(home / name.lower()) for name in ("CONFIG", "DATA", "STATE", "CACHE")}
-        try:
-            with mock.patch.dict(os.environ, folders), open_app(
-                    window.app.args[0], window.out / out, "--kubeconfig", str(home / "config.json"),
-                    "--context", cluster.context, "--lang", "fr", "--window-bounds", "0,0,1440,900") as second:
-                yield second, relay
-        finally:
-            relay.cut()
-
-
 def dimmed_actions(window, cluster):
     with window.step("an object whose name no request can carry: refused before the popup, then dimmed"):
         window.open_object("ClusterRoles", "kd-win:odd")
@@ -877,8 +806,8 @@ def dimmed_actions(window, cluster):
         window.wait_for("the version is dimmed without its reason",
                         lambda: paused in dimmed(window, "Revenir à la version 1…"))
 
-    with window.step("the connection goes down: every action of a page is dimmed with the reason, until it is back"):
-        with second_window(window, cluster) as (second, relay):
+    with app_behind_relay(window, cluster, "offline", "open the app on a network that goes down") as (second, relay):
+        with second.step("the connection goes down: every action is dimmed with the reason, until it is back"):
             actions = ("Redirection de port…", "Mettre à l'échelle…", "Redémarrer…", "Revenir en arrière…",
                        "Éditer", "Supprimer…")
             second.open_object("Deployments", "web")

@@ -14,7 +14,7 @@ import subprocess
 import time
 
 from cluster import BUSYBOX
-from objects import second_window
+from second import app_behind_relay
 from window import clipboard, says
 
 NS = "kd-win-capacity"
@@ -715,12 +715,17 @@ def in_part(window, cluster):
 
 def unread(window, cluster):
     """A5, A8: what an account may not read, then what stays without a network."""
-    with window.step("an account that may not read whether something adds a Node, then without a network"):
-        cluster.apply(ACCOUNT)
-        token = cluster.kubectl("-n", NS, "create", "token", READER).strip()
-        title, away = r"2 Pods de huge attendent : aucun Node n'a la place", "Hors ligne · cache local"
-        try:
-            with second_window(window, cluster, out="small-account", token=token) as (second, relay):
+    title, away = r"2 Pods de huge attendent : aucun Node n'a la place", "Hors ligne · cache local"
+    token = None
+    try:
+        with window.step("make an account that may not read whether something adds a Node"):
+            cluster.apply(ACCOUNT)
+            token = cluster.kubectl("-n", NS, "create", "token", READER).strip()
+        if not token:
+            return
+        with app_behind_relay(window, cluster, "small-account", "open the app with that account",
+                              token) as (second, relay):
+            with second.step("that account does not know whether something adds a Node, then it has no network"):
                 why(second, "Deployments", "huge", title)
                 second.see("Impossible de lire si quelque chose ajoute un Node", "Pas assez de CPU libre",
                            "configmaps : pas vérifié, get est refusé sur configmaps",
@@ -734,6 +739,6 @@ def unread(window, cluster):
                 answer(second, title)
                 second.see("Le chemin", "Pas assez de CPU libre", "lu à ")
                 second.shot("a scale-up without a network")
-        finally:
-            for kind in ("clusterrolebinding", "clusterrole"):
-                cluster.kubectl("delete", kind, READER, "--ignore-not-found", check=False)
+    finally:
+        for kind in ("clusterrolebinding", "clusterrole"):
+            cluster.kubectl("delete", kind, READER, "--ignore-not-found", check=False)

@@ -6,7 +6,7 @@ import re
 import time
 
 from cluster import BUSYBOX
-from objects import second_window
+from second import app_behind_relay
 from window import clipboard, flat, says
 
 HERE, FAR = "kd-win-network", "kd-win-network-far"
@@ -517,8 +517,8 @@ def links(window):
 
 def offline(window, cluster):
     """What stays of an answer without a network."""
-    with window.step("the network goes down: a chain and the overview keep what they read (W2, L3)"):
-        with second_window(window, cluster) as (second, relay):
+    with app_behind_relay(window, cluster, "offline", "open the app on a network that goes down") as (second, relay):
+        with second.step("the network goes down: a chain and the overview keep what they read (W2, L3)"):
             sentence, away = "Le sélecteur de nobody ne correspond à aucun Pod", "Hors ligne · cache local"
 
             def read_at():
