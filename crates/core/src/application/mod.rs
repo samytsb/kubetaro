@@ -72,7 +72,7 @@ use crate::confirmed::{
 };
 use crate::live::ApiTransport;
 use crate::model::time::parse_rfc3339_millis;
-use crate::operate::{operation_runs, shown, without_credentials};
+use crate::operate::{operation_runs, shown, shown_address};
 
 /// The versions Argo CD keeps when `spec.revisionHistoryLimit` does not say.
 const DEFAULT_KEPT: u32 = 10;
@@ -199,18 +199,18 @@ fn is_true(value: Option<&Value>) -> bool {
 /// the one the Application is read from. Another name, or the public address, of that same
 /// cluster counts as another one: only a Secret of Argo CD says they are the same.
 fn other_cluster(application: &Value) -> Option<String> {
-    let destination = |name: &str| shown(application.pointer(&format!("/spec/destination/{name}")));
-    if let Some(name) = destination("name") {
+    let destination = |name: &str| application.pointer(&format!("/spec/destination/{name}"));
+    if let Some(name) = shown(destination("name")) {
         return (name != IN_CLUSTER).then_some(name);
     }
-    let server = destination("server")?;
+    let server = shown_address(destination("server"))?;
     let host = server
         .split_once("://")
         .map_or(server.as_str(), |(_, rest)| rest)
         .trim_end_matches('/')
         .trim_end_matches(":443")
         .trim_end_matches(".cluster.local");
-    (host != IN_CLUSTER_SERVER).then(|| without_credentials(&server))
+    (host != IN_CLUSTER_SERVER).then_some(server)
 }
 
 /// One entry of `status.resources`; `None` without a kind or a name.
@@ -286,7 +286,7 @@ fn version_sources(entry: &Value) -> Vec<VersionSource> {
 fn version_source(source: &Value, revision: Option<&Value>) -> Option<VersionSource> {
     let text = |name: &str| shown(source.get(name));
     Some(VersionSource {
-        repository: without_credentials(&text("repoURL")?),
+        repository: shown_address(source.get("repoURL"))?,
         path: text("path"),
         chart: text("chart"),
         target: text("targetRevision"),

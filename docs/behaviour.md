@@ -776,8 +776,8 @@ détail, puis réessayez", nothing sent).
   `argocd.argoproj.io/refresh` to `normal` or `hard`.
 - The popup of a sync opens at once and reads the Application (one GET): "Lecture de
   l'Application…", "…" in the place of each value, and "Synchroniser" dimmed until the
-  answer. Then it shows, for each source, "Source" (its repository, without the user name
-  and the password a URL can hold), "Révision cible" (what the spec asks for: a sync
+  answer. Then it shows, for each source, "Source" (its repository, as every address:
+  G13), "Révision cible" (what the spec asks for: a sync
   deploys what it names at that moment) and "Dernière comparaison" (the revision Argo CD
   compared last; a commit is cut to 12 characters, whole in its tooltip). A box to tick,
   "Supprimer aussi ce qui n'est plus dans la source (prune)", is off when the popup opens
@@ -3542,7 +3542,7 @@ sources), when, who started it
 ("Automatique" when Argo CD did) and how long it took.
 - "en place" marks the last one, the one Argo CD deployed.
 - The version chosen is on the right, the one in place at first: its whole revision, its
-  repository (without the user name and the password a URL can hold), its path or its chart,
+  repository (as every address: G13), its path or its chart,
   and what it asked for, for each source.
 - The Helm parameters and values of a source, the variables of a plugin or of Jsonnet, can hold a
   password: the app says "Paramètres Helm enregistrés, non affichés", and never draws, logs or
@@ -3680,11 +3680,13 @@ le message".
 - "Générateurs" has the kind of each, its repository, project or organisation, the paths and
   the revision, how many elements a list has, and whether labels filter it. The parameters, the
   elements, the values and the Helm values of the template are never shown, logged or given to the
-  assistant: they can hold a password. An address loses its user name and its password.
+  assistant: they can hold a password. An address loses what it can hold of one (below).
 - In every message of the cluster (a condition, an event, a cell of a list, a refused deletion or
-  change, a container that cannot start), an address loses its user name, its password and its
-  query, and "[redacted]" is in place of what looks like a token: the list, the detail and the
-  sentence say the same.
+  change, a container that cannot start, what an autoscaler says), an address loses its user name,
+  its password and its query, and "[redacted]" is in place of what looks like a token: the list, the
+  detail and the sentence say the same. So do the addresses written in an object that a page shows:
+  the repositories and the cluster of an Application, the server of an Issuer. Only the YAML tab has
+  them whole.
 
 **G14. The Applications it made.** The tab "Applications" and the 5 first in the Overview: sync,
 health, message, the ones to look at first: each goes as in the list of Applications, and one that

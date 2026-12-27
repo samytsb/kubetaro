@@ -290,11 +290,14 @@ async fn the_popup_of_a_sync_reads_what_it_deploys_and_what_a_prune_deletes() {
     assert_eq!(facts.prunable, ["ConfigMap shop/old", "ClusterRole old"]);
     assert_eq!(facts.prunable_count(), 2);
 
-    // Several sources, one with no revision; more to prune than the popup names.
+    // Several sources, one with no revision and one whose password is longer than what the
+    // popup shows of a text; more to prune than the popup names.
     let mut several = application_json();
+    let password = "witness".repeat(40);
     several["spec"] = json!({"sources": [
         {"repoURL": "https://charts.example.com", "chart": "shop", "targetRevision": "1.4.x"},
         {"repoURL": "git@git.example.com:shop.git", "path": "values"},
+        {"repoURL": format!("https://bot:{password}@git.example.com/shop.git?key=witness")},
     ]});
     several["status"]["sync"] = json!({"revisions": ["1.4.2", "9b7d4e3f"]});
     several["status"]["resources"] = (0..8)
@@ -321,6 +324,7 @@ async fn the_popup_of_a_sync_reads_what_it_deploys_and_what_a_prune_deletes() {
         [
             ("https://charts.example.com", Some("1.4.x"), Some("1.4.2")),
             ("git@git.example.com:shop.git", None, Some("9b7d4e3f")),
+            ("https://git.example.com/shop.git?…", None, None),
         ]
     );
     assert_eq!((facts.prunable.len(), facts.more), (5, 3));

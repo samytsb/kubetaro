@@ -66,6 +66,18 @@ pub(crate) fn clean_message(text: &str) -> String {
     RawMessage::sanitized(text).into()
 }
 
+/// An address that somebody wrote in an object, as a message shows one ([`clean_message`]): a
+/// list, a detail and a sentence say the same. The whole text is the address here, so that no
+/// character of a password ends it.
+pub(crate) fn clean_address(address: &str) -> String {
+    let Some((scheme, rest)) = address.split_once("://") else {
+        return clean_message(address);
+    };
+    let host_end = rest.find('/').unwrap_or(rest.len());
+    let from = rest[..host_end].rfind('@').map_or(0, |at| at + 1);
+    clean_message(&format!("{scheme}://{}", &rest[from..]))
+}
+
 /// The addresses without their user name, their password and their query. Most messages have no
 /// address: they are not copied.
 fn with_plain_addresses(text: &str) -> Cow<'_, str> {

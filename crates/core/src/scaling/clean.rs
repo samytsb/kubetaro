@@ -10,6 +10,7 @@ use serde_json::Value;
 use crate::assistant::redact::redact;
 use crate::auth::sanitize::REDACTED;
 use crate::issues::issue_message;
+use crate::model::text::{REDACTED as MARK, clean_message};
 use crate::model::time::parse_rfc3339_millis;
 use crate::reach::text;
 
@@ -61,7 +62,8 @@ impl Hidden {
         }
     }
 
-    /// `message` as it may be shown; empty when nothing is left.
+    /// `message` as it may be shown, with the marks of every other message ([`clean_message`]);
+    /// empty when nothing is left.
     pub(super) fn clean(&self, message: &str) -> String {
         let mut message = message.to_string();
         for value in &self.0 {
@@ -69,7 +71,9 @@ impl Hidden {
                 message = message.replace(value, REDACTED);
             }
         }
-        issue_message(&redact(&message).text).unwrap_or_default()
+        // Then the passwords that only a label tells (`password=…`).
+        let safe = redact(&clean_message(&message)).text;
+        issue_message(&safe.replace(REDACTED, MARK)).unwrap_or_default()
     }
 
     /// What a condition says.
@@ -197,6 +201,20 @@ mod tests {
         assert!(!cleaned.contains("hunter2"), "{cleaned}");
         assert!(!cleaned.contains("hunter3"), "{cleaned}");
         assert!(cleaned.contains("rabbit.shop"), "{cleaned}");
+    }
+
+    /// As in the list and in the detail of the same object.
+    #[test]
+    fn an_address_and_a_token_are_hidden_as_everywhere_in_the_app() {
+        let cleaned = Hidden::default().clean(
+            "Get \"https://bot:witness@prometheus.shop:9090/api/v1/query?query=up\": Bearer \
+             kd-witness-token refused, password=witness",
+        );
+        assert_eq!(
+            cleaned,
+            "Get \"https://prometheus.shop:9090/api/v1/query?…\": Bearer [redacted] refused, \
+             password=[redacted]"
+        );
     }
 
     #[test]

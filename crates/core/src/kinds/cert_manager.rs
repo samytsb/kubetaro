@@ -30,7 +30,7 @@ use serde_json::Value;
 
 use super::workloads::format_time;
 use super::{KindEnricher, KindRef, RowCells, StatusColumn, field, text_at, value_at};
-use crate::model::text::clean_message;
+use crate::model::text::{clean_address, clean_message};
 
 pub use kd_api::resources::cert_manager::{
     ACME_GROUP, CERTIFICATE_REQUESTS, CERTIFICATES, CHALLENGES, ChainRead, GROUP, IssuanceChain,
@@ -350,7 +350,7 @@ fn issuer_fields(object: &Value) -> Vec<SummaryField> {
         fields::ISSUER_SERVER,
         text_at(object, &["spec", "acme", "server"])
             .or_else(|| text_at(object, &["spec", "vault", "server"]))
-            .map(str::to_string),
+            .map(clean_address),
     );
     lines
 }
@@ -619,6 +619,31 @@ mod tests {
             lines.iter().all(|line| !line.value.contains('@')),
             "no account email"
         );
+    }
+
+    #[test]
+    fn the_server_of_an_issuer_is_shown_without_its_account_and_its_query() {
+        for (kind, server, shown) in [
+            (
+                "acme",
+                "https://reader:witness-password@acme.invalid/dir",
+                "https://acme.invalid/dir",
+            ),
+            (
+                "vault",
+                "https://vault.invalid:8200/v1?key=witness",
+                "https://vault.invalid:8200/v1?…",
+            ),
+            (
+                "vault",
+                "https://reader:wit,ne?ss@vault.invalid",
+                "https://vault.invalid",
+            ),
+        ] {
+            let issuer = json!({"spec": {kind: {"server": server}}});
+            let lines = issuer_fields(&issuer);
+            assert_eq!(values(&lines, fields::ISSUER_SERVER), [shown]);
+        }
     }
 
     #[test]
