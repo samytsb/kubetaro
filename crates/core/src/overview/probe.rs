@@ -324,7 +324,7 @@ pub enum ProbeValue {
     Deployments {
         /// What the readings and the store keep.
         counts: DeploymentCounts,
-        /// One by one, for what changed ([`crate::changes`]).
+        /// One by one, for what changed ([`crate::changes`]) and for the palette.
         rows: Vec<DeploymentReading>,
     },
     /// Claims by phase.
@@ -339,7 +339,7 @@ pub enum ProbeValue {
     Applications {
         /// What the readings and the store keep.
         counts: ApplicationCounts,
-        /// One by one, for what changed ([`crate::changes`]).
+        /// One by one, for what changed ([`crate::changes`]) and for the palette.
         rows: Vec<ApplicationReading>,
     },
     /// cert-manager Certificates.

@@ -4,12 +4,13 @@
 //! # What is in it
 //!
 //! The objects of the engine (Pods, ExternalSecrets, SecretStores and
-//! ClusterSecretStores, the Secrets it watches) and the rows of the tables the generic
-//! browser holds right now (Deployments, Argo CD Applications, cert-manager
-//! Certificates, any kind whose table was opened and still runs). Each entry is a key
-//! (kind, namespace, name), a short state as the cluster writes it (`CrashLoopBackOff`,
-//! `SecretSyncedError`, `Degraded`), its severity (the tone), and the name lowercased
-//! for matching ([`match_key`]).
+//! ClusterSecretStores, the Secrets it watches), the rows of the tables the generic
+//! browser holds right now (cert-manager Certificates, any kind whose table was opened and
+//! still runs), and the Deployments and the Argo CD Applications of the last periodic
+//! reading, by name only while their table is not held. Each entry is a key (kind,
+//! namespace, name), a short state as the cluster writes it (`CrashLoopBackOff`,
+//! `SecretSyncedError`, `Degraded`), its severity (the tone), and the name lowercased for
+//! matching ([`match_key`]).
 //!
 //! # Rules
 //!

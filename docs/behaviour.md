@@ -1167,7 +1167,8 @@ diagnostic…, Langue…, "Lumière : automatique", "Lumière : jour" and "Lumi�
 de l'assistant…", which opens its settings, C2). With a query: "Ressources", the 8 best
 objects of what the app already holds (Pods, Deployments, ExternalSecrets, SecretStores,
 the Secrets it watches, Argo CD Applications, Certificates, the rows of the generic
-tables still loaded), then "Actions sur <nom>" for the highlighted object, then the
+tables still loaded; the Deployments and the Applications are those of the last periodic
+reading, without a state until their table is loaded), then "Actions sur <nom>" for the highlighted object, then the
 screens whose label matches (every entry of the sidebar, so every kind the user can
 list: "Services" finds Services), "Contextes" (the contexts whose name or host holds the
 query, each with its host and "ouvert" on the open one; all of
