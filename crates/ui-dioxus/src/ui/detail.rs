@@ -518,7 +518,8 @@ fn status_badge(view: &View, detail: &DetailView) -> Element {
 
 /// The badge of an object of the generic browser: the phase of a Rollout, else the statuses of
 /// its row when the list under the detail holds it (the sync and health of an Application, the
-/// `Ready` and the expiry of a Certificate), else its `Ready` condition in its tone.
+/// `Ready` and the expiry of a Certificate), else the Status of a Node, else its `Ready` condition
+/// in its tone.
 fn generic_badge(view: &View, detail: &DetailView, summary: &ResourceSummary) -> Element {
     if let Some((severity, word)) = super::argo_rollout::status(detail) {
         return super::badges::badge(super::helm::tone_of(severity), word);
@@ -536,6 +537,9 @@ fn generic_badge(view: &View, detail: &DetailView, summary: &ResourceSummary) ->
     if let Some((severity, word)) = super::application_set::status(detail, summary) {
         return super::badges::badge(super::helm::tone_of(severity), word);
     }
+    if let Some((tone, status)) = node_status(summary) {
+        return super::badges::badge(tone, status);
+    }
     let ready = summary
         .conditions
         .iter()
@@ -551,6 +555,17 @@ fn generic_badge(view: &View, detail: &DetailView, summary: &ResourceSummary) ->
         }
         None => rsx! {},
     }
+}
+
+/// The Status of a Node ("Ready,SchedulingDisabled") in the tone of its row, as its list has it.
+fn node_status(summary: &ResourceSummary) -> Option<(StatusTone, &str)> {
+    let field = (summary.fields.iter()).find(|field| field.label == "kinds.field.node_status")?;
+    let tone = match field.value.as_str() {
+        "Ready" => StatusTone::Good,
+        "Ready,SchedulingDisabled" => StatusTone::Warning,
+        _ => StatusTone::Critical,
+    };
+    Some((tone, &field.value))
 }
 
 /// A `Ready` condition as a state ("Prêt", "Pas prêt"), as the lists write it.

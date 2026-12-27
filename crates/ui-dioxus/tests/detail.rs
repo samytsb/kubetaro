@@ -503,6 +503,63 @@ fn an_object_that_is_not_ready_has_one_word_for_it() {
     }
 }
 
+/// The badge of a Node is the Status of its list, in the tone of its row, whether that list was
+/// opened or not.
+#[test]
+fn a_node_has_one_word_for_its_state() {
+    let id = ResourceId::of("", "nodes");
+    let key = ObjectKey::cluster(Kind::Resource(id), "worker-1");
+    let cases = [
+        ("Ready", ConditionState::True, Severity::Healthy, "ok"),
+        (
+            "Ready,SchedulingDisabled",
+            ConditionState::True,
+            Severity::Warning,
+            "warn",
+        ),
+        ("NotReady", ConditionState::False, Severity::Failing, "bad"),
+        (
+            "NotReady",
+            ConditionState::Unknown,
+            Severity::Failing,
+            "bad",
+        ),
+    ];
+    for (status, ready, severity, tone) in cases {
+        let field = SummaryField {
+            label: "kinds.field.node_status".to_string(),
+            value: status.to_string(),
+        };
+        let mut detail = fixture::resource_detail(key.clone(), vec![field], None);
+        if let DetailSummary::Resource(summary) = &mut detail.summary {
+            summary.kind_name = "Node".to_string();
+            summary.conditions = vec![ConditionView {
+                condition_type: "Ready".to_string(),
+                status: ready,
+                reason: None,
+                message: None,
+                last_transition_at: None,
+            }];
+        }
+        let mut table = table_of(id, &["Name", "Status"], &key, &["worker-1", status]);
+        let mut row = table.table.rows[0].clone();
+        row.severity = severity;
+        table.table.rows.set_mut(0, row);
+        for table in [KindView::closed(), table] {
+            let mut fixture = detail_fixture(detail.clone());
+            fixture.kinds = Arc::new(KindList {
+                kinds: vec![generic_kind("", "nodes", "Node")],
+                ..KindList::default()
+            });
+            let is_listed = table.kind.is_some();
+            fixture.kind_view = Arc::new(table);
+            let html = render(fixture, detail_ui(key.clone(), DetailTab::Overview));
+            let badge = format!("<span class=\"pbadge {tone}\"><i></i>{status}</span>");
+            assert!(html.contains(&badge), "listed {is_listed}: {html}");
+        }
+    }
+}
+
 /// The link of a name in a message names the kind of the object, as the links of "Liés" do.
 #[test]
 fn a_link_in_an_event_names_the_kind_of_its_object() {
