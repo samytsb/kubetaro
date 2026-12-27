@@ -187,6 +187,23 @@ fn a_workload_says_what_blocks_it_first() {
     assert!(panel.iter().all(|debt| debt.except));
 }
 
+/// Without an object there is no order to explain.
+#[test]
+fn a_list_without_an_object_says_no_order() {
+    let ui = ComplianceUi {
+        tab: ComplianceTab::Who,
+        ..ComplianceUi::default()
+    };
+    let order = catalog().text(keys::FACT_ORDER);
+    assert!(shown(&report(), &ui).facts.contains(&order));
+    let none = ComplianceReport {
+        debtors: Vec::new(),
+        debtors_total: 0,
+        ..report()
+    };
+    assert!(!shown(&none, &ui).facts.contains(&order));
+}
+
 #[test]
 fn no_tool_has_no_page() {
     let none = ComplianceReport {

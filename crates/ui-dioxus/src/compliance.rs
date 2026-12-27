@@ -998,7 +998,10 @@ impl<'a> Reader<'a> {
     }
 
     fn who_facts(&self) -> Vec<String> {
-        let mut facts = vec![self.text(keys::FACT_ORDER)];
+        let mut facts = Vec::new();
+        if self.report.debtors_total > 0 {
+            facts.push(self.text(keys::FACT_ORDER));
+        }
         if self.report.debtors_cut {
             facts.push(self.text(keys::FACT_CUT));
         }
