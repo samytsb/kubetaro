@@ -29,6 +29,7 @@ use kd_api::{Command, Kind, ObjectKey, UnixMillis};
 use kd_catalog::incident::{Length, Report, Section, Written};
 use kd_catalog::{Catalog, CopyChain, Locale};
 
+use crate::issues::RootCause;
 use crate::source::HostData;
 use crate::state::UiState;
 use crate::usage_history::{Asked, Series};
@@ -65,8 +66,10 @@ pub struct Subject {
     pub context: Option<String>,
     /// The host and port of the server: hidden wherever the cluster wrote it.
     pub server: Option<String>,
-    /// The object at the root of the problem, or the one that fails.
+    /// The object of the problem, or the one that fails.
     pub cause: IssueObject,
+    /// The cause that its "Why?" ends on, as the pane of the problem names it.
+    pub root: RootCause,
     /// The objects it touches; `None` for an object that fails without a problem of its own.
     pub affected: Option<Affected>,
     /// Its "Why?", as "Copy chain" writes it; `None` when the app does not hold it.
@@ -139,6 +142,7 @@ impl Subject {
             context: around.context_name(),
             server: around.context.map(|context| context.server.clone()),
             cause: issue.cause.clone(),
+            root: crate::issues::root_cause(issue),
             affected: Some(issue.affected.clone()),
             chain,
             unreadable: around.unreadable(),
@@ -181,6 +185,11 @@ impl Subject {
             ended: None,
             context: around.context_name(),
             server: around.context.map(|context| context.server.clone()),
+            root: RootCause {
+                key: key.clone(),
+                kind: kind.clone(),
+                probable: false,
+            },
             cause: IssueObject {
                 key: key.clone(),
                 kind,

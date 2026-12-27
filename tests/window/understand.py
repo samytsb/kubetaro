@@ -280,6 +280,15 @@ def listed(window):
         titled(window, PROBLEMS)
         opened(window, STORE)
 
+    with window.step("a problem of one Pod names the cause that its chain tags (I5)"):
+        window.go(PROBLEMS)
+        problem(window, "api-s2 ne peut pas démarrer")
+        window.see("Cause racine", "ExternalSecret kd-it-app/api-keys")
+        window.click("Ouvrir l'ExternalSecret", role="push button", whole=False)
+        opened(window, "api-keys")
+        back(window)
+        titled(window, PROBLEMS)
+
     with window.step("a problem with the keyboard: w, Escape, Return, and back (I5, I7)"):
         title = "crash-loop-back-off redémarre en boucle"
 

@@ -7,9 +7,11 @@ use kd_api::{Code, Params};
 use kd_shell::testkit::with_text_everywhere;
 
 use super::*;
-use crate::fixture::incident::{ago, crash, crash_pod, denied, incident_ui, incident_view};
+use crate::fixture::incident::{
+    ago, crash, crash_pod, denied, incident_ui, incident_view, subject,
+};
 use crate::fixture::usage_history::prometheus;
-use crate::fixture::{ESO_NOW, issue_list};
+use crate::fixture::{ESO_NOW, issue_list, lone_issue, unsure_issue, workload_issue};
 use crate::usage_history::HistoryData;
 
 fn french() -> Catalog {
@@ -151,6 +153,28 @@ fn a_container_that_never_started_says_why_there_is_no_log() {
     // Nothing looked like a secret: nothing was hidden, and the footer does not say so.
     assert_eq!(write(&french(), &report).written.hidden, 0);
     assert!(text.ends_with("Rapport de Kubetaro, 2026-11-13 21:47 UTC.\n"));
+}
+
+/// The summary names the cause as the pane does, then the chain follows with its tag.
+#[test]
+fn the_summary_names_the_cause_that_the_chain_tags() {
+    let report = |issue: &Issue| text(&IncidentUi::new(subject(&french(), issue, Vec::new())));
+    let store = "SecretStore `checkout/aws-sm-checkout`";
+    let sure = report(&lone_issue());
+    assert!(
+        sure.contains(&format!("- Cause racine : {store}\n")),
+        "{sure}"
+    );
+    let unsure = report(&unsure_issue());
+    assert!(
+        unsure.contains(&format!("- Cause probable : {store}\n")),
+        "{unsure}"
+    );
+    let own = report(&workload_issue());
+    assert!(
+        own.contains("- Cause racine : Deployment `checkout/checkout-api`\n"),
+        "{own}"
+    );
 }
 
 #[test]

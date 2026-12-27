@@ -760,19 +760,12 @@ fn pane_head(view: &View, issue: &Issue, resolved: Option<&ResolvedIssue>) -> El
     let now = view.frame.now;
     let eyebrow = crate::issues::eyebrow(catalog, issue, resolved, now);
     let title = crate::issues::title(catalog, issue, now);
-    let probable = issue
-        .chain_cause
-        .as_ref()
-        .is_some_and(|cause| cause.certainty == kd_api::chain::Certainty::Probable);
-    let root = if probable {
-        catalog.text(why_keys::PROBABLE_CAUSE)
-    } else {
-        catalog.text(ui_keys::CHAIN_ROOT_CAUSE)
-    };
+    let root = crate::issues::root_cause(issue);
+    let root_label = catalog.text(root.label());
     let cause = format!(
         "{} {}",
-        display_safe(&issue.cause.kind),
-        crate::issues::qualified(&issue.cause.key)
+        display_safe(&root.kind),
+        crate::issues::qualified(&root.key)
     );
     let affected_label = catalog.text(why_keys::AFFECTED);
     let affected = crate::issues::affected_text(catalog, &issue.affected);
@@ -785,7 +778,7 @@ fn pane_head(view: &View, issue: &Issue, resolved: Option<&ResolvedIssue>) -> El
             h2 { class: "why-title", "{title}" }
             dl { class: "why-kv",
                 div { class: "why-kv-row",
-                    dt { "{root}" }
+                    dt { "{root_label}" }
                     dd { class: "mono", "{cause}" }
                 }
                 div { class: "why-kv-row",
@@ -1081,6 +1074,36 @@ system:serviceaccount:checkout:eso-reader --context";
             .expect("the dashboard");
         assert!(overview < issues);
         assert!(html.contains("<span class=\"n bad\">5</span>"));
+    }
+
+    /// The head, the tag of the chain and the button name one object (I5). The title keeps the
+    /// object of the problem.
+    #[test]
+    fn the_pane_names_the_cause_that_its_chain_tags() {
+        let shown = |issue: Issue| {
+            let mut ui = fixture::issues_ui();
+            crate::issues::select(&mut ui, issue.id.clone());
+            let mut fixture = fixture::issues_view();
+            fixture.data.issues.as_mut().expect("the issues").open[0] = issue;
+            page(fixture, ui)
+        };
+        let store = "<dd class=\"mono\">SecretStore checkout/aws-sm-checkout</dd>";
+        for (issue, label) in [
+            (fixture::lone_issue(), "Cause racine"),
+            (fixture::unsure_issue(), "Cause probable"),
+        ] {
+            let html = shown(issue);
+            assert!(html.contains(&format!("<dt>{label}</dt>{store}")), "{html}");
+            assert!(html.contains(&format!(">{label}</span>")), "the tag");
+            assert!(html.contains(">Ouvrir le SecretStore<"));
+            assert!(!html.contains(">Ouvrir le Pod<"));
+            assert!(html.contains(&format!("{} ne peut pas démarrer", fixture::S1_START_POD)));
+        }
+        // The Pod of the chain stands for those of its workload.
+        let html = shown(fixture::workload_issue());
+        let own = "<dt>Cause racine</dt><dd class=\"mono\">Deployment checkout/checkout-api</dd>";
+        assert!(html.contains(own), "{html}");
+        assert!(html.contains(">Ouvrir le Deployment<"));
     }
 
     /// The filter row has the search field next to the namespace token; a search

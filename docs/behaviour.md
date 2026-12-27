@@ -1972,7 +1972,11 @@ opens and Escape closes. Top to bottom: the eyebrow (severity, "depuis 06:05 · 
 "vu depuis" when the cluster gives no time and the start is when the app first saw it;
 "Résolu · résolu à … · a duré …"), the title (17 px, semibold), "Cause racine" (or
 "Cause probable", mono `Kind ns/name`) and "Concernés" ("6 objets · 3 Pods ne peuvent
-pas démarrer"), then the shared "Pourquoi ?" (R9): the chain the core computed, carried
+pas démarrer"). The cause named there is the object that the chain below tags, sure of it
+or not; it is the object of the problem when there is no chain, and when the chain ends on
+the Pod it starts from, which stands for those of its workload. The button of the pane, ↵,
+a double click and the incident report take the same one; the title, the row and its "⋮"
+menu keep the object of the problem. Then the shared "Pourquoi ?" (R9): the chain the core computed, carried
 in the list (cause on top, the start at the bottom, sibling Pods folded); for an
 Application or a Certificate, a one-node "Pourquoi ?" from its reading and "Voir le
 pourquoi complet `w`", which asks for its detail as their views do, then its full
@@ -4425,7 +4429,7 @@ newer one, close it and open it again.
 
 | Part | What it says |
 |---|---|
-| "Résumé" | the state and the severity; since when and how long, or from when to when for a resolved one; the context, the namespace and the time zone; the root cause; how many objects; the container that fails, its restarts and how it ended last |
+| "Résumé" | the state and the severity; since when and how long, or from when to when for a resolved one; the context, the namespace and the time zone; the cause, root or probable, that its pane names (I5); how many objects; the container that fails, its restarts and how it ended last |
 | "Pourquoi" | the chain, as `y` copies it (R9) |
 | "Ce qui a changé juste avant" | the changes of J5, the last first |
 | "Événements" | the warnings of the cluster about the objects of the problem, from one hour before it; the same one on several Pods is one line with their number |
