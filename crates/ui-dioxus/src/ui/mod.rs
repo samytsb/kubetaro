@@ -3173,6 +3173,7 @@ mod tests {
     use dioxus::html::geometry::PixelsRect;
     use dioxus::html::geometry::euclid::{Point2D, Size2D};
     use dioxus::html::{MountedResult, RenderedElementBacking};
+    use kd_api::{Code, Command};
 
     use super::*;
 
@@ -3404,6 +3405,76 @@ mod tests {
             dom.rebuild_in_place();
             settle(&mut dom);
             assert_eq!(focused.borrow().last(), Some(&last), "{focused:?}");
+        }
+    }
+
+    /// A window on fixed data, and what it sends.
+    struct Window {
+        dom: VirtualDom,
+        app: AppContext,
+        held: std::sync::Arc<crate::source::Fixture>,
+    }
+
+    impl Window {
+        fn open(fixture: crate::source::Fixture, initial: UiState) -> Window {
+            let held = std::sync::Arc::new(fixture);
+            let app = AppContext {
+                source: Source::Fixture(std::sync::Arc::clone(&held)),
+                catalog: Catalog::french_utc(),
+                preferences: None,
+                initial,
+                downloads: None,
+            };
+            let mut dom = VirtualDom::new(App).with_root_context(app.clone());
+            dom.rebuild_in_place();
+            Window { dom, app, held }
+        }
+
+        /// Acts on the window as its handlers do, with the view of this moment; returns what
+        /// that sent, and the code of the reason it showed.
+        fn act(&mut self, action: impl FnOnce(&View)) -> (Vec<Command>, Option<Code>) {
+            let state: Signal<UiState> = self.dom.in_scope(ScopeId::APP, consume_context);
+            let data: Signal<HostData> = self.dom.in_scope(ScopeId::APP, consume_context);
+            let before = self.held.sent_commands().len();
+            self.dom.in_scope(ScopeId::APP, || {
+                let view = View {
+                    frame: self.app.source.frame(),
+                    ui: state.peek().clone(),
+                    data: data.peek().clone(),
+                    host_data: data,
+                    app: self.app.clone(),
+                    state,
+                    handles: Handles::new(),
+                    wash: Rc::new(RefCell::new(WashTracker::default())),
+                };
+                action(&view);
+            });
+            let sent = self.held.sent_commands().split_off(before);
+            let said = match data.peek().protected.shown_toast() {
+                Some(crate::protected::Toast::Reason { code, .. }) => Some(*code),
+                _ => None,
+            };
+            (sent.into_iter().map(|(_, command)| command).collect(), said)
+        }
+    }
+
+    /// The action of an open popup is not sent while the network is away.
+    #[test]
+    fn a_popup_sends_nothing_while_the_network_is_away() {
+        use crate::protected::fixture::{live_fixture, popup_open, restart_confirmation};
+        for lost in [false, true] {
+            let mut fixture = live_fixture(crate::fixture::pod_detail());
+            fixture.status.connection.unreachable = lost;
+            fixture.data.protected.confirmation = Some(Box::new(restart_confirmation(8)));
+            let mut window = Window::open(fixture, popup_open(UiState::default(), 8));
+            let mut sent = false;
+            let (commands, _) = window.act(|view| {
+                protected::press(view);
+                sent = view.state.peek().protected.popup.sent;
+            });
+            let expected = Command::ConfirmProtectedAction { request: 8 };
+            assert_eq!(commands.contains(&expected), !lost);
+            assert_eq!(sent, !lost, "it can be pressed once the network is back");
         }
     }
 

@@ -41,9 +41,9 @@ use crate::keys::{Effect, FocusTarget, KeyInput, focus_back};
 use crate::protected::{
     ConfirmButton, ContainerChooser, ExecBanner, GroupLeave, ProtectedData, ProtectedKey,
     ProtectedModal, ProtectedNotice, ScaleDialog, Toast, action_guarded, cancel_commands,
-    exec_block, exec_click, forget_on_navigation, held_replicas, hide_popup, leave_group, modal,
-    modal_key, move_chooser, offers_terminal, open_pending_exec, popup_guard_end, prefill_scale,
-    press_action, press_terminal, reconcile_popup, write_in_flight,
+    confirm_block, exec_block, exec_click, forget_on_navigation, held_replicas, hide_popup,
+    leave_group, modal, modal_key, move_chooser, offers_terminal, open_pending_exec,
+    popup_guard_end, prefill_scale, press_action, press_terminal, reconcile_popup, write_in_flight,
 };
 use crate::source::{Frame, HostData, Source};
 use crate::state::UiState;
@@ -367,11 +367,35 @@ pub fn submit_scale(view: &View) {
 
 /// The action button of the popup ("Supprimer", "Ouvrir le shell") clicked, or Enter
 /// while it has the focus: sends the confirmation once, unless its guard runs
-/// ([`press_action`]). The popup then waits for the host; the keys stay with the window
+/// ([`press_action`]) or the button is dimmed ([`dimmed_action`]). The popup then waits for the host; the keys stay with the window
 /// (the button, now disabled, cannot keep the focus). For a group the focus goes to
 /// "Arrêter", which comes in place of "Annuler".
 pub fn press(view: &View) {
+    if confirm_block(&view.frame, &view.host_data.peek().protected).is_some() {
+        return;
+    }
     press_button(view, press_action);
+}
+
+/// Why the action button of the popup is dimmed ([`confirm_block`]), its tooltip and its
+/// description ([`dimmed_reason`]): never `disabled`, it keeps the focus and comes back with
+/// the network.
+pub(super) fn dimmed_action(view: &View) -> Option<String> {
+    let (code, params) = confirm_block(&view.frame, &view.data.protected)?;
+    Some(reason_text(view, code, &params))
+}
+
+/// The id of the hidden description of a dimmed action button.
+pub(super) const DIMMED_REASON_ID: &str = "kd-confirm-reason";
+
+/// The hidden description of a dimmed action button, beside it.
+pub(super) fn dimmed_reason(reason: Option<&str>) -> Element {
+    let Some(reason) = reason else {
+        return rsx! {};
+    };
+    rsx! {
+        span { id: DIMMED_REASON_ID, class: "vh", "{reason}" }
+    }
 }
 
 /// Presses the button of the popup that `take` is about.
@@ -1028,6 +1052,11 @@ fn popup_buttons(view: &View, id: u64, buttons: &PopupButtons) -> Element {
     let another_view = view.clone();
     let handles = view.handles;
     let state = view.state;
+    let dimmed = if buttons.sent {
+        None
+    } else {
+        dimmed_action(view)
+    };
     // The guard of the action button is the one of this button too.
     let terminal_class = if buttons.action_class.contains("guarded") {
         "btn guarded"
@@ -1093,6 +1122,9 @@ fn popup_buttons(view: &View, id: u64, buttons: &PopupButtons) -> Element {
                     class: "{action_class}",
                     r#type: "button",
                     disabled: *sent,
+                    title: dimmed.clone(),
+                    "aria-disabled": dimmed.is_some().then_some("true"),
+                    "aria-describedby": dimmed.is_some().then_some(DIMMED_REASON_ID),
                     onmounted: move |event| {
                         remember_popup_button(handles, ConfirmButton::Action, event.data());
                     },
@@ -1101,6 +1133,7 @@ fn popup_buttons(view: &View, id: u64, buttons: &PopupButtons) -> Element {
                     onclick: move |_| press(&press_view),
                     "{action_label}"
                 }
+                {dimmed_reason(dimmed.as_deref())}
             }
         }
     }

@@ -22,8 +22,8 @@ use kd_catalog::operate::keys as operated;
 use kd_catalog::{Catalog, PluralForm, keys as words};
 
 use super::protected::{
-    cancel, focus_on_mount, leave, popup_blurred, popup_focused, press, reason_text,
-    remember_popup_button, replicas_field, submit_scale,
+    DIMMED_REASON_ID, cancel, dimmed_action, dimmed_reason, focus_on_mount, leave, popup_blurred,
+    popup_focused, press, reason_text, remember_popup_button, replicas_field, submit_scale,
 };
 use super::row_menu::nav_table;
 use super::{View, icons};
@@ -414,6 +414,7 @@ fn ask_buttons(
     // "Arrêter" keeps the focus when there is nothing left to stop: it is dimmed, never
     // `disabled`.
     let dimmed = sending && !can_stop(&view.ui.protected, data);
+    let off = if sending { None } else { dimmed_action(view) };
     let note = sending.then(|| catalog.text(keys::STOP_NOTE));
     let running = sending.then(|| running(view));
     let step_name = if sending { "sending" } else { "asking" };
@@ -446,6 +447,9 @@ fn ask_buttons(
                 class: "{action_class}",
                 r#type: "button",
                 disabled: sending,
+                title: off.clone(),
+                "aria-disabled": off.is_some().then_some("true"),
+                "aria-describedby": off.is_some().then_some(DIMMED_REASON_ID),
                 onmounted: move |event| {
                     remember_popup_button(handles, ConfirmButton::Action, event.data());
                 },
@@ -454,6 +458,7 @@ fn ask_buttons(
                 onclick: move |_| press(&press_view),
                 "{submit}"
             }
+            {dimmed_reason(off.as_deref())}
         }
     }
 }

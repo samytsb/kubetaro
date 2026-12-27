@@ -272,8 +272,8 @@
 /* In a dialog, the red that carries white text (the one of the charts does not). */
 .dialog .btn.danger { color: var(--r-wire); background: var(--r-danger); box-shadow: none; }
 .dialog .btn.danger:hover:not(:disabled) { background: var(--r-danger-hover); }
-/* Dimmed while its request goes, as every button. */
-.dialog .btn.danger:disabled { color: var(--text-3); background: var(--r-slab-wash); }
+/* Dimmed while its request goes or offline, as every button. */
+.dialog .btn.danger:disabled, .dialog .btn.danger[aria-disabled="true"], .dialog .btn.danger[aria-disabled="true"]:hover { color: var(--text-3); background: var(--r-slab-wash); }
 /* The banner of a failed delete, scale or restart: what the cluster answered, plain,
    and the causes it gave (the field in mono). */
 .exec-banner .server-message code { color: var(--text-2); }

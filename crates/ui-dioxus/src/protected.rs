@@ -991,6 +991,25 @@ pub fn gone_block(
     gone.then(|| (Code::ProtectedObjectGone, Params::new()))
 }
 
+/// Why the action button of the popup on screen is off: the connection changed under it, and
+/// what opened it would be off too ([`block_reason`]). A popup whose button hands over to
+/// kubectl does not wait for the network.
+pub fn confirm_block(frame: &Frame, data: &ProtectedData) -> Option<(Code, Params)> {
+    let kind = match &data.confirmation {
+        Some(request) => match (&request.action, &request.exec) {
+            (ProtectedAction::Exec { .. }, exec)
+                if !exec.as_ref().is_some_and(ExecFacts::in_app) =>
+            {
+                ActionKind::Exec
+            }
+            (ProtectedAction::Drain { .. }, _) => ActionKind::Drain,
+            _ => ActionKind::Edit,
+        },
+        None => ActionKind::Edit,
+    };
+    block_reason(frame, kind)
+}
+
 /// Why an exec into `pod` is disabled: [`gone_block`], [`block_reason`], or the host refused one.
 pub fn exec_block(frame: &Frame, data: &ProtectedData, pod: &ObjectKey) -> Option<(Code, Params)> {
     if let Some(reason) =
