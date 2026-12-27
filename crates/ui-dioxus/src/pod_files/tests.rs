@@ -288,6 +288,12 @@ fn a_copy_is_asked_for_by_name_and_only_when_it_can_be() {
     // A socket: nothing is asked.
     get_row(&mut ui, 5);
     assert!(files_of(&ui).get.is_none());
+    // The Pod is gone: neither the row nor the folder.
+    ui.detail.as_mut().expect("a detail").gone = true;
+    assert!(get_current(&mut ui));
+    get_folder(&mut ui);
+    assert!(files_of(&ui).get.is_none());
+    ui.detail.as_mut().expect("a detail").gone = false;
     // The folder on screen.
     host.stop();
     get_folder(&mut ui);

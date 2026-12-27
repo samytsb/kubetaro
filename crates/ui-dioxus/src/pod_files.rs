@@ -420,12 +420,21 @@ fn go_to_typed(ui: &mut UiState) -> Vec<Effect> {
     }
 }
 
+/// Whether the Pod of the detail left the cluster: nothing can be copied from it.
+fn gone(ui: &UiState) -> bool {
+    ui.detail.as_ref().is_some_and(|detail| detail.gone)
+}
+
 /// Copies the row `index` to this computer, if it can be.
 pub fn get_row(ui: &mut UiState, index: usize) {
+    let gone = gone(ui);
     let Some(files) = files(ui) else {
         return;
     };
     files.cursor = index;
+    if gone {
+        return;
+    }
     let allowed = files.folder().and_then(|folder| {
         let entry = folder.entries.get(index)?;
         copy_kind(&files.path, folder, entry).ok()?;
@@ -438,6 +447,9 @@ pub fn get_row(ui: &mut UiState, index: usize) {
 
 /// Copies the folder on screen to this computer, if it can be.
 pub fn get_folder(ui: &mut UiState) {
+    if gone(ui) {
+        return;
+    }
     let Some(files) = files(ui) else {
         return;
     };

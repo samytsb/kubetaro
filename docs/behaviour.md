@@ -2967,7 +2967,8 @@ by one, and "Télécharger le dossier" is off and says why.
 **F6. To this computer.** The icon at the end of a row, ⌘S and "Télécharger le dossier" copy
 to `~/Downloads`, as D8 does: never over a file (`-1`, `-2`…), for its owner only (0600, 0700
 for a folder), never a program. Up to 5 GiB and 100 000 files, which the last line says before
-any copy (without a Downloads folder, that there is none); a file over it cannot be asked for. `/`, `/proc`, `/sys` and `/dev` are not copied
+any copy (without a Downloads folder, that there is none); a file over it cannot be asked for.
+Once the Pod is gone nothing is copied either way: the buttons and the last line say so. `/`, `/proc`, `/sys` and `/dev` are not copied
 whole: they have no end. Until it is whole a copy is named `….part`; stopped, refused or cut,
 it is removed.
 
