@@ -10,8 +10,8 @@ import time
 from datetime import UTC, datetime
 
 from cluster import BUSYBOX
-from second import app_behind_relay
-from window import FIELDS, GUARD, Atspi, Failed, clipboard, flat, put_clipboard, run
+from second import app_behind_relay, connected_again
+from window import FIELDS, GUARD, Atspi, Failed, clipboard, flat, put_clipboard, run, says
 
 NAMESPACE = "kd-win-objects"
 NODE = "kd-it-control-plane"
@@ -128,6 +128,18 @@ def dimmed(window, label):
     if button is None:
         return ""
     return flat(f"{button.tip} {button.parent.tip}") or "dimmed, without a reason"
+
+
+def restarted(cluster, name):
+    """When the Deployment `name` was restarted last, or None."""
+    template = cluster.get("deployment", name, NAMESPACE)["spec"]["template"]
+    return template["metadata"].get("annotations", {}).get("kubectl.kubernetes.io/restartedAt")
+
+
+def green(colours):
+    """The one colour that was read is green: twice as much of it as of red."""
+    (colour,) = colours
+    return int(colour[3:5], 16) > 2 * int(colour[1:3], 16)
 
 
 # --- what the scenario needs ------------------------------------------------------------------
@@ -573,9 +585,6 @@ def workloads(window, cluster):
     def version(name):
         return spec(name)["template"]["spec"]["containers"][0]["env"][0]["value"]
 
-    def restarted(name):
-        return spec(name)["template"]["metadata"].get("annotations", {}).get("kubectl.kubernetes.io/restartedAt")
-
     with window.step("the menu of a row, with a right click: what it offers, and a name to copy"):
         window.go("Deployments")
         window.click(window.row("web"), button=3)
@@ -638,10 +647,10 @@ def workloads(window, cluster):
         ask()
         window.key("Escape")
         window.closed(PROTECTED)
-        assert restarted("web") is None, "Escape restarted it"
+        assert restarted(cluster, "web") is None, "Escape restarted it"
         window.press("Redémarrer", within=ask())
         window.see("Redémarrage demandé : Deployment web")
-        cluster.wait("web is not restarted", lambda: restarted("web"))
+        cluster.wait("web is not restarted", lambda: restarted(cluster, "web"))
 
     with window.step("roll back a Deployment: what a version changes, Annuler, then for good"):
         asked = "Revenir en arrière : Deployment api"
@@ -776,6 +785,40 @@ def node_and_secret(window, cluster):
         back_to_list(window, "door")
 
 
+# --- an object that somebody else deletes ---------------------------------------------------------
+
+
+def gone_meanwhile(window, cluster):
+    """The page that is open keeps what it read, and says that its object is gone (D6)."""
+    service = """
+apiVersion: v1
+kind: Service
+metadata: {name: left-open}
+spec: {selector: {app: nobody-has-this}, ports: [{port: 80}]}
+"""
+    for kind, page, manifest, kept, actions in (
+        ("Service", "Services", service, ("app=nobody-has-this", "ClusterIP"),
+         ("Redirection de port…", "Éditer", "Supprimer…")),
+        ("ConfigMap", "ConfigMaps", config_map("left-open"), ("Clés", "other"), ("Éditer", "Supprimer…")),
+    ):
+        def delete(kind=kind):
+            cluster.kubectl("-n", NAMESPACE, "delete", kind, "left-open", "--ignore-not-found", check=False)
+
+        try:
+            with window.step(f"somebody else deletes the {kind} whose page is open: what it said stays, greyed (D6)"):
+                cluster.apply(manifest, NAMESPACE)
+                window.open_object(page, "left-open")
+                window.see(*kept)
+                assert not any(dimmed(window, label) for label in actions), "an action is dimmed already"
+                delete()
+                window.see(re.compile(r"left-open supprimé à \d\d:\d\d"), *kept)
+                for label in actions:
+                    window.wait_for(lambda one=label: f"{one!r} does not say why it is dimmed: {dimmed(window, one)!r}",
+                                    lambda one=label: "n'existe plus" in dimmed(window, one))
+        finally:
+            delete()
+
+
 # --- why an action is dimmed ---------------------------------------------------------------------
 
 
@@ -807,16 +850,27 @@ def dimmed_actions(window, cluster):
         window.wait_for("the version is dimmed without its reason",
                         lambda: paused in dimmed(window, "Revenir à la version 1…"))
 
+    without_a_network(window, cluster)
+
+
+def without_a_network(window, cluster):
+    actions = ("Redirection de port…", "Mettre à l'échelle…", "Redémarrer…", "Revenir en arrière…",
+               "Éditer", "Supprimer…")
+    reason = "Hors ligne : cette action demande une connexion à kind-kd-it"
+
     with app_behind_relay(window, cluster, "offline", "open the app on a network that goes down") as (second, relay):
+        def unreachable():
+            """The foot says that a server does not answer. It is in the sidebar, which `see` leaves out."""
+            return "Serveur injoignable" in second.said(sidebar=True)
+
+        lost = False
         with second.step("the connection goes down: every action is dimmed with the reason, until it is back"):
-            actions = ("Redirection de port…", "Mettre à l'échelle…", "Redémarrer…", "Revenir en arrière…",
-                       "Éditer", "Supprimer…")
             second.open_object("Deployments", "web")
             second.wait_for("an action is dimmed while connected",
                             lambda: not any(dimmed(second, label) for label in actions))
             relay.cut()
-            reason = "Hors ligne : cette action demande une connexion à kind-kd-it"
             second.wait_for("nothing is dimmed", lambda: dimmed(second, "Supprimer…"), timeout=60)
+            lost = second.wait_for("the foot does not say what is out of reach", unreachable)
             second.shot("a minute without a connection")
             # The badge "offline" takes some of the line: the menu has what left it.
             second.click("Plus d'actions", role="push button")
@@ -829,14 +883,40 @@ def dimmed_actions(window, cluster):
             second.key("ctrl+BackSpace")
             second.wait_for("Ctrl+BackSpace says nothing", lambda: second.said().count(reason) > before)
             assert second.dialog(PROTECTED) is None, "the popup opens offline"
-            # The network is back: nobody touches the app, which tries again every 30 s at most.
-            relay.open()
+            connected_again(second, relay)
             second.wait_for("the actions stay dimmed",
-                            lambda: not any(dimmed(second, label) for label in actions), timeout=90)
-            second.wait_for("it does not say that it is connected",
-                            lambda: second.find("Connecté", whole=False) and "live" in second.said(), timeout=60)
+                            lambda: not any(dimmed(second, label) for label in actions), timeout=60)
             second.gone("Hors ligne")
-            second.shot("connected again by itself")
+
+        with second.step("the network is back: neither the foot nor the bar still says that a server is out of reach"):
+            assert lost, "the foot never said it: this proves nothing"
+            connected_again(second, relay)
+            second.wait_for("the foot still says it", lambda: not unreachable(), timeout=60)
+            second.gone("watches périmées", timeout=60)
+
+        with second.step("a restart confirmed without a network: refused, and its button is there again with it"):
+            connected_again(second, relay)
+            second.open_object("Deployments", "web")
+            second.wait_for("the restart is dimmed while connected", lambda: not dimmed(second, "Redémarrer…"))
+            before = restarted(cluster, "web")
+            # Under a popup the tree has its words only. The dot of the foot stays in sight: green, then grey.
+            dot = second.find("Connecté", role="section", whole=False).children[0].centre()
+            act(second, "Redémarrer…")
+            shown = second.popup(PROTECTED, "Redémarrer Deployment web")
+            assert green(second.colours(*dot)), f"the dot of a connection is not green: {second.colours(*dot)}"
+            relay.cut()
+            second.wait_for("the dot does not say that the network is gone",
+                            lambda: not green(second.colours(*dot)), timeout=90)
+            asked = time.time()
+            second.press("Redémarrer", within=shown)
+            second.closed(PROTECTED)
+            second.wait_for("no toast says why", lambda: second.nodes() and any(
+                says(said, reason) and at > asked for said, at in second.toasts.items()))
+            second.shot("a restart confirmed without a network")
+            connected_again(second, relay)
+            second.wait_for(lambda: f"the restart stays dimmed: {dimmed(second, 'Redémarrer…')!r}",
+                            lambda: not dimmed(second, "Redémarrer…"))
+            assert restarted(cluster, "web") == before, "the restart was sent after all"
 
 
 # --- the Pod that does not end ---------------------------------------------------------------------
@@ -898,6 +978,7 @@ def play(window, cluster):
     creates(window, cluster)
     workloads(window, cluster)
     node_and_secret(window, cluster)
+    gone_meanwhile(window, cluster)
     dimmed_actions(window, cluster)
     finalizer(window, cluster)
     forced(window, cluster)

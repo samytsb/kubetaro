@@ -101,6 +101,14 @@ def second_app(window, name, title, kubeconfig, context=None, *, says="Connecté
             yield other
 
 
+def connected_again(second, relay):
+    """The network is there, or there again, and the window says so. Nobody touches the app: it tries again
+    every 30 s at most."""
+    relay.open()
+    second.wait_for("it does not say that it is connected", lambda: second.find("Connecté", whole=False)
+                    and "live" in second.said(), timeout=90)
+
+
 @contextlib.contextmanager
 def app_behind_relay(window, cluster, name, title, token=None):
     """`second_app` on the same cluster, and the relay that is its network. `token`: the one of a

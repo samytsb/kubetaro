@@ -644,11 +644,11 @@ def what_it_tries(small, cluster):
 
 # --- the app stays open, and somebody else signs in -----------------------------------------------------
 
-# `first` and `third` read what is in the namespace. The two others list its Pods and open none.
+# `first`, `third` and `fifth` read what is in the namespace. The two others list its Pods and open none.
 SIGNED_IN = "".join([
-    *(account(name) for name in ("first", "second", "third", "fourth")),
+    *(account(name) for name in ("first", "second", "third", "fourth", "fifth")),
     role("list-pods", '- {apiGroups: [""], resources: [pods], verbs: [list, watch]}'),
-    *(binding(name, "view", "ServiceAccount", name, role_kind="ClusterRole") for name in ("first", "third")),
+    *(binding(name, "view", "ServiceAccount", name, role_kind="ClusterRole") for name in ("first", "third", "fifth")),
     *(binding(name, "list-pods", "ServiceAccount", name) for name in ("second", "fourth")),
 ])
 
@@ -704,6 +704,13 @@ def another_user(window, cluster, login):
         window.wait_for("the page is still about the account before", lambda: window.find(
             starts(f"Vous {NAMESPACE} / third"), role="combo box"), timeout=60)
         window.gone(f"{NAMESPACE} / second", f"{NAMESPACE}:second")
+
+    with window.step("another account that may read a log signs in while it is open: its lines come back"):
+        window.open_object("Pods", "web", "Logs")
+        window.see(LOGGED)
+        login.becomes(window, "fifth")
+        window.wait_for("the lines do not come back", lambda: LOGGED in (said := window.said())
+                        and "Connexion au flux…" not in said, timeout=60)
 
     with window.step("another account signs in while a log is open: its lines go"):
         window.open_object("Pods", "web", "Logs")

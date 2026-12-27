@@ -28,7 +28,7 @@ Drawn, but not read:
 - A tooltip is not in `see`, except the one of a paragraph, which is its name there. It is the `tip` of
   its element: `popup` and `Node.said` read it. The tooltip of the `span` around a dimmed button is
   nowhere.
-- The tone of a dot, and an icon.
+- The tone of a dot, and an icon. `window.colours(x, y)` reads one on the screen, under a popup too.
 - The place of a line of a log: its words are in the page, but it has no element.
 
 Read, but not drawn:

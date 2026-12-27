@@ -112,6 +112,21 @@ TRIO = service("trio", "part: trio") + "".join(
     pod(f"trio-{number}", ", part: trio", "true" if number == 1 else "false") for number in (1, 2, 3))
 
 
+# Nothing answers for this class: the claim stays as it is, whoever mounts it.
+CLAIM = """
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: shared}
+spec: {accessModes: [ReadWriteOnce], storageClassName: kd-win-none, resources: {requests: {storage: 1Mi}}}
+---"""
+
+
+def mounts(name):
+    """A Pod that mounts `shared`. It never starts, and the claim counts it all the same."""
+    volumes = "volumes: [{name: shared, persistentVolumeClaim: {claimName: shared}}], containers: ["
+    return pod(name).replace("containers: [", volumes, 1)
+
+
 # --- what the hand does ----------------------------------------------------------------------
 
 
@@ -196,6 +211,7 @@ def play(window, cluster):
     talk(window, cluster)
     way(window, cluster)
     links(window)
+    followed(window, cluster)
     offline(window, cluster)
     cluster.kubectl("delete", "namespace", HERE, FAR, "--wait=false", check=False)
 
@@ -513,6 +529,30 @@ def links(window):
         window.wait_for("the page is not open", lambda: window.heading() == TALK)
         window.see("1 règle laisse entrer dans web, et il peut aller partout",
                    "Service, kd-win-network, 1 Pod")
+
+
+def followed(window, cluster):
+    """A page that counts Pods follows them while it is open: its own object does not change (D5)."""
+    for kind, page, name, made, before, a_pod, new, after in (
+        ("NetworkPolicy", "NetworkPolicies", "later", policy("later", "selected-later", "ingress: []"),
+         "Pods sélectionnés : 0", pod, "selected-later", "Pods sélectionnés : 1"),
+        ("PersistentVolumeClaim", "PersistentVolumeClaims", "shared", CLAIM + mounts("mounts-first"),
+         "Monté par 1 Pod", mounts, "mounts-later", "Monté par 2 Pods"),
+    ):
+        with window.step(f"a {kind} left open while one more of its Pods comes: the page counts it (D5)"):
+            def version(kind=kind, name=name):
+                return cluster.get(kind, name, HERE)["metadata"]["resourceVersion"]
+
+            cluster.apply(made, HERE)
+            window.open_object(page, name, "Vue d'ensemble")
+            window.see(before, timeout=60)
+            window.shot(f"a {kind} before its next Pod")
+            was = version()
+            cluster.apply(a_pod(new), HERE)
+            window.see(after)
+            window.wait_for(f"no link to {new}", lambda new=new: window.find(new, role="link"))
+            # A change of the object itself makes the app read its page again.
+            assert version() == was, f"the {kind} changed too: this proves nothing"
 
 
 def offline(window, cluster):

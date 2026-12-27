@@ -241,7 +241,11 @@ subjects: [{{kind: ServiceAccount, name: {READER}, namespace: {NS}}}]
 """
 
 # Paused before its first Pod: its controller makes no ReplicaSet, and says nothing.
-STILL = deployment("still", replicas=2).replace("spec:", "spec:\n  paused: true", 1)
+NEVER, STILL = (deployment(name, replicas=2).replace("spec:", "spec:\n  paused: true", 1)
+                for name in ("never-started", "still"))
+# The mark of a Deployment that had a ReplicaSet: the pause alone does not explain this one, and the app
+# reads the ReplicaSets of its namespace.
+STILL = STILL.replace("{name: still}", "{name: still, annotations: {deployment.kubernetes.io/revision: '1'}}")
 # The first of its two Pods waits for a Node, and the second one for the first.
 TALL = deployment("tall", "{requests: {cpu: '1000'}}", replicas=2).replace("kind: Deployment", "kind: StatefulSet")
 
@@ -368,6 +372,7 @@ def play(window, cluster):
     week(window)
     volumes(window)
     growth(window, cluster)
+    paused(window, cluster)
     in_part(window, cluster)
     unread(window, cluster)
 
@@ -679,6 +684,21 @@ def growth(window, cluster):
         # A long name may be cut in the title.
         why(window, "Pods", pods[0]["metadata"]["name"], r"huge-.+ attend : aucun Node n'a la place")
         window.see("Pas assez de CPU libre")
+
+
+def paused(window, cluster):
+    """A3: what somebody chose is a cause too."""
+    try:
+        with window.step("a Deployment that was created in pause: the pause is why it has no Pod"):
+            cluster.apply(NEVER, NS)
+            why(window, "Deployments", "never-started", r".*\bnever-started\b.*")
+            window.see(re.compile("[Ee]n pause depuis sa création"),
+                       re.compile("[Aa]ucun Pod n'est créé avant sa reprise"))
+            said = window.said()
+            for wrong in ("rien de ce qui a été lu ne l'explique", "il reçoit quand même de nouveaux Pods"):
+                assert not says(said, wrong), f"it says {wrong!r}"
+    finally:
+        cluster.kubectl("-n", NS, "delete", "deployment", "never-started", "--ignore-not-found", check=False)
 
 
 def in_part(window, cluster):
