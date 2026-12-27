@@ -179,19 +179,27 @@ pub fn explain(
     // chose; the sort is stable, and the blocks were found in the order of the road.
     blocks.sort_by_key(|block| (!block.certain, block.gravity));
     let is_driven = facts.keda.is_some() || facts.autoscaler.is_some();
+    // Pods are missing, and why can be in the part of a list that was not read.
+    let is_open = !facts.cut.is_empty() && facts.target.as_ref().is_some_and(is_short);
     if blocks.is_empty()
         && !is_driven
+        && !is_open
         && (facts.start.kind == Kind::Pod || may_scale(facts.start.kind))
     {
         return None;
     }
     let mut unread = facts.unread.clone();
-    for read in room.into_iter().flat_map(|room| &room.unread) {
-        if !unread.contains(read) {
-            unread.push(read.clone());
+    let mut cut = facts.cut.clone();
+    if let Some(room) = room {
+        for read in &room.unread {
+            if !unread.contains(read) {
+                unread.push(read.clone());
+            }
         }
+        cut.extend(room.cut.iter().cloned());
     }
-    let verdict = verdict(facts, &blocks, &unread, now);
+    let is_whole = unread.is_empty() && cut.is_empty();
+    let verdict = verdict(facts, &blocks, is_whole, now);
     let road = road(facts, &blocks, verdict, pods_are_live);
     let down = facts
         .autoscaler
@@ -209,7 +217,13 @@ pub fn explain(
         road,
         down,
         unread,
+        cut,
     })
+}
+
+/// Whether the workload lacks Pods.
+fn is_short(target: &TargetFacts) -> bool {
+    target.hop.wanted > target.hop.created
 }
 
 /// KEDA sees nothing to do, and holds the workload at its lowest: the autoscaler is off, as
@@ -573,6 +587,11 @@ fn is_late(at: Option<UnixMillis>, after: i64, now: UnixMillis) -> bool {
     at.is_some_and(|at| now.saturating_sub(at) > after)
 }
 
+/// Whether everything about the room was read, to its end.
+fn is_whole(room: &RoomFacts) -> bool {
+    room.unread.is_empty() && room.cut.is_empty()
+}
+
 /// Whether something adds a Node for the Pod that was asked about.
 fn new_nodes(room: &RoomFacts, now: UnixMillis) -> NewNodes {
     // Both can run in one cluster: the one that spoke last of this Pod.
@@ -586,11 +605,11 @@ fn new_nodes(room: &RoomFacts, now: UnixMillis) -> NewNodes {
     }
     let by = NodeScaler::ClusterAutoscaler;
     let Some(event) = &room.autoscaler else {
-        return match (room.has_status, room.unread.is_empty()) {
-            (true, _) => NewNodes::Silent { by },
-            // One of the two that would have shown it was refused.
-            (false, false) => NewNodes::Unread,
-            (false, true) => NewNodes::NotSeen,
+        return match (is_whole(room), room.has_status) {
+            // One of the two that would have shown it was refused, or read in part.
+            (false, _) => NewNodes::Unread,
+            (true, true) => NewNodes::Silent { by },
+            (true, false) => NewNodes::NotSeen,
         };
     };
     if event.adds {
@@ -631,8 +650,7 @@ fn new_nodes(room: &RoomFacts, now: UnixMillis) -> NewNodes {
 fn by_karpenter(room: &RoomFacts, now: UnixMillis) -> NewNodes {
     let by = NodeScaler::Karpenter;
     let Some(event) = &room.karpenter else {
-        let full = !room.groups.is_empty() && room.groups.iter().all(|group| group.full);
-        return match (full, room.unread.is_empty()) {
+        return match (room.all_full, is_whole(room)) {
             (true, _) => NewNodes::Full { by },
             (false, true) => NewNodes::Silent { by },
             (false, false) => NewNodes::Unread,
@@ -695,7 +713,7 @@ fn stuck(claim: &Claim, now: UnixMillis) -> Option<NewNodes> {
 fn verdict(
     facts: &ScalingFacts,
     blocks: &[ScalingBlock],
-    unread: &[ChainRead],
+    is_whole: bool,
     now: UnixMillis,
 ) -> Verdict {
     if !blocks.is_empty() {
@@ -704,7 +722,7 @@ fn verdict(
     if is_idle(facts) {
         return Verdict::Idle;
     }
-    let unexplained = if unread.is_empty() {
+    let unexplained = if is_whole {
         Verdict::Unexplained
     } else {
         Verdict::NotKnown
@@ -712,15 +730,12 @@ fn verdict(
     let Some(scaler) = &facts.autoscaler else {
         return match facts.start.kind {
             // Its triggers work, and it creates Jobs, not Pods of a workload.
-            Kind::Resource(id) if id == scaled_jobs() && unread.is_empty() => Verdict::Enough,
+            Kind::Resource(id) if id == scaled_jobs() && is_whole => Verdict::Enough,
             _ => unexplained,
         };
     };
     let hop = &scaler.hop;
-    let is_short = facts
-        .target
-        .as_ref()
-        .is_some_and(|target| target.hop.wanted > target.hop.created);
+    let is_short = facts.target.as_ref().is_some_and(is_short);
     let asks_more = facts
         .target
         .as_ref()
@@ -842,7 +857,7 @@ fn quiet(step: Step, facts: &ScalingFacts, verdict: Verdict, pods_are_live: bool
         Step::Bounds | Step::Pace => known(says("ScalingLimited") || says("ScalingActive")),
         Step::Create => match &facts.target {
             Some(target) if !target.hop.exists => StepState::Unknown,
-            Some(target) if target.hop.wanted > target.hop.created => {
+            Some(target) if is_short(target) => {
                 if verdict == Verdict::Growing {
                     StepState::Waits
                 } else {

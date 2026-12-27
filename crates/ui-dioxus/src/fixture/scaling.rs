@@ -186,6 +186,7 @@ pub fn driven(
         road: road(false, step, after),
         down: None,
         unread: Vec::new(),
+        cut: Vec::new(),
     }
 }
 
@@ -331,6 +332,7 @@ pub fn pod_waits(new_nodes: NewNodes) -> Scaling {
         road: Vec::new(),
         down: None,
         unread: Vec::new(),
+        cut: Vec::new(),
     }
 }
 
@@ -406,6 +408,7 @@ pub fn keda_fails() -> Scaling {
         road: road(true, Some(Step::Keda), StepState::Passed),
         down: None,
         unread: Vec::new(),
+        cut: Vec::new(),
     }
 }
 

@@ -411,7 +411,9 @@ impl Drawn<'_> {
                     .with("wanted", self.catalog.count(u64::from(asked.max(wanted))))
             }
             Verdict::Idle => counted(words::FINE_IDLE, wanted).code("target", self.target()),
-            Verdict::NotKnown => name(words::FINE_NOT_KNOWN),
+            Verdict::NotKnown if scaling.cut.is_empty() => name(words::FINE_NOT_KNOWN),
+            Verdict::NotKnown if is_short => target(words::FINE_SHORT),
+            Verdict::NotKnown => name(words::FINE_CUT),
             Verdict::Blocked | Verdict::Unexplained if is_short => target(words::FINE_SHORT),
             Verdict::Blocked | Verdict::Unexplained => name(words::FINE_NOTHING),
         }
@@ -425,7 +427,7 @@ impl Drawn<'_> {
             Verdict::Idle => words::OUTCOME_KEDA,
             Verdict::Enough | Verdict::Tolerated => words::OUTCOME_FINE,
             Verdict::Growing => words::OUTCOME_GROWING,
-            Verdict::NotKnown => words::OUTCOME_PARTIAL,
+            Verdict::NotKnown => words::OUTCOME_CUT,
             Verdict::Blocked | Verdict::Unexplained => words::OUTCOME_READ,
         }
     }
@@ -481,11 +483,18 @@ impl Drawn<'_> {
         })
     }
 
-    /// A workload whose rollout is paused, then the steps that were not read.
+    /// A workload whose rollout is paused, then the lists that were cut and the steps that were
+    /// not read.
     fn notes(&self) -> Vec<WhyNote> {
         let paused = (self.scaling.target.as_ref()).filter(|hop| hop.paused);
         let paused = paused.map(|hop| {
             let line = words_of(words::PAUSED_ROLLOUT).code("target", &hop.name);
+            WhyNote::from(line.said(self.catalog))
+        });
+        let cut = self.scaling.cut.iter().map(|list| {
+            let line = words_of(words::CUT)
+                .with("count", self.catalog.count(u64::from(list.read)))
+                .with("kinds", list.kinds.clone());
             WhyNote::from(line.said(self.catalog))
         });
         let unread = self.scaling.unread.iter().filter_map(|read| {
@@ -503,7 +512,7 @@ impl Drawn<'_> {
             let step = step_of(read, &safe(self.name()));
             unread_note(self.catalog, &step, read, place)
         });
-        paused.into_iter().chain(unread).collect()
+        paused.into_iter().chain(cut).chain(unread).collect()
     }
 
     /// The road and its sections, for the copy.

@@ -6,8 +6,8 @@ use kd_api::deletion::Said;
 use kd_api::resources::cert_manager::ChainRead;
 use kd_api::resources::{KindList, ResourceId};
 use kd_api::scaling::{
-    NodeGroup, Refusal, TargetHop, autoscalers, has_scaling, may_scale, node_claims, node_pools,
-    scaled_objects,
+    CutList, NodeGroup, Refusal, TargetHop, autoscalers, has_scaling, may_scale, node_claims,
+    node_pools, scaled_objects,
 };
 use kd_api::{Kind, ObjectKey};
 use kube_core::params::ListParams;
@@ -20,22 +20,28 @@ use super::keda::{self, KedaFacts};
 use super::says;
 use crate::kinds::engine_kind;
 use crate::live::{ApiTransport, ResourceSpec};
-use crate::reach::{Reader, Refusals, Step, spec, text};
+use crate::reach::{Reader, Refusals, Step, count, spec, text};
 
-/// The autoscalers, or the objects of KEDA, asked for in one namespace.
-const SCALERS_LIMIT: u32 = 500;
+/// What a list holds, as Kubernetes writes it, and the most that is asked for.
+type Asked = (&'static str, u32);
 
-/// The ReplicaSets asked for in one namespace.
-const REPLICA_SETS_LIMIT: u32 = 500;
+/// The autoscalers of one namespace.
+const SCALERS: Asked = ("HorizontalPodAutoscalers", 500);
 
-/// The Events asked for of one object.
-const EVENTS_LIMIT: u32 = 100;
+/// The ScaledObjects of one namespace.
+const SCALED_OBJECTS: Asked = ("ScaledObjects", 500);
 
-/// The NodePools asked for.
-const POOLS_LIMIT: u32 = 50;
+/// The ReplicaSets of one namespace.
+const REPLICA_SETS: Asked = ("ReplicaSets", 500);
 
-/// The NodeClaims asked for.
-const CLAIMS_LIMIT: u32 = 200;
+/// The Events of one object.
+const EVENTS: Asked = ("Events", 100);
+
+/// The NodePools of the cluster.
+const POOLS: Asked = ("NodePools", 50);
+
+/// The NodeClaims of the cluster.
+const CLAIMS: Asked = ("NodeClaims", 200);
 
 /// Where the cluster-autoscaler writes its status.
 const STATUS_NAMESPACE: &str = "kube-system";
@@ -54,6 +60,8 @@ pub struct ScalingFacts {
     pub(super) api: Option<ApiFacts>,
     /// The steps that could not be read.
     pub(super) unread: Vec<ChainRead>,
+    /// The lists read in part, without what was looked for.
+    pub(super) cut: Vec<CutList>,
     /// What was refused, for the next read.
     pub refused: Refusals,
 }
@@ -73,6 +81,7 @@ impl ScalingFacts {
             target: None,
             api: None,
             unread: Vec::new(),
+            cut: Vec::new(),
             refused: refused.clone(),
         }
     }
@@ -111,9 +120,13 @@ pub struct RoomFacts {
     /// The cluster-autoscaler writes its status.
     pub(super) has_status: bool,
     pub(super) groups: Vec<NodeGroup>,
+    /// Every NodePool is at its limit: all of them were read.
+    pub(super) all_full: bool,
     pub(super) claims: Vec<Claim>,
     /// The steps that could not be read.
     pub(super) unread: Vec<ChainRead>,
+    /// The lists read in part, without what was looked for.
+    pub(super) cut: Vec<CutList>,
     /// What was refused, for the next read.
     pub refused: Refusals,
 }
@@ -193,7 +206,7 @@ pub async fn read(
     };
     match facts {
         Ok(mut facts) => {
-            notes.into(&mut facts.unread, &mut facts.refused);
+            facts.cut = notes.into(&mut facts.unread, &mut facts.refused);
             ReadOutcome::Read(Box::new(facts))
         }
         Err(Stop::Gone) => ReadOutcome::Gone,
@@ -221,36 +234,39 @@ pub async fn read_room(
         has_karpenter: kinds.get(node_pools()).is_some(),
         has_status: false,
         groups: Vec::new(),
+        all_full: false,
         claims: Vec::new(),
         unread: Vec::new(),
+        cut: Vec::new(),
         refused: refused.clone(),
     };
     let mut notes = Notes::default();
     if facts.has_karpenter {
         let (events, pools, claims) = join3(
             road.events(uid),
-            road.list(
-                &road.karpenter(node_pools(), "nodepools"),
-                None,
-                POOLS_LIMIT,
-            ),
-            road.list(
-                &road.karpenter(node_claims(), "nodeclaims"),
-                None,
-                CLAIMS_LIMIT,
-            ),
+            road.list(&road.karpenter(node_pools(), "nodepools"), None, POOLS),
+            road.list(&road.karpenter(node_claims(), "nodeclaims"), None, CLAIMS),
         )
         .await;
-        facts.take_events(notes.take(events, Some(road.namespace)));
+        facts.take_events(notes.newest(events, road.namespace));
         let pools = notes.take(pools, None).unwrap_or_default();
-        facts.groups = pools.iter().filter_map(groups::pool).collect();
+        facts.groups = pools.items.iter().filter_map(groups::pool).collect();
+        facts.all_full = pools.cut.is_none()
+            && !facts.groups.is_empty()
+            && facts.groups.iter().all(|group| group.full);
+        if facts.karpenter.is_none() {
+            notes.cut(pools.cut);
+        }
         // Those that matter first: at their limit, or with something wrong.
         facts
             .groups
             .sort_by_key(|group| !group.full && group.said.is_none());
         facts.groups.truncate(kd_api::scaling::MAX_NODE_GROUPS);
         let claims = notes.take(claims, None).unwrap_or_default();
-        facts.claims = claims.iter().filter_map(groups::claim).collect();
+        facts.claims = claims.items.iter().filter_map(groups::claim).collect();
+        if facts.misses_its_claim() {
+            notes.cut(claims.cut);
+        }
     } else {
         let status = spec(Kind::ConfigMap, "", "configmaps", true);
         let (events, status) = join(
@@ -259,7 +275,7 @@ pub async fn read_room(
                 .object(&status, Some(STATUS_NAMESPACE), STATUS_NAME),
         )
         .await;
-        facts.take_events(notes.take(events, Some(road.namespace)));
+        facts.take_events(notes.newest(events, road.namespace));
         let status = notes.take(status, Some(STATUS_NAMESPACE)).flatten();
         facts.has_status = status.is_some();
         facts.groups = status
@@ -269,15 +285,24 @@ pub async fn read_room(
             .map(groups::autoscaler_groups)
             .unwrap_or_default();
     }
-    notes.into(&mut facts.unread, &mut facts.refused);
+    facts.cut = notes.into(&mut facts.unread, &mut facts.refused);
     facts
 }
 
 impl RoomFacts {
+    /// Whether Karpenter keeps a place for the Pod on a NodeClaim that was not read.
+    fn misses_its_claim(&self) -> bool {
+        let says = self.karpenter.as_ref().map(|says| &says.what);
+        let Some(KarpenterEvent::Nominated(Some(name))) = says else {
+            return false;
+        };
+        self.claims.iter().all(|claim| &claim.name != name)
+    }
+
     /// Keeps the newest Event of each of the two that add Nodes.
-    fn take_events(&mut self, events: Option<Vec<Value>>) {
+    fn take_events(&mut self, events: Vec<Value>) {
         let hidden = Hidden::default();
-        for event in events.unwrap_or_default() {
+        for event in events {
             let raw = event.get("message").and_then(Value::as_str);
             let raw = raw.unwrap_or_default();
             let reason = text(&event, "/reason").unwrap_or_default();
@@ -337,9 +362,22 @@ enum Stop {
     Unread(ChainRead),
 }
 
-/// The steps that failed, each with its namespace.
+/// The first objects of a list.
 #[derive(Default)]
-struct Notes(Vec<(ChainRead, Option<String>)>);
+struct Page {
+    items: Vec<Value>,
+    /// The cluster holds more.
+    cut: Option<CutList>,
+}
+
+/// What is missing from the road.
+#[derive(Default)]
+struct Notes {
+    /// The steps that failed, each with its namespace.
+    failed: Vec<(ChainRead, Option<String>)>,
+    /// The lists read in part.
+    cut: Vec<CutList>,
+}
 
 impl Notes {
     /// What `step` read; notes why when it did not.
@@ -347,19 +385,32 @@ impl Notes {
         match step {
             Ok(found) => Some(found),
             Err(read) => {
-                self.0.push((read, namespace.map(str::to_string)));
+                self.failed.push((read, namespace.map(str::to_string)));
                 None
             }
         }
     }
 
-    fn into(self, unread: &mut Vec<ChainRead>, refused: &mut Refusals) {
-        for (read, namespace) in self.0 {
+    /// The Events of `step`, of which the newest counts: it can be in the part that was cut.
+    fn newest(&mut self, step: Step<Page>, namespace: &str) -> Vec<Value> {
+        let page = self.take(step, Some(namespace)).unwrap_or_default();
+        self.cut(page.cut);
+        page.items
+    }
+
+    /// Notes that what was looked for is not in the part of the list that was read.
+    fn cut(&mut self, list: Option<CutList>) {
+        self.cut.extend(list);
+    }
+
+    fn into(self, unread: &mut Vec<ChainRead>, refused: &mut Refusals) -> Vec<CutList> {
+        for (read, namespace) in self.failed {
             refused.note_read(&read, namespace.as_deref());
             if !unread.contains(&read) {
                 unread.push(read);
             }
         }
+        self.cut
     }
 }
 
@@ -490,28 +541,33 @@ impl Road<'_> {
             .map(|(_, group, plural)| spec(engine_kind(group, plural), group, plural, true))
     }
 
-    async fn list(
-        &self,
-        spec: &ResourceSpec,
-        namespace: Option<&str>,
-        limit: u32,
-    ) -> Step<Vec<Value>> {
-        let params = ListParams::default().limit(limit);
-        let (found, _) = self.reader.list(spec, namespace, params).await?;
-        Ok(found)
+    async fn list(&self, spec: &ResourceSpec, namespace: Option<&str>, asked: Asked) -> Step<Page> {
+        self.page(spec, namespace, asked, ListParams::default())
+            .await
     }
 
     /// The Events of one object, by its uid: another one may have had its name.
-    async fn events(&self, uid: &str) -> Step<Vec<Value>> {
-        let params = ListParams::default()
-            .fields(&format!("involvedObject.uid={uid}"))
-            .limit(EVENTS_LIMIT);
+    async fn events(&self, uid: &str) -> Step<Page> {
+        let params = ListParams::default().fields(&format!("involvedObject.uid={uid}"));
         let events = spec(Kind::Event, "", "events", true);
-        let (found, _) = self
-            .reader
-            .list(&events, Some(self.namespace), params)
-            .await?;
-        Ok(found)
+        self.page(&events, Some(self.namespace), EVENTS, params)
+            .await
+    }
+
+    async fn page(
+        &self,
+        spec: &ResourceSpec,
+        namespace: Option<&str>,
+        (kinds, limit): Asked,
+        params: ListParams,
+    ) -> Step<Page> {
+        let params = params.limit(limit);
+        let (items, is_cut) = self.reader.list(spec, namespace, params).await?;
+        let cut = is_cut.then(|| CutList {
+            kinds: kinds.to_string(),
+            read: count(items.len()),
+        });
+        Ok(Page { items, cut })
     }
 
     async fn follow_autoscaler(
@@ -523,15 +579,15 @@ impl Road<'_> {
         let named = autoscaler::target_of(&object);
         let (hidden, listed) = join(
             self.owner(&object, &mut facts, notes),
-            self.list(&self.autoscalers(), Some(self.namespace), SCALERS_LIMIT),
+            self.list(&self.autoscalers(), Some(self.namespace), SCALERS),
         )
         .await;
-        // Those of the same workload, to say which ones share its Pods. A refusal of the list
-        // is not a step that is missing: the controller says it when it matters.
+        // Those of the same workload, to say which ones share its Pods. A list that is refused
+        // or cut is not a step that is missing: the controller says it when it matters.
         if let Err(read) = &listed {
             facts.refused.note_read(read, Some(self.namespace));
         }
-        facts.others = others(listed.as_deref().unwrap_or_default(), &object, &named);
+        facts.others = others(&listed.unwrap_or_default().items, &object, &named);
         self.follow(&object, &named, &hidden, &mut facts, notes)
             .await;
         Ok(facts)
@@ -599,12 +655,13 @@ impl Road<'_> {
         };
         let (object, listed) = join(
             self.start(&own, &start.name),
-            self.list(&self.autoscalers(), Some(self.namespace), SCALERS_LIMIT),
+            self.list(&self.autoscalers(), Some(self.namespace), SCALERS),
         )
         .await;
         let object = object?;
         let listed = notes.take(listed, Some(self.namespace)).unwrap_or_default();
         let mut mine = listed
+            .items
             .iter()
             .filter(|scaler| same_workload(&autoscaler::target_of(scaler), &named));
         if let Some(scaler) = mine.next() {
@@ -613,9 +670,12 @@ impl Road<'_> {
                 .collect();
             let hidden = self.owner(scaler, &mut facts, notes).await;
             self.read_metrics(scaler, &hidden, &mut facts, notes).await;
-        } else if self.kinds.get(scaled_objects()).is_some() {
-            // KEDA removes the autoscaler of a ScaledObject that is paused.
-            self.scaled_object_of(&named, &mut facts, notes).await;
+        } else {
+            notes.cut(listed.cut);
+            if self.kinds.get(scaled_objects()).is_some() {
+                // KEDA removes the autoscaler of a ScaledObject that is paused.
+                self.scaled_object_of(&named, &mut facts, notes).await;
+            }
         }
         facts.target = Some(self.target_facts(&own, &named, &object, notes).await);
         Ok(facts)
@@ -668,17 +728,17 @@ impl Road<'_> {
     ) {
         let kind = Kind::Resource(scaled_objects());
         let step = self
-            .list(&self.keda(kind), Some(self.namespace), SCALERS_LIMIT)
+            .list(&self.keda(kind), Some(self.namespace), SCALED_OBJECTS)
             .await;
         let listed = notes.take(step, Some(self.namespace)).unwrap_or_default();
         let usual = Some(("Deployment", "apps"));
-        let found = listed.iter().find(|object| {
+        let found = listed.items.iter().find(|object| {
             same_workload(&Reference::at(object, "/spec/scaleTargetRef", usual), named)
         });
         let Some((object, name)) =
             found.and_then(|object| Some((object, text(object, "/metadata/name")?)))
         else {
-            return;
+            return notes.cut(listed.cut);
         };
         let hidden = Hidden::of_triggers(keda::triggers_of(object));
         let key = ObjectKey::namespaced(kind, self.namespace, &name);
@@ -695,8 +755,7 @@ impl Road<'_> {
         }
         let events = self.events(&facts.uid).await;
         facts.event = notes
-            .take(events, Some(self.namespace))
-            .unwrap_or_default()
+            .newest(events, self.namespace)
             .iter()
             .filter(|event| text(event, "/reason").as_deref() == Some("KEDAScalerFailed"))
             .map(|event| hidden.said_by_event(event))
@@ -846,7 +905,7 @@ impl Road<'_> {
 
     async fn refused_by_event(&self, uid: &str, notes: &mut Notes) -> Option<(Refusal, Said)> {
         let events = self.events(uid).await;
-        let events = notes.take(events, Some(self.namespace))?;
+        let events = notes.newest(events, self.namespace);
         let newest = events
             .iter()
             .filter(|event| {
@@ -867,11 +926,10 @@ impl Road<'_> {
     async fn refused_replica_set(&self, uid: &str, notes: &mut Notes) -> Option<(Refusal, Said)> {
         let id = ResourceId::of("apps", "replicasets");
         let sets = spec(Kind::Resource(id), "apps", "replicasets", true);
-        let step = self
-            .list(&sets, Some(self.namespace), REPLICA_SETS_LIMIT)
-            .await;
-        notes
-            .take(step, Some(self.namespace))?
+        let step = self.list(&sets, Some(self.namespace), REPLICA_SETS).await;
+        let sets = notes.take(step, Some(self.namespace))?;
+        let refused = sets
+            .items
             .iter()
             .filter(|set| {
                 set.pointer("/metadata/ownerReferences")
@@ -880,7 +938,11 @@ impl Road<'_> {
                     .flatten()
                     .any(|owner| owner.get("uid").and_then(Value::as_str) == Some(uid))
             })
-            .find_map(refused_pod)
+            .find_map(refused_pod);
+        if refused.is_none() {
+            notes.cut(sets.cut);
+        }
+        refused
     }
 }
 

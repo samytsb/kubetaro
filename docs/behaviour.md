@@ -3143,7 +3143,9 @@ opens it (X13).
 alone: "3 Pods suffisent : 41 % pour une cible de 70 %". So are a metric over its target by less
 than the tolerance, a scale-up under way, and KEDA that sees nothing to do. When nothing explains
 the missing Pods, the page says so and what was checked; when a step could not be read, it says
-"rien ne bloque dans ce qui a pu être lu", never more. No dot on the tab, and no issue in
+"rien ne bloque dans ce qui a pu être lu", never more. When a list was cut at its limit (A8) and
+what was looked for is not in the part that was read, it does not say that nothing blocks: "Ce qui
+bloque web n'a peut-être pas été lu", or that Pods are missing and nothing explains it. No dot on the tab, and no issue in
 "Problèmes".
 
 **A5. No room on the Nodes.** The message of the scheduler is read into its reasons, each with how
@@ -3176,7 +3178,10 @@ limits written in [network.md](network.md) and no new watch; the Pods are those 
 Pod is asked about only once it waits for room. The road is read again when its Pods or one of its
 objects change, after a confirmed action, and every 30 s while an autoscaler drives the workload
 or something blocks, never twice in 3 s. Leaving the detail stops everything; offline, what was
-read stays, with "lu à HH:MM". A step that is refused (403) names the missing right and its
+read stays, with "lu à HH:MM". A list the cluster holds more of than its limit has its line, when
+what was looked for is not in what was read: "Seuls les 500 premiers ReplicaSets ont été lus : la
+raison est peut-être dans un autre." Of the lists about new Nodes, it then says that whether
+something adds one could not be read, unless what was read says it. A step that is refused (403) names the missing right and its
 `kubectl auth can-i` command, proves nothing, hides nothing else and is not asked again while the
 detail stays open.
 

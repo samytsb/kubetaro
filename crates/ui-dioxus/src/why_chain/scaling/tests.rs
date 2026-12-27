@@ -1,6 +1,6 @@
 use kd_api::Code;
 use kd_api::scaling::{
-    Amount, DownNote, KedaPause, NodeCause, Step, StepState, autoscalers, scaled_objects,
+    Amount, CutList, DownNote, KedaPause, NodeCause, Step, StepState, autoscalers, scaled_objects,
 };
 
 use super::*;
@@ -198,6 +198,39 @@ fn what_is_not_known_is_said_as_not_known() {
         assert_eq!(mark, Mark::Unknown, "{text}");
     }
     assert_eq!(step_of(&scaling, Step::Bounds).0, Mark::Passed);
+}
+
+/// The reason can be in the part of a list that was not read: the page never says that nothing
+/// blocks, and names the list.
+#[test]
+fn a_list_that_was_cut_is_named_and_nothing_is_said_to_be_fine() {
+    let mut scaling = enough();
+    scaling.verdict = Verdict::NotKnown;
+    scaling.cut = vec![CutList {
+        kinds: "ReplicaSets".to_string(),
+        read: 500,
+    }];
+    let chain = draw(scaling.clone());
+    let name = scaling.start.name.clone();
+    assert_eq!(
+        title(&chain),
+        format!("Ce qui bloque {name} n'a peut-être pas été lu")
+    );
+    let outcome = plain_spaces(chain.outcome.as_deref().expect("what was checked"));
+    assert_eq!(
+        outcome,
+        "Une liste n'a été lue qu'en partie : cette réponse n'est pas complète."
+    );
+    let copied = plain_spaces(&chain.markdown());
+    let cut =
+        "Seuls les 500 premiers ReplicaSets ont été lus : la raison est peut-être dans un autre.";
+    assert!(copied.contains(cut), "{copied}");
+    assert!(!copied.contains("Rien ne bloque"), "{copied}");
+    // Pods are missing: the headline says so, and what is not explained.
+    let hop = scaling.target.as_mut().expect("the workload");
+    (hop.wanted, hop.ready) = (5, 2);
+    let missing = title(&draw(scaling));
+    assert!(missing.starts_with("Il manque des Pods à "), "{missing}");
 }
 
 /// What adds Nodes says its state in a ConfigMap of `kube-system`, wherever the Pod is.
