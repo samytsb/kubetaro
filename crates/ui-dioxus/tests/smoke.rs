@@ -2855,6 +2855,22 @@ Pour vérifier :\n```\nkubectl --context=kind-kwok-bench get externalsecret db -
         "{tag}"
     );
 
+    // The key store answers: the buttons that asked it keep the focus too.
+    let (fixture, mut ui) = settings();
+    if let Some(draft) = ui.assistant.settings.as_mut() {
+        draft.busy = true;
+    }
+    let page = "assistant-settings-busy";
+    let html = render_with(fixture, ui, page, Catalog::french_utc(), configured());
+    for label in [">Remplacer<", ">Oublier<"] {
+        let end = html.find(label).expect("the button");
+        let tag = &html[html[..end].rfind("<button").expect("its tag")..end];
+        assert!(
+            tag.contains("aria-disabled=\"true\"") && !tag.contains(" disabled"),
+            "{tag}"
+        );
+    }
+
     // The place of the key is named as each system names it: beside a saved key, then
     // under the field that takes a new one.
     for (page, place, saved, goes_to) in [

@@ -544,11 +544,14 @@ pub fn dialog(view: &View) -> Element {
                                 button {
                                     class: "btn small",
                                     r#type: "button",
-                                    disabled: draft.busy,
+                                    "aria-disabled": if draft.busy { "true" },
                                     onclick: move |_| {
                                         edit(
                                             &replace_view,
                                             |draft| {
+                                                if draft.busy {
+                                                    return;
+                                                }
                                                 draft.replacing = true;
                                                 draft.key.clear();
                                                 draft.key_problem = None;
@@ -560,7 +563,7 @@ pub fn dialog(view: &View) -> Element {
                                 button {
                                     class: "btn small",
                                     r#type: "button",
-                                    disabled: draft.busy,
+                                    "aria-disabled": if draft.busy { "true" },
                                     onclick: move |_| forget(&forget_view),
                                     "{forget_label}"
                                 }
@@ -573,7 +576,7 @@ pub fn dialog(view: &View) -> Element {
                                 button {
                                     class: "btn small",
                                     r#type: "button",
-                                    disabled: draft.busy,
+                                    "aria-disabled": if draft.busy { "true" },
                                     onclick: move |_| keep_for_run(&memory_view),
                                     "{memory_label}"
                                 }

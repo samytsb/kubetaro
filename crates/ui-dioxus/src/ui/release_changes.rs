@@ -562,13 +562,15 @@ fn versions(view: &View, change: &ChangeUi, base: &UpgradeBase, checks: bool) ->
             button {
                 class: "hu-link",
                 r#type: "button",
-                disabled: busy,
+                "aria-disabled": if busy { "true" },
                 onclick: move |_| {
-                    update_view
-                        .update(|ui| {
-                            ask(ui, Ask::Versions { update: true });
-                            Vec::new()
-                        })
+                    if !busy {
+                        update_view
+                            .update(|ui| {
+                                ask(ui, Ask::Versions { update: true });
+                                Vec::new()
+                            });
+                    }
                 },
                 "{update}"
             }
