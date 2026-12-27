@@ -529,7 +529,16 @@ fn an_exception_is_asked_for_with_its_reason() {
         target,
         reason: "Limites posées avec la version 2.3, le 15 janvier".to_string(),
     };
-    let said = text(dialog(&popup("compliance-except-popup", order, true)));
+    let html = popup("compliance-except-popup", order, true);
+    // The names, as `kubectl` takes them, are in the letters of the code.
+    for name in [
+        "checkout-api",
+        "security/require-requests-limits-checkout-api",
+    ] {
+        let code = format!("<code>{name}</code>");
+        assert!(dialog(&html).contains(&code), "{code}");
+    }
+    let said = text(dialog(&html));
     in_order(
         &said,
         &[

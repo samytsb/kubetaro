@@ -4133,7 +4133,8 @@ namespaces: the app adds one to `spec.match.excludedNamespaces` of the rule, and
   annotation `kubernetes.io/description` of the exception, or in `exception.kubetaro/<namespace>` of
   the rule of Gatekeeper. An exception without a reason says "Personne n'a écrit pourquoi."; a reason
   is between the quotes of the language.
-- It is two steps: the form, then the popup with what is about to change.
+- It is two steps: the form, then the popup with what is about to change, the names of the objects
+  in mono.
 - The name of a `PolicyException` is made of the kind, the namespace and the name of its rule, then
   of what it covers. The same exception is refused the second time, and another rule of that name
   has its own.
