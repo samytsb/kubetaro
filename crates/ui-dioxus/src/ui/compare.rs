@@ -494,7 +494,8 @@ fn popover(view: &View, menu: &SideMenu, label: &str) -> Element {
         .collect();
     let outside_view = view.clone();
     let input_view = view.clone();
-    let mut list_handle = view.handles.namespace_list;
+    let handles = view.handles;
+    let mut list_handle = handles.namespace_list;
     rsx! {
         div {
             class: "menu-catcher",
@@ -518,12 +519,7 @@ fn popover(view: &View, menu: &SideMenu, label: &str) -> Element {
                     "aria-controls": MENU_ID,
                     "aria-expanded": "true",
                     "aria-activedescendant": "{active}",
-                    onmounted: move |event| {
-                        let element = event.data();
-                        spawn(async move {
-                            let _ = element.set_focus(true).await;
-                        });
-                    },
+                    onmounted: move |event| super::protected::focus_on_mount(handles, &event),
                     oninput: move |event| {
                         let text = event.value();
                         input_view
@@ -684,11 +680,18 @@ fn ask(view: &View, question: &Question) -> Element {
     let enter_view = view.clone();
     let read_view = view.clone();
     let cancel_view = view.clone();
+    let handles = view.handles;
+    let mut field = handles.compare_field;
     rsx! {
         section { class: "cmp-ask", "aria-label": "{question.title}",
             h2 { "{question.title}" }
             if let Some(note) = &question.note {
-                p { class: "note", role: "status", "{note}" }
+                p {
+                    class: "note",
+                    role: "status",
+                    onmounted: move |_| correct(handles),
+                    "{note}"
+                }
             }
             p { "{question.text}" }
             div { class: "field",
@@ -708,10 +711,8 @@ fn ask(view: &View, question: &Question) -> Element {
                     "autocorrect": "off",
                     "aria-invalid": if ready { "false" } else { "true" },
                     onmounted: move |event| {
-                        let element = event.data();
-                        spawn(async move {
-                            let _ = element.set_focus(true).await;
-                        });
+                        field.set(Some(event.data()));
+                        super::protected::focus_on_mount(handles, &event);
                     },
                     onfocus: move |_| {
                         focus_view
@@ -765,6 +766,14 @@ fn ask(view: &View, question: &Question) -> Element {
                 }
             }
         }
+    }
+}
+
+/// The name of the namespace is to correct: its field has the keyboard, there already or drawn
+/// with the question.
+pub(super) fn correct(handles: super::Handles) {
+    if let Some(field) = handles.compare_field.peek().clone() {
+        super::take_focus(handles, field);
     }
 }
 

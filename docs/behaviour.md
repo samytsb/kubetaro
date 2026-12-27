@@ -3898,6 +3898,8 @@ namespace of the open cluster, unless it is on the left side by now. The cluster
 again, asks again: the way to another of its namespaces. "Annuler" then comes back to what was read.
 - What the page says of the approval is looked up in the files each time it asks: after an approval,
   a stop, a failure or a namespace that does not exist too. When it does not know, it says neither.
+- When the other cluster has no such namespace, the page says so and asks again: the name to correct
+  has the keyboard.
 - **An exec plugin that was not approved never runs.** The same dialog as when a context is opened
   asks first (L4), with the same approvals file: an approval given on one holds on the other. A
   refusal runs nothing.
