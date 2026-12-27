@@ -539,6 +539,7 @@ fn lanes(page: &Page<'_>, plot: &Plot, series: &OverviewSeries) -> Element {
                 let level = level(plot, *row, series, unavailable);
                 rsx! {
                     g { key: "{key}", class: "lane level",
+                        path { class: "base", d: "M{plot.x0} {round1(row.y1)}H{plot.x1}" }
                         path { class: "calm", d: "{level.line}" }
                         path { class: "ground", d: "{level.ground}" }
                         path { class: "step", d: "{level.steps}" }

@@ -1039,6 +1039,24 @@ fn no_number_of_the_scale_stands_beside_the_legend() {
     }
 }
 
+/// The lanes have one ground: a line over the whole period, whatever was counted of it.
+#[test]
+fn every_lane_has_its_axis() {
+    let html = render("lanes", broken(40), overview_ui());
+    let lead = between(&html, "class=\"lead-svg", "</svg>");
+    let axis = |lane: &str| between(lane, "class=\"base\" d=\"M", "\"").to_string();
+    let lanes: Vec<&str> = lead.split("<g class=\"lane").skip(1).collect();
+    assert!(lanes.len() > 2, "{}", lanes.len());
+    let ends = |lane: &&str| {
+        let axis = axis(lane);
+        let (x0, rest) = axis.split_once(' ').expect("a start");
+        let (_, x1) = rest.split_once('H').expect("an end");
+        (x0.to_string(), x1.to_string())
+    };
+    let nodes = lanes.iter().find(|lane| lane.starts_with(" level"));
+    assert_eq!(ends(nodes.expect("the lane of the Nodes")), ends(&lanes[0]));
+}
+
 #[test]
 fn the_hatching_of_a_closed_app_is_not_under_the_words() {
     // The first `closed` hours of the day, then two in the evening.
