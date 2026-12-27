@@ -65,6 +65,7 @@ use kd_api::rows::Severity;
 use kd_api::{Code, ObjectKey, UnixMillis};
 use serde_json::{Map, Value, json};
 
+use crate::argo_rollout::said;
 use crate::auth::sanitize::REDACTED;
 use crate::confirmed::{
     JSON_PATCH_MEDIA_TYPE, Refused, WriteObject, WriteStep, json_request, read_object, send_change,
@@ -216,7 +217,7 @@ fn other_cluster(application: &Value) -> Option<String> {
 fn resource(entry: &Value, health_written: bool) -> Option<DeployedResource> {
     let text = |pointer: &str| shown(entry.pointer(pointer));
     // What is left there from before Argo CD kept it elsewhere is old.
-    let health = |pointer: &str| health_written.then(|| text(pointer)).flatten();
+    let health = entry.get("health").filter(|_| health_written);
     Some(DeployedResource {
         kind: text("/kind")?,
         group: text("/group").unwrap_or_default(),
@@ -224,8 +225,8 @@ fn resource(entry: &Value, health_written: bool) -> Option<DeployedResource> {
         name: text("/name")?,
         key: None,
         sync: text("/status"),
-        health: health("/health/status"),
-        message: health("/health/message"),
+        health: health.and_then(|health| shown(health.get("status"))),
+        message: health.and_then(|health| said(health.get("message"))),
         hook: is_true(entry.get("hook")),
         dropped: is_true(entry.get("requiresPruning")),
     })
