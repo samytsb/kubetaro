@@ -400,7 +400,7 @@ impl Notes {
 
     /// Notes that what was looked for is not in the part of the list that was read.
     fn cut(&mut self, list: Option<CutList>) {
-        self.cut.extend(list);
+        add_cut(&mut self.cut, list);
     }
 
     fn into(self, unread: &mut Vec<ChainRead>, refused: &mut Refusals) -> Vec<CutList> {
@@ -411,6 +411,15 @@ impl Notes {
             }
         }
         self.cut
+    }
+}
+
+/// Adds `list` to `cut`, once: the Events of two objects have the same line.
+pub(super) fn add_cut(cut: &mut Vec<CutList>, list: Option<CutList>) {
+    if let Some(list) = list
+        && !cut.contains(&list)
+    {
+        cut.push(list);
     }
 }
 

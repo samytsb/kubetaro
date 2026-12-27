@@ -879,6 +879,27 @@ async fn a_stateful_set_says_a_refusal_in_an_event_alone() {
     );
 }
 
+/// The Events of the workload and those of the Pod that waits are two lists of one name.
+#[tokio::test]
+async fn two_lists_cut_at_the_same_place_have_one_line() {
+    let waiting = over(
+        waits("db-0", NO_CPU),
+        &json!({"/metadata/ownerReferences": [{"apiVersion": "apps/v1", "kind": "StatefulSet",
+            "name": "db", "uid": uid("db"), "controller": true}]}),
+    );
+    let routes = vec![
+        (
+            "/apis/apps/v1/namespaces/shop/statefulsets/db",
+            ok(&database(&json!({}))),
+        ),
+        (HPAS, list(&[])),
+        (EVENTS, first_of(&[json!({"reason": "Pulled"})])),
+    ];
+    let start = key("apps", "statefulsets", "db");
+    let scaling = road_of(routes, &start, &plain(), &state(&[waiting])).await;
+    assert_eq!(cut_lists(&scaling), [("Events", 1)]);
+}
+
 // ---- no room on the Nodes ----
 
 fn event(source: &str, reason: &str, message: &str) -> Value {

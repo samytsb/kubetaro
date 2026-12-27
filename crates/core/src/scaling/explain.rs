@@ -16,7 +16,7 @@ use kd_api::{Kind, ObjectKey, UnixMillis};
 use super::autoscaler::AutoscalerFacts;
 use super::groups::Claim;
 use super::keda::KedaFacts;
-use super::read::{KarpenterEvent, RoomFacts, ScalingFacts, TargetFacts};
+use super::read::{KarpenterEvent, RoomFacts, ScalingFacts, TargetFacts, add_cut};
 use super::says;
 use crate::argo_rollout::rollout_of;
 use crate::issues::{deployment_of, issue_message};
@@ -196,7 +196,9 @@ pub fn explain(
                 unread.push(read.clone());
             }
         }
-        cut.extend(room.cut.iter().cloned());
+        for list in &room.cut {
+            add_cut(&mut cut, Some(list.clone()));
+        }
     }
     let is_whole = unread.is_empty() && cut.is_empty();
     let verdict = verdict(facts, &blocks, is_whole, now);
