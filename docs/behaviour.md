@@ -1332,7 +1332,8 @@ namespace is no new request. Only a kind whose list of every namespace is refuse
 (403) or too big to watch (a snapshot) is listed in each namespace picked, one list
 per namespace shown as one table; with no namespace picked, its refusal says "… dans
 tous les namespaces. Choisissez un namespace pour l'y lister." with `kubectl auth
-can-i list <resource> --all-namespaces`. On the Issues screen the namespaces keep the
+can-i list <resource> --all-namespaces`. The command of a refused list names the context
+and has "Copier la commande", as the access lines (L6). On the Issues screen the namespaces keep the
 issues whose cause, or an affected object they name, is in one of them, and their
 recent events; the tabs count what stays, and the sidebar count stays the one of every
 namespace. The host sends a cut list (its first issues, and 20 affected objects per

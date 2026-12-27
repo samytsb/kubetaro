@@ -698,7 +698,7 @@ button:disabled { cursor: default; }
 .banner.critical .banner-title { color: var(--critical-text); }
 .banner.warning .banner-title { color: var(--warning-text); }
 .banner-detail { overflow-wrap: anywhere; }
-.banner code, .access code {
+.banner code, .access code, .kind-banner code {
   font-family: var(--mono); font-size: 12px; color: var(--text); letter-spacing: 0;
   padding: 1px var(--space-1); border-radius: var(--r-radius-key); background: var(--r-slab-wash); overflow-wrap: anywhere;
 }
@@ -1200,6 +1200,7 @@ p.warns { color: var(--warning-text); }
 .kind-banner { gap: 2px var(--space-2); flex-wrap: wrap; height: auto; min-height: 34px; padding: 7px var(--space-3) 7px 34px; }
 .kind-banner > .icon { position: absolute; left: var(--space-3); top: 10px; }
 .kind-banner .btn { margin-left: auto; }
+.kind-banner code + .btn { margin-left: 0; }
 .relations { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .relation {
   display: flex; align-items: center; gap: var(--space-2); padding: 6px var(--space-2); border-radius: var(--r-radius-row); color: var(--text-2);

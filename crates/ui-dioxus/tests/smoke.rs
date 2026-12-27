@@ -1229,6 +1229,35 @@ fn a_refused_list_does_not_say_that_it_is_loading() {
     assert!(html.contains("Chargement… 4 lignes"));
 }
 
+/// As the refusal of the Pods (L6): the command names the context, and can be taken away.
+#[test]
+fn the_command_of_a_refused_list_is_copied_and_names_the_context() {
+    let command = |html: &str| -> String {
+        let code = html.split("id=\"kd-kind-command\" class=\"mono selectable\">");
+        let text = code.last().and_then(|rest| rest.split("</code>").next());
+        text.unwrap_or_default().replace("&#39;", "'")
+    };
+    let html = render(
+        first_list(refused(), 0),
+        certificates_ui(),
+        "list-refused-command",
+    );
+    assert_eq!(
+        command(&html),
+        r"kubectl auth can-i list certificates --all-namespaces --context='it'\''s prod'"
+    );
+    assert_eq!(count(&html, ">Copier la commande</button>"), 1);
+
+    let mut picked = first_list(refused(), 0);
+    let view = std::sync::Arc::make_mut(&mut picked.kind_view);
+    view.namespace = NamespaceFilter::one("web");
+    let html = render(picked, certificates_ui(), "list-refused-namespace");
+    assert_eq!(
+        command(&html),
+        r"kubectl auth can-i list certificates --namespace web --context='it'\''s prod'"
+    );
+}
+
 /// The API server sends the columns as the CRD declares them: two may have one name (the name
 /// of a report and the one of what it is about), or the name of the column of the app.
 #[test]

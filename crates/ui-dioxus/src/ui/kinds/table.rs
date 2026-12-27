@@ -40,6 +40,7 @@ use crate::table::{
     with_side_tracks,
 };
 use crate::text::display_safe;
+use crate::ui::banner::{copied_text, copy_command};
 use crate::ui::lists::{EmptyList, empty_list, ghost_rows};
 use crate::ui::tables::{OpenRow, header_class, name_cell, status_cell};
 use crate::ui::usage::{self, Top};
@@ -181,7 +182,8 @@ pub(in crate::ui) fn banner(
                     Some(catalog.text_with(kind_keys::FORBIDDEN_COMMAND, &values)),
                 ),
             };
-            lines.push(line);
+            let (text, command) = line;
+            lines.push((text, command.map(|command| with_context(view, command))));
             if releases && picked.is_all() && kind_view.mode == KindMode::Watching {
                 lines.push((catalog.text(helm_keys::FOLLOWED_ONLY), None));
             }
@@ -201,10 +203,10 @@ pub(in crate::ui) fn banner(
         div { class: "fresh kind-banner", role: "status",
             {icons::sync(14)}
             for (index , (text , command)) in lines.into_iter().enumerate() {
-                span { key: "{index}",
-                    "{text}"
+                Fragment { key: "{index}",
+                    span { "{text}" }
                     if let Some(command) = command {
-                        code { class: "mono", " {command}" }
+                        {can_i(view, command)}
                     }
                 }
             }
@@ -224,6 +226,37 @@ pub(in crate::ui) fn banner(
                     "{refresh_label}"
                 }
             }
+        }
+    }
+}
+
+/// The command that checks a refused list, on the context it was refused by.
+fn with_context(view: &View, command: String) -> String {
+    match view.frame.context_name().and_then(kd_api::text::shell_word) {
+        Some(context) => format!("{command} --context={context}"),
+        None => command,
+    }
+}
+
+/// The element of the command of a refused list.
+const KIND_COMMAND_ID: &str = "kd-kind-command";
+
+/// The command of a refused list, "Copy the command", then the note that it was copied.
+fn can_i(view: &View, command: String) -> Element {
+    let copy_label = view.catalog().text(keys::ACTION_COPY_COMMAND);
+    let copied = copied_text(view, KIND_COMMAND_ID, &command);
+    let click_view = view.clone();
+    let text = command.clone();
+    rsx! {
+        code { id: KIND_COMMAND_ID, class: "mono selectable", "{command}" }
+        button {
+            class: "btn small",
+            r#type: "button",
+            onclick: move |_| copy_command(&click_view, KIND_COMMAND_ID, &text),
+            "{copy_label}"
+        }
+        if let Some(copied) = copied {
+            span { class: "copied", role: "status", "{copied}" }
         }
     }
 }

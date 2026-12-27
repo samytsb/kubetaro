@@ -526,7 +526,8 @@ def what_it_sees(small, reader):
     with small.step("a small account: a list in the namespace it knows is refused too, with its own command"):
         small.go("Deployments")
         only_namespace(small, SMALL_NAMESPACE)
-        small.see(f"kubectl auth can-i list deployments --namespace {SMALL_NAMESPACE}")
+        small.see(f"kubectl auth can-i list deployments --namespace {SMALL_NAMESPACE} --context=kind-kd-it")
+        assert small.find("Copier la commande", role="push button"), "the command cannot be copied"
         small.gone("dans tous les namespaces")
         every_namespace(small)
 
