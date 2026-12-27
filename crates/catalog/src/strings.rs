@@ -134,9 +134,9 @@ pub mod keys {
     pub const HISTORY_NO_SYNC: &str = "history.no_sync";
     /// "En échec pendant {duration}".
     pub const HISTORY_FAILING: &str = "history.failing";
-    /// "App ouverte {duration} sur 60 min": an hour the app observed in part.
+    /// "Compté {duration} sur 60 min": an hour the app observed in part.
     pub const HISTORY_COVERED: &str = "history.covered";
-    /// "App fermée": an hour the app did not observe (hatched).
+    /// "Rien de compté": an hour the app did not observe (hatched).
     pub const HISTORY_CLOSED: &str = "history.closed";
     /// "Avant le début de la collecte": an hour before the local history started.
     pub const HISTORY_BEFORE: &str = "history.before";
@@ -466,8 +466,10 @@ pub mod keys {
     pub const DETAIL_KEYS_NONE: &str = "detail.keys_none";
     /// "Aucun événement".
     pub const DETAIL_NO_EVENTS: &str = "detail.no_events";
-    /// The Events tab without a row, of a kind whose Warning Events alone are read.
-    pub const DETAIL_NO_WARNINGS: &str = "detail.no_warnings";
+    /// The Events tab without a row, before a read.
+    pub const DETAIL_EVENTS_UNREAD: &str = "detail.events_unread";
+    /// "Impossible de lire les Events ({code})": a read that failed, not refused.
+    pub const DETAIL_EVENTS_FAILED: &str = "detail.events_failed";
     /// "{count} fois" (counted): the count of an Event.
     pub const DETAIL_EVENT_COUNT: &str = "detail.event_count";
     /// "Chargement du YAML…".
@@ -1329,7 +1331,8 @@ pub const ALL_KEYS: &[&str] = &[
     keys::DETAIL_KEYS_UNKNOWN,
     keys::DETAIL_KEYS_NONE,
     keys::DETAIL_NO_EVENTS,
-    keys::DETAIL_NO_WARNINGS,
+    keys::DETAIL_EVENTS_UNREAD,
+    keys::DETAIL_EVENTS_FAILED,
     keys::DETAIL_EVENT_COUNT,
     keys::YAML_LOADING,
     keys::YAML_VALUES_FORBIDDEN,

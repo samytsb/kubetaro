@@ -4,8 +4,8 @@
 //! [`detail_view`] reads the object of a key and gives the header (kind, name, status,
 //! freshness), the metadata, the "Résumé" tab (conditions and containers of a Pod,
 //! conditions and refresh fields of an ESO object, key names of a Secret or a
-//! ConfigMap) and the Events about the object. It depends only on [`crate::model`] and
-//! `kd-api`.
+//! ConfigMap) and the Events about the object that the engine keeps. It depends only on
+//! [`crate::model`] and `kd-api`.
 //!
 //! The containers of a Pod come in the order of the container selector of the logs:
 //! init containers (sidecars marked), regular containers, ephemeral containers.
@@ -18,11 +18,11 @@ use std::ops::Bound;
 use kd_api::detail::{
     ConditionState, ConditionView, ContainerRole, ContainerStateView, ContainerView, DetailEvent,
     DetailEventType, DetailHeader, DetailPresence, DetailStatus, DetailSummary, DetailView,
-    ExternalSecretSummary, KeyList, KeysSummary, LastTerminatedView, MAX_CONSUMERS, MetadataView,
-    OwnerView, PodReference, PodSummary, PortView, StoreSummary,
+    EventsRead, ExternalSecretSummary, KeyList, KeysSummary, LastTerminatedView, MAX_CONSUMERS,
+    MetadataView, OwnerView, PodReference, PodSummary, PortView, StoreSummary,
 };
 use kd_api::rows::{EsoSyncState, Severity, StoreRefRow};
-use kd_api::{Kind, ObjectKey, UnixMillis};
+use kd_api::{Code, Kind, ObjectKey, UnixMillis};
 
 use crate::model::condition::{Condition, ConditionStatus, find_condition};
 use crate::model::eso::{StoreKind, StoreRef};
@@ -56,7 +56,13 @@ pub fn detail_view(state: &State, key: &ObjectKey, now: UnixMillis) -> DetailVie
         metadata,
         summary,
         events: state.events_for(key).into_iter().map(event_view).collect(),
-        events_refused: state.events_refused(key.namespace.as_deref()),
+        events_read: if state.events_refused(key.namespace.as_deref()) {
+            EventsRead::Failed {
+                code: Code::RbacForbidden,
+            }
+        } else {
+            EventsRead::NotYet
+        },
         tabs,
         computed_at: now,
     }
@@ -284,6 +290,13 @@ fn secret_producers<'s>(state: &'s State, namespace: &str) -> BTreeMap<&'s str, 
     producers
 }
 
+/// Whether `pod` references the Secret `secret` of its namespace.
+pub(crate) fn uses_secret(pod: &Pod, secret: &str) -> bool {
+    pod_references(pod)
+        .iter()
+        .any(|(kind, name)| *kind == Kind::Secret && name == secret)
+}
+
 /// The Pods of `namespace` that reference the Secret `secret`: the first
 /// [`MAX_CONSUMERS`] names and how many in all.
 fn secret_consumers(state: &State, namespace: Option<&str>, secret: &str) -> (Vec<String>, u32) {
@@ -293,10 +306,7 @@ fn secret_consumers(state: &State, namespace: Option<&str>, secret: &str) -> (Ve
     let mut names = Vec::new();
     let mut count: u32 = 0;
     for (key, pod) in in_namespace(&state.pods, Kind::Pod, namespace) {
-        let uses = pod_references(pod)
-            .iter()
-            .any(|(kind, name)| *kind == Kind::Secret && name == secret);
-        if uses {
+        if uses_secret(pod, secret) {
             count = count.saturating_add(1);
             if names.len() < MAX_CONSUMERS {
                 names.push(key.name.clone());

@@ -10,10 +10,8 @@ use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
 use crate::kinds::Selector;
+use crate::model::meta::MIRROR_POD;
 use crate::model::time::parse_rfc3339_millis;
-
-/// The annotation of the Pods the kubelet starts from a file of its Node.
-const MIRROR: &str = "kubernetes.io/config.mirror";
 
 /// One page of a list.
 #[derive(Debug, Deserialize)]
@@ -222,7 +220,7 @@ impl From<PodWire> for PodFact {
                 .into_iter()
                 .find(|owner| owner.controller == Some(true))
                 .map(|owner| owner.kind),
-            mirror: pod.metadata.annotations.contains_key(MIRROR),
+            mirror: pod.metadata.annotations.contains_key(MIRROR_POD),
             leaving: pod.metadata.deletion_timestamp.is_some(),
             pending: phase == "Pending",
             ended: matches!(phase, "Succeeded" | "Failed"),

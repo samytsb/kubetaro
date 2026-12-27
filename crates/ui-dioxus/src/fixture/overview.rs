@@ -166,6 +166,7 @@ fn readings(now: UnixMillis) -> KindReadings {
             DeploymentCounts {
                 total: 1_846,
                 degraded: 31,
+                none_available: 0,
                 unavailable_replicas: top.iter().map(|(_, count)| count).sum(),
                 top_namespaces: top
                     .iter()

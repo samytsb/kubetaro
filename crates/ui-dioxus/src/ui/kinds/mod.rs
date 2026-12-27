@@ -26,7 +26,7 @@ use dioxus::prelude::*;
 use kd_api::Kind;
 use kd_api::catalog::condition_state_key;
 use kd_api::compliance::ComplianceTools;
-use kd_api::detail::{ConditionState, ConditionView};
+use kd_api::detail::{ConditionState, ConditionView, true_is_bad};
 use kd_api::helm::is_release;
 use kd_api::resources::argo::fields::AUTO_SYNC;
 use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind, ResourceSummary};
@@ -332,8 +332,8 @@ const KINDS_WITHOUT_CONDITIONS: [&str; 20] = [
 /// sync and the health of an Application in the header badges (when the list holds its
 /// row), its conditions in the Conditions section, its resources that drift in the section
 /// of their own, the `Ready` of a Certificate or an
-/// issuer (the header badge and the Conditions section) and its message when it is the
-/// message of that condition.
+/// issuer (the header badge and the Conditions section) and its message when that section
+/// draws it.
 fn shown_elsewhere(label: &str, value: &str, summary: &ResourceSummary, badges: bool) -> bool {
     use kd_api::resources::{argo::fields as argo, cert_manager::fields as cert};
     let ready = summary
@@ -347,6 +347,7 @@ fn shown_elsewhere(label: &str, value: &str, summary: &ResourceSummary, badges: 
         argo::RESOURCE | argo::MORE_RESOURCES => summary.application.is_some(),
         cert::READY => ready.is_some() || badges,
         cert::READY_MESSAGE => ready
+            .filter(|ready| ready.status != ConditionState::True)
             .and_then(|ready| ready.message.as_deref())
             .is_some_and(|message| crate::text::display_safe(message) == value),
         _ => false,
@@ -480,28 +481,9 @@ fn group_summary(view: &View, kind: &ResourceKind, summary: &ResourceSummary) ->
     }
 }
 
-/// Whether `True` is the bad state of a condition type: the pressure conditions of a
-/// Node (`MemoryPressure`, `DiskPressure`, `PIDPressure`), `NetworkUnavailable`,
-/// `ReplicaFailure` of a Deployment, `Failed` and `FailureTarget` of a Job, `ErrorOccurred` and
-/// `InvalidRolloutConfig` of an ApplicationSet, `InvalidSpec` of a Rollout, `Fallback` of KEDA.
-fn true_is_bad(condition_type: &str) -> bool {
-    condition_type.ends_with("Pressure")
-        || matches!(
-            condition_type,
-            "NetworkUnavailable"
-                | "ReplicaFailure"
-                | "Failed"
-                | "FailureTarget"
-                | "ErrorOccurred"
-                | "InvalidRolloutConfig"
-                | "InvalidSpec"
-                | "Fallback"
-        )
-}
-
 /// The tone of a condition: `True` is good, `False` is critical, except for the
 /// conditions where `True` is the bad state ([`true_is_bad`]).
-fn condition_tone(condition_type: &str, status: &ConditionState) -> StatusTone {
+pub(super) fn condition_tone(condition_type: &str, status: &ConditionState) -> StatusTone {
     match (status, true_is_bad(condition_type)) {
         (ConditionState::True, false) | (ConditionState::False, true) => StatusTone::Good,
         (ConditionState::True, true) | (ConditionState::False, false) => StatusTone::Critical,
@@ -613,6 +595,32 @@ mod tests {
             StatusTone::Critical
         );
         assert_eq!(tone("Ready", ConditionState::Unknown), StatusTone::Done);
+    }
+
+    /// The message of a condition in its good state is only in a tooltip: its own line stays.
+    #[test]
+    fn the_message_of_a_certificate_is_on_the_page_once() {
+        use kd_api::resources::cert_manager::fields::READY_MESSAGE;
+        let key = crate::fixture::certificate("web");
+        let detail = crate::fixture::resource_detail(key, Vec::new(), None);
+        let kd_api::detail::DetailSummary::Resource(mut summary) = detail.summary else {
+            panic!("a summary");
+        };
+        for (status, elsewhere) in [(ConditionState::True, false), (ConditionState::False, true)] {
+            summary.conditions = vec![ConditionView {
+                condition_type: "Ready".to_string(),
+                status,
+                reason: None,
+                message: Some("said".to_string()),
+                last_transition_at: None,
+            }];
+            assert_eq!(
+                shown_elsewhere(READY_MESSAGE, "said", &summary, false),
+                elsewhere,
+                "{:?}",
+                summary.conditions
+            );
+        }
     }
 
     /// These are fine when they are false.

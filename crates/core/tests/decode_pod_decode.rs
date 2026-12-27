@@ -64,6 +64,34 @@ fn condition_messages_are_kept_only_when_not_true() {
     assert!(ready.message.is_some());
 }
 
+/// `True` is the bad state of some: what evicts the Pod is in the message.
+#[test]
+fn a_condition_that_is_bad_when_true_keeps_its_message() {
+    let json = r#"{"metadata":{"name":"a"},"status":{"conditions":[
+        {"type":"Ready","status":"True","message":"fine"},
+        {"type":"DisruptionTarget","status":"True","reason":"EvictionByEvictionAPI",
+         "message":"Eviction API: evicting for Bearer kd-witness-token"},
+        {"type":"PodResizePending","status":"True","reason":"Infeasible",
+         "message":"Node didn't have enough capacity: cpu"}]}}"#;
+    let pod = decode_pod(json, &mut Interner::new()).expect("a Pod");
+    let said = |condition_type: &str| {
+        let condition = pod.condition(condition_type).expect("a condition");
+        condition
+            .message
+            .as_ref()
+            .map(|message| message.as_str().to_string())
+    };
+    assert_eq!(said("Ready"), None);
+    assert_eq!(
+        said("DisruptionTarget").as_deref(),
+        Some("Eviction API: evicting for Bearer [redacted]")
+    );
+    assert_eq!(
+        said("PodResizePending").as_deref(),
+        Some("Node didn't have enough capacity: cpu")
+    );
+}
+
 #[test]
 fn literal_env_values_are_not_references() {
     let pod = decode_fixture(FULL_POD);

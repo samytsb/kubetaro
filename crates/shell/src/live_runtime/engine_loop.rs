@@ -436,6 +436,11 @@ impl EngineLoop {
             self.engine.note_full_volumes(full);
         }
         self.engine.tick(now);
+        if self.session_open
+            && let Some(ask) = self.engine.detail_events_to_read(now)
+        {
+            let _ = self.io.send(IoCommand::Kinds(KindAction::FetchEvents(ask)));
+        }
         // A reading of metrics-server, or the Nodes and the Pods that complete the last one.
         if self.engine.usage_revision() != self.last_usage_revision {
             self.kinds.set_node_meters(self.engine.node_meters());
@@ -645,7 +650,7 @@ impl EngineLoop {
                 engine: &self.engine,
                 kinds: &self.kinds,
                 context: self.connection.context.as_deref(),
-                connected: self.session_open,
+                connected: self.session_open && !self.connection.unreachable,
                 now: system_now(),
             };
             self.assistant.handle(&message.body, stale, &held);
@@ -1254,6 +1259,7 @@ impl EngineLoop {
         self.reach.session_ended();
         self.deletion.session_ended();
         self.scaling.session_ended();
+        self.engine.detail_events_lost();
         self.usage_history.session_ended();
         self.volume_usage.session_ended();
         self.volume_watch.session_ended();
@@ -1335,6 +1341,7 @@ impl EngineLoop {
                     self.dispatch_release(actions);
                 }
             }
+            EngineInput::DetailEvents { ask, read } => self.engine.apply_detail_events(&ask, read),
             EngineInput::Detail(input) => {
                 // The news of a stream queued before this input comes first (a cut
                 // after its last lines).
@@ -1439,7 +1446,7 @@ impl EngineLoop {
                     engine: &self.engine,
                     kinds: &self.kinds,
                     context: self.connection.context.as_deref(),
-                    connected: self.session_open,
+                    connected: self.session_open && !self.connection.unreachable,
                     now,
                 };
                 self.assistant.apply(input, &held);
@@ -2918,6 +2925,68 @@ mod tests {
         assert!(engine_loop.connection.unreachable);
         engine_loop.apply_input(connection(failed()), now);
         assert!(!engine_loop.connection.unreachable);
+    }
+
+    /// What the assistant tells the model of the connection is what the window says.
+    #[test]
+    fn a_question_asked_while_no_watch_reaches_the_cluster_says_offline() {
+        use crate::assistant::{ApiKey, AssistantPrefs, MemoryKeyStore};
+        use crate::assistant_host::AssistantInput;
+        use crate::settings::PreferencesWriter;
+        use kd_api::assistant::{AssistantTurn, TurnEnd};
+
+        let (mut engine_loop, _io) = connected_loop();
+        let folder = tempfile::tempdir().expect("temp folder");
+        let preferences = PreferencesWriter::new(folder.path().join("preferences.toml"));
+        let written = preferences.set_assistant(AssistantPrefs {
+            base_url: Some("http://127.0.0.1:9/v1".to_string()),
+            model: Some("fake-model".to_string()),
+            key_saved: true,
+        });
+        if let Some(thread) = written {
+            thread.join().expect("preferences written");
+        }
+        let key = ApiKey::new("kd-witness-llm-key").expect("a valid key");
+        let (jobs, mut asked) = mpsc::unbounded_channel();
+        engine_loop.assistant = AssistantHost::new(
+            jobs,
+            Some(preferences),
+            Arc::new(MemoryKeyStore::holding(key)),
+        );
+        let now = system_now();
+        let mut connected = |engine_loop: &mut EngineLoop, turn: u32| {
+            let generation = engine_loop.engine.generation();
+            let question = Command::AssistantAsk {
+                turn: AssistantTurn(turn),
+                text: "Why?".to_string(),
+                focus: None,
+                language: "en".to_string(),
+            };
+            ui(engine_loop, generation, question);
+            let ended = AssistantInput::Ended {
+                turn: AssistantTurn(turn),
+                end: TurnEnd::Stopped,
+            };
+            engine_loop.apply_input(EngineInput::Assistant(ended), now);
+            match asked.try_recv() {
+                Ok(AssistantJob::Ask { facts, .. }) => facts.connected,
+                _ => panic!("a question"),
+            }
+        };
+        let scope = Scope {
+            kind: Kind::Pod,
+            namespace: None,
+        };
+        engine_loop.apply_input(EngineInput::Watched(scope), now);
+        assert!(connected(&mut engine_loop, 1));
+        for _ in 0..2 {
+            let lost = Some(Code::WatchUnreachable);
+            watch_says(&mut engine_loop, Kind::Pod, DeltaOp::WatchError, lost, now);
+        }
+        assert!(engine_loop.connection.unreachable);
+        assert!(!connected(&mut engine_loop, 2));
+        watch_says(&mut engine_loop, Kind::Pod, DeltaOp::Heartbeat, None, now);
+        assert!(connected(&mut engine_loop, 3));
     }
 
     /// An account that may watch one namespace only: its watches all go when it picks another.

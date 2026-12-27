@@ -18,7 +18,7 @@ use std::collections::BTreeSet;
 
 use kd_api::detail::{
     ConditionState, ConditionView, DetailEvent, DetailHeader, DetailPresence, DetailStatus,
-    DetailSummary, DetailTab, DetailView, MetadataView, OwnerView, reads_pod_logs,
+    DetailSummary, DetailTab, DetailView, EventsRead, MetadataView, OwnerView, reads_pod_logs,
 };
 use kd_api::protected::is_application;
 use kd_api::resources::{RelatedObject, RelationKind, ResourceKind, ResourceSummary};
@@ -208,7 +208,7 @@ pub fn resource_detail_view(
         metadata,
         summary,
         events,
-        events_refused: false,
+        events_read: EventsRead::Done,
         tabs,
         computed_at: now,
     }
@@ -267,8 +267,8 @@ fn metadata_of(object: &Value) -> MetadataView {
     }
 }
 
-/// `status.conditions`: messages only for conditions that are not `True`, cleaned
-/// ([`clean_message`]).
+/// `status.conditions`, each with its message, cleaned ([`clean_message`]): whether `True` is
+/// the bad state is a matter of its type.
 fn conditions_of(object: &Value) -> Vec<ConditionView> {
     let Some(conditions) = object
         .pointer("/status/conditions")
@@ -293,11 +293,7 @@ fn conditions_of(object: &Value) -> Vec<ConditionView> {
             };
             Some(ConditionView {
                 condition_type: safe(condition_type),
-                message: if status == ConditionState::True {
-                    None
-                } else {
-                    text("message").map(clean_message)
-                },
+                message: text("message").map(clean_message),
                 status,
                 reason: text("reason").map(safe),
                 last_transition_at: time_at(condition, "/lastTransitionTime"),

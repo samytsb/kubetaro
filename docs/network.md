@@ -211,8 +211,12 @@ The app sends these requests for as long as a context is connected, on any scree
   namespace picked instead, one list per namespace, the same way. It keeps running 30 s after you leave
   the page. That includes the generic **Secrets** page, which lists and watches Secret
   **metadata** cluster-wide, never their values.
-- **Opening an object.** The app GETs it (a Secret in metadata form only) and lists its
-  Events (`limit=500`, then the next pages). The Logs tab streams the logs of a Pod (`GET` of `pods/log`). For a
+- **Opening an object.** The app GETs it (a Secret in metadata form only), unless it already
+  watches it (a Pod, an ExternalSecret, a store), and lists its Events
+  (`fieldSelector=involvedObject.uid=…&limit=500`, then the next pages; a static Pod is named by its
+  annotation `kubernetes.io/config.mirror`, as kubectl does). Those of an object it
+  watches are listed once the object has been open for 250 ms, and again when a watch brings one
+  about it, 2 s apart at least. The Logs tab streams the logs of a Pod (`GET` of `pods/log`). For a
   Deployment, StatefulSet, DaemonSet, ReplicaSet, Job or Rollout it opens one such stream per Pod,
   20 at once at most, and one more for each Pod that joins or container that restarts
   while the tab reads; the Pods are those the app already watches, with no request to

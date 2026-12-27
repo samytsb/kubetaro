@@ -222,6 +222,13 @@ pub(crate) enum EngineInput {
     Detail(crate::detail::DetailInput),
     /// What discovery, a table or a detail of the generic browser read.
     Kinds(crate::kinds::KindInput),
+    /// The Events of the object of the open detail, as the engine asked for them.
+    DetailEvents {
+        /// What it asked.
+        ask: kd_core::engine::EventsAsk,
+        /// What was read.
+        read: kd_core::resources::ObjectEvents,
+    },
     /// The environment of the session was read: whether kubectl is on its PATH, and
     /// how the PATH was read (for exec).
     ExecReady {

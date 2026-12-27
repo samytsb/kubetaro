@@ -377,7 +377,7 @@ pub struct WirePodStatus {
 /// One `status.conditions[]` entry. `lastProbeTime` is skipped.
 ///
 /// `message` is read for every condition, because JSON gives no field order, and dropped
-/// at conversion when the status is `True`.
+/// at conversion when the status is a good `True`.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct WireCondition {

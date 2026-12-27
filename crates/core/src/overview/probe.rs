@@ -1298,6 +1298,7 @@ impl TableTally {
                 }
                 if unavailable > 0 {
                     self.deployments.degraded += 1;
+                    self.deployments.none_available += u32::from(available == 0);
                     self.deployments.unavailable_replicas += unavailable;
                     let namespace = row.meta.namespace.clone().unwrap_or_default();
                     *self.unavailable_by_namespace.entry(namespace).or_default() += unavailable;
@@ -1788,14 +1789,25 @@ mod tests {
                     "ok",
                     vec![json!("ok"), json!("3/3"), json!(3), json!(3)],
                 ),
+                (
+                    Some("search"),
+                    "down",
+                    vec![json!("down"), json!("0/1"), json!(1), json!(0)],
+                ),
+                (
+                    Some("search"),
+                    "off",
+                    vec![json!("off"), json!("0/0"), json!(0), json!(0)],
+                ),
             ],
         );
         let ProbeValue::Deployments { counts, .. } = tally(Probe::Deployments, &body) else {
             panic!("deployments");
         };
-        assert_eq!(counts.total, 3);
-        assert_eq!(counts.degraded, 2);
-        assert_eq!(counts.unavailable_replicas, 5);
+        assert_eq!(counts.total, 5);
+        assert_eq!(counts.degraded, 3);
+        assert_eq!(counts.none_available, 1, "one that wants none lacks none");
+        assert_eq!(counts.unavailable_replicas, 6);
         assert_eq!(counts.top_namespaces[0].namespace, "checkout");
         assert_eq!(counts.top_namespaces[0].count, 4);
         assert_eq!(counts.top_namespaces[1].namespace, "search");

@@ -605,6 +605,25 @@ async fn every_page_of_the_events_is_read() {
     }));
 }
 
+/// A read cut in its middle says why, beside the Events it has.
+#[tokio::test]
+async fn a_page_of_the_events_that_fails_is_told() {
+    let events = "/api/v1/namespaces/shop/events";
+    let server = FakeApiServer::new();
+    server.always(
+        RouteMatch::get(events).query("continue", "next"),
+        FakeResponse::kube_status(500, "InternalError", "etcd is gone"),
+    );
+    server.always(RouteMatch::get(events), event_page(0..3, "next"));
+    let read = read_events(&server, "u-web", Some("shop")).await;
+    assert_eq!(
+        (read.events.len(), read.failed),
+        (3, Some(Code::WatchError))
+    );
+    let held = fetch_events(&server, "u-web", Some("shop")).await;
+    assert_eq!(held.expect("those read").len(), 3);
+}
+
 /// The message of a condition, and the one of an Event opened from the list of the Events.
 #[test]
 fn the_messages_of_a_detail_lose_their_tokens() {
@@ -710,6 +729,21 @@ fn the_conditions_of_an_application_set_lose_the_secrets_of_their_addresses() {
     assert_eq!(
         summary.conditions[0].message.as_deref(),
         Some("Get \"https://git.example.com/envs.git?…\": 401")
+    );
+}
+
+/// `True` is the bad state of some: the tab draws the message of those.
+#[test]
+fn a_condition_that_is_true_keeps_its_message() {
+    let object = serde_json::json!({
+        "metadata": {"name": "web", "namespace": "shop"},
+        "status": {"conditions": [{"type": "ReplicaFailure", "status": "True",
+            "message": "denied for Bearer kd-witness-token"}]},
+    });
+    let summary = summary_with(&deployments(), &object, &[]);
+    assert_eq!(
+        summary.conditions[0].message.as_deref(),
+        Some("denied for Bearer [redacted]")
     );
 }
 

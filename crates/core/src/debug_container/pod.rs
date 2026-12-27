@@ -4,9 +4,7 @@ use kd_api::debug_shell::{DebugContainer, DebugEnd, DebugPod, NONROOT_USER};
 use serde::Deserialize;
 
 use crate::exec_stream::protocol::clean;
-
-/// The annotation of the mirror of a static Pod.
-const MIRROR: &str = "kubernetes.io/config.mirror";
+use crate::model::meta::MIRROR_POD;
 
 /// What the Node says when it cannot have the image.
 const IMAGE_REASONS: [&str; 7] = [
@@ -146,7 +144,7 @@ impl PodSeen {
     /// Why it can take no debug container at all.
     pub(super) fn refusal(&self) -> Option<DebugEnd> {
         let annotations = self.metadata.annotations.as_ref();
-        if annotations.is_some_and(|all| all.contains_key(MIRROR)) {
+        if annotations.is_some_and(|all| all.contains_key(MIRROR_POD)) {
             return Some(DebugEnd::StaticPod);
         }
         self.is_over().then_some(DebugEnd::PodEnded)

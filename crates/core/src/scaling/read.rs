@@ -93,6 +93,8 @@ pub(super) struct TargetFacts {
     pub(super) hop: TargetHop,
     /// The cluster refused to create a Pod.
     pub(super) refusal: Option<(Refusal, Said)>,
+    /// What would say why its Pods are missing (its ReplicaSets, its Events) could not be read.
+    pub(super) unsaid: bool,
     /// A StatefulSet that creates its Pods one after another.
     pub(super) ordered: bool,
 }
@@ -401,6 +403,11 @@ impl Notes {
     /// Notes that what was looked for is not in the part of the list that was read.
     fn cut(&mut self, list: Option<CutList>) {
         add_cut(&mut self.cut, list);
+    }
+
+    /// How many steps failed so far.
+    fn failures(&self) -> usize {
+        self.failed.len()
     }
 
     fn into(self, unread: &mut Vec<ChainRead>, refused: &mut Refusals) -> Vec<CutList> {
@@ -891,6 +898,7 @@ impl Road<'_> {
         let is_ordered = named.kind == "StatefulSet"
             && text(object, "/spec/podManagementPolicy").as_deref() != Some("Parallel");
         let mut refusal = None;
+        let failures = notes.failures();
         if hop.wanted > hop.created {
             refusal = refused_pod(object);
             let uid = text(object, "/metadata/uid").unwrap_or_default();
@@ -908,6 +916,7 @@ impl Road<'_> {
         TargetFacts {
             hop,
             refusal,
+            unsaid: notes.failures() > failures,
             ordered: is_ordered,
         }
     }
@@ -960,6 +969,7 @@ impl TargetFacts {
         TargetFacts {
             hop,
             refusal: None,
+            unsaid: false,
             ordered: false,
         }
     }

@@ -34,8 +34,8 @@ use kd_shell::{AuthKind, ContextEntry, HostPhase, HostStatus, ListProgress};
 use kd_api::detail::{
     ConditionState, ConditionView, ContainerRole, ContainerStateView, ContainerView, DetailEvent,
     DetailEventType, DetailHeader, DetailPresence, DetailStatus, DetailSummary, DetailTab,
-    DetailView, ExternalSecretSummary, KeyList, KeysSummary, LastTerminatedView, LogLine, LogState,
-    LogTarget, MetadataView, OwnerView, PodReference, PodSummary, StoreSummary,
+    DetailView, EventsRead, ExternalSecretSummary, KeyList, KeysSummary, LastTerminatedView,
+    LogLine, LogState, LogTarget, MetadataView, OwnerView, PodReference, PodSummary, StoreSummary,
 };
 
 use crate::source::{Fixture, HostData, KubeconfigSource};
@@ -1609,7 +1609,7 @@ pub fn pod_detail() -> DetailView {
                 last_at: Some(NOW - 2 * MINUTE),
             },
         ],
-        events_refused: false,
+        events_read: EventsRead::Done,
         tabs: DetailTab::for_kind(Kind::Pod),
         computed_at: NOW,
     }
@@ -1657,7 +1657,7 @@ pub fn external_secret_detail() -> DetailView {
             consumer_count: 1,
         }),
         events: Vec::new(),
-        events_refused: false,
+        events_read: EventsRead::Done,
         tabs: DetailTab::for_kind(Kind::ExternalSecret),
         computed_at: NOW,
     }
@@ -1679,7 +1679,7 @@ pub fn secret_detail(keys: KeyList) -> DetailView {
         },
         summary: DetailSummary::Keys(KeysSummary { keys }),
         events: Vec::new(),
-        events_refused: false,
+        events_read: EventsRead::Done,
         tabs: DetailTab::for_kind(Kind::Secret),
         computed_at: NOW,
     }
@@ -1718,7 +1718,7 @@ pub fn store_detail() -> DetailView {
             reader_count: 25,
         }),
         events: Vec::new(),
-        events_refused: false,
+        events_read: EventsRead::Done,
         tabs: DetailTab::for_kind(Kind::SecretStore),
         computed_at: NOW,
     }
@@ -1997,7 +1997,7 @@ pub fn resource_detail(
             application_set: None,
         }),
         events: Vec::new(),
-        events_refused: false,
+        events_read: EventsRead::Done,
         tabs: DetailTab::for_kind(key.kind),
         computed_at: NOW,
     }

@@ -44,6 +44,7 @@ mod apply;
 mod chain_request;
 mod changes_request;
 pub(crate) mod decode;
+mod detail_events;
 mod detail_request;
 mod eso_history_request;
 mod fleet_request;
@@ -75,6 +76,7 @@ use thiserror::Error;
 
 use crate::decode_meta::RecentEvents;
 use crate::model::{Delta, Interner, PodIndex, State};
+use crate::resources::ObjectEvents;
 use crate::store::{SnapshotStore, StoreError, open_or_recover};
 use crate::table::{
     CommandOutcome, command_table, eso_kpis, eso_segments, external_secret_row, pod_row,
@@ -89,6 +91,7 @@ use self::relist::Relists;
 use self::views::PublishedTable;
 use self::watches::Watches;
 
+pub use self::detail_events::{DETAIL_READ_AGAIN_MS, DETAIL_REST_MS, EventsAsk};
 pub use self::outbox::MAX_RESYNC_NAMESPACES_PER_KIND;
 
 /// Default capacity of the core to UI event channel.
@@ -274,6 +277,8 @@ pub struct Engine {
     chain: Option<ChainRequest>,
     /// The detail the UI opened.
     detail: Option<DetailRequest>,
+    /// How many times the Events of a detail were asked for.
+    event_reads: u64,
     /// The overview sampler and the UI subscription.
     overview: Overview,
     /// The 24 h history of the ExternalSecrets.
@@ -347,6 +352,7 @@ impl Engine {
             last_eso_refresh_at: None,
             chain: None,
             detail: None,
+            event_reads: 0,
             overview,
             eso_history,
             issues: issues_request::Issues::new(now),
@@ -514,6 +520,37 @@ impl Engine {
     /// The object of the open detail, if any.
     pub fn detail_key(&self) -> Option<&ObjectKey> {
         self.detail.as_ref().map(DetailRequest::key)
+    }
+
+    /// The Events of the open detail to read now, if any: the host asks while it can read the
+    /// cluster, and answers with [`Engine::apply_detail_events`].
+    pub fn detail_events_to_read(&mut self, now: UnixMillis) -> Option<EventsAsk> {
+        let number = self.event_reads + 1;
+        let (uid, namespace) = (self.detail.as_mut()?).events_to_read(&self.state, number, now)?;
+        self.event_reads = number;
+        Some(EventsAsk {
+            context_gen: self.context_gen,
+            number,
+            uid,
+            namespace,
+        })
+    }
+
+    /// The Events `ask` asked for; dropped when they are those of another engine or of a detail
+    /// that is closed.
+    pub fn apply_detail_events(&mut self, ask: &EventsAsk, read: ObjectEvents) {
+        if ask.context_gen == self.context_gen
+            && let Some(detail) = self.detail.as_mut()
+        {
+            detail.note_events_read(ask.number, read);
+        }
+    }
+
+    /// The session ended: the Events asked for will not come, and are asked for again.
+    pub fn detail_events_lost(&mut self) {
+        if let Some(detail) = self.detail.as_mut() {
+            detail.events_lost();
+        }
     }
 
     /// Handles every command waiting in the channel.

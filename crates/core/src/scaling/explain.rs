@@ -179,8 +179,9 @@ pub fn explain(
     // chose; the sort is stable, and the blocks were found in the order of the road.
     blocks.sort_by_key(|block| (!block.certain, block.gravity));
     let is_driven = facts.keda.is_some() || facts.autoscaler.is_some();
-    // Pods are missing, and why can be in the part of a list that was not read.
-    let is_open = !facts.cut.is_empty() && facts.target.as_ref().is_some_and(is_short);
+    // Pods are missing, and why can be in what was not read: a list, or a part of one.
+    let is_open = (facts.target.as_ref())
+        .is_some_and(|target| is_short(target) && (target.unsaid || !facts.cut.is_empty()));
     if blocks.is_empty()
         && !is_driven
         && !is_open

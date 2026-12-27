@@ -285,7 +285,8 @@ page, nor a popup that waits for one. The foot says it as for a cache that belon
 identity.
 A network that goes away does not end the connection either: the app is offline once none of its
 watches reaches the cluster, each one having failed twice in a row, and it says "Hors ligne · cache
-local" here and in the pill. What it holds stays on the screen, and the actions that need the
+local" here and in the pill, and the diagnostic report, "Tous mes clusters" and the assistant say
+offline too. What it holds stays on the screen, and the actions that need the
 cluster are off with their reason (L8). One watch that is lost, slow or refused (403) does not make
 the app offline. It is connected again by itself at the first object, list or stream that comes,
 never because a watch starts or stops (another namespace picked, a Pod opened).
@@ -1398,7 +1399,8 @@ shows under the pointer.
 **V5. What a selection may cost.** Moving the selection (a click, j/k, a view, a token)
 sends `Select`, and, while a detail is open (j/k in it, V4), the detail of the new row
 (`OpenDetail`). For a row of the Pods or External Secrets list the core
-builds it from its own state, never a request to the cluster: it goes at once. A row of
+builds it from its own state: it goes at once, and the only request is the list of its Events, once
+the selection rests for 250 ms (D6). A row of
 a generic table (an ExternalSecret listed with the custom resources, an Application, a
 Certificate, any other kind) is a GET to the cluster: j/k wait until the selection rests
 for 250 ms (`FOLLOW_DEBOUNCE`) and then send one `OpenDetail`, for the row where they
@@ -1607,9 +1609,8 @@ StatefulSet, a ReplicaSet and a Rollout once an autoscaler drives them or once t
 Pod once it waits for room on a Node; the dot is lit by something broken and proven only (A3). A
 Why tab the user is on stays until another tab is picked (without its dot once the
 object recovers). The other kinds have no Why tab: their owners, children and the
-relations of their group are in "Liés" (D5). Overview and Events read what the app already holds:
-of a Pod and of a store, the Warning Events only, and an empty tab says so; where the account may
-not read the Events, it says "Impossible de lire les Events : accès refusé" and not that there is none;
+relations of their group are in "Liés" (D5). Overview and Events send nothing by themselves: they
+show what opening the detail read (D6);
 YAML GETs the object once while its tab is open (a refusal comes with the `kubectl auth can-i`
 command that checks it; a Secret in full; on a 403 the
 metadata the app already holds, with no other GET, and the note "Metadata seulement :
@@ -1649,14 +1650,21 @@ them "Reconnecting 42s" and the last reason; the ports of a container of
 a Pod have the same rows;
 "Ressources à regarder" and "Dernières versions" of an Application (G7);
 "Conditions" (the type, a status dot, the reason, the time; the message of a
-condition in its bad state under it, "[redacted]" in place of what looks like a token, as in
-the message of an event; a condition that only says where the object is, not how it goes, has no
+condition in its bad state under it, True (`DisruptionTarget` of a Pod that is evicted) or False,
+and any other in its tooltip, when the app keeps it: not for the good conditions of a Pod, of an
+ExternalSecret or of a store; "[redacted]" in
+place of what looks like a token, as in the message of an event; a condition that only says where the object is, not how it goes, has no
 tone and its message in its tooltip: `Paused` and `Active` of KEDA, `Unused` of a claim,
 `Suspended` of a Job, `Issuing` of a Certificate, `ScalingLimited` of an autoscaler; the tooltip
 of every condition has its whole type, then its message; no section for a kind that has no conditions, a ConfigMap, a Secret, a ServiceAccount…); "Versions" for a Deployment (below); "Derniers événements" (the 3 newest, "Tous (n)"
 opens the Events tab; the count column as wide as its widest count in the language
 shown; a message on one line, whole in its tooltip). The Events tab draws every event
-in the same rows, each message whole, wrapped. The key fields of a generic kind leave out what the detail shows elsewhere (its
+in the same rows, each message whole, wrapped, whatever the kind: those read when the detail
+opened (D6), and those a watch brought since. Until they are read, it shows the ones the app already
+knows (the warnings, and the events of an ExternalSecret). A read that failed keeps the ones known
+and says so over them: "Impossible de lire les Events : accès refusé" for a refusal, "Impossible de
+lire les Events (watch.error)" for anything else. "Aucun événement" is said only once they were read;
+before, "Les événements n'ont pas encore été lus". The key fields of a generic kind leave out what the detail shows elsewhere (its
 kind, in the line of facts; the sync and health of an Application in the
 line of facts; a condition in the Conditions section; the ports of a Service in its
 Ports section; the API version of a Rollout or of an ApplicationSet, which have no other key
@@ -1704,7 +1712,7 @@ the detail of the Secret only, never in a list, a menu or the palette's list. Th
 
 **D5. Related objects.** One line per object: its kind, its name as a link that opens
 its detail (through the history, so ⌘[ comes back), its state at the right in its tone.
-They come from what the detail already holds: for a Pod its owner (and the Deployment
+They come from what the app already holds, and follow it while the detail is open: for a Pod its owner (and the Deployment
 above a ReplicaSet when the index of what the host holds has it), the Secrets and
 ConfigMaps it references (env, envFrom, volumes, image pull secrets) with the
 ExternalSecret that writes such a Secret, its ServiceAccount and its Node; for an
@@ -1731,7 +1739,12 @@ the banner, the related column and the linkified messages read only what the app
 holds. Opening a related object sends what opening it from its list sends, and shows
 that list first (V4), which lists its kind as its page does when it was not shown
 already; a Secret opens over the screen shown instead, so opening it never starts the
-list of the Secrets of every namespace: only its metadata GET is sent. The object of the
+list of the Secrets of every namespace: only its metadata GET is sent. The Events of an object the
+app watches (a Pod, an ExternalSecret, a store, a Secret or a ConfigMap it holds) are read once its
+detail has been open for 250 ms, then again when a watch brings one about it, as those of any other
+kind: one list of its uid (of the hash of its file for a static Pod, by which the kubelet names it),
+all the pages, one at a time, every 2 s at most. "Pourquoi ?", the problems, the assistant and the
+incident report do not use them. The object of the
 generic browser open in the detail is read again when its row changes in the watch of its
 list (one GET and its Events, one at a time, every 2 s at most), so that every tab follows
 it; what was read stays shown meanwhile. Gone from the list, the detail says so. An object
@@ -2050,7 +2063,8 @@ watched one.
   time.
 - It must last: 1 minute Critical, or 5 minutes open for an issue that needs attention (a
   rollout is not a problem). Away for less than 1 minute, it has not left. A kind that is
-  read and not watched is found at its next reading, about 2 minutes later at worst.
+  read and not watched is found at its next reading, about 2 minutes later at worst. A clock
+  set back does not make the wait longer.
 - Once per object, whatever the reason: a Pod that goes from `Error` to `CrashLoopBackOff`,
   or in and out of failure, is one problem. The same object is said again when it becomes
   Critical for another reason, or when it fails after 30 minutes without a problem.
@@ -3170,8 +3184,9 @@ CustomResourceDefinition or a PersistentVolume for instance: only their detail s
 **A1. What is followed.** The "Pourquoi ?" of a HorizontalPodAutoscaler, of a ScaledObject and of
 a ScaledJob of KEDA, and of a workload one of them drives, follows a scale-up from the metric to
 the Nodes and names the step that blocks. So does the one of a Deployment, a StatefulSet, a
-ReplicaSet or a Rollout that nothing drives, when it lacks Pods for lack of room or because they
-are refused. The detail of a Pod that waits for room on a Node says the last step: the NodePool or
+ReplicaSet or a Rollout that nothing drives, when it lacks Pods for lack of room, because they
+are refused, or when what would say why (its ReplicaSets, the Events of a StatefulSet) could not be
+read: the page then names the missing right (A8). The detail of a Pod that waits for room on a Node says the last step: the NodePool or
 the NodeClaim it waits for, else the Pod itself, then the room (A5). When the chain of the core
 holds another cause (a Secret that is missing), that chain stays and the room is under it. An
 object that is being deleted has the "Pourquoi ?" of its deletion instead (B1). Read only: nothing on the tab changes the cluster, and no button edits an autoscaler. A
@@ -4569,7 +4584,8 @@ track of 32 px, 16 px from the edge; the name starts at 42 px. A
 
 - The External Secrets list is a list like the others (V1 to V10): no KPI row and no
   history band (the charts are on the dashboard only). The "24 h" column of its table
-  stays; the coverage of an hour ("App ouverte 47 min sur 60 min") is in its tooltips.
+  stays; the coverage of an hour ("Compté 47 min sur 60 min") is in its tooltips, and an hour
+  without a count says "Rien de compté": the app was closed, or a list was being read again.
 
 ### Text and window
 
@@ -4615,9 +4631,9 @@ track of 32 px, 16 px from the edge; the name starts at 42 px. A
   section or group (→ opens it, ← folds it), as a click does, so every kind is in reach
   of the keyboard. An entry shows its failing count in critical text
   ("En échec : n" in its tooltip), or its count to watch in warning text, from the data
-  the app already has: failing Pods from the dashboard summary, failing ExternalSecrets
-  from the ESO summary, and to watch the degraded Deployments (some replica
-  unavailable, a warning in their list), NotReady nodes and pending claims; the
+  the app already has: failing Pods and the Deployments with no replica available (Critical in
+  I3) from the dashboard summary, failing ExternalSecrets from the ESO summary, and to watch
+  the Deployments that only lack some replicas, NotReady nodes and pending claims; the
   Applications and the Certificates from the periodic readings of the host (those of
   the Issues screen: Applications Degraded or Missing failing, OutOfSync to watch;
   Certificates not Ready failing, ending within 30 days to watch, up to a few minutes

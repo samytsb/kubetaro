@@ -147,6 +147,8 @@ fn yaml_and_logs_of_the_live_host_follow_the_plan() {
     let namespace = namespace_of(&pods[0]);
     let api = format!("/api/v1/namespaces/{namespace}");
 
+    // Read by the detail that is open.
+    serve(&server, &format!("{api}/events"), "EventList", "v1", &[]);
     // The full Pod, with what the YAML tab never shows.
     let mut full_pod = pods[0].clone();
     full_pod["metadata"]["annotations"] = json!({
@@ -516,6 +518,67 @@ fn without_a_connection_yaml_and_logs_answer_offline() {
         server.requests().is_empty(),
         "nothing was asked of the cluster"
     );
+    host.shutdown().expect("host stops");
+}
+
+/// The watches bring the Warning Events only: the detail of a Pod reads all of its Events, and
+/// says when it cannot.
+#[test]
+fn the_detail_of_a_pod_has_every_event_of_it() {
+    use kd_api::detail::EventsRead;
+
+    let fixture = Fixture::new();
+    let pods = [api_pod("one", 1), api_pod("two", 2)];
+    let server = pods_cluster("dev", &pods);
+    let of = |pod: &Value| {
+        let uid = pod["metadata"]["uid"].as_str().unwrap_or_default();
+        RouteMatch::get("/api/v1/namespaces/shop/events")
+            .query("fieldSelector", &format!("involvedObject.uid={uid}"))
+    };
+    let normal = |name: &str, reason: &str, time: &str| {
+        json!({"metadata": {"name": name, "namespace": "shop"}, "type": "Normal",
+            "reason": reason, "message": "ok", "count": 1, "lastTimestamp": time})
+    };
+    let events = [
+        normal("one.1", "Scheduled", "2026-12-24T09:00:01Z"),
+        normal("one.2", "Started", "2026-12-24T09:00:04Z"),
+    ];
+    server.always(
+        of(&pods[0]),
+        FakeResponse::json(200, &super::tests::list_body("EventList", "v1", &events)),
+    );
+    server.always(
+        of(&pods[1]),
+        FakeResponse::kube_status(500, "InternalError", "etcd is gone"),
+    );
+    let host = start_live(fixture.config(Some("token-context")), &server);
+    wait_live(&host, |status| status.object_count(Kind::Pod) == pods.len());
+
+    // The view whose Events were read, and their reasons.
+    let read = |pod: &Value| {
+        let key = pod_key(pod);
+        send(&host, Command::OpenDetail { key: key.clone() });
+        let mut shown = None;
+        read_until(&host, |messages| {
+            if let Some(Event::DetailUpdated { detail }) = messages.last().map(|last| &last.body)
+                && detail.key == key
+                && detail.events_read != EventsRead::NotYet
+            {
+                let reasons: Vec<Option<String>> = (detail.events.iter())
+                    .map(|event| event.reason.clone())
+                    .collect();
+                shown = Some((detail.events_read, reasons));
+            }
+            shown.is_some()
+        });
+        shown.expect("a view")
+    };
+    let reasons = ["Started", "Scheduled"].map(|reason| Some(reason.to_string()));
+    assert_eq!(read(&pods[0]), (EventsRead::Done, reasons.to_vec()));
+    let failed = EventsRead::Failed {
+        code: Code::WatchError,
+    };
+    assert_eq!(read(&pods[1]), (failed, Vec::new()));
     host.shutdown().expect("host stops");
 }
 

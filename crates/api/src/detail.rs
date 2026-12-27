@@ -242,17 +242,32 @@ pub struct DetailView {
     pub metadata: MetadataView,
     /// The "Résumé" tab.
     pub summary: DetailSummary,
-    /// The "Événements" tab: the Events about the object, newest first. Those of a Pod and of
-    /// an ExternalSecret are the ones the engine keeps, every other kind has all of them.
+    /// The "Événements" tab: the Events about the object, newest first, those known at least.
     pub events: Vec<DetailEvent>,
-    /// The Events of its namespace cannot be read (403): that `events` is empty says nothing.
-    pub events_refused: bool,
+    /// Whether they are all there.
+    pub events_read: EventsRead,
     /// The tabs to show, in order ([`DetailTab::for_object`]): Why only while the
     /// object fails, as its status says. The UI also shows it while a chain it holds
     /// for the object has a cause, and keeps it while it is the tab shown.
     pub tabs: Vec<DetailTab>,
     /// When the core computed this view.
     pub computed_at: UnixMillis,
+}
+
+/// How far the read of the Events of an object is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(tag = "read", rename_all = "snake_case")]
+pub enum EventsRead {
+    /// They were not read: that none is known says nothing.
+    #[default]
+    NotYet,
+    /// All of them were read.
+    Done,
+    /// The last read failed; those known before it stay.
+    Failed {
+        /// Why: [`Code::RbacForbidden`] when the account may not read them.
+        code: Code,
+    },
 }
 
 /// The header of the detail.
@@ -336,6 +351,29 @@ pub enum ConditionState {
     Unknown,
 }
 
+/// Whether `True` is the bad state of a condition type: the pressure conditions of a
+/// Node (`MemoryPressure`, `DiskPressure`, `PIDPressure`), `NetworkUnavailable`,
+/// `DisruptionTarget` of a Pod that is evicted and `PodResizePending` of one whose Node has no
+/// room for its new size, `ReplicaFailure` of a Deployment, `Failed` and `FailureTarget` of a
+/// Job, `ErrorOccurred` and `InvalidRolloutConfig` of an ApplicationSet, `InvalidSpec` of a
+/// Rollout, `Fallback` of KEDA.
+pub fn true_is_bad(condition_type: &str) -> bool {
+    condition_type.ends_with("Pressure")
+        || matches!(
+            condition_type,
+            "NetworkUnavailable"
+                | "DisruptionTarget"
+                | "PodResizePending"
+                | "ReplicaFailure"
+                | "Failed"
+                | "FailureTarget"
+                | "ErrorOccurred"
+                | "InvalidRolloutConfig"
+                | "InvalidSpec"
+                | "Fallback"
+        )
+}
+
 /// One status condition.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConditionView {
@@ -345,7 +383,8 @@ pub struct ConditionView {
     pub status: ConditionState,
     /// `reason`, a Kubernetes word.
     pub reason: Option<String>,
-    /// `message`, sanitized; kept only for conditions that are not `True`.
+    /// `message`, sanitized. A Pod, an ExternalSecret and a store have none for a condition
+    /// that is `True`, except where that is its bad state ([`true_is_bad`]).
     pub message: Option<String>,
     /// `lastTransitionTime`.
     pub last_transition_at: Option<UnixMillis>,

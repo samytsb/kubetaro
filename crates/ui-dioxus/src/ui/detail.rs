@@ -52,18 +52,20 @@ use kd_api::deletion::DeletionState;
 use kd_api::detail::{
     ConditionState, ConditionView, ContainerRole, ContainerStateView, ContainerView, DetailEvent,
     DetailEventType, DetailPresence, DetailStatus, DetailSummary, DetailTab, DetailView,
-    ExternalSecretSummary, KeyList, KeysSummary, MetadataView, PodSummary, StoreSummary,
+    EventsRead, ExternalSecretSummary, KeyList, KeysSummary, MetadataView, PodSummary,
+    StoreSummary,
 };
 use kd_api::resources::{RelationKind, ResourceSummary};
 use kd_api::rows::Severity;
 use kd_api::scaling::ScalingState;
 use kd_api::scans::ScanTools;
-use kd_api::{Kind, ObjectKey};
+use kd_api::{Code, Kind, ObjectKey};
 use kd_catalog::detail::keys as dkeys;
 use kd_catalog::kinds::keys as kind_keys;
 use kd_catalog::{format, keys};
 use kd_tokens::layout;
 
+use super::kinds::condition_tone;
 use super::usage::Subject;
 use super::{View, icons};
 use crate::actions::{ObjectAction, Place};
@@ -506,7 +508,7 @@ fn status_badge(view: &View, detail: &DetailView) -> Element {
         ),
         DetailStatus::Store { ready } => {
             let text = catalog.text(kd_api::catalog::condition_state_key(ready));
-            super::badges::badge(condition_tone(ready), &format!("Ready · {text}"))
+            super::badges::badge(condition_tone("Ready", ready), &format!("Ready · {text}"))
         }
         DetailStatus::None => match &detail.summary {
             DetailSummary::Resource(summary) => generic_badge(view, detail, summary),
@@ -557,7 +559,7 @@ fn generic_badge(view: &View, detail: &DetailView, summary: &ResourceSummary) ->
                 let tone = match summary.severity {
                     Severity::Failing => StatusTone::Critical,
                     Severity::Warning => StatusTone::Warning,
-                    _ => condition_tone(&ready.status),
+                    _ => condition_tone("Ready", &ready.status),
                 };
                 return super::badges::badge(tone, &word);
             }
@@ -567,20 +569,11 @@ fn generic_badge(view: &View, detail: &DetailView, summary: &ResourceSummary) ->
             let tone = match summary.severity {
                 Severity::Failing => StatusTone::Critical,
                 Severity::Warning => StatusTone::Warning,
-                _ => condition_tone(&ready.status),
+                _ => condition_tone("Ready", &ready.status),
             };
             super::badges::badge(tone, &format!("Ready · {text}"))
         }
         None => rsx! {},
-    }
-}
-
-/// The tone of a condition status.
-fn condition_tone(state: &ConditionState) -> StatusTone {
-    match state {
-        ConditionState::True => StatusTone::Good,
-        ConditionState::False => StatusTone::Critical,
-        ConditionState::Unknown => StatusTone::Done,
     }
 }
 
@@ -1349,7 +1342,7 @@ pub(super) fn condition_title(kind: &str, message: Option<&str>) -> String {
 }
 
 /// "Conditions": the type after its dot, the state, the reason, the time; the message of a
-/// condition that is not true under it (only in its tooltip otherwise).
+/// condition that is not in its good state under it (only in its tooltip otherwise).
 fn conditions_part(view: &View, list: &[ConditionView]) -> Element {
     let catalog = view.catalog();
     let title = catalog.text(keys::DETAIL_CONDITIONS);
@@ -1368,7 +1361,7 @@ fn conditions_part(view: &View, list: &[ConditionView]) -> Element {
         .enumerate()
         .map(|(index, condition)| {
             let kind = display_safe(&condition.condition_type).into_owned();
-            let tone = condition_tone(&condition.status).code();
+            let tone = condition_tone(&condition.condition_type, &condition.status);
             let status = catalog.text(kd_api::catalog::condition_state_key(&condition.status));
             let reason = condition
                 .reason
@@ -1379,9 +1372,8 @@ fn conditions_part(view: &View, list: &[ConditionView]) -> Element {
                 .as_deref()
                 .map(|message| display_safe(message).into_owned());
             let whole = condition_title(&kind, message.as_deref());
-            let shown_message = message
-                .clone()
-                .filter(|_| condition.status != ConditionState::True);
+            let shown_message = message.filter(|_| tone != StatusTone::Good);
+            let tone = tone.code();
             let at = condition
                 .last_transition_at
                 .map_or_else(String::new, |at| catalog.date_time(at, view.frame.now));
@@ -2218,25 +2210,26 @@ pub(super) fn labels_part(view: &View, metadata: &MetadataView) -> Element {
 
 // ------------------------------------------------------------------ Events
 
-/// The events of `detail` come from the watch of the Warning Events: the Pods and the stores
-/// of the engine. Those of an ExternalSecret have a watch of their own, and the object of a
-/// generic list is read with all of its events.
-fn only_warnings(detail: &DetailView) -> bool {
-    !matches!(detail.summary, DetailSummary::Resource(_)) && detail.key.kind != Kind::ExternalSecret
-}
-
-/// The "Events" tab: every event, newest first, in the rows of "Latest events"; without one, what
-/// the app looked for, or that it may not read them.
+/// The "Events" tab: every event, newest first, in the rows of "Latest events", after what kept
+/// the app from reading them all; without one, whether they were read.
 fn events_tab(view: &View, detail: &DetailView) -> Element {
     let catalog = view.catalog();
+    let failure = match detail.events_read {
+        EventsRead::Failed {
+            code: Code::RbacForbidden,
+        } => Some(crate::issues::events_refused(catalog)),
+        EventsRead::Failed { code } => {
+            Some(catalog.text_with(keys::DETAIL_EVENTS_FAILED, &[("code", code.as_str())]))
+        }
+        EventsRead::NotYet | EventsRead::Done => None,
+    };
     if detail.events.is_empty() {
-        let text = if detail.events_refused {
-            crate::issues::events_refused(catalog)
-        } else if only_warnings(detail) {
-            catalog.text(keys::DETAIL_NO_WARNINGS)
-        } else {
-            catalog.text(keys::DETAIL_NO_EVENTS)
-        };
+        let text = failure.unwrap_or_else(|| {
+            catalog.text(match detail.events_read {
+                EventsRead::NotYet => keys::DETAIL_EVENTS_UNREAD,
+                _ => keys::DETAIL_NO_EVENTS,
+            })
+        });
         return rsx! {
             div { class: "detail-state", role: "status", "{text}" }
         };
@@ -2249,6 +2242,9 @@ fn events_tab(view: &View, detail: &DetailView) -> Element {
         .map(|(index, event)| event_row(view, &detail.key, index, event, count_width))
         .collect();
     rsx! {
+        if let Some(failure) = failure {
+            p { class: "why-note", role: "status", "{failure}" }
+        }
         div { class: "evs all", {rows.into_iter()} }
     }
 }

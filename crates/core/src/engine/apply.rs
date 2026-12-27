@@ -481,6 +481,10 @@ impl Engine {
                 self.fleet.tracker.observe(&key, &pod, &row, now);
                 self.pods.upsert(row, scope, replaced);
                 self.persistence.upsert(pod.clone());
+                if let Some(detail) = self.detail.as_mut() {
+                    detail
+                        .note_pod_change(&key, self.state.pods.get(&key).into_iter().chain([&pod]));
+                }
                 self.state.upsert_pod(pod);
             }
             Decoded::ExternalSecret(external_secret) => {
@@ -597,10 +601,13 @@ impl Engine {
         let involved = event.involved_key();
         let stored_copy = self.persistence.has_store().then(|| event.clone());
         let insertion = self.recent_events.insert(&mut self.state, event);
-        if insertion.stored()
-            && let Some(copy) = stored_copy
-        {
-            self.persistence.upsert(copy);
+        if insertion.stored() {
+            if let Some(copy) = stored_copy {
+                self.persistence.upsert(copy);
+            }
+            if let (Some(detail), Some(involved)) = (self.detail.as_mut(), &involved) {
+                detail.note_event(involved);
+            }
         }
         for evicted in &insertion.evicted {
             self.persistence.delete(evicted);
@@ -626,6 +633,9 @@ impl Engine {
                 self.overview.sampler.pods_mut().remove(key);
                 self.fleet.tracker.remove(key);
                 self.pods.remove(key, scope);
+                if let Some(detail) = self.detail.as_mut() {
+                    detail.note_pod_change(key, self.state.pods.get(key));
+                }
                 self.state.remove(key)
             }
             Kind::ExternalSecret => {

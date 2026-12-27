@@ -173,8 +173,8 @@ the 216 px row in every language), and
   two sections; the entries line up under the label of their title (32 px in). The
   keyboard cursor walks the section titles, the captions of the API groups and the
   entries shown (Enter opens or folds a section or a group, ← folds, → opens). An entry shows its failing count in critical text, or
-  its watch count in warning text (a degraded Deployment, a NotReady node and a pending
-  claim are to watch), from what the app already reads (the Applications and the
+  its watch count in warning text (a Deployment that only lacks some replicas, a NotReady node
+  and a pending claim are to watch), from what the app already reads (the Applications and the
   Certificates from their periodic readings); Port-forwards the number running in
   `--text-3` (in `--warning-text` with the sync icon at 11 px before it while one
   reconnects); a folded section or group adds up the counts of the entries it hides;
