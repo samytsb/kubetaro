@@ -3518,8 +3518,8 @@ manifest asks for: the 4 newest ones in the
 Overview, all of them (50 at most, then how many more) in the tab "Analyses". `j` `k`, the arrows, the
 page keys, Home and End choose one; its metrics are on the right, the ones that did not pass first.
 - A metric has its name, the kind of its provider, how its last 30 measurements ended (a tick, a
-  cross, a dash for neither yes nor no), how many failed and how many may, and what the controller
-  says.
+  cross, a dash for neither yes nor no), how many were made, the ones in error too, how many failed
+  and how many may, and what the controller says.
 - *The values measured, the arguments, the queries and the addresses are never shown*, logged or
   given to the assistant: they can hold a password. The foot of the tab says so. The YAML tab shows
   the object as the cluster holds it.

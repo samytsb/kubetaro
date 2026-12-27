@@ -525,6 +525,27 @@ fn an_analysis_has_its_metrics_the_failed_ones_first_and_no_value() {
     assert!(!all.contains("s3cret"), "{all}");
 }
 
+/// Argo Rollouts counts the measurements in error apart.
+#[test]
+fn the_measurements_in_error_are_counted_too() {
+    let mut run = analysis();
+    run["status"]["metricResults"] = json!([
+        {"name": "success-rate", "phase": "Error", "error": 1, "consecutiveError": 1,
+            "measurements": [{"phase": "Error", "message": "dial tcp: refused"}]},
+        {"name": "latency", "phase": "Failed", "count": 1, "failed": 1,
+            "measurements": [{"phase": "Failed"}]},
+    ]);
+    let rollout = canary();
+    let run = runs::analysis_run(&run, &rollout, &Place::of(&rollout)).expect("a run");
+    let counts = |name: &str| {
+        let mut metrics = run.metrics.iter();
+        let metric = metrics.find(|metric| metric.name == name).expect("it");
+        (metric.count, metric.failed)
+    };
+    assert_eq!(counts("success-rate"), (1, 0));
+    assert_eq!(counts("latency"), (1, 1));
+}
+
 #[test]
 fn a_metric_that_only_watches_says_why_and_not_only_that_it_is_over_its_limit() {
     // Argo Rollouts writes its own count over the reason, for a dry run only.
