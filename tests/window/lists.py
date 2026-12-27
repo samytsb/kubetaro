@@ -140,7 +140,8 @@ def closed(window, menu):
 
 
 def names(window):
-    return [cells[0] for cells in window.rows() if cells]
+    """The first cell of each row. What an empty list says is a row of one cell, not an object."""
+    return [cells[0] for cells in window.rows() if len(cells) > 1]
 
 
 def shows(window, expected, timeout=15):
@@ -169,7 +170,7 @@ def columns(window):
 def cells(window):
     """Each row by its name: its cells by the name of their column."""
     titles = columns(window)
-    return {row[0]: dict(zip(titles, row)) for row in window.rows() if row}
+    return {row[0]: dict(zip(titles, row)) for row in window.rows() if len(row) > 1}
 
 
 def rows_that_are(window, state):
@@ -771,7 +772,6 @@ def the_custom_resources(window):
         shows(window, ["db", "api-keys"])
         tab_is(window, "Tous")
 
-    # Alone in its step: on Linux a screen reader has nothing of an empty list, neither its words nor its button.
     with window.step("the button of an empty list clears the text, then the view, and gives the keys back"):
         window.go("External Secrets")
         tidy(window)

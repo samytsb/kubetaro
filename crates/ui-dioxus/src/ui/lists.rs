@@ -815,7 +815,8 @@ fn clear_filter(ui: &mut UiState, table: TableId, clear: Clear) -> Vec<Effect> {
     effects
 }
 
-/// Draws an empty list. The button does what the × of the token, or Escape in the field,
+/// Draws an empty list, as the one row and cell of its grid: a screen reader is given
+/// nothing else of a grid. The button does what the × of the token, or Escape in the field,
 /// does.
 pub fn empty_list(view: &View, table: TableId, empty: EmptyList) -> Element {
     let EmptyList { title, note, clear } = empty;
@@ -832,12 +833,16 @@ pub fn empty_list(view: &View, table: TableId, empty: EmptyList) -> Element {
         }
     });
     rsx! {
-        div { class: "empty", role: "status",
-            p { class: "empty-title", "{title}" }
-            if let Some(note) = note {
-                p { class: "empty-note", "{note}" }
+        div { role: "row",
+            div { role: "gridcell",
+                div { class: "empty", role: "status",
+                    p { class: "empty-title", "{title}" }
+                    if let Some(note) = note {
+                        p { class: "empty-note", "{note}" }
+                    }
+                    {button}
+                }
             }
-            {button}
         }
     }
 }

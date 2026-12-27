@@ -648,6 +648,10 @@ fn an_empty_table_shows_why() {
         "<p class=\"empty-title\">Aucun résultat pour «{NBSP}zzzz{NBSP}»</p><p class=\"empty-note\">"
     )));
     assert!(html.contains(">Effacer le filtre</button>") && !html.contains("ghosts"));
+    // In a row and a cell: a screen reader is given nothing else of a grid.
+    let in_a_cell =
+        "<div role=\"row\"><div role=\"gridcell\"><div class=\"empty\" role=\"status\">";
+    assert!(html.contains(in_a_cell));
     // The count is in the main bar only: the rows shown over the total while the
     // filter hides rows, the whole sentence in its tooltip (the views count the scope).
     assert!(html.contains(&format!(
