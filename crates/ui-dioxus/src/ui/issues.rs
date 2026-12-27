@@ -520,6 +520,10 @@ fn read_in_part(view: &View) -> bool {
 /// What the strip says over its four figures, which are those of the cluster: "Everything else
 /// is healthy" only when every source was read and no open problem is hidden.
 fn heading(view: &View) -> &'static str {
+    let summary = view.data.overview_summary.as_deref();
+    if crate::issues::unanswered(view.data.issues.as_deref(), summary) {
+        return keys::WHOLE_CLUSTER;
+    }
     let open = |list: Option<&IssueList>| list.map(|list| list.counts.open());
     if read_in_part(view) {
         keys::HEALTHY_PARTLY
@@ -947,8 +951,21 @@ mod tests {
 
     /// The app on the Issues screen of the fixture, rendered once.
     fn app() -> VirtualDom {
+        window(fixture::issues_view())
+    }
+
+    /// The Issues screen once every source answered.
+    fn read_view() -> crate::source::Fixture {
+        let mut fixture = fixture::issues_view();
+        let now = fixture.now;
+        fixture::overview_data(&mut fixture.data, now, kd_api::OverviewRange::Day);
+        fixture
+    }
+
+    /// The app on the Issues screen of `fixture`, rendered once.
+    fn window(fixture: crate::source::Fixture) -> VirtualDom {
         let context = AppContext {
-            source: Source::fixture(fixture::issues_view()),
+            source: Source::fixture(fixture),
             catalog: Catalog::french_utc(),
             preferences: None,
             initial: fixture::issues_ui(),
@@ -1072,7 +1089,7 @@ mod tests {
             )
         );
         // The healthy strip and the recent events (no summary in this fixture: "—").
-        assert!(html.contains(">Tout le reste va bien<"));
+        assert!(html.contains("<div class=\"hh\"><span>Dans tout le cluster</span></div>"));
         assert_eq!(
             html.matches("class=\"stat pick\"").count() + html.matches("class=\"stat\"").count(),
             4
@@ -1732,10 +1749,48 @@ system:serviceaccount:checkout:eso-reader --context";
         assert_eq!(html.matches("class=\"irow wait\"").count(), SKELETON_ROWS);
     }
 
+    /// Until each source answered once, nobody knows that the rest is well.
+    #[test]
+    fn nothing_is_called_well_before_it_was_read() {
+        use kd_api::overview::Reading;
+        use kd_api::{Freshness, OverviewSummary};
+        type Edit = fn(&mut IssueList, &mut OverviewSummary);
+        let said = |edit: Edit| {
+            let mut fixture = read_view();
+            let list = fixture.data.issues.as_mut().expect("the issues");
+            let summary = fixture.data.overview_summary.as_mut().expect("a summary");
+            edit(list, summary);
+            let html = page(fixture, fixture::issues_ui());
+            let strip = html.split("<div class=\"hh\">").nth(1).expect("the strip");
+            strip[..strip.find("</div>").expect("its end")].to_string()
+        };
+        assert!(said(|_, _| {}).contains(">Tout le reste va bien<"));
+        let unread: [Edit; 5] = [
+            // The skeleton of the first reading, whatever was refused so far.
+            |list, _| {
+                *list = IssueList::empty(list.at);
+                list.unreadable = vec![kd_api::issues::IssueSource::Nodes];
+            },
+            |_, summary| summary.warnings.freshness = Freshness::Untracked,
+            |_, summary| summary.kinds.nodes = Reading::Pending,
+            |_, summary| summary.kinds.deployments = Reading::Pending,
+            |_, summary| summary.kinds.persistent_volume_claims = Reading::Pending,
+        ];
+        for edit in unread {
+            assert_eq!(said(edit), "<span>Dans tout le cluster</span>");
+        }
+        // A cluster without Argo CD nor cert-manager never answers for them.
+        let without: Edit = |_, summary| {
+            summary.kinds.applications = Reading::Pending;
+            summary.kinds.certificates = Reading::Pending;
+        };
+        assert!(said(without).contains(">Tout le reste va bien<"));
+    }
+
     /// A source that was refused may hold problems: the strip does not say that all is well.
     #[test]
     fn what_could_not_be_read_is_not_called_well() {
-        let mut dom = app();
+        let mut dom = window(read_view());
         let strip = |html: &str| {
             let strip = html.split("<div class=\"hh\">").nth(1).expect("the strip");
             strip[..strip.find("</div>").expect("its end")].to_string()
@@ -1762,7 +1817,7 @@ system:serviceaccount:checkout:eso-reader --context";
             strip[..strip.find("</div>").expect("its end")].to_string()
         };
         let whole = "<span>Dans tout le cluster</span>";
-        let mut dom = app();
+        let mut dom = window(read_view());
         let html = change(
             &mut dom,
             |_| {},
