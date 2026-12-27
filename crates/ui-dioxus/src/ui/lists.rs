@@ -37,14 +37,16 @@ fn counts(view: &View) -> Option<ViewCounts> {
         Screen::ExternalSecrets => Some(view.frame.external_secrets.view_counts),
         Screen::Kind(id) => {
             let kind_view = &view.frame.kind_view;
-            (kind_view.kind == Some(id)).then_some(kind_view.table.view_counts)
+            (kind_view.kind == Some(id) && !kind_view.unread())
+                .then_some(kind_view.table.view_counts)
         }
     }
 }
 
 /// The saved-view tabs of the list shown, for its main bar: "All", then each view with
-/// its count (`--text-3`, 12 px); the active one on the white 5 % wash with a `--line`
-/// ring. None on the dashboard, under a detail, or for a list with only "All".
+/// its count (`--text-3`, 12 px), when it is known; the active one on the white 5 % wash
+/// with a `--line` ring. None on the dashboard, under a detail, or for a list with only
+/// "All".
 pub fn view_tabs(view: &View) -> Option<Element> {
     if view.ui.list_covered() {
         return None;
@@ -53,7 +55,7 @@ pub fn view_tabs(view: &View) -> Option<Element> {
     if !has_tabs(&views) {
         return None;
     }
-    let counts = counts(view).unwrap_or_default();
+    let counts = counts(view);
     let catalog = view.catalog();
     let table = view.ui.active_table();
     let active = view.ui.table(table).view;
@@ -68,8 +70,9 @@ pub fn view_tabs(view: &View) -> Option<Element> {
             let title = digit.map(|digit| {
                 catalog.text_with(list_keys::VIEW_TITLE, &[("view", &name), ("key", &digit)])
             });
-            let count = (list_view != ListView::All)
-                .then(|| catalog.count(u64::from(counts.get(list_view))));
+            let count = counts
+                .filter(|_| list_view != ListView::All)
+                .map(|counts| catalog.count(u64::from(counts.get(list_view))));
             let on = list_view == active;
             let class = if on { "vtab on" } else { "vtab" };
             let click_view = view.clone();

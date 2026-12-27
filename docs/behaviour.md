@@ -1283,7 +1283,9 @@ nothing (with what it looks in), the saved view holds nothing, the namespaces ho
 nothing, or there is no such object; "Effacer le filtre" then takes away the one it names
 (the text, the view or the namespaces), as Escape in the field or the × of its token does.
 While the first rows are read, the line over the table says how far it is and the rows to
-come are drawn without a word. When the list of a generic kind loses its watch, its failure
+come are drawn without a word. A list that could not be read (refused, offline, failed)
+says why and nothing else: no word of loading, no row to come, and no count where a zero
+would be a guess. When the list of a generic kind loses its watch, its failure
 shows over the rows it holds, until a watch opens again.
 
 **V2. Saved views.** The tabs of the top bar, "Tous" first, each with the count of

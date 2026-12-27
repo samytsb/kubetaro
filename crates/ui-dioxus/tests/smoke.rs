@@ -8,8 +8,9 @@
 use std::time::Duration;
 
 use dioxus::prelude::*;
+use kd_api::resources::{KindMode, KindStatus};
 use kd_api::rows::{PodRow, ReadyCount, Severity};
-use kd_api::view::{NamespaceFilter, TableSnapshot};
+use kd_api::view::{NamespaceFilter, TableId, TableSnapshot};
 use kd_api::{Kind, ObjectKey};
 use kd_catalog::Catalog;
 use kd_shell::{AuthKind, HostPhase};
@@ -1162,6 +1163,70 @@ fn the_certificates_table_counts_expiries_and_tones_the_certificates() {
         html.contains("class=\"nav kind grouped active\""),
         "the Certificates entry active"
     );
+}
+
+fn certificates_ui() -> UiState {
+    UiState {
+        screen: certificates_screen(),
+        ..UiState::default()
+    }
+}
+
+/// The first list of the Certificates in `status`, `received` rows in.
+fn first_list(status: KindStatus, received: usize) -> Fixture {
+    let mut fixture = cert_manager_fixture();
+    fixture.status.connection.context = Some("it's prod".to_string());
+    let view = std::sync::Arc::make_mut(&mut fixture.kind_view);
+    if received == 0 {
+        view.table = TableSnapshot::empty(TableId::Resources);
+    }
+    view.mode = KindMode::Loading {
+        received: u32::try_from(received).expect("a few rows"),
+    };
+    view.status = status;
+    fixture
+}
+
+fn refused() -> KindStatus {
+    KindStatus::Forbidden {
+        verb: "list".to_string(),
+    }
+}
+
+/// Nothing was read and nothing comes: no word of loading, no row on its way, and no zero for
+/// what is not known.
+#[test]
+fn a_refused_list_does_not_say_that_it_is_loading() {
+    let counted = "<h1>Certificates</h1><span class=\"count\">";
+    let html = render(
+        first_list(KindStatus::Ok, 0),
+        certificates_ui(),
+        "list-first",
+    );
+    assert!(html.contains("Chargement… 0 lignes") && html.contains("class=\"ghosts"));
+    for (name, status) in [
+        ("list-refused", refused()),
+        ("list-offline", KindStatus::Offline),
+    ] {
+        let html = render(first_list(status, 0), certificates_ui(), name);
+        assert!(
+            html.contains("<span class=\"n\">Pas prêts</span>"),
+            "{name}"
+        );
+        for wrong in [
+            "Chargement…",
+            "class=\"ghosts",
+            counted,
+            "<span class=\"c\">0</span>",
+            "Aucun objet",
+        ] {
+            assert!(!html.contains(wrong), "{name}: {wrong}");
+        }
+    }
+    // One namespace refused among those picked: what the others gave is there.
+    let html = render(first_list(refused(), 4), certificates_ui(), "list-partly");
+    assert!(html.contains(&format!("{counted}4</span>")));
+    assert!(html.contains("Chargement… 4 lignes"));
 }
 
 /// The API server sends the columns as the CRD declares them: two may have one name (the name

@@ -111,6 +111,8 @@ pub(in crate::ui) fn banner(
     let mut lines: Vec<(String, Option<String>)> = Vec::new();
     let mut refresh = false;
     match &kind_view.mode {
+        // The line of its status alone.
+        _ if kind_view.unread() => {}
         KindMode::Loading { received } => lines.push((
             catalog.text_with(
                 kind_keys::LOADING,
@@ -547,7 +549,7 @@ pub(in crate::ui) fn table(
     let top = window.top_spacer();
     let bottom = window.bottom_spacer();
     let releases = resource.is_some_and(|resource| kd_api::helm::is_release(resource.kind));
-    let empty = (snapshot.row_count() == 0).then(|| {
+    let empty = (snapshot.row_count() == 0 && !kind_view.unread()).then(|| {
         if matches!(kind_view.mode, KindMode::Loading { .. }) {
             return ghost_rows();
         }

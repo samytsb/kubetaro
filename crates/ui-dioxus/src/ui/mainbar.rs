@@ -403,9 +403,8 @@ fn title_and_count(view: &View) -> (String, Option<Count>) {
                 title: None,
             })
         }
-        Screen::Kind(id) => {
-            (kind_view.kind == Some(id)).then(|| list_count(view, &kind_view.table))
-        }
+        Screen::Kind(id) => (kind_view.kind == Some(id) && !kind_view.unread())
+            .then(|| list_count(view, &kind_view.table)),
     };
     (screen_title(view, screen), count)
 }
