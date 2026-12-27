@@ -986,7 +986,7 @@ fn values_cluster(full_on_metadata: bool) -> kd_core::live::fake::FakeApiServer 
     for namespace in ["payments", "web"] {
         server.always(
             RouteMatch::get(&format!("/api/v1/namespaces/{namespace}/events"))
-                .query("limit", "100"),
+                .query("limit", "500"),
             FakeResponse::json(200, &list_body("EventList", "v1", &[])),
         );
     }
