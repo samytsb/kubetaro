@@ -766,8 +766,9 @@ fn draw_packages(index: usize, packages: &Packages) -> Element {
 
 /// A workload that runs the image.
 fn draw_run(view: &View, run: &ObjectRow) -> Element {
+    let current = view.ui.scans.selected.as_deref() == Some(&*run.id);
     rsx! {
-        p { key: "{run.id}", title: "{run.kind} {run.namespace}/{run.name}",
+        p { key: "{run.id}", class: current.then_some("on"), title: "{run.kind} {run.namespace}/{run.name}",
             {object_name(view, run)}
             span { "{run.namespace}" }
         }
