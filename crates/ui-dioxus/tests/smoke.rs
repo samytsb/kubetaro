@@ -90,6 +90,11 @@ fn count(html: &str, needle: &str) -> usize {
 /// The width of the columns of the list but the name: the pixels of the grid template of
 /// its header row (the box, then the name, `minmax(0, 1fr)`, then the others).
 fn other_columns_width(html: &str) -> f64 {
+    column_widths(html).iter().sum()
+}
+
+/// The widths [`other_columns_width`] adds, the one of the box first.
+fn column_widths(html: &str) -> Vec<f64> {
     let thead = html.find("class=\"thead grid\"").expect("the header row");
     let style = &html[thead..];
     let start = style.find("grid-template-columns:").expect("a template") + 22;
@@ -106,7 +111,7 @@ fn other_columns_width(html: &str) -> f64 {
         .split_whitespace()
         .filter_map(|track| track.strip_suffix("px"))
         .map(|pixels| pixels.parse::<f64>().expect("a width in pixels"))
-        .sum()
+        .collect()
 }
 
 /// The Why tab of the drawer of a page, from its opening tag to the end of the page.
@@ -1296,6 +1301,55 @@ fn the_command_of_a_refused_list_is_copied_and_names_the_context() {
         command(&html),
         r"kubectl auth can-i list certificates --namespace web --context='it'\''s prod'"
     );
+}
+
+/// The first column of the Events is one word: the room goes to the message.
+#[test]
+fn the_message_of_an_event_has_the_room_its_type_does_not_need() {
+    const MESSAGE: &str =
+        "Error: couldn't find key password in Secret kd-it-app/api-keys, back-off";
+    let event = |kind: &str| {
+        [
+            cell(kind),
+            cell("ErrImageNeverPull"),
+            cell("pod/payments-api-7d9f8b6c5-x2v4q"),
+            cell(MESSAGE),
+            CellValue::Integer(7),
+            cell("5s"),
+        ]
+    };
+    let columns = ["Type", "Reason", "Object", "Message", "Count", "Last Seen"];
+    let columns = columns.map(|name| (name, ColumnType::String));
+    let fixture = list_of(
+        &columns,
+        &[
+            (
+                "payments-api-7d9f8b6c5-x2v4q.18f4ec12bd9ed995",
+                &event("Warning"),
+            ),
+            (
+                "payments-api-7d9f8b6c5-x2v4q.18f4ec12c58ba6bc",
+                &event("Normal"),
+            ),
+        ],
+    );
+    let mut ui = certificates_ui();
+    let table = ui.table_mut(TableId::Resources);
+    table.resized = true;
+    table.viewport_width = 1_150.0;
+    let html = render(fixture, ui, "events-columns");
+    let widths = column_widths(&html);
+    // The box, then the type, its namespace, its reason, the object, the message.
+    let first = 1_150.0 - 2.0 * ROW_INSET - widths.iter().sum::<f64>();
+    let message = widths[4];
+    assert!(first < 100.0, "the type has {first} px");
+    let others = widths.iter().enumerate().filter(|(index, _)| *index != 4);
+    for (index, width) in others {
+        assert!(
+            *width < message,
+            "{index}: {width} px, the message {message}"
+        );
+    }
 }
 
 /// The API server says "string" of columns that hold numbers: what they hold decides, for the

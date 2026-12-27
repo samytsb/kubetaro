@@ -4451,7 +4451,9 @@ track of 32 px, 16 px from the edge; the name starts at 42 px. A
   cuts the names (`table::fit_columns`): on the Pods list Node goes first, then the
   Restarts header gives up its text (`↻`, the label in its tooltip); on the ESO list
   the "24 h" column, then the store; on a generic list its IP columns, then its last
-  columns. A name keeps its middle ellipsis and its tooltip.
+  columns. A name keeps its middle ellipsis and its tooltip. A first column that is not a
+  name (the type of an Event) is as wide as its words, and a message takes the most of the
+  room to spare.
 - On a generic list a column that holds only numbers is at the right, its header too,
   whatever the type the server gives it; so are the dates, those in a colour as well.
 - "Rechercher ou lancer…", the second row of the sidebar, shows the ⌘K keycap and

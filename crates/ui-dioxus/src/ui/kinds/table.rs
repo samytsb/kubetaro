@@ -334,18 +334,25 @@ fn has_dot(column: &str) -> bool {
 
 /// The tracks of the shown columns: how narrow their values may be cut (the name the
 /// widest; a status, a time or a number never: the column goes away instead; never past
-/// a header, [`crate::table::fit_columns`]) and their share of the room to spare (the
-/// name the largest, a number the smallest).
+/// a header, [`crate::table::fit_columns`]) and their share of the room to spare (a
+/// message and the name the largest, a number the smallest). An Event starts with its
+/// type, a word that needs no more than its width.
 fn tracks(shown: &[Shown]) -> Vec<Track> {
     shown
         .iter()
         .enumerate()
         .map(|(index, column)| match (index, column) {
+            (0, Shown::Server(_, def)) if !def.name.eq_ignore_ascii_case("Name") => {
+                Track::flexible(80.0, 0.0)
+            }
             (0, _) => Track::flexible(180.0, 2.2),
             (_, Shown::Namespace) => Track::flexible(96.0, 0.8),
             (_, Shown::Usage(_) | Shown::Filled | Shown::FullIn) => Track::fixed(NEVER_CUT),
             (_, Shown::Server(_, def)) if is_numeric(def) => Track::flexible(NEVER_CUT, 0.6),
             (_, Shown::Server(_, def)) if has_dot(&def.name) => Track::flexible(NEVER_CUT, 0.8),
+            (_, Shown::Server(_, def)) if def.name.eq_ignore_ascii_case("Message") => {
+                Track::flexible(80.0, 4.0)
+            }
             (_, Shown::Server(..)) => Track::flexible(80.0, 1.0),
         })
         .collect()
@@ -397,8 +404,12 @@ fn wants(
             ))
         })
         .collect();
-    if let Some(name) = wants.first_mut() {
-        name.value = name_want(snapshot.window(start, len).map(|row| row.key.name.as_ref()));
+    if let Some((column, want)) = shown.first().zip(wants.first_mut()) {
+        let names: Vec<String> = snapshot
+            .window(start, len)
+            .map(|row| cell_value(view, kind_view, column, row, &empty, now).0)
+            .collect();
+        want.value = name_want(names.iter().map(String::as_str));
     }
     for row in snapshot.window(start, len) {
         for (column, want) in shown.iter().zip(wants.iter_mut()).skip(1) {
