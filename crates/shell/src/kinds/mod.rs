@@ -2269,7 +2269,6 @@ mod tests {
         );
     }
 
-    /// It said 404 at the second read: what the first one gave stays, marked as deleted.
     #[test]
     fn an_object_that_the_network_cuts_is_read_again_when_it_is_back() {
         let (mut kinds, engine, channels) = host();
@@ -2295,6 +2294,7 @@ mod tests {
         assert!(!asks(&mut kinds, now + 60_000));
     }
 
+    /// It said 404 at the second read: what the first one gave stays, marked as deleted.
     #[test]
     fn a_deleted_object_keeps_its_last_content() {
         let (mut kinds, mut engine, channels) = host();
