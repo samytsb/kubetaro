@@ -370,6 +370,21 @@ fn the_button_of_a_row_is_not_cut_to_nothing() {
     let cell = cut(APP_CSS, "\n.ov-main .rul-t .act {", "}");
     assert!(cell.contains("width: 0"), "{cell}");
     assert!(cell.contains("overflow: visible"), "{cell}");
+    // It hides the end of the message beside it, not the lines over and under its row.
+    let button = cut(APP_CSS, "\n.ov-main .rul-t .act .btn {", "}");
+    assert!(
+        button.contains("box-shadow: -8px 0 0 var(--app)"),
+        "{button}"
+    );
+}
+
+/// The line between two rows is the one of the second. With `:has(+ …)` a row that became the
+/// last one could keep its line: the engine has to look at it again when another goes away.
+#[test]
+fn the_last_row_of_a_section_has_no_line_to_hide() {
+    assert!(APP_CSS.contains("\n.scn-row + .scn-row::after {"));
+    let looks_ahead = |line: &&str| line.contains(".scn-row") && line.contains(":has(+");
+    assert_eq!(APP_CSS.lines().find(looks_ahead), None);
 }
 
 /// What the reports left out may break the rule: it is said on its page, and before it blocks.

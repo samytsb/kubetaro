@@ -8,9 +8,9 @@
 use std::sync::Arc;
 
 use dioxus::prelude::*;
+use kd_api::Code;
 use kd_api::codes::param;
 use kd_api::create::{CreateConfirmation, CreateObject, CreateProblem, CreateReport};
-use kd_api::{Code, Params};
 use kd_catalog::create::keys;
 use kd_catalog::group::keys as group_keys;
 use kd_catalog::{Catalog, keys as words};
@@ -371,12 +371,14 @@ fn problem_item(view: &View, index: usize, problem: &CreateProblem) -> Element {
     let command = params
         .get(param::COMMAND)
         .map(|command| display_safe(command).into_owned());
-    // The command has its own line: the action takes its variant without it.
-    let mut action_params: Params = params.clone();
-    action_params.remove(param::COMMAND);
-    let action = catalog
-        .action(*code, &action_params, view.frame.now)
-        .map(|action| display_safe(&action).into_owned());
+    // The command has its own line, and is what to do.
+    let action = if command.is_some() {
+        None
+    } else {
+        catalog
+            .action(*code, params, view.frame.now)
+            .map(|action| display_safe(&action).into_owned())
+    };
     let answer = params
         .get(param::MESSAGE)
         .filter(|message| causes.is_empty() && !message.is_empty())

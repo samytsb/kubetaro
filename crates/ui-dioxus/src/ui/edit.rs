@@ -18,7 +18,7 @@
 use dioxus::prelude::*;
 use kd_api::codes::param;
 use kd_api::edit::EditCause;
-use kd_api::{Code, ObjectKey, Params, YamlText};
+use kd_api::{Code, ObjectKey, YamlText};
 use kd_catalog::keys;
 
 use super::{View, icons};
@@ -223,16 +223,18 @@ fn problem_block(view: &View, problem: &EditProblem) -> Element {
         causes,
     } = problem;
     let message = super::protected::reason_text(view, *code, params);
-    // The command of a 403 shows once, in its own line with "Copier la commande": the
-    // action line takes its variant without it.
+    // The command of a 403 shows once, in its own line with "Copier la commande": what to do
+    // is to run it, and the action line would only say so with its first words.
     let command = params
         .get(param::COMMAND)
         .map(|command| display_safe(command).into_owned());
-    let mut action_params: Params = params.clone();
-    action_params.remove(param::COMMAND);
-    let action = catalog
-        .action(*code, &action_params, now)
-        .map(|action| display_safe(&action).into_owned());
+    let action = if command.is_some() {
+        None
+    } else {
+        catalog
+            .action(*code, params, now)
+            .map(|action| display_safe(&action).into_owned())
+    };
     let causes: Vec<(usize, Option<String>, String)> = causes
         .iter()
         .enumerate()

@@ -133,6 +133,8 @@ button:disabled { cursor: default; }
 .use-line .nm, .use-line .of { color: var(--text-3); }
 .use-line b { font-weight: var(--fw-medium); color: var(--text); }
 .use-line .use-bar { width: 64px; }
+/* No column to keep there: the number follows its name. */
+.use-line .use-bar.none { display: none; }
 .use-line.hot b { color: var(--critical-text); }
 /* The two charts of a detail, side by side when both fit. */
 .use-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px 24px; }
@@ -232,7 +234,7 @@ button:disabled { cursor: default; }
 .st.done { color: var(--text-3); }
 .st.done i { background: var(--text-3); }
 /* A list without a row: a title, one sentence, the button that brings the rows back. */
-.empty { display: flex; flex-direction: column; align-items: center; padding: 72px 24px; text-align: center; color: var(--text-2); }
+.empty { display: flex; flex-direction: column; align-items: center; padding: 72px 24px; text-align: center; text-wrap: balance; color: var(--text-2); }
 .empty-title { margin: 0; max-width: 560px; font: 590 18px/1.35 var(--r-font); font-stretch: 95%; letter-spacing: -0.012em; color: var(--text); overflow-wrap: anywhere; }
 .empty-note { max-width: 460px; margin: 6px 0 0; line-height: var(--lh); }
 .empty .btn { margin-top: 18px; }
@@ -403,7 +405,7 @@ button:disabled { cursor: default; }
   from { opacity: 0; transform: translateX(16px); }
   to { opacity: 1; transform: none; }
 }
-.chain-state { padding: var(--space-8) var(--space-2); text-align: center; font-size: var(--fs-sm); color: var(--text-3); }
+.chain-state { padding: var(--space-8) var(--space-2); text-align: center; text-wrap: balance; font-size: var(--fs-sm); color: var(--text-3); }
 /* The one scroller of the "Why?". Its last 24 px fade above the actions row: an opacity
    mask (alpha only, nothing painted; its colour stop is an opaque token), the one exception
    to "no gradient". Each scroller pads its end by the same 24 px, so at the end of the
@@ -414,7 +416,7 @@ button:disabled { cursor: default; }
   mask-image: linear-gradient(to bottom, var(--app) calc(100% - var(--space-6)), transparent);
 }
 .why-scroll > :last-child { margin-bottom: 0; }
-.why-scroll > .chain-state { padding: 0; text-align: left; }
+.why-scroll > .chain-state { padding: 0; text-align: left; text-wrap: pretty; }
 
 /* Header: the eyebrow, the cause as a sentence, "Root cause" and "Affected" */
 .why-eyebrow { display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 540; font-stretch: 91%; color: var(--text-2); }
@@ -468,7 +470,7 @@ button:disabled { cursor: default; }
 /* The trace, on a rail: a hairline through the discs */
 .trace { list-style: none; margin: 0; padding: 0 0 0 30px; position: relative; }
 .trace::before { content: ""; position: absolute; left: 9.5px; top: 10px; bottom: 26px; width: 1px; background: var(--line-3); }
-.trace.deleted { opacity: 0.55; filter: saturate(0); }
+.trace.deleted { filter: saturate(0); }
 /* Reveal: 60 ms stagger (inline delay), 180 ms ease-out, once per conclusion */
 .reveal { animation: chain-reveal var(--dur-chain-reveal) var(--ease-out) both; }
 @keyframes chain-reveal {
@@ -517,7 +519,7 @@ button:disabled { cursor: default; }
 .trace.across > .step:not(:last-child)::before { content: ""; position: absolute; top: 10px; left: 28px; right: -16px; height: 1px; background: var(--line-3); }
 .trace.across > .step > .lines { list-style: none; margin: 0; padding: 0; }
 .trace.across .edge {
-  position: absolute; top: 0; left: 28px; right: -16px; width: fit-content; max-width: calc(100% - 28px); height: 20px;
+  position: absolute; top: 0; left: 28px; right: -16px; width: fit-content; max-width: calc(100% - 12px); height: 20px;
   margin: 0 auto; padding: 0 var(--space-2); background: var(--app);
 }
 .trace.across .node, .trace.across .group { margin: 0; }
@@ -640,6 +642,8 @@ button:disabled { cursor: default; }
 /* The buttons keep their size; only a long "Open <kind>" ends with an ellipsis, its ↵
    kept. "Copied" floats over the top right of the row, never in it. */
 .why-actions .btn { flex: none; }
+/* In the pane, closer: "Ouvrir l'ExternalSecret" and the longer names of the keys fit whole. */
+.chain.inpane .why-actions .btn { padding: 0 10px; }
 .why-actions .btn.primary { flex: 0 1 auto; min-width: 0; }
 .why-actions .btn .open-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .why-actions .btn .kbd, .why-actions .btn .icon { flex: none; }
@@ -720,6 +724,7 @@ button:disabled { cursor: default; }
 .banner-actions { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
 .banner-actions .btn { height: var(--r-size-control); padding: 0 11px; border-radius: var(--r-radius-control); font-size: 12.5px; }
 .banner .banner-code { margin-left: var(--space-2); background: transparent; padding: 0; color: var(--text-2); font-size: 11.5px; }
+.banner .banner-code.alone { margin-left: 0; }
 
 /* Access lines above a table: "Vue limitée à N namespaces (droits)", the cap line */
 .access { flex: none; display: flex; flex-direction: column; gap: var(--space-1); margin-bottom: var(--space-2); }
@@ -781,7 +786,8 @@ button:disabled { cursor: default; }
 .ometa .pbadge.ok i, .ometa .pbadge.done i { width: 7px; height: 7px; border-radius: 50%; clip-path: none; }
 .ometa .pbadge.ok, .ometa .pbadge.done { color: var(--text); font-weight: 440; }
 .detail-deleted { flex: none; margin: var(--space-2) var(--space-6) 0; padding: 6px var(--space-3); border-radius: var(--r-radius-table); box-shadow: inset 0 0 0 1px var(--line); color: var(--text-2); font-size: var(--fs-sm); }
-.drawer.deleted .detail-body { opacity: 0.55; filter: saturate(0); }
+/* Without its colours, and as easy to read. */
+.drawer.deleted .detail-body { filter: saturate(0); }
 
 /* The tabs: one object, the selected one inverted, as the views of a list. */
 .utabs { flex: none; display: flex; gap: 1px; padding: 9px 18px 9px 37px; border-bottom: var(--border) solid var(--line); }
@@ -800,8 +806,8 @@ button:disabled { cursor: default; }
   font-size: 12.8px; scroll-behavior: smooth;
 }
 .detail-body.logs-body { padding: 0; overflow: hidden; }
-.detail-state { padding: var(--space-8) var(--space-2); text-align: center; font-size: var(--fs-sm); color: var(--text-3); }
-.detail-state.failed { margin-top: var(--space-4); text-align: left; padding: var(--space-4); border-radius: var(--r-radius-table); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--critical) 28%, transparent); background: var(--critical-wash); color: var(--text-2); }
+.detail-state { padding: var(--space-8) var(--space-2); text-align: center; text-wrap: balance; font-size: var(--fs-sm); color: var(--text-3); }
+.detail-state.failed { margin-top: var(--space-4); text-align: left; text-wrap: pretty; padding: var(--space-4); border-radius: var(--r-radius-table); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--critical) 28%, transparent); background: var(--critical-wash); color: var(--text-2); }
 .detail-state p { margin: 0 0 var(--space-1); }
 .detail-state .fail-title { color: var(--critical-text); font-weight: var(--fw-medium); font-size: var(--fs-md); }
 .detail-state .fail-code { color: var(--text-3); font-size: var(--fs-xs); }
@@ -960,9 +966,9 @@ button:disabled { cursor: default; }
 .rel .rlink, .rel .rname { flex: 0 0 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 540; }
 .rel.two { flex-wrap: wrap; height: auto; padding: 6px 0; row-gap: 2px; }
 .rel.two .rst { flex: 1 0 100%; margin-left: 0; justify-content: flex-end; }
-.rel .rlink { margin-bottom: -2px; padding-bottom: 2px; color: var(--text); text-decoration: underline 1px color-mix(in srgb, var(--text) 32%, transparent); text-underline-offset: 3px; }
+.rel .rlink { margin: 0 -2px -2px 0; padding: 0 2px 2px 0; color: var(--text); text-decoration: underline 1px color-mix(in srgb, var(--text) 32%, transparent); text-underline-offset: 3px; }
 .rel .rlink:hover { text-decoration-color: currentColor; }
-.rel .rname { color: var(--text-2); }
+.rel .rname { margin-right: -2px; padding-right: 2px; color: var(--text-2); }
 .rel .rst { margin-left: auto; flex: 0 1000 auto; min-width: 0; justify-content: flex-end; }
 .rel .rst { font-size: 12.5px; }
 .rel .rst.crit, .rel .rst.warn { font-weight: 540; }
@@ -1194,7 +1200,7 @@ p.warns { color: var(--warning-text); }
 .log-scroll.wrap .ll .tx { white-space: break-spaces; word-break: break-all; overflow-wrap: anywhere; }
 .log-scroll .ll.probe { position: absolute; top: 0; left: 0; right: 0; visibility: hidden; pointer-events: none; -webkit-user-select: none; user-select: none; }
 .log-scroll .ll.probe .adv { display: inline-block; white-space: pre; word-break: normal; }
-.log-empty { padding: var(--space-6) var(--space-2); text-align: center; font-size: var(--fs-sm); color: var(--text-3); font-family: var(--ui); }
+.log-empty { padding: var(--space-6) var(--space-2); text-align: center; text-wrap: balance; font-size: var(--fs-sm); color: var(--text-3); font-family: var(--ui); }
 /* "12 new lines · resume End": the bottom right of the lines while they are not followed */
 .newlines {
   position: absolute; right: var(--space-6); bottom: var(--space-4); z-index: 2; display: inline-flex; align-items: center; gap: var(--space-2);
@@ -1212,6 +1218,8 @@ p.warns { color: var(--warning-text); }
 .kind-banner > .icon { position: absolute; left: var(--space-3); top: 10px; }
 .kind-banner .btn { margin-left: auto; }
 .kind-banner code + .btn { margin-left: 0; }
+/* A command and its button go to the next line together. */
+.can-i { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-2); }
 .relations { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .relation {
   display: flex; align-items: center; gap: var(--space-2); padding: 6px var(--space-2); border-radius: var(--r-radius-row); color: var(--text-2);
@@ -1219,7 +1227,7 @@ p.warns { color: var(--warning-text); }
 }
 .relation.link { cursor: pointer; }
 .relation.link:hover { background: var(--hover-wash); color: var(--text); }
-.node-pod-counts { display: flex; flex-wrap: wrap; gap: 4px var(--space-4); margin: 0; }
+.node-pod-counts { display: flex; flex-wrap: wrap; gap: 4px var(--space-4); margin: 0 0 var(--space-3); }
 .relation .rel-kind { flex: none; width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--text-3); }
 
 /* The page of the port-forwards ("Network" → "Redirections de port"): one row per

@@ -849,15 +849,20 @@ fn ended(
     } else {
         icons::alert_circle(15)
     };
+    // The name of the Pod is a part of the sentence: the stop comes after it.
+    let (said, stop) = match what.strip_suffix('.') {
+        Some(said) if pod.is_some() => (said, "."),
+        _ => (what.as_str(), ""),
+    };
     let files = view.app.source.files();
     let close_view = view.clone();
     rsx! {
         div { class: "fl-copy{tone}", role: "status",
             {icon}
             p { class: "what", title: "{what}",
-                "{what}"
+                "{said}"
                 if let Some(pod) = pod {
-                    span { class: "of", " · {pod}" }
+                    span { class: "of", " · {pod}{stop}" }
                 }
                 if let Some(more) = more {
                     span { class: "more", " {more}" }

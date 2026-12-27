@@ -205,6 +205,13 @@ fn an_unfolded_image_says_what_to_update_and_links_to_known_sites_only() {
     }
     assert!(page.contains("rel=\"noreferrer\""));
     quiet(page);
+    // The keyboard on a workload: its line has the ring, whole. It cuts what goes out of it.
+    let mut ui = unfolded(Unfolded::Image(CHECKOUT.to_string()));
+    let image = ui.scans.selected.clone().expect("the image");
+    ui.scans.selected = Some(format!("{image}/Deployment/checkout/checkout-worker"));
+    let html = both_lights("scans-image-run", || scans_fixture(report()), &ui);
+    let lines = html.matches("<p class=\"on\"").count();
+    assert_eq!(lines, 1, "the line of the workload");
 }
 
 #[test]

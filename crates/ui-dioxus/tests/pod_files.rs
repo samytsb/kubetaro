@@ -414,6 +414,41 @@ fn a_copy_is_said_on_the_other_screens() {
     assert!(html.contains("toast copying"));
     assert!(html.contains("187 Mi sur 512 Mi") && html.contains("Arrêter"));
     assert!(html.contains(&format!(" · {}", detail_pod().name)));
+    // Once it ended, the name of the Pod is in the sentence, before its stop.
+    let pod = detail_pod().name;
+    let failed = CopyState::Failed(FilesEnd::Denied);
+    for (name, state, said) in [
+        (
+            "files-toast-sent",
+            CopyState::Done(CopyDone::default()),
+            format!("application.yaml est écrit dans envoy · {pod}."),
+        ),
+        (
+            "files-toast-failed",
+            failed,
+            format!("application.yaml n'a pas été copié · {pod}. Le compte du conteneur"),
+        ),
+        (
+            "files-toast-stopped",
+            CopyState::Stopped,
+            format!("Copie de application.yaml arrêtée : rien n'a été gardé · {pod}."),
+        ),
+    ] {
+        let fixture = live_fixture(pod_detail());
+        let path = "/srv/api/application.yaml";
+        fixture
+            .files
+            .draw_copy(copy(CopyKind::Send, path, 0, None, state));
+        let ui = detail_ui(detail_pod(), DetailTab::Events);
+        let html = render(name, (fixture, ui));
+        let toast = &html[html.find("toast copying").expect("the toast")..];
+        let toast = toast.split("</p>").next().expect("its sentence");
+        let text: String = toast
+            .split('<')
+            .map(|piece| piece.split_once('>').map_or(piece, |(_, text)| text))
+            .collect();
+        assert!(text.contains(&said), "{name}: {text}");
+    }
     // On the tab, once: in its place.
     let (fixture, ui) = read("/srv/api", srv());
     fixture.files.draw_copy(running(CopyState::Running));

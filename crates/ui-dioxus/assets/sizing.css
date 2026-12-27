@@ -11,7 +11,7 @@
 .rsz-link { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-decoration: underline 1px color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 4px; cursor: pointer; }
 .rsz-link:hover { color: var(--text); }
 .rsz-again {
-  width: 28px; height: 28px; margin-left: -4px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0;
+  width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0;
   border-radius: var(--r-radius-control); background: transparent; color: var(--text-2); cursor: pointer;
 }
 .rsz-again:hover:not([aria-disabled="true"]) { background: var(--hover-wash); color: var(--text); }

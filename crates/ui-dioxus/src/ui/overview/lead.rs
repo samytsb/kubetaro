@@ -204,7 +204,7 @@ fn chart(page: &Page<'_>) -> Element {
                 }
             }
             {holes(page, plot, series, &curves, words)}
-            {grid(page, plot, &curves, words)}
+            {grid(page, plot, &curves, words, main.as_ref())}
             g { mask,
                 {lanes(page, plot, series)}
                 if !page.starting() {
@@ -325,11 +325,17 @@ fn holes(
 }
 
 /// The lines of the scale and their numbers. A line starts at the foot of the first hole,
-/// where nothing is written, else after the words. A number that would lie on the threads, or
-/// stand beside the legend as one of its values, is left out: its line is there, and the others
-/// say the scale. The flow of a calm cluster has no scale: its sentence says what one line
-/// stands for.
-fn grid(page: &Page<'_>, plot: &Plot, curves: &Curves, words: Words) -> Element {
+/// where nothing is written, else after the words. Its number stands as far from the legend as
+/// the threads leave it, where it does not read as one of its values, and is left out when it
+/// would lie on them or on the line of the `main` cause. The flow of a calm cluster has no
+/// scale: its sentence says what one line stands for.
+fn grid(
+    page: &Page<'_>,
+    plot: &Plot,
+    curves: &Curves,
+    words: Words,
+    main: Option<&Main>,
+) -> Element {
     let (x0, x1) = (plot.x0, plot.x1);
     let base = rsx! {
         path { class: "base", d: "M{x0} {plot.lead.y1}H{x1}" }
@@ -355,16 +361,28 @@ fn grid(page: &Page<'_>, plot: &Plot, curves: &Curves, words: Words) -> Element 
         let pods = page.points.iter().filter(near).map(Point::total).max();
         threads.y(f64::from(pods.unwrap_or(0)))
     };
+    // A line whose number is after the first hole starts there.
+    let after_hole = |x: f64| hole.map(|(_, to)| to).filter(|to| *to < x);
+    // A hole has its own words.
+    let in_hole = |x: f64| {
+        (page.gaps.iter()).any(|gap| plot.x(gap.from) < x + 4.0 && plot.x(gap.to) > x - 24.0)
+    };
     let lines = ticks(threads.max, wanted).into_iter().map(|value| {
         let y = threads.y(value);
-        let (free, legend) = if y > words.foot + 8.0 {
-            (x0, false)
-        } else if y < plot.legend - 4.0 {
-            (head, false)
+        let over = y < plot.legend - 4.0;
+        // Right under the legend, a number would still read as one of its values.
+        let beside = !over && y <= words.foot + 18.0;
+        // Where the line may start, then its number.
+        let first = if y > words.foot + 8.0 {
+            x0
+        } else if over {
+            head
         } else {
-            (words.right.min(x1), true)
+            words.right.min(x1)
         };
+        let free = if beside { words.right.min(x1) } else { first };
         let text = catalog.count(value as u64);
+        let wide = 7.0 * text.len() as f64;
         // After the hole, else before it: beside the words it would read as one of them.
         let after = hole
             .filter(|(_, to)| x1 - to > 40.0 && *to >= free)
@@ -374,15 +392,26 @@ fn grid(page: &Page<'_>, plot: &Plot, curves: &Curves, words: Words) -> Element 
             .map(|(from, _)| (from, from - 5.0, "end", 3.5));
         // Without a hole, at the end of the line, as far as can be from the words.
         let end = (hole.is_none() && x1 - free > 44.0)
-            .then_some((free + 8.0, x1 - 2.0, "end", -3.0));
-        let alone = (!legend).then_some((free + 8.0, free + 10.0, "start", -3.0));
+            .then_some((first + 8.0, x1 - 2.0, "end", -3.0));
+        let alone = (!beside).then_some((first + 8.0, free + 10.0, "start", -3.0));
         let clear = |&(_, x, anchor, dy): &(f64, f64, &str, f64)| {
-            y + dy < crest(x) - 3.0 && (anchor == "end" || x + 7.0 * text.len() as f64 <= x1)
+            let left = if anchor == "end" { x - wide } else { x };
+            let struck = |main: &Main| main.x > left - 3.0 && main.x < left + wide + 3.0;
+            y + dy < crest(x) - 3.0 && left + wide <= x1 && !main.is_some_and(struck)
         };
-        let places: Vec<_> = [after, before, end, alone].into_iter().flatten().collect();
+        // Else before the last period that rises over the line, 40 px or more from the words.
+        let ahead = (page.points.iter().rev())
+            .map(|point| plot.x(point.start) - 26.0)
+            .take_while(|x| x - free > 40.0 + wide)
+            .map(|x| (after_hole(x).unwrap_or(first + 8.0), x, "end", -3.0))
+            .find(|place| clear(place) && !in_hole(place.1));
+        let places: Vec<_> = [after, before, end, ahead, alone]
+            .into_iter()
+            .flatten()
+            .collect();
         let place = places.iter().copied().find(clear);
         let start = place.or(places.first().copied());
-        let start = start.map_or(free + 8.0, |(start, ..)| start);
+        let start = start.map_or(first + 8.0, |(start, ..)| start);
         rsx! {
             path { key: "{text}", class: "grid", d: "M{round1(start)} {round1(y)}H{x1}" }
             if let Some((_, x, anchor, dy)) = place {
@@ -539,6 +568,7 @@ fn lanes(page: &Page<'_>, plot: &Plot, series: &OverviewSeries) -> Element {
                 let level = level(plot, *row, series, unavailable);
                 rsx! {
                     g { key: "{key}", class: "lane level",
+                        path { class: "base", d: "M{plot.x0} {round1(row.y1)}H{plot.x1}" }
                         path { class: "calm", d: "{level.line}" }
                         path { class: "ground", d: "{level.ground}" }
                         path { class: "step", d: "{level.steps}" }
