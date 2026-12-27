@@ -40,9 +40,11 @@ fn pieces(text: &str) -> impl Iterator<Item = (usize, &str)> {
 
 // ---------------------------------------------------------------- opening
 
-/// Whether the object of `detail` fails.
+/// Whether the object of `detail` fails, or its scale-up stops (rule Y1).
 fn fails(view: &View, detail: &DetailView) -> bool {
-    super::detail::why_failing(view, Some(detail)) && !super::detail::leaving(view)
+    let failing = super::detail::why_failing(view, Some(detail))
+        || crate::scaling::stops(&view.data.scaling, &detail.key);
+    failing && !super::detail::leaving(view)
 }
 
 /// Whether something records since when the object of `detail` fails: nothing does for a

@@ -3,7 +3,7 @@
 //! `docs/behaviour.md`.
 //!
 //! The chain is short: what blocks, then the objects between it and the one the detail shows.
-//! Red is broken; a limit or a choice is amber. When nothing blocks there is no chain, a
+//! Red is broken; no room, a limit or a choice is amber. When nothing blocks there is no chain, a
 //! sentence with its numbers instead. The whole road, passed steps too, is drawn under it
 //! ([`road`]), with what the blocked step is made of beside it ([`sides`]).
 
@@ -11,9 +11,8 @@ use kd_api::compliance::NamedRule;
 use kd_api::deletion::Said as ClusterSaid;
 use kd_api::resources::ResourceId;
 use kd_api::scaling::{
-    AutoscalerHop, BlockGravity, BlockKind as Stops, KedaHop, MetricHop, NewNodes, NodeScaler,
-    NodeStep, Refusal, RoomHop, Scaling, ScalingBlock, ScalingState, TargetHop, Verdict,
-    has_scaling, scaled_jobs,
+    AutoscalerHop, BlockKind as Stops, KedaHop, MetricHop, NewNodes, NodeScaler, NodeStep, Refusal,
+    RoomHop, Scaling, ScalingBlock, ScalingState, TargetHop, Verdict, has_scaling, scaled_jobs,
 };
 use kd_catalog::compliance::keys as rule_words;
 use kd_catalog::reach::keys as reach_keys;
@@ -884,7 +883,7 @@ impl Drawn<'_> {
                     text: self.catalog.text(why_keys::PROBABLE_CAUSE),
                 };
             } else if tone != Tone::Critical {
-                // A limit, or somebody's choice: nothing is broken.
+                // No room, a limit, or somebody's choice: nothing is broken.
                 tag.class = HELD_CAUSE;
             }
         }
@@ -1000,11 +999,13 @@ impl Drawn<'_> {
     }
 }
 
-/// Red for what is broken and proven; amber for a lead, a limit or a choice.
+/// Red for what is broken and proven; amber for a lead, a limit or a choice, and for Pods that
+/// wait for room on the Nodes, as in "Problèmes" (rule A5).
 fn tone_of(found: &ScalingBlock) -> Tone {
-    match found.gravity {
-        BlockGravity::Broken if found.certain => Tone::Critical,
-        _ => Tone::Warning,
+    if crate::scaling::is_failure(found) {
+        Tone::Critical
+    } else {
+        Tone::Warning
     }
 }
 

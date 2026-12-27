@@ -842,10 +842,9 @@ fn rooms(
     }
     node.rows
         .extend((reasons.iter()).map(|reason| group_reason_row(catalog, reason)));
-    let full = matches!(room.new_nodes, NewNodes::Full { .. });
     let groups = room.groups.iter();
     node.rows
-        .extend(groups.map(|group| group_row(catalog, group, full)));
+        .extend(groups.map(|group| group_row(catalog, group)));
     if alone || (node.rows.is_empty() && node.raw.is_none()) {
         node.lead = Some(lead);
     }
@@ -943,15 +942,13 @@ fn reason_text(catalog: &Catalog, reason: &NodeReason) -> Vec<TextSegment> {
 }
 
 /// A NodePool, or a group of the cluster-autoscaler: its size, or the limit it reached.
-fn group_row(catalog: &Catalog, group: &NodeGroup, all_full: bool) -> SideRow {
+fn group_row(catalog: &Catalog, group: &NodeGroup) -> SideRow {
     let label = if group.key.is_some() {
         "NodePool".to_string()
     } else {
         catalog.text(words::GROUP)
     };
-    let tone = if group.full && all_full {
-        Tone::Critical
-    } else if group.full {
+    let tone = if group.full {
         Tone::Warning
     } else {
         Tone::Neutral

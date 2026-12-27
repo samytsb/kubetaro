@@ -794,8 +794,8 @@ fn drawn_tab(state: &DetailUi, explained: bool) -> DetailTab {
 /// (only for the kinds with a cause analysis, [`DetailTab::has_why`]): a failing Pod,
 /// an ExternalSecret in error, an Application or a Certificate whose "Why?" has a
 /// cause, or an object whose chain the app already holds has a cause. An object that is being
-/// deleted: something broken keeps it. An autoscaler, or a workload whose scale-up is followed:
-/// something broken stops it. A Pod that waits for room: no Node is on its way.
+/// deleted: something broken keeps it. An autoscaler, a workload whose scale-up is followed or a
+/// Pod that waits for room: something broken stops it, which a lack of room is not (rule A5).
 pub fn why_failing(view: &View, detail: Option<&DetailView>) -> bool {
     if leaving(view) {
         return (view.ui.detail.as_ref())

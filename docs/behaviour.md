@@ -3144,7 +3144,8 @@ that waits for the longest: one is on its way; it started and is stuck, with the
 registration, initialization) and the condition of its NodeClaim; none would help, and why; every
 group or NodePool is at its limit; nothing was said. When the app sees neither, it says that it
 sees none, and that the autoscaler of a managed cluster can be out of sight. It never says that
-nothing will add a Node.
+nothing will add a Node. All of it is in amber, "À surveiller", as the Pod is in "Problèmes" (I3),
+and it lights no dot on the tab.
 
 **A6. KEDA.** The page names the triggers by their type and their name, those that fail with their
 message, and the autoscaler KEDA made. KEDA counts the failures of a trigger only where a
