@@ -8,8 +8,9 @@ use std::sync::Arc;
 use dioxus::prelude::*;
 use kd_api::codes::param;
 use kd_api::detail::{
-    ContainerRole, DetailPresence, DetailSummary, DetailTab, DetailView, KeyList, LogLine, LogPods,
-    LogPodsChange, LogState, WorkloadContainer, WorkloadPod, WorkloadPods,
+    ConditionState, ConditionView, ContainerRole, DetailPresence, DetailSummary, DetailTab,
+    DetailView, KeyList, LogLine, LogPods, LogPodsChange, LogState, WorkloadContainer, WorkloadPod,
+    WorkloadPods,
 };
 use kd_api::resources::{
     CellValue, ColumnDef, ColumnType, GenericRow, KindCategory, KindList, KindView, ResourceId,
@@ -1886,5 +1887,51 @@ fn the_table_of_a_definition_has_the_name_of_its_entry() {
         let html = render(fixture, detail_ui(key, DetailTab::Overview));
         let button = format!(">Ouvrir le tableau des {label}</button>");
         assert!(html.contains(&button), "{button}: {html}");
+    }
+}
+
+/// The type of a condition may be cut: its tooltip has it whole, then the message.
+#[test]
+fn the_tooltip_of_a_condition_has_its_whole_type() {
+    let long = "accesscontextmanager.cnrm.cloud.google.com/AccessLevelConditionsReconciled";
+    let conditions = |message: Option<&str>| {
+        vec![ConditionView {
+            condition_type: long.to_string(),
+            status: ConditionState::True,
+            reason: None,
+            message: message.map(str::to_string),
+            last_transition_at: None,
+        }]
+    };
+    let deployments = generic_kind("apps", "deployments", "Deployment");
+    let key = ObjectKey::namespaced(deployments.kind, "payments", "api");
+    for (message, title) in [
+        (Some("Up to date"), format!("title=\"{long}\nUp to date\"")),
+        (None, format!("title=\"{long}\"")),
+    ] {
+        let mut pod = pod_detail();
+        let DetailSummary::Pod(summary) = &mut pod.summary else {
+            panic!("the summary of a Pod");
+        };
+        summary.conditions = conditions(message);
+        let html = render(
+            detail_fixture(pod),
+            detail_ui(detail_pod(), DetailTab::Overview),
+        );
+        assert!(html.contains(&format!("class=\"cond\" {title}")), "{html}");
+
+        let mut detail = fixture::resource_detail(key.clone(), Vec::new(), None);
+        let DetailSummary::Resource(summary) = &mut detail.summary else {
+            panic!("the summary of a resource");
+        };
+        summary.kind_name = "Deployment".to_string();
+        summary.conditions = conditions(message);
+        let mut fixture = detail_fixture(detail);
+        fixture.kinds = Arc::new(KindList {
+            kinds: vec![deployments.clone()],
+            ..KindList::default()
+        });
+        let html = render(fixture, detail_ui(key.clone(), DetailTab::Overview));
+        assert!(html.contains(&format!("class=\"cond\" {title}")), "{html}");
     }
 }

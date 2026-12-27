@@ -1340,8 +1340,16 @@ fn container_element(view: &View, pod: &ObjectKey, container: &ContainerView) ->
     }
 }
 
+/// The tooltip of a condition: its whole type, which its column may cut, then its message.
+pub(super) fn condition_title(kind: &str, message: Option<&str>) -> String {
+    match message {
+        Some(message) => format!("{kind}\n{message}"),
+        None => kind.to_string(),
+    }
+}
+
 /// "Conditions": the type after its dot, the state, the reason, the time; the message of a
-/// condition that is not true under it (its tooltip otherwise).
+/// condition that is not true under it (only in its tooltip otherwise).
 fn conditions_part(view: &View, list: &[ConditionView]) -> Element {
     let catalog = view.catalog();
     let title = catalog.text(keys::DETAIL_CONDITIONS);
@@ -1370,6 +1378,7 @@ fn conditions_part(view: &View, list: &[ConditionView]) -> Element {
                 .message
                 .as_deref()
                 .map(|message| display_safe(message).into_owned());
+            let whole = condition_title(&kind, message.as_deref());
             let shown_message = message
                 .clone()
                 .filter(|_| condition.status != ConditionState::True);
@@ -1380,7 +1389,7 @@ fn conditions_part(view: &View, list: &[ConditionView]) -> Element {
                 div {
                     key: "{index}",
                     class: "cond",
-                    title: message.clone().unwrap_or_default(),
+                    title: "{whole}",
                     span { class: "ct", i { class: "d0 {tone}", "aria-hidden": "true" } "{kind}" }
                     span { class: "cs", "{status}" }
                     span { class: "rs", "{reason}" }

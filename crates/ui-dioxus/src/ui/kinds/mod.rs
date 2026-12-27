@@ -559,7 +559,8 @@ fn conditions(view: &View, list: &[ConditionView], calm: &[&str]) -> Element {
                 .message
                 .as_deref()
                 .map(|message| display_safe(message).into_owned());
-            // The message of a condition in its bad state shows under it; any other in
+            let whole = crate::ui::detail::condition_title(&kind, message.as_deref());
+            // The message of a condition in its bad state shows under it; any other only in
             // the tooltip of its row.
             let shown_message = message
                 .clone()
@@ -573,7 +574,7 @@ fn conditions(view: &View, list: &[ConditionView], calm: &[&str]) -> Element {
                 li {
                     key: "{index}",
                     class: "cond",
-                    title: message.clone().unwrap_or_default(),
+                    title: "{whole}",
                     span { class: "ct", i { class: "d0 {tone}", "aria-hidden": "true" } "{kind}" }
                     span { class: "cs", "{status}" }
                     span { class: "rs", "{reason}" }
