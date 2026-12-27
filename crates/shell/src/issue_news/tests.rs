@@ -308,6 +308,24 @@ fn a_clock_set_back_does_not_silence_the_next_issue() {
     assert_eq!(desk.rings(&open, 5 * MINUTE), [["b"]]);
 }
 
+/// What an issue waited before the clock went back counts.
+#[test]
+fn a_clock_set_back_does_not_make_an_issue_wait_longer() {
+    for (issue, after) in [
+        (crash("a"), CRITICAL_AFTER_MS),
+        (
+            on("a", DeploymentUnavailable, NeedsAttention),
+            ATTENTION_AFTER_MS,
+        ),
+    ] {
+        let mut desk = Desk::after_learning(&[]);
+        let open = [issue];
+        assert_eq!(desk.rings(&open, after / 2), SILENCE);
+        desk.now -= 60 * MINUTE;
+        assert_eq!(desk.rings(&open, after / 2), [["a"]]);
+    }
+}
+
 #[test]
 fn it_looks_every_five_seconds() {
     let mut news = IssueNews::default();

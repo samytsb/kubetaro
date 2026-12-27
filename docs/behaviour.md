@@ -2038,7 +2038,8 @@ watched one.
   time.
 - It must last: 1 minute Critical, or 5 minutes open for an issue that needs attention (a
   rollout is not a problem). Away for less than 1 minute, it has not left. A kind that is
-  read and not watched is found at its next reading, about 2 minutes later at worst.
+  read and not watched is found at its next reading, about 2 minutes later at worst. A clock
+  set back does not make the wait longer.
 - Once per object, whatever the reason: a Pod that goes from `Error` to `CrashLoopBackOff`,
   or in and out of failure, is one problem. The same object is said again when it becomes
   Critical for another reason, or when it fails after 30 minutes without a problem.
