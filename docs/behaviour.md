@@ -282,7 +282,8 @@ icon, the whole sentence and the identity in its tooltip), the language button a
 It never hides a question: while a login waits, a plugin approval is asked or the
 connection can be cancelled, an "Annuler" icon button stands under the mark (O9).
 The last notice of the host stands over the foot. A watch the server ends because it is too
-old (410) gives none: that is its normal course, and the list is read again at once.
+old (410) gives none: that is its normal course, and the list is read again at once. The notice
+of a watch goes once its list is live again, the one of a clock jump once every list is.
 New credentials do not end the connection: while they are renewed, what was read stays (the
 values of a Secret too), what is asked waits for them, and a group or a creation that runs sends
 nothing, then goes on. When they cannot be renewed, the connection is lost. Once they are, the

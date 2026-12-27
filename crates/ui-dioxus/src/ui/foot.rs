@@ -1,7 +1,8 @@
 //! The foot of the sidebar: the entry of the assistant panel, the connection
 //! and the identity, the language button and the "⋯" menu; between the entry and the
 //! connection, the last notice of the host and the one of a newer version
-//! ([`super::new_version`]), when there is one.
+//! ([`super::new_version`]), when there is one. A notice about a watch goes once its list is
+//! live again.
 //!
 //! - The assistant entry: its icon, "Assistant" and its ⌘J keycap. A click opens
 //!   the assistant panel, or closes it; it looks selected while the panel is open. The
@@ -32,8 +33,10 @@
 //! the `?` keycap (the shortcuts sheet) and the language button; no "⋯".
 
 use dioxus::prelude::*;
-use kd_api::ConnectionCommand;
+use kd_api::codes::param;
+use kd_api::{Code, ConnectionCommand, Freshness, Params};
 use kd_catalog::keys;
+use kd_shell::HostStatus;
 
 use super::icons::frame::FrameIcon;
 use super::{View, icons};
@@ -42,13 +45,35 @@ use crate::language::{LANGUAGES, button_code, choose, close_menu, opens_menu, to
 use crate::live::Indicator;
 use crate::shortcuts::Stroke;
 
+/// Whether the notice `code` still says something true: the one of a watch holds until its list
+/// is live again or nothing watches it, the one of a clock jump until every list is.
+fn still_holds(status: &HostStatus, code: Code, params: &Params) -> bool {
+    if code == Code::WatchClockJump {
+        return status
+            .scopes
+            .iter()
+            .any(|scope| matches!(scope.freshness, Freshness::PossiblyStale { .. }));
+    }
+    let Some(kind) = params.get(param::KIND) else {
+        return true;
+    };
+    let namespace = params.get(param::NAMESPACE);
+    status.scopes.iter().any(|scope| {
+        scope.kind.as_str() == kind.as_str()
+            && scope.namespace.as_ref() == namespace
+            && !scope.freshness.is_live()
+    })
+}
+
 /// The foot.
 pub fn render(view: &View) -> Element {
     let inert = super::behind_inert(view);
     let notice = view
         .data
         .notices
-        .last()
+        .iter()
+        .rev()
+        .find(|(code, params)| still_holds(&view.frame.status, *code, params))
         .map(|(code, params)| view.catalog().message(*code, params, view.frame.now));
     rsx! {
         div { class: "foot",
@@ -668,6 +693,93 @@ mod tests {
             "<span class=\"conn-act\"><button class=\"link-btn\" type=\"button\">Annuler</button>"
         ));
         assert!(!open.contains("class=\"conn-cancel\""));
+    }
+
+    /// The foot says what is wrong now: the notice of a watch goes once its list is live again,
+    /// the one of a wake-up once every list is, and what was said before shows again.
+    #[test]
+    fn the_notice_of_a_watch_goes_once_its_list_is_live_again() {
+        use kd_api::codes::param;
+        use kd_api::{Code, Freshness, Kind, Params};
+
+        let stale = Freshness::PossiblyStale { last_proof: 1_000 };
+        let refused = Freshness::Forbidden { at: 1_000 };
+        let about = |kind: Kind, namespace: Option<&str>| {
+            let mut params = Params::from([(param::KIND.to_string(), kind.as_str().to_string())]);
+            if let Some(namespace) = namespace {
+                params.insert(param::NAMESPACE.to_string(), namespace.to_string());
+            }
+            params
+        };
+        let shown = |notice: (Code, Params), scopes: &[(Kind, Option<&str>, &Freshness)]| {
+            let mut fixture = fixture::screen_two();
+            fixture.status.scopes = scopes
+                .iter()
+                .map(|(kind, namespace, freshness)| kd_shell::ScopeState {
+                    kind: *kind,
+                    namespace: namespace.map(str::to_string),
+                    freshness: (*freshness).clone(),
+                })
+                .collect();
+            fixture.data.notices = vec![(Code::WatchEsoAbsent, Params::new()), notice];
+            let mut dom = VirtualDom::new(App).with_root_context(AppContext {
+                source: Source::fixture(fixture),
+                catalog: Catalog::french_utc(),
+                preferences: None,
+                initial: UiState::default(),
+                downloads: None,
+            });
+            dom.rebuild_in_place();
+            let html = dioxus_ssr::render(&dom);
+            let notice = html.split("<p class=\"notice\"").nth(1).expect("a notice");
+            let text = notice.split('>').nth(1).expect("its text");
+            text.trim_end_matches("</p").replace("&#39;", "'")
+        };
+        let before = "ESO n'est pas installé sur ce cluster";
+        let lost = || (Code::WatchUnreachable, about(Kind::Event, None));
+        let unreachable = "Serveur injoignable pour les objets Event";
+        assert_eq!(shown(lost(), &[(Kind::Event, None, &stale)]), unreachable);
+        assert_eq!(
+            shown(lost(), &[(Kind::Event, None, &Freshness::Live)]),
+            before
+        );
+        // Another watch is lost: that one says so itself.
+        let others = [
+            (Kind::Event, None, &Freshness::Live),
+            (Kind::ConfigMap, None, &stale),
+        ];
+        assert_eq!(shown(lost(), &others), before);
+        // Nothing watches it any more.
+        assert_eq!(
+            shown(lost(), &[(Kind::Pod, None, &Freshness::Live)]),
+            before
+        );
+
+        // A watch of one namespace, and a refusal, which lasts.
+        let denied = || (Code::RbacForbidden, about(Kind::Pod, Some("payments")));
+        let scopes = [
+            (Kind::Pod, Some("web"), &Freshness::Live),
+            (Kind::Pod, Some("payments"), &refused),
+        ];
+        assert_ne!(shown(denied(), &scopes), before);
+        let scopes = [
+            (Kind::Pod, Some("web"), &refused),
+            (Kind::Pod, Some("payments"), &Freshness::Live),
+        ];
+        assert_eq!(shown(denied(), &scopes), before);
+
+        let woke = || (Code::WatchClockJump, Params::new());
+        assert!(shown(woke(), &others).starts_with("Saut d'horloge"));
+        assert_eq!(
+            shown(woke(), &[(Kind::Pod, None, &Freshness::Live)]),
+            before
+        );
+        // What is about no watch stays.
+        let kept = || (Code::StoreIo, Params::new());
+        assert_ne!(
+            shown(kept(), &[(Kind::Pod, None, &Freshness::Live)]),
+            before
+        );
     }
 
     /// Text as dioxus-ssr writes it in the page.
