@@ -237,7 +237,7 @@
 .edit-change { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .edit-change .path { font-family: var(--mono); font-size: var(--fs-xs); color: var(--text); overflow-wrap: anywhere; }
 .edit-change .values { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-2); }
-.edit-change .values .before, .edit-change .values .after { min-width: 0; overflow-wrap: anywhere; }
+.edit-change .values .before, .edit-change .values .after { min-width: 0; word-break: break-all; }
 .edit-change .values.masked .before, .edit-change .values.masked .after { font-family: var(--ui); font-style: italic; color: var(--text-3); }
 .edit-change .values .arrow { flex: none; color: var(--text-3); }
 /* A scale: "Réplicas 3 → 5" in the recap, in mono. A scale or a restart: what the app
