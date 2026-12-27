@@ -816,6 +816,59 @@ async fn a_list_that_was_cut_does_not_say_that_nothing_blocks() {
     assert_eq!(scaling.cut, []);
 }
 
+/// Why the Pods are not created is in the ReplicaSets, or in the Events of a StatefulSet: an
+/// account that may not read them is told so.
+#[tokio::test]
+async fn a_workload_that_lacks_pods_says_that_what_would_tell_why_is_refused() {
+    let sets = "/apis/apps/v1/namespaces/shop/replicasets";
+    let paused = json!({"/spec/paused": true});
+    let rollout = "/apis/argoproj.io/v1alpha1/namespaces/shop/rollouts/web";
+    let kinds = with(vec![kind(
+        "argoproj.io",
+        "v1alpha1",
+        "rollouts",
+        "Rollout",
+        true,
+    )]);
+    let database = database(&json!({"/status/replicas": 1}));
+    for (start, path, object, of, resource) in [
+        (web_key(), WEB, short(&paused), sets, "replicasets.apps"),
+        (
+            key("argoproj.io", "rollouts", "web"),
+            rollout,
+            short(&json!({})),
+            sets,
+            "replicasets.apps",
+        ),
+        (
+            key("apps", "statefulsets", "db"),
+            "/apis/apps/v1/namespaces/shop/statefulsets/db",
+            database,
+            EVENTS,
+            "events",
+        ),
+    ] {
+        let routes = |object: &Value| vec![(path, ok(object)), (HPAS, list(&[])), (of, refused())];
+        let scaling = road_of(routes(&object), &start, &kinds, &state(&[])).await;
+        assert_eq!(scaling.verdict, Verdict::NotKnown, "{path}");
+        assert_eq!(scaling.blocks, [], "{path}");
+        let [
+            ChainRead::Forbidden {
+                verb,
+                resource: read,
+            },
+        ] = scaling.unread.as_slice()
+        else {
+            panic!("{path}: {:?}", scaling.unread);
+        };
+        assert_eq!((verb.as_str(), read.as_str()), ("list", resource));
+        // None is missing: nothing to follow, whatever may be read.
+        let whole = over(object, &json!({"/spec/replicas": 1, "/status/replicas": 1}));
+        let server = server(routes(&whole));
+        assert_eq!(maybe(&server, &start, &kinds, &state(&[])).await, None);
+    }
+}
+
 fn database(rest: &Value) -> Value {
     over(
         json!({

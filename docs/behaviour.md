@@ -3155,8 +3155,9 @@ CustomResourceDefinition or a PersistentVolume for instance: only their detail s
 **A1. What is followed.** The "Pourquoi ?" of a HorizontalPodAutoscaler, of a ScaledObject and of
 a ScaledJob of KEDA, and of a workload one of them drives, follows a scale-up from the metric to
 the Nodes and names the step that blocks. So does the one of a Deployment, a StatefulSet, a
-ReplicaSet or a Rollout that nothing drives, when it lacks Pods for lack of room or because they
-are refused. The detail of a Pod that waits for room on a Node says the last step: the NodePool or
+ReplicaSet or a Rollout that nothing drives, when it lacks Pods for lack of room, because they
+are refused, or when what would say why (its ReplicaSets, the Events of a StatefulSet) could not be
+read: the page then names the missing right (A8). The detail of a Pod that waits for room on a Node says the last step: the NodePool or
 the NodeClaim it waits for, else the Pod itself, then the room (A5). When the chain of the core
 holds another cause (a Secret that is missing), that chain stays and the room is under it. An
 object that is being deleted has the "Pourquoi ?" of its deletion instead (B1). Read only: nothing on the tab changes the cluster, and no button edits an autoscaler. A
