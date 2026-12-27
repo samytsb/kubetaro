@@ -327,6 +327,52 @@ fn the_pods_of_a_workload_agree_with_their_number() {
     assert!(page("0", "1").contains(">0 Pod prêt sur 1<"));
 }
 
+#[test]
+fn the_endpoints_of_a_service_agree_with_their_number() {
+    use kd_api::detail::DetailSummary;
+    use kd_api::resources::{RelatedObject, RelationKind};
+
+    let key = ObjectKey::namespaced(
+        Kind::Resource(ResourceId::of("", "services")),
+        "payments",
+        "api",
+    );
+    let page = |ready: usize, total: usize| {
+        let selector = SummaryField {
+            label: "kinds.field.service_selector".to_string(),
+            value: "app=api".to_string(),
+        };
+        let mut detail = fixture::resource_detail(key.clone(), vec![selector], None);
+        if let DetailSummary::Resource(summary) = &mut detail.summary {
+            summary.kind_name = "Service".to_string();
+            summary.relations = (0..total)
+                .map(|index| {
+                    let state = if index < ready { "ready" } else { "not_ready" };
+                    RelatedObject {
+                        relation: RelationKind::Related,
+                        label: Some(format!("kinds.relation.selected_pod_{state}")),
+                        kind_name: "Pod".to_string(),
+                        namespace: Some("payments".to_string()),
+                        name: format!("api-{index}"),
+                        key: None,
+                    }
+                })
+                .collect();
+        }
+        let mut fixture = detail_fixture(detail);
+        fixture.kinds = Arc::new(KindList {
+            kinds: vec![ResourceKind {
+                category: KindCategory::Network,
+                ..generic_kind("", "services", "Service")
+            }],
+            ..KindList::default()
+        });
+        render(fixture, detail_ui(key.clone(), DetailTab::Overview)).replace('\u{a0}', " ")
+    };
+    assert!(page(1, 3).contains(">Endpoints : 1 prêt sur 3<"));
+    assert!(page(2, 3).contains(">Endpoints : 2 prêts sur 3<"));
+}
+
 /// A flag reads as the state of a condition, and a time as every other time of the page.
 #[test]
 fn a_fact_is_in_the_words_and_the_time_of_the_app() {

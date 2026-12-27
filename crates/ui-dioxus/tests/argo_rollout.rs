@@ -168,6 +168,40 @@ fn a_canary_that_waits_says_its_step_its_weights_and_its_versions() {
     assert!(button(&html, "Promouvoir jusqu'au bout…").is_none());
 }
 
+/// The word follows the Pods that are ready, not all of them.
+#[test]
+fn the_ready_pods_of_a_version_agree_with_their_number() {
+    let coming = |step: Option<u32>, ready: u32| {
+        let mut depth = canary();
+        depth.why = Some(Why::Pods {
+            step,
+            ready,
+            pods: 3,
+        });
+        depth.versions[0].pod_count = 3;
+        depth.versions[0].ready = ready;
+        overview("rollout-coming", depth, None)
+    };
+    has(
+        &coming(None, 1),
+        &[
+            "1 Pod prêt sur 3",
+            "Les Pods de la nouvelle version arrivent : 1 prêt sur 3.",
+        ],
+    );
+    has(
+        &coming(Some(5), 0),
+        &[
+            "0 Pod prêt sur 3",
+            "Étape 5 sur 8 : les Pods de la nouvelle version arrivent, 0 prêt sur 3.",
+        ],
+    );
+    has(
+        &coming(Some(5), 2),
+        &["2 Pods prêts sur 3", "arrivent, 2 prêts sur 3."],
+    );
+}
+
 #[test]
 fn an_aborted_canary_says_where_and_why_and_how_to_go_on() {
     let html = overview("rollout-aborted", aborted(), Some(aborted_runs()));

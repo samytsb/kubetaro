@@ -179,10 +179,10 @@ pub mod keys {
     /// "Argo Rollouts has not read the last change yet. If this lasts, its controller may
     /// not be running.".
     pub const SAY_NOT_OBSERVED: &str = "argo_rollout.say.not_observed";
-    /// "The Pods of the new version are coming: {ready} of {pods} ready.".
+    /// "The Pods of the new version are coming: {count} of {pods} ready." (counted).
     pub const SAY_PODS: &str = "argo_rollout.say.pods";
-    /// "Step {step} of {count}: the Pods of the new version are coming, {ready} of {pods}
-    /// ready.".
+    /// "Step {step} of {steps}: the Pods of the new version are coming, {count} of {pods}
+    /// ready." (counted).
     pub const SAY_PODS_STEP: &str = "argo_rollout.say.pods_step";
     /// "An analysis checks the new version, which already has all the traffic.".
     pub const SAY_POST_PROMOTION: &str = "argo_rollout.say.post_promotion";
@@ -271,7 +271,7 @@ pub mod keys {
     pub const VERSION_OF_PODS: &str = "argo_rollout.version.of_pods";
     /// "of the traffic".
     pub const VERSION_OF_TRAFFIC: &str = "argo_rollout.version.of_traffic";
-    /// "{ready} of {count} Pods ready" (counted).
+    /// "{count} of {total} Pods ready" (counted on the ready ones).
     pub const VERSION_PODS: &str = "argo_rollout.version.pods";
     /// "Preview".
     pub const VERSION_PREVIEW: &str = "argo_rollout.version.preview";
