@@ -470,7 +470,7 @@ button:disabled { cursor: default; }
 /* The trace, on a rail: a hairline through the discs */
 .trace { list-style: none; margin: 0; padding: 0 0 0 30px; position: relative; }
 .trace::before { content: ""; position: absolute; left: 9.5px; top: 10px; bottom: 26px; width: 1px; background: var(--line-3); }
-.trace.deleted { opacity: 0.55; filter: saturate(0); }
+.trace.deleted { filter: saturate(0); }
 /* Reveal: 60 ms stagger (inline delay), 180 ms ease-out, once per conclusion */
 .reveal { animation: chain-reveal var(--dur-chain-reveal) var(--ease-out) both; }
 @keyframes chain-reveal {
