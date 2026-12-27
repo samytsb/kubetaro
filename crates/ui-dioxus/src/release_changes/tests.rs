@@ -278,19 +278,51 @@ fn starting_again_keeps_what_was_typed() {
     assert_eq!(shown(&ui).wanted, Wanted::Rollback { to: None });
 }
 
+/// The host gives a change its number when the work starts, before its review.
+#[test]
+fn the_first_object_that_changes_is_unfolded() {
+    type Draw = fn(ChangeStep) -> ChangeView;
+    let cases: [(Wanted, Draw, [ChangeStep; 2]); 2] = [
+        (
+            Wanted::Upgrade,
+            upgrade,
+            [
+                ChangeStep::Checking,
+                ChangeStep::Reviewed(Arc::new(upgrade_review())),
+            ],
+        ),
+        (
+            Wanted::Rollback { to: Some(12) },
+            rollback,
+            [
+                ChangeStep::Reading,
+                ChangeStep::Reviewed(Arc::new(rollback_review())),
+            ],
+        ),
+    ];
+    for (wanted, draw, [before, reviewed]) in cases {
+        let (host, mut ui) = started(wanted);
+        host.draw_view(draw(before));
+        follow(&host, &mut ui, Some(&detail()));
+        host.draw_view(draw(reviewed.clone()));
+        follow(&host, &mut ui, Some(&detail()));
+        assert_eq!(shown(&ui).open, [0], "{wanted:?}");
+        // What the user folds stays folded while it is on screen.
+        toggle(&mut ui, 1);
+        toggle(&mut ui, 0);
+        host.draw_view(draw(reviewed));
+        follow(&host, &mut ui, Some(&detail()));
+        assert_eq!(shown(&ui).open, [1], "{wanted:?}");
+    }
+}
+
 #[test]
 fn escape_goes_back_to_the_editor_from_what_changes() {
     let (host, mut ui) = editing(KeptChart::Whole);
     typed(&mut ui);
     let review = ChangeStep::Reviewed(Arc::new(upgrade_review()));
-    let mut reviewed = upgrade(review);
-    reviewed.id = CHANGE + 1;
-    host.draw_view(reviewed);
+    host.draw_view(upgrade(review));
     follow(&host, &mut ui, Some(&detail()));
-    assert_eq!(shown(&ui).open, [0], "the first object is unfolded");
-    toggle(&mut ui, 1);
-    toggle(&mut ui, 0);
-    assert_eq!(shown(&ui).open, [1]);
     key(&mut ui, &escape());
     assert_eq!(shown(&ui).todo, [Ask::Back]);
     host.draw_view(upgrade(ChangeStep::Editing { problem: None }));
