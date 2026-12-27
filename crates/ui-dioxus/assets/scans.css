@@ -29,7 +29,7 @@
 .scn-head { height: 27px; margin: 12px 0 0; padding: 0 18px; border-bottom: var(--border) solid var(--line); font-size: 12px; font-stretch: 89%; color: var(--text-3); white-space: nowrap; }
 .scn-head > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .scn-sec { margin: 12px 18px 5px; font-size: 12.5px; font-weight: 560; font-stretch: 95%; color: var(--text); }
-.scn-sec .c { margin-left: 8px; font-weight: 440; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.scn-sec .c { margin-left: 6px; font-weight: 440; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .scn-row, .scn-fold { position: relative; height: 34px; margin: 0 6px; padding: 0 12px; border-radius: var(--r-radius-row); font-size: 12.5px; font-stretch: 89%; color: var(--text-2); white-space: nowrap; cursor: pointer; }
 .scn-row { font-variant-numeric: tabular-nums; }
 /* The line between two rows belongs to the second: the last row of a section has none to hide,
@@ -43,9 +43,9 @@
 .scn-row > .scn-chev, .scn-fold > .scn-chev { flex: none; display: flex; overflow: visible; color: var(--text-3); }
 .scn-row.open > .scn-chev, .scn-fold.open > .scn-chev { transform: rotate(90deg); }
 .scn-name b { font-weight: 540; color: var(--text); }
-.scn-name .t { margin-left: 8px; color: var(--text-3); }
+.scn-name .t { margin-left: 5px; color: var(--text-3); }
 .scn-name .reg { color: var(--text-3); }
-.scn-who .scn-rest { margin-left: 6px; color: var(--text-3); }
+.scn-who .scn-rest { margin-left: 4px; color: var(--text-3); }
 .scn-num { text-align: right; }
 .scn-num + .scn-fix, .scn-num + .scn-sev, .scn-head > .scn-after { padding-left: 16px; }
 .scn-row .scn-num { color: var(--text-2); }
@@ -56,13 +56,13 @@
 .use-bar.scn-bar { width: 64px; }
 .use-bar.scn-bar i { background: var(--text-2); }
 .scn-fix .of { color: var(--text); }
-.scn-tag { display: inline-block; margin-left: 8px; padding: 0 5px; border-radius: var(--r-radius-tag); box-shadow: inset 0 0 0 1px var(--line); font-size: 11.5px; font-weight: 440; line-height: 17px; color: var(--text-2); }
+.scn-tag { display: inline-block; margin-left: 5px; padding: 0 5px; border-radius: var(--r-radius-tag); box-shadow: inset 0 0 0 1px var(--line); font-size: 11.5px; font-weight: 440; line-height: 17px; color: var(--text-2); }
 .scn-age { text-align: right; color: var(--text-3); }
 .scn-fold { width: calc(100% - 12px); display: flex; align-items: center; gap: 14px; border: 0; background: none; font-family: inherit; text-align: left; }
 .scn-fold .scn-title { flex: 1; min-width: 0; display: flex; gap: 14px; overflow: hidden; }
 .scn-fold .scn-title span { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-3); }
 .scn-fold b { flex: none; font-weight: 540; color: var(--text); }
-.scn-fold b .c { margin-left: 8px; font-style: normal; font-weight: 440; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.scn-fold b .c { margin-left: 6px; font-style: normal; font-weight: 440; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .scn-line { display: flex; align-items: center; gap: 14px; }
 .scn-line .scn-fold { flex: 1; min-width: 0; }
 .scn-line .btn { flex: none; margin-right: 18px; }
@@ -91,8 +91,8 @@
 .scn-t .says { padding: 6px 14px 6px 0; line-height: 1.4; white-space: normal; overflow-wrap: anywhere; }
 .scn-t tr:has(> .says) > * { vertical-align: top; }
 .scn-t tr:has(> .says) > :not(.says) { padding-block: 6px; line-height: 1.4; }
-.scn-t .scn-tag { margin: 0 8px 0 0; }
-.scn-t tbody th .scn-tag { margin: 0 0 0 8px; }
+.scn-t .scn-tag { margin: 0 5px 0 0; }
+.scn-t tbody th .scn-tag { margin: 0 0 0 5px; }
 .scn-t td.to { font-weight: 540; color: var(--text); }
 .scn-t td.w { font-weight: 600; color: var(--text); }
 .scn-t td.z, .scn-t td.q { color: var(--text-3); }
@@ -140,7 +140,7 @@
 .scn-ct { margin-top: 26px; }
 .scn-tab > .scn-read + .scn-ct { margin-top: 4px; }
 .scn-ct h3 { margin: 0 0 2px; padding-right: 120px; font-size: 13.5px; font-weight: 560; line-height: 22px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.scn-ct h3 code { margin-left: 8px; font: 400 12px var(--mono); color: var(--text-2); }
+.scn-ct h3 code { margin-left: 5px; font: 400 12px var(--mono); color: var(--text-2); }
 .scn-sub { margin: 0 0 8px; font-stretch: 91%; line-height: 1.5; color: var(--text-2); }
 .scn-tab > .scn-sub { margin-top: 6px; padding-right: 140px; }
 .scn-sub p { margin: 0; max-width: 90ch; text-wrap: pretty; overflow-wrap: anywhere; }

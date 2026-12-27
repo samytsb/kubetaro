@@ -82,8 +82,8 @@
 .cmp-row > .cmp-chev, .cmp-fold > .cmp-chev { flex: none; display: flex; overflow: visible; color: var(--text-3); }
 .cmp-row.open > .cmp-chev, .cmp-fold.open > .cmp-chev { transform: rotate(90deg); }
 .cmp-name b { font-weight: 540; color: var(--text); }
-.cmp-name .k { margin-left: 8px; color: var(--text-3); }
-.cmp-tag { display: inline-block; margin-left: 8px; padding: 0 5px; border-radius: var(--r-radius-tag); box-shadow: inset 0 0 0 1px var(--line); font-size: 11.5px; line-height: 17px; color: var(--text-2); }
+.cmp-name .k { margin-left: 5px; color: var(--text-3); }
+.cmp-tag { display: inline-block; margin-left: 5px; padding: 0 5px; border-radius: var(--r-radius-tag); box-shadow: inset 0 0 0 1px var(--line); font-size: 11.5px; line-height: 17px; color: var(--text-2); }
 .cmp-what, .cmp-what b { font-weight: inherit; color: var(--text); }
 .cmp-what .mono { font-size: 11.6px; font-stretch: 100%; }
 .cmp-what .muted { color: var(--text-3); }
@@ -111,7 +111,7 @@
 .cmp-fold { display: flex; align-items: center; gap: 14px; }
 .cmp-fold .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cmp-fold b { font-weight: 540; color: var(--text); }
-.cmp-fold .m { margin-left: 10px; color: var(--text-3); }
+.cmp-fold .m { margin-left: 7px; color: var(--text-3); }
 .cmp-row + .cmp-fold, .cmp-open + .cmp-fold { margin-top: 14px; }
 .cmp-in { display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr); column-gap: 14px; padding: 5px 18px 5px 45px; font-size: 12.5px; font-stretch: 89%; line-height: 1.45; color: var(--text-2); overflow-wrap: anywhere; }
 .cmp-in b { font-weight: 540; color: var(--text); }

@@ -39,7 +39,7 @@
 .rsz-head > span, .rsz-sec > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .rsz-sec { height: 32px; margin: 10px 0 0; padding: 0 18px 7px; align-items: end; font-size: 12px; font-stretch: 89%; color: var(--text-3); white-space: nowrap; }
 .rsz-sec h2 { grid-column: 1 / -2; margin: 0; font-size: 12.5px; font-weight: 560; font-stretch: 95%; color: var(--text); }
-.rsz-sec h2 .c { margin-left: 8px; font-weight: 440; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.rsz-sec h2 .c { margin-left: 6px; font-weight: 440; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .rsz-row, .rsz-fold {
   position: relative; height: 34px; margin: 0 6px; padding: 0 12px; border-radius: var(--r-radius-row);
   font-size: 12.5px; font-stretch: 89%; color: var(--text-2); white-space: nowrap; cursor: pointer;
@@ -53,8 +53,8 @@
 .rsz-row > .rsz-chev, .rsz-fold > .rsz-chev { flex: none; display: flex; overflow: visible; color: var(--text-3); }
 .rsz-row.open > .rsz-chev, .rsz-fold.open > .rsz-chev { transform: rotate(90deg); }
 .rsz-name b { font-weight: 540; color: var(--text); }
-.rsz-name .k { margin-left: 8px; color: var(--text-3); }
-.rsz-tag { display: inline-block; margin-left: 8px; padding: 0 5px; border-radius: var(--r-radius-tag); box-shadow: inset 0 0 0 1px var(--line); font-size: 11.5px; font-weight: 440; line-height: 17px; color: var(--text-2); }
+.rsz-name .k { margin-left: 5px; color: var(--text-3); }
+.rsz-tag { display: inline-block; margin-left: 5px; padding: 0 5px; border-radius: var(--r-radius-tag); box-shadow: inset 0 0 0 1px var(--line); font-size: 11.5px; font-weight: 440; line-height: 17px; color: var(--text-2); }
 .rsz-row .rsz-ns { color: var(--text-3); }
 .rsz-num { text-align: right; }
 /* The numbers keep their place from row to row; a long unit takes from the bar. */

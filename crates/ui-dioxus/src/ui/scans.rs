@@ -442,7 +442,7 @@ fn draw_line(view: &View, index: usize, line: &Line, current: Option<&str>) -> E
             let count = view.catalog().count(count);
             rsx! {
                 h2 { key: "section-{index}", class: "scn-sec",
-                    "{title}"
+                    "{title} "
                     span { class: "c", "{count}" }
                 }
             }
@@ -566,6 +566,7 @@ fn image_cells(view: &View, row: &ImageRow) -> Element {
         span { class: "scn-who", title: "{row.runs}",
             "{row.runs}"
             if let Some(more) = &row.runs_more {
+                " "
                 span { class: "scn-rest", "{more}" }
             }
         }
@@ -575,6 +576,7 @@ fn image_cells(view: &View, row: &ImageRow) -> Element {
         span { class: "scn-age",
             "{row.age}"
             if let Some((tag, title)) = old {
+                " "
                 span { class: "scn-tag", title: "{title}", "{tag}" }
             }
         }
@@ -620,7 +622,7 @@ fn draw_fold(view: &View, fold: &Fold, current: Option<&str>) -> Element {
                 span { class: "scn-chev", {icons::chevron_right(13)} }
                 span { class: "scn-title",
                     b {
-                        "{fold.title}"
+                        "{fold.title} "
                         i { class: "c", "{count}" }
                     }
                     span { "{fold.text}" }

@@ -347,3 +347,25 @@ fn the_page_holds_in_five_languages_and_in_a_small_window() {
         SMALL,
     );
 }
+
+/// What a screen reader has of `html`: its text, with nothing put between two pieces.
+fn read(html: &str) -> String {
+    let pieces = html.split('<');
+    let pieces = pieces.map(|piece| piece.split_once('>').map_or(piece, |(_, text)| text));
+    let text = pieces.collect::<String>();
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A margin is no space: read aloud, "checkout-apiDeployment" is one word.
+#[test]
+fn the_name_and_the_kind_of_a_workload_are_two_words() {
+    let html = page("sizing-read", report(), &sizing_ui());
+    let page = read(center(&html));
+    for words in [
+        "À relever 5",
+        "checkout-api Deployment",
+        "storefront Deployment HPA",
+    ] {
+        assert!(page.contains(words), "{words} in {page}");
+    }
+}

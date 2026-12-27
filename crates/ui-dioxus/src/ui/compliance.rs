@@ -421,7 +421,7 @@ fn draw_line(view: &View, index: usize, line: &Line, current: Option<&str>) -> E
             let count = view.catalog().count(count);
             rsx! {
                 h2 { key: "section-{index}", class: "scn-sec",
-                    "{title}"
+                    "{title} "
                     span { class: "c", "{count}" }
                 }
             }
@@ -555,6 +555,7 @@ fn draw_rule(view: &View, row: &PolicyRow, current: Option<&str>) -> Element {
             {mode(&row.mode)}
             span { class: "scn-name", title: "{title}",
                 b { "{row.name}" }
+                " "
                 span { class: "t", "{row.title}" }
             }
             span { class: if row.why { "scn-who rul-why" } else { "scn-who" }, title: "{row.who}", "{row.who}" }
@@ -627,6 +628,7 @@ fn debtor_cells(row: &DebtorRow) -> Element {
     rsx! {
         span { class: "scn-name", title: "{row.kind} {row.name}",
             b { "{row.name}" }
+            " "
             span { class: "t", "{row.kind}" }
         }
         span { class: "rul-broken", title: "{title}", {breaks} }
@@ -639,7 +641,9 @@ fn check_cells(row: &CheckRow) -> Element {
     rsx! {
         span { class: "scn-name", title: "{title}",
             b { "{row.name}" }
+            " "
             {tag(row.tag.as_ref())}
+            " "
             span { class: "t", "{row.title}" }
         }
         span { class: "scn-who", title: "{row.who}", "{row.who}" }
@@ -679,7 +683,7 @@ fn draw_fold(view: &View, fold: &Fold, current: Option<&str>) -> Element {
                 span { class: "scn-chev", {icons::chevron_right(13)} }
                 span { class: "scn-title",
                     b {
-                        "{fold.title}"
+                        "{fold.title} "
                         i { class: "c", "{count}" }
                     }
                     span { "{fold.text}" }
@@ -829,7 +833,7 @@ fn objects_table(
                 td { class: "q", title: "{object.namespace}", "{object.namespace}" }
                 td { class: "says",
                     {tag(object.unchecked.then_some(&unchecked))}
-                    "{object.says}"
+                    " {object.says}"
                 }
                 if acts {
                     td { class: "act", {except.clone()} }

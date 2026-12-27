@@ -104,9 +104,10 @@ fn draw_container(view: &View, container: &Container) -> Element {
     rsx! {
         section { key: "{container.name}", class: "scn-ct",
             h3 {
-                "{container.name}"
+                "{container.name} "
                 if let Some(init) = init {
                     span { class: "scn-tag", "{init}" }
+                    " "
                 }
                 code { class: "selectable", title: "{container.image}", "{container.image}" }
             }
@@ -236,7 +237,7 @@ fn draw_rule(index: usize, rule: &Broken) -> Element {
     rsx! {
         tr { key: "{index}",
             th { scope: "row", title: "{rule.policy} {rule.rule}",
-                "{rule.policy}"
+                "{rule.policy} "
                 {tag(rule.tag.as_ref())}
                 if !rule.rule.is_empty() {
                     span { class: "t", "{rule.rule}" }

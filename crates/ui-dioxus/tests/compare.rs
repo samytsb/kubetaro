@@ -389,3 +389,26 @@ fn the_namespaces_and_the_palette_lead_to_the_page() {
     let html = page("compare-palette", &report(), &ui);
     assert!(text(from(&html, "palette")).contains("Comparer"));
 }
+
+/// What a screen reader has of `html`: its text, with nothing put between two pieces.
+fn read(html: &str) -> String {
+    let pieces = html.split('<');
+    let pieces = pieces.map(|piece| piece.split_once('>').map_or(piece, |(_, text)| text));
+    let text = pieces.collect::<String>();
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A margin is no space: read aloud, "apiDeployment" is one word.
+#[test]
+fn the_name_and_the_kind_of_an_object_are_two_words() {
+    let html = page("compare-read", &report(), &compare_ui());
+    let page = read(center(&html));
+    for words in [
+        "api Deployment",
+        "search Deployment search-staging à droite",
+        "mailhog Deployment",
+        "23 objets pareils 6 Deployments",
+    ] {
+        assert!(page.contains(words), "{words} in {page}");
+    }
+}
