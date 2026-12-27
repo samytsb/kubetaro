@@ -123,6 +123,14 @@ const SET_STATUS_COLUMNS: &[StatusColumn] = &[
     },
 ];
 
+/// The columns of ApplicationSets shown by default.
+const SET_COLUMNS: &[&str] = &[
+    "Name",
+    set_columns::STATUS,
+    set_columns::APPLICATIONS,
+    "Age",
+];
+
 /// Most resources listed in the summary of an Application.
 pub const MAX_RESOURCES: usize = 20;
 
@@ -206,6 +214,7 @@ impl KindEnricher for ArgoKinds {
         match kind.plural.as_str() {
             APPLICATIONS => Some(APPLICATION_COLUMNS),
             ROLLOUTS => Some(ROLLOUT_COLUMNS),
+            APPLICATION_SETS => Some(SET_COLUMNS),
             _ => None,
         }
     }
@@ -522,6 +531,18 @@ mod tests {
                 format!("SyncError : {clean}"),
                 format!("Deployment api · Degraded : {clean}"),
             ]
+        );
+    }
+
+    #[test]
+    fn the_columns_of_the_application_sets_end_with_their_age() {
+        let kind = crate::kinds::resource_kind(
+            &KindRef::namespaced(ARGO_GROUP, "v1alpha1", APPLICATION_SETS, "ApplicationSet"),
+            KindCategory::Custom,
+        );
+        assert_eq!(
+            ArgoKinds.preferred_columns(&kind),
+            Some(&["Name", "Status", "Applications", "Age"][..])
         );
     }
 
