@@ -1167,9 +1167,10 @@ diagnostic…, Langue…, "Lumière : automatique", "Lumière : jour" and "Lumi�
 de l'assistant…", which opens its settings, C2). With a query: "Ressources", the 8 best
 objects of what the app already holds (Pods, Deployments, ExternalSecrets, SecretStores,
 the Secrets it watches, Argo CD Applications, Certificates, the rows of the generic
-tables still loaded), then "Actions sur <nom>" for the highlighted object, then the
-screens whose label matches (every entry of the sidebar, so every kind the user can
-list: "Services" finds Services), "Contextes" (the contexts whose name or host holds the
+tables still loaded; the Deployments and the Applications are those of the last periodic
+reading, without a state until their table is loaded, which then says alone which ones exist),
+then "Actions sur <nom>" for the highlighted object, then the screens whose label matches (every
+entry of the sidebar, so every kind the user can list: "Services" finds Services), "Contextes" (the contexts whose name or host holds the
 query, each with its host and "ouvert" on the open one; all of
 them when the query matches "Changer de contexte…"; Enter picks it as the picker does,
 L2), then the actions whose label matches. Before a pick (P2) it lists the contexts
@@ -1319,7 +1320,8 @@ left when the row arrived, as the severity of a Certificate); Deployments
 "Indisponibles" (fewer available replicas than desired), "En cours" (fewer up-to-date);
 PersistentVolumeClaims "En échec" (`Lost`), "En attente" (`Pending`: waiting for a
 volume); a generic kind whose severity can say so "En échec" and/or "À surveiller"
-(only those its severity can give: an Issuer fails, never warns); a kind with only
+(only those its severity can give: an Issuer and a SecretStore fail, never warn; a RoleBinding
+has none, since a right is not an alarm: "Droits d'accès" says who has many, Q3); a kind with only
 "Tous" has no tabs. The core filters by the view with the namespace and the
 filter text, and counts the rows of every view among those of the namespace and the
 filter text, row by row (`TableSnapshot::view_counts`): no request, no walk of the rows
@@ -1659,7 +1661,9 @@ line of facts; a condition in the Conditions section; the ports of a Service in 
 Ports section; the API version of a Rollout or of an ApplicationSet, which have no other key
 field, in "Propriétés") and set prose (a message) in the
 UI font, names, versions and dates in mono; a flag says "oui" or "non" and a time is written
-as everywhere in the app, as in the conditions. Then (on the right in two columns): "Liés", "Propriétés" (the fields
+as everywhere in the app, as in the conditions. A duration that somebody chose (a refresh interval,
+the pause of a step, the window of an autoscaler, a grace period) keeps its units, "1h" or "1h30m",
+and is never rounded as an age is ("60m"). Then (on the right in two columns): "Liés", "Propriétés" (the fields
 shown nowhere else: the creation is in the meta line, its date in its tooltip; no
 section when none is left), "Labels" (mono chips) and the annotations, each only when
 there are some.
@@ -2177,7 +2181,7 @@ wrong, and since when. From top to bottom:
   at and the groups that were folded. With more than five, "Voir les 40 problèmes" opens the Issues screen.
   When nothing is open, it lists what ended in the period of the chart, the newest first, from
   the history the app keeps: from when to when, how many Pods. A click on one pins that moment
-  (O5).
+  (O5). Without any, it says that none ended, never that no Pod fails or waits: one can right now.
 - Under them: the Nodes in their cabinets (O2); "Hors Running par namespace" (six rows; with
   more namespaces, five and "n autres", which opens the table; a namespace whose last Pod is gone
   is not counted); "Place libre" (cores, memory and
@@ -3651,9 +3655,10 @@ le message".
   the revision, how many elements a list has, and whether labels filter it. The parameters, the
   elements, the values and the Helm values of the template are never shown, logged or given to the
   assistant: they can hold a password. An address loses its user name and its password.
-- In every message of Argo CD, of Argo Rollouts and of cert-manager, and in the column "Message" of
-  the Events, an address loses its query too, and "[redacted]" is in place of what looks like a
-  token: the list, the detail and the sentence say the same.
+- In every message of the cluster (a condition, an event, a cell of a list, a refused deletion or
+  change, a container that cannot start), an address loses its user name, its password and its
+  query, and "[redacted]" is in place of what looks like a token: the list, the detail and the
+  sentence say the same.
 
 **G14. The Applications it made.** The tab "Applications" and the 5 first in the Overview: sync,
 health, message, the ones to look at first: each goes as in the list of Applications, and one that
@@ -3806,7 +3811,7 @@ difference and how many others; unfolded, every line that differs and how many a
   path, and is never dropped. The page says which list a container is in, whether the order of the
   init containers changed, and each host of a certificate when the hosts are not all covered alike.
   Two entries of a list with one name are two entries.
-- The differences are in seven groups, each with the number of its objects: "Versions", "Replicas",
+- The differences are in seven groups, each with the number of its objects: "Versions", "Réplicas",
   "CPU et mémoire", "Configuration", "Volumes", "Réseau" and "Autres champs". A click hides a
   group, in every comparison: it is kept in `preferences.toml` (`compare_hidden`, no line while every
   group shows).
@@ -4055,8 +4060,9 @@ percentage, no grade, no green and no red anywhere.
   appliquée", whatever their mode, with what to do about it.
 - A rule that changes, creates or deletes objects has nothing to respect: it is under a fold,
   without a mode.
-- Gatekeeper counts violations, not objects, and lists 20 of them for each rule at most. The number
-  is its own, the page says "violations", and it never adds them to the objects of Kyverno.
+- Gatekeeper counts violations, not objects, and lists only a part of them when a rule has many. The
+  number is its own, the page says "violations", and it never adds them to the objects of Kyverno.
+  "Des objets peuvent manquer" shows only when a list is cut.
 - When the part of an engine that looks at what arrives, or at what exists, does not run, the page
   says it at the top: its rules check nothing new, or its numbers are old.
 
@@ -4073,6 +4079,8 @@ not have the same mode, who manages it, and its YAML. An object opens its worklo
 - A workload that breaks a rule of Gatekeeper several times has one row with all the reasons. The
   title of the table counts these objects, those over its 100 rows too, and the sentence above
   counts the violations (X12).
+- What the rule says is its description, else the message of its parts when they all say the same.
+  When they differ it says nothing, and its name stands alone: one part does not speak for a rule.
 - The page has no word of CEL or of Rego: they are in the YAML.
 - What an engine says goes through the care of every message of the cluster (R1, X2). The credential
   of a registry that a rule names is a name, never its content.
@@ -4090,8 +4098,9 @@ not have the same mode, who manages it, and its YAML. An object opens its worklo
   the page shows them and opens none.
 
 **X14. "Qui les enfreint".** The same rules, by namespace and by workload: who has to fix what. For
-each workload, the rules that block come first. A Pod or a ReplicaSet is said by its workload, once.
-What has no namespace is under a title of its own.
+each one, the rules that block come first. A Pod or a ReplicaSet is said by its workload, once. The
+page says "objets", since a rule can be about a ConfigMap or a Node. What has no namespace is under a
+title of its own.
 
 **X15. The changes.** The page changes the mode (X16), makes an exception and removes it (X17), and
 creates a rule (X18). "Éditer" and "Supprimer…" are those of every object (L8). Each one goes
@@ -4129,7 +4138,8 @@ namespaces: the app adds one to `spec.match.excludedNamespaces` of the rule, and
   annotation `kubernetes.io/description` of the exception, or in `exception.kubetaro/<namespace>` of
   the rule of Gatekeeper. An exception without a reason says "Personne n'a écrit pourquoi."; a reason
   is between the quotes of the language.
-- It is two steps: the form, then the popup with what is about to change.
+- It is two steps: the form, then the popup with what is about to change, the names of the objects
+  in mono.
 - The name of a `PolicyException` is made of the kind, the namespace and the name of its rule, then
   of what it covers. The same exception is refused the second time, and another rule of that name
   has its own.

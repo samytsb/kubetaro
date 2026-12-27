@@ -1018,9 +1018,9 @@ fn tone_of(found: &ScalingBlock) -> Tone {
     }
 }
 
-/// "15s", "5m".
+/// What a behaviour of the autoscaler asks for: "15s", "5m".
 fn seconds_text(seconds: u32) -> String {
-    human_duration(i64::from(seconds) * 1_000)
+    chosen_duration(i64::from(seconds) * 1_000)
 }
 
 #[cfg(test)]

@@ -213,7 +213,7 @@ impl ComplianceBoard<'_> {
         let served = PolicyKinds::of(self.kinds);
         let mut debtors = Debtors::new();
         let mut made: Vec<PolicyRule> = Vec::new();
-        let mut cut = whole.rules_read.left() > 0 || whole.rules_lost.is_some();
+        let mut cut = false;
         for (at, ((rule, mut own), mut skips)) in rules.iter().zip(objects).zip(skips).enumerate() {
             let Some(kind) = served.key_kind(rule.family, &rule.kind) else {
                 continue;

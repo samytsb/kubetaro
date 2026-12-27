@@ -229,9 +229,15 @@ fn a_workload_has_its_rules_and_an_exception_for_each() {
     ui.compliance.unfolded = Some(on);
     let html = page("compliance-who", &report(), &ui);
     let page = text(center(&html));
+    // A rule can be about a ConfigMap or a Node.
     in_order(
         &page,
         &[
+            "11 objets enfreignent au moins une règle, dans 5 namespaces",
+            "Pour chaque objet, ce qui bloque vient d'abord.",
+            "Gatekeeper ne liste qu'une partie des violations de chaque règle : des objets peuvent \
+             manquer.",
+            "Objet",
             "checkout",
             "monitoring",
             "orders",
@@ -523,7 +529,16 @@ fn an_exception_is_asked_for_with_its_reason() {
         target,
         reason: "Limites posées avec la version 2.3, le 15 janvier".to_string(),
     };
-    let said = text(dialog(&popup("compliance-except-popup", order, true)));
+    let html = popup("compliance-except-popup", order, true);
+    // The names, as `kubectl` takes them, are in the letters of the code.
+    for name in [
+        "checkout-api",
+        "security/require-requests-limits-checkout-api",
+    ] {
+        let code = format!("<code>{name}</code>");
+        assert!(dialog(&html).contains(&code), "{code}");
+    }
+    let said = text(dialog(&html));
     in_order(
         &said,
         &[

@@ -11,11 +11,13 @@
 //! | `access.rs` | Contrôle d'accès | ServiceAccounts, Roles, ClusterRoles, RoleBindings, ClusterRoleBindings, CertificateSigningRequests |
 //! | `argo.rs` | Ressources personnalisées | Argo CD: Applications, ApplicationSets, AppProjects |
 //! | `cert_manager.rs` | Ressources personnalisées | cert-manager: Certificates, CertificateRequests, Issuers, ClusterIssuers, Orders, Challenges |
+//! | `external_secrets.rs` | Ressources personnalisées | External Secrets: SecretStores, ClusterSecretStores |
 //! | `helm.rs` | Helm | The releases of Helm, read from the labels of its Secrets ([`crate::helm`]) |
 //!
 //! Every kind a CRD defines goes to "Ressources personnalisées" with the default hooks
-//! ([`DefaultKinds`]), but those of Argo CD and cert-manager, which have their own
-//! (`argo.rs`, [`ArgoKinds`]; `cert_manager.rs`, [`CertManagerKinds`]).
+//! ([`DefaultKinds`]), but those of Argo CD and cert-manager and the stores of External Secrets,
+//! which have their own (`argo.rs`, [`ArgoKinds`]; `cert_manager.rs`, [`CertManagerKinds`];
+//! `external_secrets.rs`, [`SecretStoreKinds`]).
 //!
 //! # How a group adds behaviour
 //!
@@ -52,6 +54,7 @@ pub mod argo;
 pub mod cert_manager;
 mod cluster;
 mod config;
+mod external_secrets;
 pub mod helm;
 mod network;
 mod storage;
@@ -75,6 +78,7 @@ pub use self::cert_manager::CertManagerKinds;
 pub use self::cluster::ClusterKinds;
 pub use self::config::ConfigKinds;
 pub(crate) use self::config::parse_quantity;
+pub use self::external_secrets::SecretStoreKinds;
 pub use self::helm::HelmKinds;
 pub use self::network::NetworkKinds;
 pub(crate) use self::network::{SERVICE_NAME_LABEL, Selector};
@@ -412,6 +416,7 @@ static CLUSTER: ClusterKinds = ClusterKinds;
 static ACCESS: AccessKinds = AccessKinds;
 static ARGO: ArgoKinds = ArgoKinds;
 static CERT_MANAGER: CertManagerKinds = CertManagerKinds;
+static SECRET_STORES: SecretStoreKinds = SecretStoreKinds;
 static HELM: HelmKinds = HelmKinds;
 static DEFAULT: DefaultKinds = DefaultKinds;
 
@@ -431,8 +436,8 @@ pub fn group_of(group: &str, plural: &str) -> Option<&'static dyn KindEnricher> 
 }
 
 /// The hooks of a kind: its group, the Argo CD hooks for `argoproj.io`, the
-/// cert-manager hooks for its two groups, those of the Helm releases, or the defaults
-/// (other CRD kinds).
+/// cert-manager hooks for its two groups, those of the stores of External Secrets, those of
+/// the Helm releases, or the defaults (other CRD kinds).
 pub fn enricher_for(kind: &ResourceKind) -> &'static dyn KindEnricher {
     if let Some(group) = group_of(&kind.group, &kind.plural) {
         return group;
@@ -440,6 +445,9 @@ pub fn enricher_for(kind: &ResourceKind) -> &'static dyn KindEnricher {
     match kind.group.as_str() {
         argo::ARGO_GROUP => &ARGO,
         cert_manager::GROUP | cert_manager::ACME_GROUP => &CERT_MANAGER,
+        ESO_GROUP if matches!(&*kind.plural, "secretstores" | "clustersecretstores") => {
+            &SECRET_STORES
+        }
         helm::GROUP if crate::helm::is_releases(kind) => &HELM,
         _ => &DEFAULT,
     }
@@ -807,6 +815,18 @@ mod tests {
             None,
         );
         assert_eq!(views, FAILING, "an issuer never warns");
+        for (cells, failing) in [
+            (vec![text("source"), text("False")], true),
+            (vec![text("vault"), text("True")], false),
+            (vec![text("new")], false),
+        ] {
+            for plural in ["secretstores", "clustersecretstores"] {
+                let names = &["Name", "Ready"][..cells.len()];
+                let (views, store) = marks(ESO_GROUP, plural, names, cells.clone(), None);
+                assert_eq!(views, FAILING, "nor a store");
+                assert_eq!(store.contains(ListView::Failing), failing, "{cells:?}");
+            }
+        }
 
         let (views, node) = marks(
             "",

@@ -18,6 +18,7 @@ pub mod tab;
 use std::collections::BTreeSet;
 
 use kd_api::codes::param;
+use kd_api::compliance::PolicyTool;
 use kd_api::detail::DetailTab;
 use kd_api::resources::KindList;
 use kd_api::scans::{
@@ -31,6 +32,7 @@ use kd_catalog::Catalog;
 use kd_catalog::scans::keys;
 use kd_catalog::upgrade::keys as why_keys;
 
+use crate::compliance::tool_name;
 use crate::keys::{Effect, FocusTarget, KeyContext, KeyInput, KeyName, KeyOutcome};
 use crate::state::{Screen, UiState};
 use crate::text::display_safe;
@@ -995,12 +997,18 @@ impl Words<'_> {
 /// The name of the tool that writes about the images. Never translated.
 const TRIVY_OPERATOR: &str = "Trivy Operator";
 
-/// Who wrote a rule, as people write it: `kyverno` is Kyverno.
+/// Who wrote a rule, as people write it: `kyverno` is Kyverno, and so is the kind of a rule of
+/// its second family (`KyvernoValidatingPolicy`), with which it signs those reports.
 pub(crate) fn tool(source: &RuleSource) -> String {
     let engine = match source {
         RuleSource::Trivy => return "Trivy".to_string(),
         RuleSource::Policy(engine) => safe(engine),
     };
+    let of_kyverno = engine.eq_ignore_ascii_case("kyverno")
+        || (engine.starts_with("Kyverno") && engine.ends_with("Policy"));
+    if of_kyverno {
+        return tool_name(PolicyTool::Kyverno).to_string();
+    }
     let mut letters = engine.chars();
     match letters.next() {
         Some(first) => first.to_uppercase().chain(letters).collect(),

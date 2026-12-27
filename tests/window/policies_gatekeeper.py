@@ -118,7 +118,7 @@ def play(window, cluster):
         window.go("Conformité")
         window.see("Aucune règle ici pour l'instant", timeout=60)
         window.see(re.compile(r"0 règles? de Gatekeeper 3\.24\."))
-        window.see("Gatekeeper compte des violations, pas des objets, et en liste 20 au plus par règle.",
+        window.see("Gatekeeper compte des violations, pas des objets.",
                    "Les ValidatingAdmissionPolicy de Kubernetes ne sont pas montrées.")
         assert "Kyverno" not in window.said(), "a word about a tool that is not there"
         window.shot("no rule yet")
@@ -242,7 +242,7 @@ def play(window, cluster):
 
     with window.step("who has to fix what: a workload, its rules, then its page (X12, X14)"):
         rules(window, "Qui les enfreint")
-        window.see("Gatekeeper liste 20 violations par règle au plus : des workloads peuvent manquer.")
+        window.see("Gatekeeper ne liste qu'une partie des violations de chaque règle : des objets peuvent manquer.")
         unfolded(window, "bare")
         window.see(SAYS[LABEL], "at least 2 replicas are needed")
         window.click("Ouvrir le Deployment", role="push button")

@@ -31,6 +31,10 @@ pub(crate) struct Changes {
     pub(crate) recorder: ChangeRecorder,
     subscription: Option<Subscription>,
     written_at: Option<UnixMillis>,
+    /// The objects of the last reading of the Deployments, and of the Applications. Not those
+    /// the recorder compares with: they come back from the disk, and keep a deleted object.
+    deployments: Vec<ObjectKey>,
+    applications: Vec<ObjectKey>,
 }
 
 #[derive(Debug)]
@@ -55,6 +59,8 @@ impl Changes {
             recorder: ChangeRecorder::new(loaded, now),
             subscription: None,
             written_at: None,
+            deployments: Vec::new(),
+            applications: Vec::new(),
         }
     }
 }
@@ -87,7 +93,8 @@ impl Engine {
         if live { Seen::Live } else { Seen::Found }
     }
 
-    /// Gives a reading of the Deployments or of the Applications to the recorder.
+    /// Gives a reading of the Deployments or of the Applications to the recorder, and keeps
+    /// their names ([`Engine::read_objects`]).
     pub(super) fn note_changes_of_reading(&mut self, outcome: &ProbeOutcome) {
         let ProbeResult::Ready { value, truncated } = &outcome.result else {
             return;
@@ -95,13 +102,25 @@ impl Engine {
         let recorder = &mut self.changes.recorder;
         match value {
             ProbeValue::Deployments { rows, .. } => {
+                self.changes.deployments = rows.iter().map(|row| row.key.clone()).collect();
                 recorder.note_deployments(rows, !truncated, &self.state, outcome.at);
             }
             ProbeValue::Applications { rows, .. } => {
+                self.changes.applications = rows.iter().map(|row| row.key.clone()).collect();
                 recorder.note_applications(rows, !truncated, outcome.at);
             }
             _ => {}
         }
+    }
+
+    /// The Deployments, then the Applications, that the last periodic readings named.
+    pub fn read_objects(&self) -> impl Iterator<Item = &ObjectKey> {
+        let Changes {
+            deployments,
+            applications,
+            ..
+        } = &self.changes;
+        deployments.iter().chain(applications)
     }
 
     /// The Applications whose sync or revision moved, for the host to read once each after

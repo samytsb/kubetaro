@@ -362,11 +362,24 @@ pub struct Breaking {
     pub skipped: Vec<String>,
 }
 
+/// A row of the recap of an order.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct OrderRow {
+    /// Its label.
+    pub label: String,
+    /// The value before, for what changes.
+    pub before: Option<String>,
+    /// The value; the kind, for an object.
+    pub value: String,
+    /// The name of the object, as `kubectl` takes it.
+    pub name: Option<String>,
+}
+
 /// What the popup of an order says beside the recap of every popup.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct OrderText {
-    /// The rows of the recap: a label, the value before, the value after.
-    pub rows: Vec<(String, Option<String>, String)>,
+    /// The rows of the recap.
+    pub rows: Vec<OrderRow>,
     /// What it does.
     pub effects: Vec<String>,
     /// "Block" only: who breaks the rule now.
@@ -386,7 +399,11 @@ pub fn order_text(
 ) -> OrderText {
     let reader = Reader::new(catalog, report, 0, false);
     let mut text = OrderText::default();
-    let row = |key: &str, before: Option<String>, after: String| (catalog.text(key), before, after);
+    let row = |key: &str, value: String| OrderRow {
+        label: catalog.text(key),
+        value,
+        ..OrderRow::default()
+    };
     match order {
         PolicyOrder::SetMode { mode } => {
             let word = |mode: PolicyMode| catalog.text(mode_word(mode).1);
@@ -398,25 +415,35 @@ pub fn order_text(
                 PolicyStance::Other(own) => safe(own),
                 PolicyStance::None => "–".to_string(),
             });
-            text.rows.push(row(keys::COL_MODE, before, word(*mode)));
+            text.rows.push(OrderRow {
+                before,
+                ..row(keys::COL_MODE, word(*mode))
+            });
         }
         PolicyOrder::Except { target, reason } => {
             let whole = [("namespace", &*safe(&target.namespace))];
-            let who = match &target.workload {
-                Some((kind, name)) => format!("{} {}", safe(kind), safe(name)),
-                None => catalog.text_with(keys::PICK_NAMESPACE, &whole),
-            };
-            text.rows.push(row(keys::ROW_FOR, None, who));
+            text.rows.push(match &target.workload {
+                Some((kind, name)) => OrderRow {
+                    name: Some(safe(name)),
+                    ..row(keys::ROW_FOR, safe(kind))
+                },
+                None => row(
+                    keys::ROW_FOR,
+                    catalog.text_with(keys::PICK_NAMESPACE, &whole),
+                ),
+            });
             if let Some(new) = facts.and_then(|facts| facts.creates.as_ref()) {
-                let name = format!("PolicyException {}/{}", new.namespace, new.name);
-                text.rows.push(row(keys::ROW_CREATES, None, safe(&name)));
+                text.rows.push(OrderRow {
+                    name: Some(safe(&format!("{}/{}", new.namespace, new.name))),
+                    ..row(keys::ROW_CREATES, "PolicyException".to_string())
+                });
             }
-            text.rows.push(row(keys::ROW_REASON, None, safe(reason)));
+            text.rows.push(row(keys::ROW_REASON, safe(reason)));
         }
         PolicyOrder::Unexcept { namespace } => {
             let whole = [("namespace", &*safe(namespace))];
             let who = catalog.text_with(keys::PICK_NAMESPACE, &whole);
-            text.rows.push(row(keys::ROW_FOR, None, who));
+            text.rows.push(row(keys::ROW_FOR, who));
         }
     }
     // The page read who breaks the rule: this never waits for the host.

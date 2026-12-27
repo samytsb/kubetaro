@@ -1423,7 +1423,7 @@ fn external_secret_part(view: &View, summary: &ExternalSecretSummary) -> Element
     let interval = match summary.refresh_interval_ms {
         Some(millis) => catalog.text_with(
             keys::DETAIL_REFRESH_EVERY,
-            &[("duration", &format::human_duration(millis))],
+            &[("duration", &format::chosen_duration(millis))],
         ),
         None => catalog.text(keys::DETAIL_NO_PERIODIC_REFRESH),
     };

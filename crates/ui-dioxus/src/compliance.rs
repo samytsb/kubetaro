@@ -143,7 +143,14 @@ impl Unfolded {
                 let namespace = namespace.as_deref().unwrap_or_default();
                 format!("rul-who-{namespace}/{kind}/{name}")
             }
-            Unfolded::Check(source, name) => format!("rul-check-{}-{name}", tool(source)),
+            Unfolded::Check(source, name) => {
+                // Not the name of the tool: Kyverno has one for its two families.
+                let source = match source {
+                    RuleSource::Trivy => "Trivy",
+                    RuleSource::Policy(engine) => engine,
+                };
+                format!("rul-check-{source}-{name}")
+            }
         }
     }
 }
@@ -991,7 +998,10 @@ impl<'a> Reader<'a> {
     }
 
     fn who_facts(&self) -> Vec<String> {
-        let mut facts = vec![self.text(keys::FACT_ORDER)];
+        let mut facts = Vec::new();
+        if self.report.debtors_total > 0 {
+            facts.push(self.text(keys::FACT_ORDER));
+        }
         if self.report.debtors_cut {
             facts.push(self.text(keys::FACT_CUT));
         }

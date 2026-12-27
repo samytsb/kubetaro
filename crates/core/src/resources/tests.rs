@@ -796,6 +796,20 @@ fn the_messages_of_a_list_lose_their_tokens() {
     for (kind, column) in [
         (KindRef::namespaced("", "v1", "events", "Event"), "Message"),
         (crate::kinds::cert_manager::KINDS[0], "Status"),
+        // The message of `Ready` for Flux, and what a kind the app does not know prints.
+        (
+            KindRef::namespaced(
+                "kustomize.toolkit.fluxcd.io",
+                "v1",
+                "kustomizations",
+                "Kustomization",
+            ),
+            "Status",
+        ),
+        (
+            KindRef::namespaced("example.com", "v1", "widgets", "Widget"),
+            "Last error",
+        ),
     ] {
         let kind = resource_kind(&kind, kd_api::resources::KindCategory::Custom);
         let table = serde_json::json!({

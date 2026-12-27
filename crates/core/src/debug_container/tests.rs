@@ -378,6 +378,17 @@ async fn an_image_that_cannot_be_downloaded_ends_the_wait_at_once() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn what_the_node_says_shows_no_account_of_an_address() {
+    let says = "Head \"https://bot:kd-witness@images.test/v2/busybox\": forbidden";
+    let (end, _) = wait_with(vec![starting(waits("ErrImagePull", says))]).await;
+    let expected = DebugEnd::Image {
+        image: String::from("busybox:1.36"),
+        message: String::from("Head \"https://images.test/v2/busybox\": forbidden"),
+    };
+    assert_eq!(end, Err(expected));
+}
+
+#[tokio::test(start_paused = true)]
 async fn an_image_without_sh_is_not_a_container_that_stopped() {
     let message = "failed to create containerd task: exec: \"sh\": executable file not found in \
                    $PATH: unknown";

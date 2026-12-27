@@ -199,6 +199,21 @@ fn old_health(policy: &Value) -> PolicyHealth {
     }
 }
 
+/// The description of a rule, or else the message of its parts when those that have one say the
+/// same: the message of one part says nothing of who breaks another one.
+fn says_or_all(description: String, messages: impl Iterator<Item = String>) -> String {
+    if !description.is_empty() {
+        return description;
+    }
+    let mut messages = messages.filter(|message| !message.is_empty());
+    let first = messages.next().unwrap_or_default();
+    if messages.all(|message| message == first) {
+        first
+    } else {
+        String::new()
+    }
+}
+
 /// Reads a `ClusterPolicy` or a `Policy`.
 pub(super) fn read_old(policy: &Value, kind: &str) -> Option<Definition> {
     let name = raw(policy, "/metadata/name")?.to_string();
@@ -261,13 +276,7 @@ pub(super) fn read_old(policy: &Value, kind: &str) -> Option<Definition> {
         None => PolicyMode::ALL.to_vec(),
     };
     let (title, says, severity) = described(policy);
-    let says = Some(says)
-        .filter(|says| !says.is_empty())
-        .or_else(|| {
-            let mut said = parts.iter().map(|part| &part.says);
-            said.find(|says| !says.is_empty()).cloned()
-        })
-        .unwrap_or_default();
+    let says = says_or_all(says, parts.iter().map(|part| part.says.clone()));
     let tolerates = rules
         .iter()
         .filter(|rule| rule.get("validate").is_some())
@@ -386,14 +395,8 @@ pub(super) fn read_new(policy: &Value, kind: &str) -> Option<Definition> {
         is_on(policy, &format!("{evaluation}/admission/enabled")),
     );
     let (title, says, severity) = described(policy);
-    let said = |says: String| (!says.is_empty()).then_some(says);
-    let says = said(says)
-        .or_else(|| {
-            list(policy, "/spec/validations")
-                .map(|validation| words(validation, "/message"))
-                .find_map(said)
-        })
-        .unwrap_or_default();
+    let messages = list(policy, "/spec/validations").map(|own| words(own, "/message"));
+    let says = says_or_all(says, messages);
     // Another engine evaluates it, on what is not an object of the cluster.
     let elsewhere = raw(policy, &format!("{evaluation}/mode"))
         .is_some_and(|mode| !mode.eq_ignore_ascii_case("kubernetes"));

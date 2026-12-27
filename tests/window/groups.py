@@ -316,7 +316,7 @@ def act_on_rows(window, cluster):
         window.type("2")
         window.press("Continuer…", within=asked)
         asked = ask(window, title, "app-1", "app-2", "app-3",
-                    facts=["1 → 2", f"{ALREADY}à ce nombre de replicas"])
+                    facts=["1 → 2", f"{ALREADY}à ce nombre de réplicas"])
         window.shot("the popup of a group with one left out")
         assert [app(name)["replicas"] for name in ("app-1", "app-2")] == [1, 1], "scaled before the popup"
         window.press("Mettre à l'échelle", within=asked)

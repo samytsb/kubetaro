@@ -3,10 +3,8 @@
 //! give client certificates, as the API reference files them with ServiceAccounts
 //! under authentication).
 //!
-//! - Severity (from the `Table` cells): a binding that gives a non-system role to an
-//!   anonymous or every authenticated user is failing; a binding to `cluster-admin`
-//!   (other than `system:masters`) or without any subject is a warning; the rest is
-//!   healthy.
+//! - Severity: always healthy, since a right is not an alarm. The page "Droits d'accès" says
+//!   which ones are given to many accounts (rule Q3).
 //! - "Résumé": the image pull Secrets of a ServiceAccount; the rules of a role (one
 //!   [`FIELD_RULE`] line per rule, `apiGroups | resources | verbs`) and its aggregation;
 //!   the role of a binding and its subjects (one [`FIELD_SUBJECT`] line per subject,
@@ -24,7 +22,6 @@ use kd_api::resources::{
 };
 use kd_api::rows::Severity;
 use kd_api::text::display_safe;
-use kd_api::view::ListView;
 use kd_api::{Kind, ObjectKey};
 use serde_json::Value;
 
@@ -111,13 +108,6 @@ const MAX_LINES: usize = 200;
 /// Most Pods listed in the relations.
 const MAX_PODS: usize = 50;
 
-/// Groups and users that stand for everyone (or every signed-in user).
-const PUBLIC_SUBJECTS: &[&str] = &[
-    "system:anonymous",
-    "system:unauthenticated",
-    "system:authenticated",
-];
-
 /// The label prefix of ClusterRoles aggregated into the default roles.
 const AGGREGATE_TO: &str = "rbac.authorization.k8s.io/aggregate-to-";
 
@@ -129,13 +119,6 @@ const AGGREGATING_ROLES: &[&str] = &["admin", "edit", "view"];
 pub struct AccessKinds;
 
 impl KindEnricher for AccessKinds {
-    fn views(&self, kind: &ResourceKind) -> &'static [ListView] {
-        match kind.plural.as_str() {
-            "rolebindings" | "clusterrolebindings" => super::FAILING_WARNING,
-            _ => &[],
-        }
-    }
-
     fn category(&self) -> KindCategory {
         KindCategory::Access
     }
@@ -144,11 +127,10 @@ impl KindEnricher for AccessKinds {
         KINDS
     }
 
-    fn severity(&self, kind: &ResourceKind, row: RowCells<'_>) -> Severity {
+    fn severity(&self, kind: &ResourceKind, _: RowCells<'_>) -> Severity {
         match kind.plural.as_str() {
-            "rolebindings" | "clusterrolebindings" => binding_severity(row),
-            "serviceaccounts" | "roles" | "clusterroles" => Severity::Healthy,
-            _ => Severity::Unknown,
+            "certificatesigningrequests" => Severity::Unknown,
+            _ => Severity::Healthy,
         }
     }
 
@@ -182,40 +164,6 @@ impl KindEnricher for AccessKinds {
             _ => None,
         }
     }
-}
-
-// ------------------------------------------------------------------ severity
-
-/// The severity of a binding row from its `Role`, `Users`, `Groups` and
-/// `ServiceAccounts` cells.
-fn binding_severity(row: RowCells<'_>) -> Severity {
-    let role = row.text("Role").unwrap_or_default().trim();
-    let subject_columns = ["Users", "Groups", "ServiceAccounts"];
-    let has_subject_columns = subject_columns.iter().any(|name| row.cell(name).is_some());
-    let subjects: Vec<&str> = subject_columns
-        .iter()
-        .filter_map(|name| row.text(name))
-        .flat_map(|text| text.split(','))
-        .map(str::trim)
-        .filter(|subject| !subject.is_empty() && *subject != "<none>")
-        .collect();
-    let is_system_role = role.starts_with("ClusterRole/system:");
-    if !is_system_role
-        && subjects
-            .iter()
-            .any(|subject| PUBLIC_SUBJECTS.contains(subject))
-    {
-        return Severity::Failing;
-    }
-    if role == "ClusterRole/cluster-admin"
-        && subjects.iter().any(|subject| *subject != "system:masters")
-    {
-        return Severity::Warning;
-    }
-    if has_subject_columns && subjects.is_empty() {
-        return Severity::Warning;
-    }
-    Severity::Healthy
 }
 
 // ------------------------------------------------------------------ summary

@@ -128,7 +128,7 @@ def unfold(window, line, sign):
 
 
 def group(window, name, shown):
-    """Shows or hides a group of differences: "Replicas 1" is pressed while it shows."""
+    """Shows or hides a group of differences: "Réplicas 1" is pressed while it shows."""
     def is_shown():
         button = window.wait_for(f"no group {name!r}", lambda: window.find(name, role="toggle button", whole=False))
         return "pressed" in button.states

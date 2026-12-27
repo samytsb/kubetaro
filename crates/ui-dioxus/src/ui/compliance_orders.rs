@@ -619,26 +619,26 @@ pub(super) fn popup(view: &View, request: &ConfirmationRequest) -> Option<(Eleme
     let read = report(view);
     let own = read.and_then(|report| crate::compliance::rule_of(report, object));
     let text = order_text(view.catalog(), read.unwrap_or(&empty), order, facts, own);
-    let rows = text
-        .rows
-        .iter()
-        .enumerate()
-        .map(|(index, (label, before, after))| {
-            rsx! {
-                div { key: "{index}", class: "recap-row",
-                    dt { "{label}" }
-                    dd {
-                        if let Some(before) = before {
-                            "{before}"
-                            span { class: "rul-arrow", " → " }
-                            b { "{after}" }
-                        } else {
-                            "{after}"
-                        }
+    let rows = text.rows.iter().enumerate().map(|(index, row)| {
+        rsx! {
+            div { key: "{index}", class: "recap-row",
+                dt { "{row.label}" }
+                dd {
+                    if let Some(before) = &row.before {
+                        "{before}"
+                        span { class: "rul-arrow", " → " }
+                        b { "{row.value}" }
+                    } else {
+                        "{row.value}"
+                    }
+                    if let Some(name) = &row.name {
+                        " "
+                        code { "{name}" }
                     }
                 }
             }
-        });
+        }
+    });
     Some((rsx! { {rows} }, notes(view, &text)))
 }
 

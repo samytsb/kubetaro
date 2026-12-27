@@ -37,7 +37,10 @@ fn a_policy_of_the_first_family_has_the_mode_of_its_actions() {
     }
     let rule = read(&cluster_policy("labels", "Audit"));
     assert_eq!(rule.does, PolicyDoes::Checks);
-    assert_eq!(rule.says, "the label team is missing", "no description");
+    assert_eq!(
+        rule.says, "",
+        "no description, and each part says another thing"
+    );
     assert_eq!(rule.offers, PolicyMode::ALL);
     assert_eq!(rule.health, PolicyHealth::Ready);
     assert!(rule.tolerates && rule.background);
@@ -53,6 +56,23 @@ fn a_policy_of_the_first_family_has_the_mode_of_its_actions() {
     let rule = read(&older);
     assert_eq!(rule.stance, PolicyStance::One(Observe));
     assert_eq!(rule.offers, [Block, Observe]);
+}
+
+/// The message of one part says nothing of who breaks another one.
+#[test]
+fn a_rule_without_a_description_says_what_all_its_parts_say() {
+    let team = "the label team is missing";
+    let mut one = cluster_policy("labels", "Audit");
+    one["spec"]["rules"][1]["validate"]["message"] = json!(team);
+    assert_eq!(read(&one).says, team, "twice the same");
+    one["spec"]["rules"][1]["validate"]["message"] = Value::Null;
+    assert_eq!(read(&one).says, team, "the other one says nothing");
+
+    let mut new = validating_policy("host", json!(["Audit"]));
+    let own = json!({"expression": "object.spec.hostPID != true", "message": "no host PID"});
+    let list = new["spec"]["validations"].as_array_mut().expect("a list");
+    list.push(own);
+    assert_eq!(read(&new).says, "");
 }
 
 #[test]

@@ -529,7 +529,7 @@ async fn a_rule_is_not_called_respected_before_every_report_is_read() {
     assert_eq!(finding(&report, "labels"), some);
     let left = PolicyFinding::Unknown(PolicyUnknown::NotAllRead);
     assert_eq!(finding(&report, "requests"), left);
-    assert!(report.debtors_cut);
+    assert!(!report.debtors_cut, "no audit cut its list");
 
     for (listed, why) in [
         (Listed::NotServed, PolicyUnknown::NoReports),

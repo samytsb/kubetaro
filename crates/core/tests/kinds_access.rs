@@ -1,4 +1,4 @@
-//! The hooks of the "Contrôle d'accès" group: binding severity, rules and subjects in
+//! The hooks of the "Contrôle d'accès" group: no alarm for a binding, rules and subjects in
 //! the summary, and the relations of ServiceAccounts, roles and bindings.
 
 use kd_api::resources::{
@@ -57,37 +57,23 @@ fn binding_severity(role: &str, users: &str, groups: &str, accounts: &str) -> Se
     )
 }
 
+/// A right is not an alarm: every cluster of kubeadm has these bindings.
 #[test]
-fn bindings_get_a_severity_from_their_cells() {
-    assert_eq!(
-        binding_severity("ClusterRole/view", "", "system:unauthenticated", ""),
-        Severity::Failing
-    );
-    assert_eq!(
-        binding_severity(
-            "ClusterRole/system:discovery",
-            "",
-            "system:authenticated",
-            ""
-        ),
-        Severity::Healthy
-    );
-    assert_eq!(
-        binding_severity("ClusterRole/cluster-admin", "alice", "", ""),
-        Severity::Warning
-    );
-    assert_eq!(
-        binding_severity("ClusterRole/cluster-admin", "", "system:masters", ""),
-        Severity::Healthy
-    );
-    assert_eq!(
-        binding_severity("ClusterRole/view", "", "", ""),
-        Severity::Warning
-    );
-    assert_eq!(
-        binding_severity("Role/pod-reader", "", "", "shop/web"),
-        Severity::Healthy
-    );
+fn a_binding_is_never_an_alarm() {
+    for (role, users, groups, accounts) in [
+        ("Role/clusterinfo", "system:anonymous", "", ""),
+        ("ClusterRole/view", "", "system:unauthenticated", ""),
+        ("ClusterRole/cluster-admin", "alice", "", ""),
+        ("ClusterRole/system:node", "", "", ""),
+        ("Role/pod-reader", "", "", "shop/web"),
+    ] {
+        let severity = binding_severity(role, users, groups, accounts);
+        assert_eq!(severity, Severity::Healthy, "{role}");
+    }
+    for plural in ["rolebindings", "clusterrolebindings"] {
+        let kind = kind_of(plural);
+        assert!(enricher_for(&kind).views(&kind).is_empty(), "{plural}");
+    }
 }
 
 fn field_values(kind: &ResourceKind, object: &Value, label: &str) -> Vec<String> {

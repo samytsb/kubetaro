@@ -11,6 +11,7 @@ use kd_api::text::display_safe;
 use serde::Deserialize;
 
 use crate::edit::refused_by_a_rule;
+use crate::model::text::clean_message;
 
 /// The versions the app speaks, the newest first.
 pub const SUBPROTOCOLS: &str = "v5.channel.k8s.io, v4.channel.k8s.io";
@@ -174,9 +175,9 @@ pub fn refusal(status: StatusCode, message: Option<String>) -> ShellEnd {
     ShellEnd::Refused { message }
 }
 
-/// A text of the cluster, safe to show, on one line and not too long.
+/// A text of the cluster without its secrets, safe to show, on one line and not too long.
 pub(crate) fn clean(message: &str) -> String {
-    let safe = display_safe(message.trim()).into_owned();
+    let safe = display_safe(&clean_message(message.trim())).into_owned();
     match safe.char_indices().nth(MAX_MESSAGE_CHARS) {
         Some((end, _)) => format!("{}…", &safe[..end]),
         None => safe,
@@ -331,7 +332,7 @@ mod tests {
         ) else {
             panic!("a refusal");
         };
-        assert!(message.starts_with("bad[31m"), "{message}");
+        assert!(message.starts_with("badxxx"), "{message}");
         assert_eq!(message.chars().count(), MAX_MESSAGE_CHARS + 1);
     }
 

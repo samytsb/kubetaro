@@ -676,13 +676,14 @@ async fn a_volume_still_bound_or_whose_disk_stays_says_so() {
     let failed = volume(
         &["external-provisioner.volume.kubernetes.io/finalizer"],
         json!({"phase": "Failed", "reason": "VolumeFailedDelete",
-            "message": "VolumeInUse: vol-0a1 is still attached"}),
+            "message": "Delete \"https://bot:kd-witness@disks.test/vol-0a1?key=kd-witness\": in use"}),
     );
     let deletion = why(&failed, &pv, &state(&[])).await;
     let block = first(&deletion);
     assert!(
         matches!(&block.what, BlockKind::DeletionFailed { said }
-            if said.reason == "VolumeFailedDelete"),
+            if said.reason == "VolumeFailedDelete"
+                && said.message == "Delete \"https://disks.test/vol-0a1?…\": in use"),
         "{block:?}"
     );
     assert_eq!(block.finalizers, [0]);
@@ -872,7 +873,8 @@ async fn an_unknown_object_says_its_failing_condition_and_the_newest_event() {
         &json!({"status": {"conditions": [
             {"type": "Ready", "status": "True", "message": "fine"},
             {"type": "Synced", "status": "False", "reason": "ReconcileError",
-                "message": "cannot delete the bucket", "lastTransitionTime": DELETED}]}}),
+                "message": "cannot delete https://bot:kd-witness@s3.test/bucket",
+                "lastTransitionTime": DELETED}]}}),
     );
     let server = server(vec![(WIDGET, ok(&object))]);
     let ReadOutcome::Read(facts) = outcome(&server, &blue(), &Refusals::default()).await else {
@@ -888,6 +890,9 @@ async fn an_unknown_object_says_its_failing_condition_and_the_newest_event() {
         let said = explain(&facts, warning, &state(&[]), NOW).said;
         said.map(|said| said.reason)
     };
+    let own = explain(&facts, None, &state(&[]), NOW).said;
+    let own = own.map(|said| said.message);
+    assert_eq!(own.as_deref(), Some("cannot delete https://s3.test/bucket"));
     assert_eq!(reason(None).as_deref(), Some("ReconcileError"));
     assert_eq!(
         reason(Some(&event(DUE + 1))).as_deref(),

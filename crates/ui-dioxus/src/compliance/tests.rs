@@ -187,6 +187,23 @@ fn a_workload_says_what_blocks_it_first() {
     assert!(panel.iter().all(|debt| debt.except));
 }
 
+/// Without an object there is no order to explain.
+#[test]
+fn a_list_without_an_object_says_no_order() {
+    let ui = ComplianceUi {
+        tab: ComplianceTab::Who,
+        ..ComplianceUi::default()
+    };
+    let order = catalog().text(keys::FACT_ORDER);
+    assert!(shown(&report(), &ui).facts.contains(&order));
+    let none = ComplianceReport {
+        debtors: Vec::new(),
+        debtors_total: 0,
+        ..report()
+    };
+    assert!(!shown(&none, &ui).facts.contains(&order));
+}
+
 #[test]
 fn no_tool_has_no_page() {
     let none = ComplianceReport {
@@ -738,14 +755,22 @@ fn an_exception_says_what_it_makes_and_that_nothing_undoes_it() {
         reason: "OPS-412".to_string(),
     };
     let text = order_text(&catalog(), &report, &order, Some(&own), None);
-    let values: Vec<&str> = text
+    let values: Vec<(&str, Option<&str>)> = text
         .rows
         .iter()
-        .map(|(_, _, after)| after.as_str())
+        .map(|row| (row.value.as_str(), row.name.as_deref()))
         .collect();
-    assert_eq!(values[0], "Deployment front");
-    assert!(values[1].starts_with("PolicyException security/"));
-    assert_eq!(values[2], "OPS-412");
+    assert_eq!(
+        values,
+        [
+            ("Deployment", Some("front")),
+            (
+                "PolicyException",
+                Some("security/require-requests-limits-checkout-api")
+            ),
+            ("OPS-412", None),
+        ]
+    );
     assert_eq!((&text.breaking, text.notes.len()), (&None, 0));
 }
 

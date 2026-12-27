@@ -66,6 +66,24 @@ pub fn human_duration(millis: i64) -> String {
     format!("{years}y")
 }
 
+/// A duration that somebody wrote in a manifest (a refresh interval, a pause, a timeout), in its
+/// largest whole units, nothing rounded: `1h`, `1h30m`, `1m30s` for `90s`, `1d` for `24h`.
+/// [`human_duration`] is for the ages, which `kubectl` rounds and calls `60m` until three hours.
+pub fn chosen_duration(millis: DurationMillis) -> String {
+    let mut seconds = millis.max(0) / 1_000;
+    let mut text = String::new();
+    for (unit, name) in [(86_400, "d"), (3_600, "h"), (60, "m"), (1, "s")] {
+        if seconds >= unit {
+            text.push_str(&format!("{}{name}", seconds / unit));
+            seconds %= unit;
+        }
+    }
+    if text.is_empty() {
+        text.push_str("0s");
+    }
+    text
+}
+
 /// `"5m"` when the remainder is zero, `"5m30s"` otherwise.
 fn with_remainder(value: i64, unit: &str, remainder: i64, remainder_unit: &str) -> String {
     if remainder == 0 {
@@ -99,6 +117,24 @@ mod tests {
         assert!(has_come(at, at, MINUTE));
         assert!(has_come(at, HOUR - 1, MINUTE));
         assert!(has_come(0, HOUR, MINUTE));
+    }
+
+    #[test]
+    fn a_duration_somebody_wrote_keeps_its_units() {
+        for (millis, text) in [
+            (0, "0s"),
+            (30_000, "30s"),
+            (60_000, "1m"),
+            (90_000, "1m30s"),
+            (HOUR, "1h"),
+            (90 * MINUTE, "1h30m"),
+            (HOUR + 1_000, "1h1s"),
+            (DAY, "1d"),
+            (36 * HOUR, "1d12h"),
+            (90 * DAY, "90d"),
+        ] {
+            assert_eq!(chosen_duration(millis), text);
+        }
     }
 
     #[test]

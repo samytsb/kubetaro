@@ -13,7 +13,7 @@ use dioxus::prelude::*;
 use kd_api::connection::IdentityStatus;
 use kd_api::fleet::{FleetSnapshot, NodeSource, NodesUnread, PodCoverage, PodTrouble};
 use kd_api::issues::{Issue, IssueReason};
-use kd_api::overview::{OverviewBucket, Reading};
+use kd_api::overview::{OverviewBucket, PodCounts, Reading};
 use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind};
 use kd_api::{Freshness, Kind, OverviewRange};
 use kd_catalog::Catalog;
@@ -758,6 +758,31 @@ fn a_calm_cluster_says_so_and_shows_what_runs() {
     ] {
         assert!(!html.contains(gone), "{gone}");
     }
+}
+
+/// O1: what waits now did not end. The two sentences never deny each other.
+#[test]
+fn a_pod_that_waits_is_not_denied_by_the_list_of_what_ended() {
+    let mut waits = fleet::calm(40);
+    waits.counts.pending = 1;
+    let mut fixture = page_of(waits, Vec::new(), OverviewRange::Hour);
+    let series = fixture.data.overview_series.as_mut().expect("a history");
+    let last = series.buckets.len() - 1;
+    for bucket in &mut series.buckets[..last] {
+        bucket.pods = Some(PodCounts {
+            running: 100,
+            ..PodCounts::default()
+        });
+    }
+    let html = render("calm-waits", fixture, overview_ui());
+    assert!(text_of(&html).contains("et 1 en attente"));
+    let list = text_of(between(&html, "id=\"stop-problems\"", "</section>"));
+    assert!(
+        list.contains(
+            "Aucun échec ni aucune attente terminés n'ont été comptés sur cette période."
+        ),
+        "{list}"
+    );
 }
 
 /// An issue without a start has its rank and its words, but no place on the time axis: no

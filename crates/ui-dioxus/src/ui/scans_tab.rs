@@ -244,7 +244,7 @@ fn draw_rule(index: usize, rule: &Broken) -> Element {
                 }
             }
             td { "{rule.severity}" }
-            td { class: "q", "{rule.tool}" }
+            td { class: "q", title: "{rule.tool}", "{rule.tool}" }
             td { class: "says", "{rule.says}" }
         }
     }

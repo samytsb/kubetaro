@@ -241,7 +241,7 @@ fn the_other_kinds_have_their_own_summary() {
     assert!(html.contains(">SecretStore vault-backend<"));
     // It never synced: these are the keys it asks for.
     assert!(html.contains(">Clés demandées<") && !html.contains("Clés écrites"));
-    assert!(html.contains(">toutes les 60m<"));
+    assert!(html.contains(">toutes les 1h<"));
     assert!(html.contains(">username<") && html.contains(">password<"));
     assert!(html.contains("avec template (corps non lu)"));
     // Its related objects: the store, the Secret it writes, the Pods that use it.
