@@ -371,6 +371,31 @@ pub(super) fn copy_command(view: &View, id: &str, text: &str) {
     copy_element(view, id, move |view| note_copied(view, &shown, &text));
 }
 
+/// The command that checks a right, in the element `id`, "Copy the command", then the note that
+/// it was copied.
+pub(super) fn can_i(view: &View, id: &str, command: String) -> Element {
+    let copy_label = view.catalog().text(keys::ACTION_COPY_COMMAND);
+    let copied = copied_text(view, id, &command);
+    let click_view = view.clone();
+    let (click_id, text) = (id.to_string(), command.clone());
+    rsx! {
+        // One piece of the line, which wraps. The note stays out of it: it comes after the
+        // click, and would send the button to the next line under the pointer.
+        span { class: "can-i",
+            code { id: "{id}", class: "mono selectable", "{command}" }
+            button {
+                class: "btn small",
+                r#type: "button",
+                onclick: move |_| copy_command(&click_view, &click_id, &text),
+                "{copy_label}"
+            }
+        }
+        if let Some(copied) = copied {
+            span { class: "copied", role: "status", "{copied}" }
+        }
+    }
+}
+
 /// Puts `text` in the clipboard, then does `done`, which says so; a copy that fails says that
 /// instead ([`copied_or_not`]). macOS takes the text from Rust; elsewhere the webview copies
 /// it from the element `id` ([`copy_element`]), which holds it.

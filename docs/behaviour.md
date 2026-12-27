@@ -1628,7 +1628,7 @@ object recovers). The other kinds have no Why tab: their owners, children and th
 relations of their group are in "Liés" (D5). Overview and Events send nothing by themselves: they
 show what opening the detail read (D6);
 YAML GETs the object once while its tab is open (a refusal comes with the `kubectl auth can-i`
-command that checks it; a Secret in full; on a 403 the
+command that checks it and "Copier la commande"; a Secret in full; on a 403 the
 metadata the app already holds, with no other GET, and the note "Metadata seulement :
 ce compte ne peut pas lire les valeurs de ce Secret (403)"; for a Secret whose values
 were shown, once more when the host hides them because the Secret changed or the

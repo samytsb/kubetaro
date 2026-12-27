@@ -1220,6 +1220,9 @@ p.warns { color: var(--warning-text); }
 .kind-banner code + .btn { margin-left: 0; }
 /* A command and its button go to the next line together. */
 .can-i { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-2); }
+.can-i code { min-width: 0; font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
+/* A line that holds one, and the note that it was copied. */
+.check-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-2); }
 .relations { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .relation {
   display: flex; align-items: center; gap: var(--space-2); padding: 6px var(--space-2); border-radius: var(--r-radius-row); color: var(--text-2);

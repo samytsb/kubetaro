@@ -40,7 +40,7 @@ use kd_api::{Code, Command, ObjectKey, Params, UnixMillis};
 use kd_catalog::detail::keys as dkeys;
 use kd_catalog::keys;
 
-use super::banner::{copied_text, copy_command};
+use super::banner::can_i;
 use super::{View, icons};
 use crate::keys::{
     Effect, FocusTarget, focus_back, focus_region, follow_logs, go_to_match, log_area_resized,
@@ -1102,7 +1102,7 @@ fn state_line(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
                 span { class: action_class, "{action}" }
             }
             if let Some(command) = command {
-                {can_i(view, command)}
+                {can_i(view, LOGS_COMMAND_ID, command)}
             }
             if let Some(code) = code {
                 span { class: code_class, "{code}" }
@@ -1137,26 +1137,6 @@ fn state_line(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
 
 /// The element of the command of a refused read of logs.
 const LOGS_COMMAND_ID: &str = "kd-logs-command";
-
-/// The command of a refused read, "Copy the command", then the note that it was copied.
-fn can_i(view: &View, command: String) -> Element {
-    let copy_label = view.catalog().text(keys::ACTION_COPY_COMMAND);
-    let copied = copied_text(view, LOGS_COMMAND_ID, &command);
-    let click_view = view.clone();
-    let text = command.clone();
-    rsx! {
-        code { id: LOGS_COMMAND_ID, class: "selectable log-action", "{command}" }
-        button {
-            class: "btn small",
-            r#type: "button",
-            onclick: move |_| copy_command(&click_view, LOGS_COMMAND_ID, &text),
-            "{copy_label}"
-        }
-        if let Some(copied) = copied {
-            span { class: "copied", role: "status", "{copied}" }
-        }
-    }
-}
 
 /// "18:31:05": the time of a line, seconds included (time zones move whole minutes).
 fn line_time(view: &View, at: UnixMillis) -> String {

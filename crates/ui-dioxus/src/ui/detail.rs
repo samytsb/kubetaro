@@ -48,6 +48,7 @@ use std::sync::Arc;
 
 use dioxus::prelude::*;
 use kd_api::chain::ChainDocument;
+use kd_api::codes::param;
 use kd_api::deletion::DeletionState;
 use kd_api::detail::{
     ConditionState, ConditionView, ContainerRole, ContainerStateView, ContainerView, DetailEvent,
@@ -2267,6 +2268,9 @@ fn events_tab(view: &View, detail: &DetailView) -> Element {
 
 // ------------------------------------------------------------------ YAML
 
+/// The element of the command of a refused read of the YAML.
+const YAML_COMMAND_ID: &str = "kd-yaml-command";
+
 /// The "YAML" tab: loading, the text (read only, mono, line numbers, "Copier"), or why
 /// it failed.
 fn yaml_tab(view: &View, state: &DetailUi) -> Element {
@@ -2287,8 +2291,13 @@ fn yaml_tab(view: &View, state: &DetailUi) -> Element {
         Some(YamlAnswer::Failed { code, params, .. }) => {
             let message =
                 display_safe(&catalog.message(*code, params, view.frame.now)).into_owned();
+            // The command that checks a refused read says what to do on its own.
+            let command = params
+                .get(param::COMMAND)
+                .map(|command| display_safe(command).into_owned());
             let action = catalog
                 .action(*code, params, view.frame.now)
+                .filter(|_| command.is_none())
                 .map(|action| display_safe(&action).into_owned());
             let code_text = code.as_str();
             rsx! {
@@ -2296,6 +2305,9 @@ fn yaml_tab(view: &View, state: &DetailUi) -> Element {
                     p { class: "fail-title", "{message}" }
                     if let Some(action) = action {
                         p { class: "selectable", "{action}" }
+                    }
+                    if let Some(command) = command {
+                        p { class: "check-line", {super::banner::can_i(view, YAML_COMMAND_ID, command)} }
                     }
                     p { class: "fail-code mono", "{code_text}" }
                 }

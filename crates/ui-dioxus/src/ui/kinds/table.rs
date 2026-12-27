@@ -39,8 +39,8 @@ use crate::table::{
     fit_columns, header_width, list_key, name_want, next_sort, row_window, sort_arrow,
     status_width, with_side_tracks,
 };
-use crate::text::display_safe;
-use crate::ui::banner::{copied_text, copy_command};
+use crate::text::{display_safe, with_context};
+use crate::ui::banner::can_i;
 use crate::ui::lists::{EmptyList, empty_list, ghost_rows};
 use crate::ui::operate::short_commit;
 use crate::ui::tables::{OpenRow, header_class, name_cell, status_cell};
@@ -185,7 +185,8 @@ pub(in crate::ui) fn banner(
                 ),
             };
             let (text, command) = line;
-            lines.push((text, command.map(|command| with_context(view, command))));
+            let context = view.frame.context_name();
+            lines.push((text, command.map(|command| with_context(command, context))));
             if releases && picked.is_all() && kind_view.mode == KindMode::Watching {
                 lines.push((catalog.text(helm_keys::FOLLOWED_ONLY), None));
             }
@@ -216,7 +217,7 @@ pub(in crate::ui) fn banner(
                 Fragment { key: "{index}",
                     span { "{text}" }
                     if let Some(command) = command {
-                        {can_i(view, command)}
+                        {can_i(view, KIND_COMMAND_ID, command)}
                     }
                 }
             }
@@ -243,40 +244,8 @@ pub(in crate::ui) fn banner(
     }
 }
 
-/// The command that checks a refused list, on the context it was refused by.
-fn with_context(view: &View, command: String) -> String {
-    match view.frame.context_name().and_then(kd_api::text::shell_word) {
-        Some(context) => format!("{command} --context={context}"),
-        None => command,
-    }
-}
-
 /// The element of the command of a refused list.
 const KIND_COMMAND_ID: &str = "kd-kind-command";
-
-/// The command of a refused list, "Copy the command", then the note that it was copied.
-fn can_i(view: &View, command: String) -> Element {
-    let copy_label = view.catalog().text(keys::ACTION_COPY_COMMAND);
-    let copied = copied_text(view, KIND_COMMAND_ID, &command);
-    let click_view = view.clone();
-    let text = command.clone();
-    rsx! {
-        // One piece of the strip, which wraps. The note stays out of it: it comes after the
-        // click, and would send the button to the next line under the pointer.
-        span { class: "can-i",
-            code { id: KIND_COMMAND_ID, class: "mono selectable", "{command}" }
-            button {
-                class: "btn small",
-                r#type: "button",
-                onclick: move |_| copy_command(&click_view, KIND_COMMAND_ID, &text),
-                "{copy_label}"
-            }
-        }
-        if let Some(copied) = copied {
-            span { class: "copied", role: "status", "{copied}" }
-        }
-    }
-}
 
 /// The columns shown, in order: the name, the namespace (unless one namespace alone is
 /// picked), then the columns of the server the column chooser shows
