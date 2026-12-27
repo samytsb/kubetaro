@@ -328,6 +328,12 @@ fn shown_elsewhere(label: &str, value: &str, summary: &ResourceSummary, badges: 
     }
 }
 
+/// Whether the sections of its own lead the Overview of an object: its API version is then with
+/// its properties, since it has no other key field.
+pub(super) fn has_own_page(summary: &ResourceSummary) -> bool {
+    summary.rollout.is_some() || summary.application_set.is_some()
+}
+
 /// The Overview part of an object of the generic browser: its API version and the key
 /// fields of its kind (those the page shows nowhere else; prose in the UI font), the
 /// part of its group file, its declared ports (each with its forward), then its
@@ -341,11 +347,14 @@ pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
     let badges = key.as_ref().is_some_and(|key| {
         super::badges::find_row(&view.frame.kind_view.table, key, scroll_top).is_some()
     });
-    let mut fields = vec![(
-        catalog.text(kind_keys::SUMMARY_API_VERSION),
-        summary.api_version.clone(),
-        true,
-    )];
+    let mut fields = Vec::new();
+    if !has_own_page(summary) {
+        fields.push((
+            catalog.text(kind_keys::SUMMARY_API_VERSION),
+            summary.api_version.clone(),
+            true,
+        ));
+    }
     fields.extend(
         summary
             .fields
@@ -395,11 +404,13 @@ pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
         && !(summary.conditions.is_empty()
             && KINDS_WITHOUT_CONDITIONS.contains(&summary.kind_name.as_str()));
     rsx! {
-        dl { class: "kv",
-            for (index , (label , value , mono)) in fields.into_iter().enumerate() {
-                div { key: "{index}", class: "kv-row",
-                    dt { "{label}" }
-                    dd { class: if mono { "mono" } else { "" }, "{value}" }
+        if !fields.is_empty() {
+            dl { class: "kv",
+                for (index , (label , value , mono)) in fields.into_iter().enumerate() {
+                    div { key: "{index}", class: "kv-row",
+                        dt { "{label}" }
+                        dd { class: if mono { "mono" } else { "" }, "{value}" }
+                    }
                 }
             }
         }

@@ -15,7 +15,7 @@ use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind};
 use kd_api::rows::Severity;
 use kd_api::{Kind, ObjectKey};
 
-use super::{MINUTE, NOW, resource_detail, summary_field};
+use super::{MINUTE, NOW, resource_detail};
 use crate::argo_rollout::RunsData;
 use crate::protected::fixture::{live_fixture, write_confirmation};
 use crate::source::Fixture;
@@ -384,14 +384,7 @@ pub fn blue_green_runs() -> RolloutRuns {
 
 /// The detail of the Rollout, which stands at `depth`.
 pub fn detail(depth: RolloutDepth) -> DetailView {
-    let mut view = resource_detail(
-        rollout(),
-        vec![
-            summary_field("Ready", "10/10"),
-            summary_field("Up-to-date", "2"),
-        ],
-        None,
-    );
+    let mut view = resource_detail(rollout(), Vec::new(), None);
     view.metadata.created_at = NOW - 41 * DAY;
     if let DetailSummary::Resource(summary) = &mut view.summary {
         summary.kind_name = "Rollout".to_string();

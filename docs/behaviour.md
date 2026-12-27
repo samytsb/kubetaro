@@ -1608,7 +1608,8 @@ shown; a message on one line, whole in its tooltip). The Events tab draws every 
 in the same rows, each message whole, wrapped. The key fields of a generic kind leave out what the detail shows elsewhere (its
 kind, in the line of facts; the sync and health of an Application in the
 line of facts; a condition in the Conditions section; the ports of a Service in its
-Ports section) and set prose (a message) in the
+Ports section; the API version of a Rollout or of an ApplicationSet, which have no other key
+field, in "Propriétés") and set prose (a message) in the
 UI font, names, versions and dates in mono. Then (on the right in two columns): "Liés", "Propriétés" (the fields
 shown nowhere else: the creation is in the meta line, its date in its tooltip; no
 section when none is left), "Labels" (mono chips) and the annotations, each only when

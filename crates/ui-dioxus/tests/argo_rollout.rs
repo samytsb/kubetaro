@@ -242,6 +242,19 @@ fn the_line_of_facts_says_how_the_rollout_goes_on_every_tab() {
     }
 }
 
+/// It is a field like the others, and no kind of these two has other key fields.
+#[test]
+fn the_api_version_is_with_the_properties() {
+    let of_a_set = set("application-set-api", by_steps(), DetailTab::Overview);
+    for html in [overview("rollout-api", healthy(), None), of_a_set] {
+        let (before, after) = html.split_once(">Propriétés<").expect("the properties");
+        assert!(!before.contains("Version d'API"));
+        assert_eq!(after.matches(">Version d'API<").count(), 1);
+        assert_eq!(after.matches("argoproj.io/v1alpha1").count(), 1);
+        assert!(!html.contains("<dl class=\"kv\"></dl>"));
+    }
+}
+
 #[test]
 fn a_blue_green_has_no_steps() {
     let html = overview("rollout-blue-green", blue_green(), Some(blue_green_runs()));

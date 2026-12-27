@@ -2151,6 +2151,14 @@ fn properties_part(view: &View, detail: &DetailView) -> Element {
         .into_iter()
         .chain(super::application_set::properties(view, detail));
     list.extend(own.map(|(label, value, mono)| Field { label, value, mono }));
+    if let DetailSummary::Resource(summary) = &detail.summary
+        && super::kinds::has_own_page(summary)
+    {
+        list.push(Field::mono(
+            catalog.text(kind_keys::SUMMARY_API_VERSION),
+            display_safe(&summary.api_version).into_owned(),
+        ));
+    }
     let metadata = &detail.metadata;
     if let Some(at) = metadata.deleting_at {
         list.push(Field::plain(
