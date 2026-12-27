@@ -117,10 +117,11 @@
 .search:disabled { opacity: 0.5; cursor: default; }
 /* The ring of the keyboard is drawn outside an entry: the list leaves it its room. */
 .side-nav {
-  flex: 1; min-height: 0; margin: 0 -4px; padding: 0 4px var(--space-2); display: flex; flex-direction: column;
+  flex: 1; min-height: 0; margin: 0 -4px; padding: 0 4px var(--space-3); display: flex; flex-direction: column;
   overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
   /* A list longer than the window fades out over the line of the foot. The list itself does:
-     a ground over it would show on the sheet, which is not opaque. */
+     a ground over it would show on the sheet, which is not opaque. At its end the fade is
+     over the padding, which is as high. */
   mask-image: linear-gradient(to bottom, var(--app) calc(100% - var(--space-3)), transparent);
 }
 .side-nav:focus-visible { outline: none; }
@@ -345,7 +346,7 @@
 /* The list scrolls, so it cuts what leaves it: its box goes over the page as far as a tooltip
    does, and takes no pointer there. */
 .app.rail .side-nav {
-  align-self: flex-start; width: calc(var(--r-size-rail) + var(--space-1) + 364px); margin: 0 0 0 calc(-1 * var(--space-2)); padding: 4px 0 var(--space-2);
+  align-self: flex-start; width: calc(var(--r-size-rail) + var(--space-1) + 364px); margin: 0 0 0 calc(-1 * var(--space-2)); padding: 4px 0 var(--space-3);
   scroll-padding: 4px 0; pointer-events: none;
 }
 .app.rail .nav-section { width: var(--r-size-rail); align-items: center; pointer-events: auto; }
