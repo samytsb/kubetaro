@@ -647,6 +647,49 @@ fn an_application_set_without_a_list_is_read_with_the_applications_the_app_holds
     assert!(!listed(&rows));
 }
 
+/// What the spec of a Rollout names: the workload it takes its Pods from and its Services.
+#[test]
+fn a_rollout_is_related_to_its_workload_and_to_its_services() {
+    let related = |spec: serde_json::Value| -> Vec<(String, String, bool)> {
+        let rollout = serde_json::json!({
+            "metadata": {"name": "web", "namespace": "shop"}, "spec": spec});
+        summary_with(&argo_kind("rollouts", "Rollout"), &rollout, &[])
+            .relations
+            .into_iter()
+            .map(|object| {
+                assert_eq!(object.namespace.as_deref(), Some("shop"));
+                (object.kind_name, object.name, object.key.is_some())
+            })
+            .collect()
+    };
+    let service = |name: &str| ("Service".to_string(), name.to_string(), true);
+    assert_eq!(
+        related(serde_json::json!({
+            "workloadRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "source"},
+            "strategy": {"canary": {"stableService": "web", "canaryService": "web-canary"}},
+        })),
+        [
+            ("Deployment".to_string(), "source".to_string(), true),
+            service("web"),
+            service("web-canary"),
+        ]
+    );
+    assert_eq!(
+        related(serde_json::json!({"strategy": {"blueGreen": {
+            "activeService": "web", "previewService": "web-preview"}}})),
+        [service("web"), service("web-preview")]
+    );
+    assert_eq!(
+        related(serde_json::json!({"strategy": {"blueGreen": {
+            "activeService": "web", "previewService": "web"}}})),
+        [service("web")]
+    );
+    assert_eq!(
+        related(serde_json::json!({"strategy": {"canary": {"steps": [{"setWeight": 20}]}}})),
+        []
+    );
+}
+
 /// The list says what the detail says: without a token, nor the password of an address.
 #[test]
 fn the_messages_of_a_list_lose_their_tokens() {

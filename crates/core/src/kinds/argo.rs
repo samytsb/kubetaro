@@ -20,12 +20,16 @@
 use kd_api::application_set::APPLICATION_SETS;
 use kd_api::argo_rollout::ROLLOUTS;
 use kd_api::resources::argo::application_severity;
-use kd_api::resources::{ColumnType, KindCategory, ResourceKind, SummaryField};
+use kd_api::resources::{
+    ColumnType, KindCategory, RelatedObject, RelationKind, ResourceKind, SummaryField,
+};
 use kd_api::rows::Severity;
 use kd_api::view::{ListView, ViewMarks};
 use serde_json::Value;
 
-use super::{KindEnricher, KindRef, RowCells, StatusColumn, field, text_at, value_at};
+use super::{
+    KindEnricher, KindRef, RelationContext, RowCells, StatusColumn, field, text_at, value_at,
+};
 use crate::application::syncs_by_itself;
 use crate::model::text::clean_message;
 use crate::operate::without_credentials;
@@ -185,6 +189,19 @@ impl KindEnricher for ArgoKinds {
         }
     }
 
+    fn relations(
+        &self,
+        kind: &ResourceKind,
+        object: &Value,
+        context: &RelationContext<'_>,
+    ) -> Vec<RelatedObject> {
+        if kind.plural == ROLLOUTS {
+            rollout_relations(object, context)
+        } else {
+            Vec::new()
+        }
+    }
+
     fn preferred_columns(&self, kind: &ResourceKind) -> Option<&'static [&'static str]> {
         match kind.plural.as_str() {
             APPLICATIONS => Some(APPLICATION_COLUMNS),
@@ -200,6 +217,44 @@ impl KindEnricher for ArgoKinds {
             _ => &[],
         }
     }
+}
+
+/// What the spec of a Rollout names: the workload it takes its Pods from, then the Services of
+/// its strategy, each once.
+fn rollout_relations(object: &Value, context: &RelationContext<'_>) -> Vec<RelatedObject> {
+    let text = |path: &[&str]| text_at(object, path).filter(|text| !text.is_empty());
+    let namespace = text(&["metadata", "namespace"]);
+    let mut named = Vec::new();
+    if let (Some(kind), Some(name)) = (
+        text(&["spec", "workloadRef", "kind"]),
+        text(&["spec", "workloadRef", "name"]),
+    ) {
+        named.push((text(&["spec", "workloadRef", "apiVersion"]), kind, name));
+    }
+    for (strategy, service) in [
+        ("canary", "stableService"),
+        ("canary", "canaryService"),
+        ("blueGreen", "activeService"),
+        ("blueGreen", "previewService"),
+    ] {
+        if let Some(name) = text(&["spec", "strategy", strategy, service]) {
+            let service = (Some("v1"), "Service", name);
+            if !named.contains(&service) {
+                named.push(service);
+            }
+        }
+    }
+    named
+        .into_iter()
+        .map(|(api_version, kind, name)| RelatedObject {
+            relation: RelationKind::Related,
+            label: None,
+            kind_name: kind.to_string(),
+            namespace: namespace.map(str::to_string),
+            name: name.to_string(),
+            key: context.key_in(api_version, kind, namespace, name),
+        })
+        .collect()
 }
 
 /// The summary lines of an Application, from its full object (sanitized).
