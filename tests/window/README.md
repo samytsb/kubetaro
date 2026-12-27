@@ -14,6 +14,35 @@ button without a name, or a row that a screen reader cannot read, fails here too
 
 Only Linux has this: the webview of macOS and the one of Windows are not played.
 
+### What it cannot read
+
+`see` and `gone` know the text of the page, the names of its elements, the words under a name, and
+what the fields hold. Some things are on the screen and not in there, or the other way round. Look at
+the picture before you trust a step that depends on one of them.
+
+Drawn, but not read:
+
+- In a popup, a word in a plain `span` of a flex row has no element, and a popup does not give its whole
+  text as a page does: the words of the sheet of the shortcuts, for example. `see` fails on such a word,
+  and `gone` proves nothing.
+- A tooltip is not in `see`, except the one of a paragraph, which is its name there. It is the `tip` of
+  its element: `popup` and `Node.said` read it. The tooltip of the `span` around a dimmed button is
+  nowhere.
+- The tone of a dot, and an icon.
+- The place of a line of a log: its words are in the page, but it has no element.
+
+Read, but not drawn:
+
+- What some pages hide for the clipboard. `said` takes away the Markdown of a page (in French only), the
+  one of a chain with its JSON, and the command of a deletion, by the way they begin and end. The names
+  that a group copies, and a reason written for the screen readers alone, look like any other text and
+  stay.
+- An element that is transparent, or under a toast. A button that shows when the mouse is over its row
+  is there without the mouse.
+- The choices of a native list that is closed.
+
+The picture is taken just before the text file: on a page that moves, the two may differ by a moment.
+
 ## Where it runs
 
 On GitHub, by [window.yml](../../.github/workflows/window.yml): push a branch named
@@ -23,6 +52,13 @@ when `crates/` changes. Each scenario has its own job and its own cluster, made 
 
 Each job keeps, for seven days, the artifact `window-<scenario>`: `report.md`, one picture and one
 text file per step (what the page said, with the place of each element), and what the app printed.
+
+`report.md` gives the seconds of each step and of the whole, and for a step that failed:
+
+- a wait: the dialog in the way, the toasts that came and went, and the first lines of the page. The
+  picture is the one of that moment;
+- an `assert`: its line, then its message, or the values in it when it has none;
+- a second window: a picture of its own, or the last page it said when it is closed by then.
 
 [run.sh](run.sh) refuses to run elsewhere: it is not made for the screen of a person.
 
@@ -40,9 +76,23 @@ def play(window, cluster):
 ```
 
 - One `step` is one thing somebody does. When it fails, the report keeps the reason and the picture,
-  Escape closes what is open, and the next step starts: a step brings itself where it needs to be.
+  `clear` closes the popup and the menu and drops the text that was not kept, and the next step starts:
+  a step brings itself where it needs to be.
+- The picture of a step that passed is taken at its end. `window.shot("…")` takes one in the middle, for
+  what the step opens and closes.
 - Look for the words of the page, not for places: `click`, `row`, `rows`, `see`, `go`.
 - Wait for what should come (`see`, `wait_for`, `cluster.wait`), never for a time.
+- What most scenarios need is in [window.py](window.py), so that each does not write its own:
+  - an object: `open_object("Pods", "web", "Logs")`, `tab`, `header` (its status, apart from the rest of
+    its page);
+  - a popup: `popup(title, "what it says")`, then `press("Supprimer", within=it)`, which waits until the
+    button takes a click, then `closed(title)`;
+  - the mouse: `with held("ctrl"):` around a click, `click(…, side="right")` for a button that is part
+    of its line, `in_sight` for what a list may cut;
+  - the keys: `focused()`, which is `None` when the page lost them;
+  - the clipboard: `put_clipboard(text)`, `put_clipboard("")` before a copy, `clipboard()`;
+  - a second window: `with open_app(…) as other:` closes it at the end, and keeps its picture first if
+    the block fails.
 - `see` leaves the sidebar out, since it names every page.
 - Check the cluster after each action, not only the page.
 - The text files of an earlier run are the best way to know the names and the roles of a page.
