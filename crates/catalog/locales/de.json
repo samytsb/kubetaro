@@ -2991,7 +2991,7 @@
   "detail.containers": "Container",
   "detail.crumb.namespace": "{list} in {namespace} anzeigen",
   "detail.data_from": "mit dataFrom",
-  "detail.data_keys": "Geschriebene Schlüssel",
+  "detail.data_keys": "Angeforderte Schlüssel",
   "detail.deleted": "{name} gelöscht um {time}",
   "detail.deleting": "Löschung angefordert um {time}",
   "detail.drawer.close": "Zurück",

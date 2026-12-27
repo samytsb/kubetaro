@@ -437,7 +437,7 @@ pub mod keys {
     pub const DETAIL_NO_PERIODIC_REFRESH: &str = "detail.no_periodic_refresh";
     /// "Dernière synchro réussie" (with [`TABLE_NEVER`] when there is none).
     pub const DETAIL_LAST_SYNC: &str = "detail.last_sync";
-    /// "Clés écrites": `spec.data[].secretKey`.
+    /// "Clés demandées": `spec.data[].secretKey`, whether they were ever written or not.
     pub const DETAIL_DATA_KEYS: &str = "detail.data_keys";
     /// "avec dataFrom".
     pub const DETAIL_DATA_FROM: &str = "detail.data_from";

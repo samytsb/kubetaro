@@ -1027,7 +1027,7 @@ detail drawn is `HostData::detail` only when its key is the one opened.
   Pod, an ExternalSecret, an Application or a Certificate; `DetailUi::tabs` keeps it
   while it is the tab shown): Résumé (phase and node, conditions, containers with
   their role, state, restarts, last termination and kubelet message; ExternalSecret
-  store, target, refresh, keys written; store provider; Secret key names with
+  store, target, refresh, keys requested; store provider; Secret key names with
   "Afficher les valeurs", ConfigMap key names, or "clés inconnues"; then created, owner, labels and annotations of the allowlist),
   Événements (newest first, Warning in amber), Pourquoi (the chain content for
   the object: `select_tab` asks for its chain and keeps the list's to put back; the

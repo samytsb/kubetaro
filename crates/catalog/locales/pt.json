@@ -2991,7 +2991,7 @@
   "detail.containers": "Contêineres",
   "detail.crumb.namespace": "Mostrar {list} de {namespace}",
   "detail.data_from": "com dataFrom",
-  "detail.data_keys": "Chaves escritas",
+  "detail.data_keys": "Chaves solicitadas",
   "detail.deleted": "{name} excluído às {time}",
   "detail.deleting": "Exclusão solicitada às {time}",
   "detail.drawer.close": "Voltar",
