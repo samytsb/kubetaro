@@ -438,10 +438,16 @@ impl ImageReport {
             let Some(update) = updates.get_mut(place) else {
                 continue;
             };
-            if update.fixed.len() < MAX_VERSIONS && !update.fixed.contains(fixed) {
+            if !update.fixed.contains(fixed) {
                 update.fixed.push(fixed.clone());
             }
             add(&mut update.counts, flaw);
+        }
+        for update in &mut updates {
+            update
+                .fixed
+                .sort_by(|a, b| version_parts(b).cmp(&version_parts(a)));
+            update.fixed.truncate(MAX_VERSIONS);
         }
         updates.sort_by(|a, b| {
             (a.counts.rank(), &a.package, &a.installed).cmp(&(
@@ -460,6 +466,28 @@ impl ImageReport {
             more,
         }
     }
+}
+
+/// What two versions are compared by, `r10` after `r9`: each number after the text before it, a
+/// longer one first compared by its length.
+fn version_parts(version: &str) -> Vec<(&str, usize, &str)> {
+    let mut parts = Vec::new();
+    let mut rest = version;
+    while !rest.is_empty() {
+        let (text, after) = rest.split_at(
+            rest.find(|c: char| c.is_ascii_digit())
+                .unwrap_or(rest.len()),
+        );
+        let (number, next) = after.split_at(
+            after
+                .find(|c: char| !c.is_ascii_digit())
+                .unwrap_or(after.len()),
+        );
+        let number = number.trim_start_matches('0');
+        parts.push((text, number.len(), number));
+        rest = next;
+    }
+    parts
 }
 
 /// Those with a fix first, then the worst first, then by package.

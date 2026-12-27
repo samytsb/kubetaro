@@ -3892,10 +3892,10 @@ only the first ones are not folded:
 6. "Sans rapport" (X3).
 - The sentence at the top counts what has a fix, in the reports that were read, and in how many
   images.
-- An unfolded image lists the packages to update: the version there, the ones that settle it, what
-  each settles, and its worst vulnerability. The packages of the base image and those of the
-  application are apart, since they are not settled by the same people. It says when the system of
-  the image gets no fix any more.
+- An unfolded image lists the packages to update: the version there, the ones that settle it (the
+  highest first, 4 at most), what each settles, and its worst vulnerability. The packages of the
+  base image and those of the application are apart, since they are not settled by the same people.
+  It says when the system of the image gets no fix any more.
 - An image that several workloads run is one row. A report is about a ReplicaSet or a Job: the row
   names the Deployment, the Rollout or the CronJob it comes from.
 - The reports of what has no Pod any more, such as the ReplicaSets of old revisions, are left out,
