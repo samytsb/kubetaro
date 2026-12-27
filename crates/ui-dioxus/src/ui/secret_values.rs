@@ -302,7 +302,7 @@ pub(super) fn values_failure(view: &View, code: Code, params: &Params) -> Elemen
                     }
                 }
                 p { class: "banner-detail",
-                    code { class: "banner-code", "{code_text}" }
+                    code { class: super::banner::code_class(false), "{code_text}" }
                 }
             }
             if has_command {

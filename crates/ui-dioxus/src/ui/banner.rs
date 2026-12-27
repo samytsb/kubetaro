@@ -86,7 +86,7 @@ pub(super) fn body(banner: &Banner, command_id: &'static str) -> Element {
                         "{detail}"
                     }
                     if let Some(code) = code {
-                        code { class: "banner-code", "{code}" }
+                        code { class: code_class(banner.detail.is_some()), "{code}" }
                     }
                 }
             }
@@ -127,6 +127,15 @@ pub(super) fn body(banner: &Banner, command_id: &'static str) -> Element {
                 }
             }
         }
+    }
+}
+
+/// The class of the code of a banner: on the line of what to do (`beside`), or alone on it.
+pub(super) fn code_class(beside: bool) -> &'static str {
+    if beside {
+        "banner-code"
+    } else {
+        "banner-code alone"
     }
 }
 

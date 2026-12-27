@@ -2492,7 +2492,8 @@ fn the_delete_pages_render() {
     let html = render(forbidden, UiState::default(), "delete-banner-403");
     assert!(html.contains("Suppression de Pod payments/api-0 refusée (403) pour"));
     assert!(html.contains("Réponse du cluster"));
-    assert!(html.contains("kubectl auth can-i delete pods"));
+    assert!(html.contains(&command));
+    assert_eq!(count(&html, "can-i delete"), 1, "the whole command, once");
     let conflict = banner(
         Code::DeleteConflict,
         &[(

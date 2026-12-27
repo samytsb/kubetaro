@@ -316,7 +316,6 @@ fn every_problem_says_its_line_and_what_to_do() {
             "3 problèmes, rien n'a été créé",
             "Ligne 1<",
             &format!("Création de Deployment shop/api refusée (403) pour {IDENTITY}"),
-            "Vérifier les droits avec kubectl auth can-i create",
             CAN_I,
             "Copier la commande",
             "Ligne 20<",
@@ -329,6 +328,8 @@ fn every_problem_says_its_line_and_what_to_do() {
             "Vérifier…",
         ],
     );
+    // The whole command, once: none that is cut before the resource.
+    assert_eq!(shown.matches("can-i create").count(), 1);
     // What describes the field is the sentence, not the alert around it: WebKitGTK reads
     // nothing of an element with that role.
     let described = "<p id=\"create-problems\" class=\"fail-title\">3 problèmes";

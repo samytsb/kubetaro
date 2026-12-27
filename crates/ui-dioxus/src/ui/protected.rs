@@ -1654,17 +1654,18 @@ fn exec_banner(view: &View, banner: &ExecBanner) -> Element {
         (catalog.text(keys::EXEC_COPY_MANUAL), detail)
     } else {
         // A refused delete shows its `kubectl auth can-i` command once, in its own line
-        // with "Copier la commande": the action line takes its variant without it.
-        let mut action_params = banner.params.clone();
-        if names_object(banner.code) && banner.command.is_some() {
-            action_params.remove(kd_api::codes::param::COMMAND);
-        }
+        // with "Copier la commande": there is nothing else to do.
+        let checks = names_object(banner.code) && banner.command.is_some();
         // The action line of an edit speaks of its editor ("Le brouillon est gardé…"):
         // the banner shows an edit only when its editor went.
-        let detail = catalog
-            .action(banner.code, &action_params, now)
-            .filter(|_| banner.code.family() != kd_api::codes::CodeFamily::Edit)
-            .map(|action| display_safe(&action).into_owned());
+        let edits = banner.code.family() == kd_api::codes::CodeFamily::Edit;
+        let detail = if checks || edits {
+            None
+        } else {
+            catalog
+                .action(banner.code, &banner.params, now)
+                .map(|action| display_safe(&action).into_owned())
+        };
         (reason_text(view, banner.code, &banner.params), detail)
     };
     let command = banner
@@ -1688,6 +1689,7 @@ fn exec_banner(view: &View, banner: &ExecBanner) -> Element {
         .map(|(index, cause)| super::edit::cause_line(index, cause))
         .collect();
     let code_text = banner.code.as_str();
+    let code_class = super::banner::code_class(detail.is_some());
     let copy_label = catalog.text(keys::ACTION_COPY_COMMAND);
     let close_label = catalog.text(keys::ACTION_CLOSE);
     let copied = command.as_deref().and_then(|command| {
@@ -1704,7 +1706,7 @@ fn exec_banner(view: &View, banner: &ExecBanner) -> Element {
                     if let Some(detail) = detail {
                         "{detail}"
                     }
-                    code { class: "banner-code", "{code_text}" }
+                    code { class: code_class, "{code_text}" }
                 }
                 if let Some(message) = server_message {
                     p { class: "banner-detail server-message",

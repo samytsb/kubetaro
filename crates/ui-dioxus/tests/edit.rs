@@ -239,7 +239,8 @@ fn a_refused_check_shows_why_in_the_editor_and_keeps_the_draft() {
         esc(&command)
     )));
     assert!(html.contains(">Copier la commande</button>"));
-    assert!(html.contains(&esc("Vérifier les droits avec kubectl auth can-i patch")));
+    // And nothing beside it that is cut before the resource.
+    assert_eq!(html.matches("can-i patch").count(), 1);
     assert!(!html.contains(">Recharger</button>"));
 
     // Refused by the server: each cause with its field.

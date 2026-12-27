@@ -652,7 +652,8 @@ def what_it_tries(small, cluster):
         small.closed(PROTECTED)
         assert f"Suppression de Pod {SMALL_NAMESPACE}/{POD} refusée" not in small.said(), "Annuler asked the cluster"
         small.press("Supprimer", within=ask_to_delete())
-        small.see(f"Suppression de Pod {SMALL_NAMESPACE}/{POD} refusée (403)", "kubectl auth can-i delete pods")
+        small.see(f"Suppression de Pod {SMALL_NAMESPACE}/{POD} refusée (403)",
+                  f"kubectl auth can-i delete pods --namespace={SMALL_NAMESPACE} --context=kind-kd-it")
         small.shot("a delete that the cluster refuses")
         small.row(POD)
         assert state() == before, "the Pod changed"
