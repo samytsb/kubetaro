@@ -3027,7 +3027,7 @@
   "detail.field.last_sync": "Letzter Sync",
   "detail.field.ready": "Bereit",
   "detail.keys": "Schlüssel",
-  "detail.keys_none": "keine Schlüssel",
+  "detail.keys_none": "Keine Schlüssel",
   "detail.keys_unknown": "Namen der Schlüssel nicht gelesen",
   "detail.labels": "Labels",
   "detail.last_sync": "Letzter erfolgreicher Sync",
