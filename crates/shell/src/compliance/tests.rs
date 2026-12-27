@@ -396,6 +396,37 @@ fn a_change_made_in_the_app_reads_the_rules_again_and_not_the_reports() {
 }
 
 #[test]
+fn offline_the_page_keeps_what_was_read_with_its_time() {
+    let mut bench = Bench::new(served(true));
+    bench.ask(&[]);
+    assert!(!bench.host.holds(), "asking replaces nothing");
+    let (rules, _) = both(&bench.tick(), &[]);
+    // The network goes before the reports are read.
+    bench.give_rules(rules, Vec::new());
+    bench.host.session_ended();
+    bench.connected = false;
+    assert_eq!(bench.tick(), []);
+    assert!(bench.page().reading, "the reports are still to be read");
+    bench.connected = true;
+    let tasks = bench.tick();
+    let [ComplianceTask::Reports { id, .. }] = tasks.as_slice() else {
+        panic!("{tasks:?}");
+    };
+    bench.give_reports(*id, lists(1, 1));
+    bench.read_all();
+    bench.page();
+
+    bench.send(&Command::RefreshCompliance);
+    assert!(bench.host.holds());
+    bench.connected = false;
+    assert_eq!(bench.tick(), []);
+    let page = bench.page();
+    assert_eq!((page.reading, page.read_at), (false, Some(NOW)));
+    bench.connected = true;
+    both(&bench.tick(), &[]);
+}
+
+#[test]
 fn closing_the_page_or_losing_the_session_leaves_nothing_behind() {
     let mut bench = Bench::new(served(true));
     bench.ask(&[]);

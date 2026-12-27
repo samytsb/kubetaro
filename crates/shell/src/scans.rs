@@ -274,12 +274,8 @@ impl ScansHost {
         if same {
             return None;
         }
-        let answers = self.kept.as_ref().is_some_and(|kept| {
-            // The lists of every namespace have those of each, unless one was refused.
-            let covers = kept.namespaces == *namespaces
-                || (kept.namespaces.is_empty() && kept.gaps.is_empty());
-            covers && !(opens && is_old(kept.at, now))
-        });
+        let kept = self.kept.as_ref().filter(|_| self.covers(namespaces));
+        let answers = kept.is_some_and(|kept| !(opens && is_old(kept.at, now)));
         // What is being read is of the namespaces before.
         let task = self.stop();
         self.board = None;
@@ -289,6 +285,14 @@ impl ScansHost {
             self.due = true;
         }
         task
+    }
+
+    /// Whether the lists that were read answer for `namespaces`. Those of every namespace have
+    /// those of each, unless one was refused.
+    fn covers(&self, namespaces: &[String]) -> bool {
+        self.kept.as_ref().is_some_and(|kept| {
+            kept.namespaces == *namespaces || (kept.namespaces.is_empty() && kept.gaps.is_empty())
+        })
     }
 
     /// Adds `more` to what is read, each report once.
@@ -332,6 +336,21 @@ impl ScansHost {
         open.reading.map(|_| ScansTask::CancelWorkload)
     }
 
+    /// Whether a reading is due over what the page, or the tab, has on screen.
+    pub(crate) fn holds(&self) -> bool {
+        self.page_holds() || self.tab_holds()
+    }
+
+    fn page_holds(&self) -> bool {
+        let asked = self.asked.as_ref().filter(|_| self.due);
+        asked.is_some_and(|asked| self.covers(asked))
+    }
+
+    fn tab_holds(&self) -> bool {
+        let open = self.open.as_ref().filter(|open| open.due);
+        open.is_some_and(|open| open.scans.is_some())
+    }
+
     /// The readings to start now, when some are due and the host is `connected`. Then works out
     /// what the page and the tab must be told.
     pub(crate) fn tick(
@@ -362,15 +381,19 @@ impl ScansHost {
             self.tab_changed = true;
         }
         if self.asked.is_some() {
+            // What was read stays, with its time, until it can be read again.
+            let waits = !connected && self.page_holds();
+            self.place |= waits && self.board.is_none();
             self.tick_page(ready, sees, &mut tasks);
             if std::mem::take(&mut self.changed) {
-                self.outbox = Some(Box::new(self.report(sees, now)));
+                self.outbox = Some(Box::new(self.report(sees, waits, now)));
             }
         }
         if self.open.is_some() {
             tasks.extend(self.tick_tab(ready, sees));
             if std::mem::take(&mut self.tab_changed) {
-                self.tab_outbox = self.tab(sees).map(Box::new);
+                let waits = !connected && self.tab_holds();
+                self.tab_outbox = self.tab(sees, waits).map(Box::new);
             }
         }
         tasks
@@ -535,7 +558,7 @@ impl ScansHost {
         }
     }
 
-    fn report(&self, sees: Sees<'_>, now: UnixMillis) -> ScansReport {
+    fn report(&self, sees: Sees<'_>, waits: bool, now: UnixMillis) -> ScansReport {
         let kinds = sees.kinds.kinds();
         let mut report = match &self.board {
             Some(board) => board.answer(&self.wholes, kinds, now),
@@ -543,8 +566,8 @@ impl ScansHost {
         };
         report.tools = ScanTools::of(kinds);
         report.tools_unknown = kinds.failure.is_some() && kinds.discovered_at.is_none();
-        report.reading = self.due || self.reading.is_some() || self.place;
-        report.reading_whole = self.reading_wholes.is_some() || !self.queue.is_empty();
+        report.reading = (self.due && !waits) || self.reading.is_some() || self.place;
+        report.reading_whole = self.reading_wholes.is_some() || (!self.queue.is_empty() && !waits);
         if let Some(kept) = self.kept.as_ref().filter(|_| self.board.is_some()) {
             report.read_at = Some(kept.at);
             report.gaps.clone_from(&kept.gaps);
@@ -552,14 +575,14 @@ impl ScansHost {
         report
     }
 
-    fn tab(&self, sees: Sees<'_>) -> Option<WorkloadScans> {
+    fn tab(&self, sees: Sees<'_>, waits: bool) -> Option<WorkloadScans> {
         let open = self.open.as_ref()?;
         let mut scans = match &open.scans {
             Some(scans) => WorkloadScans::clone(scans),
             None => WorkloadScans::new(open.key.clone()),
         };
         scans.tools = ScanTools::of(sees.kinds.kinds());
-        scans.reading = open.due || open.reading.is_some();
+        scans.reading = (open.due && !waits) || open.reading.is_some();
         Some(scans)
     }
 

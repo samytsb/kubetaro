@@ -287,7 +287,9 @@ A network that goes away does not end the connection either: the app is offline 
 watches reaches the cluster, each one having failed twice in a row, and it says "Hors ligne · cache
 local" here and in the pill, and the diagnostic report, "Tous mes clusters" and the assistant say
 offline too. What it holds stays on the screen, and the actions that need the
-cluster are off with their reason (L8). One watch that is lost, slow or refused (403) does not make
+cluster are off with their reason (L8). The open detail and the open page keep what they read, with
+its "lu à HH:MM", and a refresh waits for the network: they are read again once it is back. What
+nobody has read yet is asked for, so that the app says why it is empty. One watch that is lost, slow or refused (403) does not make
 the app offline. It is connected again by itself at the first object, list or stream that comes,
 never because a watch starts or stops (another namespace picked, a Pod opened).
 
@@ -3001,7 +3003,7 @@ change, when its object changes in its list, after a confirmed action, and every
 something is wrong or could not be read (what fixes it is often another object), never twice
 in 3 s. A whole way is not read again on its own. Leaving the detail stops everything. "lu à
 HH:MM" says when it was read: Pods that change explain the way again and leave that time as it is.
-Offline, what was read stays.
+Offline, nothing is read and what was read stays (L3).
 
 **W3. Where it stops.** A break is certain when the cluster proves it:
 - the Ingress names a class that does not exist (its older annotation needs none), sends to a
@@ -3151,8 +3153,8 @@ there, since what keeps it goes elsewhere in the cluster, never twice in 3 s. Of
 ExternalSecret, a store or a Secret that the app watches itself, the change that counts is that
 it went, that another one took its name, or that nobody deletes it any more. Whatever the kind,
 that change drops what was read at once, with the actions it offered, and the object is read
-again without waiting for the 30 s. Leaving the detail stops everything; offline, what was read
-stays, with "lu à HH:MM". Only names, kinds, dates, finalizers and conditions are kept: a Secret
+again without waiting for the 30 s. Leaving the detail stops everything; offline, nothing is read and
+what was read stays, with "lu à HH:MM" (L3). Only names, kinds, dates, finalizers and conditions are kept: a Secret
 and a ConfigMap are read in metadata form. A step that is refused (403) names the missing right
 and its `kubectl auth can-i` command, hides nothing else and is not asked again while the detail
 stays open.
@@ -3267,8 +3269,8 @@ Pods are still there: they are at the minimum, the scale-down is off, the window
 limits written in [network.md](network.md) and no new watch; the Pods are those the app follows. A
 Pod is asked about only once it waits for room. The road is read again when its Pods or one of its
 objects change, after a confirmed action, and every 30 s while an autoscaler drives the workload
-or something blocks, never twice in 3 s. Leaving the detail stops everything; offline, what was
-read stays, with "lu à HH:MM". A list the cluster holds more of than its limit has its line, when
+or something blocks, never twice in 3 s. Leaving the detail stops everything; offline, nothing
+is read and what was read stays, with "lu à HH:MM" (L3). A list the cluster holds more of than its limit has its line, when
 what was looked for is not in what was read: "Seuls les 500 premiers ReplicaSets ont été lus : la
 raison est peut-être dans un autre." Of the lists about new Nodes, it then says that whether
 something adds one could not be read, unless what was read says it. A step that is refused (403) names the missing right and its

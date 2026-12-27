@@ -34,6 +34,7 @@ use kd_core::scaling::{
 };
 
 use crate::detail::EventSink;
+use crate::reach::was_cut;
 
 /// The least time between the starts of two reads.
 const READ_INTERVAL_MS: UnixMillis = 3_000;
@@ -259,6 +260,11 @@ impl ScalingHost {
         }
     }
 
+    /// Whether a road is on screen, that a read would replace.
+    pub(crate) fn holds(&self) -> bool {
+        self.open.as_ref().is_some_and(|open| open.shown.is_some())
+    }
+
     /// Follows the Pods of the road, and gives the read to start now, when one is due and the
     /// host is `connected`.
     pub(crate) fn tick(
@@ -323,6 +329,11 @@ impl ScalingHost {
                     open.reading = None;
                     open.shown = None;
                     self.say(ScalingState::Gone);
+                    return None;
+                }
+                ReadOutcome::Unread(read) if open.shown.is_some() && was_cut(&read) => {
+                    open.reading = None;
+                    open.again_at = Some(now.saturating_add(AGAIN_MS));
                     return None;
                 }
                 ReadOutcome::Unread(read) => {

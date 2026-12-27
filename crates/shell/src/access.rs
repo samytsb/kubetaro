@@ -168,6 +168,11 @@ impl AccessHost {
         wanted
     }
 
+    /// Whether the page has an answer, that a reading would replace.
+    pub(crate) fn holds(&self) -> bool {
+        self.kept.is_some()
+    }
+
     /// The reading to start now, when one is due and the host is `connected`. Then works
     /// out what the page must be told.
     pub(crate) fn tick(&mut self, connected: bool, sees: Sees<'_>) -> Option<AccessTask> {
@@ -206,7 +211,9 @@ impl AccessHost {
             }
         });
         if std::mem::take(&mut self.changed) {
-            self.outbox = self.report(sees).map(Box::new);
+            // What was read stays, with its time, until it can be read again.
+            let waits = !connected && self.holds();
+            self.outbox = self.report(sees, waits).map(Box::new);
         }
         task
     }
@@ -233,10 +240,10 @@ impl AccessHost {
         }
     }
 
-    fn report(&self, sees: Sees<'_>) -> Option<AccessReport> {
+    fn report(&self, sees: Sees<'_>, waits: bool) -> Option<AccessReport> {
         let query = self.query.clone()?;
         let mut report = AccessReport {
-            reading: self.due || self.reading.is_some(),
+            reading: (self.due && !waits) || self.reading.is_some(),
             read_at: None,
             gaps: Vec::new(),
             answer: None,

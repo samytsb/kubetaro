@@ -64,6 +64,8 @@ struct Open {
     reading: Option<u64>,
     /// No read starts before.
     not_before: UnixMillis,
+    /// Its versions are on screen.
+    read: bool,
 }
 
 /// The versions of the Deployment of the open detail.
@@ -98,6 +100,7 @@ impl RolloutHost {
                 dirty: true,
                 reading: None,
                 not_before: 0,
+                read: false,
             });
         }
         left.and_then(|left| left.reading)
@@ -127,6 +130,11 @@ impl RolloutHost {
             open.reading = None;
             open.dirty = true;
         }
+    }
+
+    /// Whether versions are on screen, that a read would replace.
+    pub(crate) fn holds(&self) -> bool {
+        self.open.as_ref().is_some_and(|open| open.read)
     }
 
     /// The read to start now, when one is due and the host is `connected`.
@@ -173,6 +181,7 @@ impl RolloutHost {
             return;
         };
         open.reading = None;
+        open.read = input.result.is_ok();
         self.outbox.push_back(Event::RolloutUpdated {
             deployment: open.key.clone(),
             state: match input.result {

@@ -426,6 +426,31 @@ fn a_session_that_ends_reads_its_group_again() {
 }
 
 #[test]
+fn offline_the_numbers_stay_with_their_time() {
+    let mut bench = Bench::new(2);
+    bench.host.handle(&ask(&[]), false, NOW);
+    assert!(!bench.host.holds(), "asking replaces nothing");
+    let first = bench.group(NOW);
+    bench.answer_all(first, NOW);
+    bench.told();
+    assert!(!bench.host.holds(), "nothing is due");
+
+    let later = NOW + 60_000;
+    bench.host.handle(&Command::RefreshSizing, false, later);
+    assert!(bench.host.holds());
+    bench.connected = false;
+    assert_eq!(bench.group(later), None);
+    let report = bench.told().expect("a report");
+    assert_eq!((report.reading, report.read_at), (None, Some(NOW)));
+    assert_eq!(report.workloads.len(), 2);
+
+    bench.connected = true;
+    let again = bench.group(later);
+    assert_eq!(bench.answer_all(again, later), 2);
+    assert_eq!(bench.told().expect("a report").read_at, Some(later));
+}
+
+#[test]
 fn an_unfolded_row_reads_its_workload_once_and_only_when_it_changes() {
     let mut bench = Bench::new(2);
     let first = bench.send(&ask(&[]), NOW);

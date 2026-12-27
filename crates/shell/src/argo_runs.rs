@@ -69,6 +69,8 @@ struct Open {
     reading: Option<u64>,
     /// No read starts before.
     not_before: UnixMillis,
+    /// The analyses are on screen.
+    read: bool,
 }
 
 impl Open {
@@ -110,6 +112,7 @@ impl ArgoRunsHost {
             again: None,
             reading: None,
             not_before: 0,
+            read: false,
         });
         left.and_then(|left| left.reading)
             .map(|_| ArgoRunsTask::Cancel)
@@ -121,6 +124,11 @@ impl ArgoRunsHost {
             open.reading = None;
             open.stamp = None;
         }
+    }
+
+    /// Whether analyses are on screen, that a read would replace.
+    pub(crate) fn holds(&self) -> bool {
+        self.open.as_ref().is_some_and(|open| open.read)
     }
 
     /// The read to start now, when one is due and the host is `connected`.
@@ -141,7 +149,7 @@ impl ArgoRunsHost {
             .pointer("/metadata/uid")
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default();
-        if open.stamp.is_none() {
+        if !open.read {
             self.outbox
                 .push_back(updated(&open.key, RolloutRunsState::Reading));
         }
@@ -179,6 +187,7 @@ impl ArgoRunsHost {
             return;
         };
         open.reading = None;
+        open.read = true;
         open.again = input.runs.moves().then(|| now.saturating_add(AGAIN_MS));
         self.outbox.push_back(updated(
             &open.key,
@@ -313,6 +322,23 @@ mod tests {
             NOW,
         );
         assert!(!due(&host, "a", later));
+    }
+
+    /// Read again when the network is back, and shown until then.
+    #[test]
+    fn what_was_read_holds_through_a_lost_session() {
+        let mut host = reading();
+        assert!(!host.holds());
+        host.apply(
+            ArgoRunsInput {
+                id: 1,
+                runs: runs(RunPhase::Failed),
+            },
+            NOW,
+        );
+        host.session_ended();
+        assert!(host.holds());
+        assert!(due(&host, "a", NOW + READ_INTERVAL_MS));
     }
 
     #[test]

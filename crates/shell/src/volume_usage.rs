@@ -234,6 +234,12 @@ impl VolumeUsageHost {
         }
     }
 
+    /// Whether volumes are on screen, that a read would replace.
+    pub(crate) fn holds(&self) -> bool {
+        let shown = self.shown.as_ref();
+        shown.is_some_and(|shown| matches!(shown.state, VolumesState::Read { .. }))
+    }
+
     /// The read to start now, when one is due and the host is `connected`; and what the rows of
     /// the list are filled with, when it changed.
     pub(crate) fn tick(

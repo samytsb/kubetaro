@@ -152,8 +152,14 @@ impl<T> Side<T> {
         self.kept.as_ref().is_none_or(|kept| is_old(kept.at, now))
     }
 
-    fn waits(&self) -> bool {
-        self.due || self.reading.is_some()
+    /// Whether a reading is due over what is on screen.
+    fn holds(&self) -> bool {
+        self.due && self.kept.is_some()
+    }
+
+    /// Whether it is being read. What was read stays while the host is not `connected`.
+    fn is_read(&self, connected: bool) -> bool {
+        self.reading.is_some() || (self.due && (connected || self.kept.is_none()))
     }
 
     /// Reads it again, unless it is being read.
@@ -342,6 +348,11 @@ impl ComplianceHost {
         self.last_id
     }
 
+    /// Whether a reading is due over what is on screen.
+    pub(crate) fn holds(&self) -> bool {
+        self.rules.holds() || self.reports.holds()
+    }
+
     /// The readings to start now, when some are due and the host is `connected`. Then works out
     /// what the page must be told.
     pub(crate) fn tick(
@@ -412,7 +423,7 @@ impl ComplianceHost {
             tasks.push(ComplianceTask::Wholes { id, reports });
         }
         if std::mem::take(&mut self.changed) {
-            self.outbox = Some(Box::new(self.report(sees, &asked, now)));
+            self.outbox = Some(Box::new(self.report(sees, &asked, connected, now)));
         }
         tasks
     }
@@ -458,9 +469,16 @@ impl ComplianceHost {
         }
     }
 
-    fn report(&self, sees: Sees<'_>, asked: &[String], now: UnixMillis) -> ComplianceReport {
+    fn report(
+        &self,
+        sees: Sees<'_>,
+        asked: &[String],
+        connected: bool,
+        now: UnixMillis,
+    ) -> ComplianceReport {
         let kinds = sees.kinds.kinds();
-        let reading_whole = self.reading_wholes.is_some() || !self.queue.is_empty();
+        let waits = !connected && self.holds();
+        let reading_whole = self.reading_wholes.is_some() || (!self.queue.is_empty() && !waits);
         let tools = ComplianceTools::of(kinds);
         // Before the rules are there, what the reports name is not the rule of another tool.
         let known = self.rules.kept.is_some() || !tools.manages();
@@ -481,7 +499,7 @@ impl ComplianceHost {
         };
         report.tools = tools;
         report.tools_unknown = kinds.failure.is_some() && kinds.discovered_at.is_none();
-        report.reading = self.rules.waits() || self.reports.waits();
+        report.reading = self.rules.is_read(connected) || self.reports.is_read(connected);
         report.reading_whole = reading_whole;
         let rules = self.rules.kept.as_ref().map(|kept| (kept.at, &kept.gaps));
         let reports = self.reports.kept.as_ref().map(|kept| (kept.at, &kept.gaps));

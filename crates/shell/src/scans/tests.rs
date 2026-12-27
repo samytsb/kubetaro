@@ -578,6 +578,53 @@ fn the_tab_reads_its_workload_alone_and_again_when_asked() {
 }
 
 #[test]
+fn offline_the_page_and_the_tab_keep_what_was_read_with_its_time() {
+    let mut bench = Bench::new(served(true), 2);
+    bench.listed(2);
+    bench.read_all();
+    let images = bench.page().images;
+    bench.connected = false;
+    // Read again, then opened again when it is old.
+    for command in [Command::RefreshScans, ask(&[])] {
+        if command != Command::RefreshScans {
+            bench.send(&Command::LeaveScans);
+        }
+        let later = NOW + 24 * 3_600_000;
+        assert_eq!(bench.host.handle(&command, false, later), None);
+        assert!(bench.host.holds());
+        assert_eq!(bench.tick_at(later), []);
+        let page = bench.page();
+        assert_eq!((page.reading, page.read_at), (false, Some(NOW)));
+        assert_eq!(page.images.len(), images.len());
+        assert!(!page.images.is_empty());
+    }
+    bench.connected = true;
+    lists_of(&bench.tick(), &[]);
+    assert!(bench.page().reading);
+    bench.send(&Command::LeaveScans);
+
+    let key = ObjectKey::namespaced(Kind::Pod, "shop", "db-0-0");
+    let mut read = WorkloadScans::new(key.clone());
+    read.read_at = Some(NOW);
+    bench.send(&Command::AskWorkloadScans { key: Some(key) });
+    assert!(!bench.host.holds());
+    let tasks = bench.tick();
+    let [ScansTask::Workload { id, .. }] = tasks.as_slice() else {
+        panic!("{tasks:?}");
+    };
+    let scans = Box::new(read);
+    bench
+        .host
+        .apply(ScansInput::Workload { id: *id, scans }, NOW);
+    bench.send(&Command::RefreshWorkloadScans);
+    assert!(bench.host.holds());
+    bench.connected = false;
+    assert_eq!(bench.tick(), []);
+    let tab = bench.told().1.expect("told");
+    assert_eq!((tab.reading, tab.read_at), (false, Some(NOW)));
+}
+
+#[test]
 fn a_tab_of_a_cluster_without_the_tools_asks_nothing() {
     let mut bench = Bench::new(served(false), 2);
     bench.send(&Command::AskWorkloadScans {
