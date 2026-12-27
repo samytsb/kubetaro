@@ -342,8 +342,18 @@ pub mod keys {
     pub const HINT_FORGET: &str = "hint.forget";
     /// "pourquoi ?": key hint after w (tables).
     pub const HINT_WHY: &str = "hint.why";
+    /// "Retour arrière": the keycap of the key on a PC keyboard, as the four after it.
+    pub const KEY_BACKSPACE: &str = "key.backspace";
+    /// "Ctrl".
+    pub const KEY_CONTROL: &str = "key.control";
+    /// "Suppr".
+    pub const KEY_DELETE: &str = "key.delete";
+    /// "Entrée".
+    pub const KEY_ENTER: &str = "key.enter";
     /// "Échap": the keycap of the closing key of the shortcuts sheet.
     pub const KEY_ESCAPE: &str = "key.escape";
+    /// "Maj".
+    pub const KEY_SHIFT: &str = "key.shift";
 
     // ---- live connection ----
     /// "Lancer le plugin d'authentification ?": title of the exec approval dialog.
@@ -703,7 +713,7 @@ pub mod keys {
     /// "Network"), its title and the palette row that opens it.
     pub const PORT_FORWARD_SECTION: &str = "port_forward.section";
     /// "Aucune redirection de port. Lancez-en une depuis un Service, un Pod, un
-    /// Deployment ou un StatefulSet (⇧F).": the page of the port-forwards with none.
+    /// Deployment ou un StatefulSet ({keys}).": the page of the port-forwards with none.
     pub const PORT_FORWARD_EMPTY: &str = "port_forward.empty";
     /// "Redirection de port sur {context}": the title of the dialog.
     pub const PORT_FORWARD_TITLE: &str = "port_forward.title";
@@ -1257,7 +1267,12 @@ pub const ALL_KEYS: &[&str] = &[
     keys::HINT_OPEN,
     keys::HINT_FORGET,
     keys::HINT_WHY,
+    keys::KEY_BACKSPACE,
+    keys::KEY_CONTROL,
+    keys::KEY_DELETE,
+    keys::KEY_ENTER,
     keys::KEY_ESCAPE,
+    keys::KEY_SHIFT,
     keys::APPROVAL_TITLE,
     keys::APPROVAL_BODY,
     keys::APPROVAL_PROGRAM,
@@ -1608,41 +1623,6 @@ pub const ALL_KEYS: &[&str] = &[
     keys::SHORTCUTS_THEN,
     keys::SHORTCUTS_OR,
     keys::SHORTCUTS_NOTE,
-];
-
-/// One key hint: keycaps drawn side by side, then a catalog label.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct KeyHint {
-    /// The keycaps, in order (`j`, `k`). Key names are not translated.
-    pub keys: &'static [&'static str],
-    /// The catalog key of the label ([`keys::HINT_NAVIGATE`]).
-    pub label: &'static str,
-}
-
-/// The key hints of the context picker footer, in order: "↑ ↓ naviguer · ↵ ouvrir".
-pub const PICKER_FOOTER_HINTS: [KeyHint; 2] = [
-    KeyHint {
-        keys: &["↑", "↓"],
-        label: keys::HINT_NAVIGATE,
-    },
-    KeyHint {
-        keys: &["↵"],
-        label: keys::HINT_OPEN,
-    },
-];
-
-/// The key hints of the picker footer while the highlight is on a line of the files
-/// box: "↑ ↓ naviguer · ↵ oublier". Only the first one ("↑ ↓ naviguer") when the file
-/// cannot be forgotten (the file of the open context), or when no row is listed.
-pub const PICKER_FILE_FOOTER_HINTS: [KeyHint; 2] = [
-    KeyHint {
-        keys: &["↑", "↓"],
-        label: keys::HINT_NAVIGATE,
-    },
-    KeyHint {
-        keys: &["↵"],
-        label: keys::HINT_FORGET,
-    },
 ];
 
 /// Whether a key is counted (looked up as `<key>.one` and `<key>.other`), in English,

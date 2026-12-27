@@ -727,7 +727,8 @@ the language button and the main bar ("Protected") stay above the scrim.
   finds any of them by name ("Services").
 - **Footer**, 40 px, a `--line` above it, 12 px `--text-3`: ↑ ↓ move, ↵ open, ⇥ actions
   and ⌘ ↵ show in list (these two only when an object is listed), and on the right
-  "All shortcuts", a button that opens the sheet.
+  "All shortcuts", a button that opens the sheet. A hint without room leaves whole, the
+  arrows first.
 - **Contexts**: a context row has the hexagon icon, the name in mono (the matched chars
   in `--link`), its host in mono `--text-2`, and "open" (the chip
   of the picker) on the context the app has open.
@@ -739,6 +740,8 @@ the language button and the main bar ("Protected") stay above the scrim.
 Frame A5. A panel of 860 px, 70 px from the top of the window and centred on it, on
 `--pop`, radius 12, padding 18 / 22 / 16, over the same scrim. Header: the keyboard
 icon, "Keyboard shortcuts" in 15 px semibold, "close" and the Esc keycap on the right.
+The caps are the ones of a Mac here; a PC keyboard has names, in the language of the app
+(`Ctrl` `Shift` `N`).
 Three equal columns, 28 px apart: "Anywhere" (with "Assistant ⌘J" after the namespace
 line); "Lists" (with "Open details ↵", "Close details esc", "Full width and back
 z" and "Open the row menu ⇧F10 or ≣") and "Why"; "Object" (one line

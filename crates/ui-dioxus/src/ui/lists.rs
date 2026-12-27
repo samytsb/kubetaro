@@ -15,6 +15,7 @@ use kd_catalog::lists::{keys as list_keys, view_key};
 use super::{View, icons};
 use crate::keys::{Effect, FocusTarget};
 use crate::lists::{has_tabs, set_namespace, set_view, shown_views};
+use crate::shortcuts::Stroke;
 use crate::state::{Region, Screen, UiState};
 
 /// The counts of the views of the list shown, and the view the core applied: from the
@@ -144,7 +145,8 @@ pub fn namespace_value(catalog: &Catalog, namespace: &NamespaceFilter) -> Option
 pub fn namespace_token(view: &View) -> Element {
     let catalog = view.catalog();
     let namespace_word = catalog.text(list_keys::TOKEN_NAMESPACE);
-    let choose = catalog.text(list_keys::TOKEN_CHOOSE_NAMESPACE);
+    let keycap = view.cap(Stroke::CommandShift("N"));
+    let choose = catalog.text_with(list_keys::TOKEN_CHOOSE_NAMESPACE, &[("keys", &keycap)]);
     let picked = &view.ui.namespace;
     let all = picked.is_all();
     let namespace_value =

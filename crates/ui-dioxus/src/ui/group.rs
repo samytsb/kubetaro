@@ -31,6 +31,7 @@ use crate::clipboard;
 use crate::group::{GroupScale, GroupStep, can_stop, kind_of, kind_word, progress, stopping};
 use crate::keys::{Effect, FocusTarget};
 use crate::protected::{ConfirmButton, action_guarded};
+use crate::shortcuts::Stroke;
 use crate::text::display_safe;
 
 /// The id of the hidden text "Copier les noms" copies where the webview copies.
@@ -214,7 +215,7 @@ fn bar_button(
             {icon}
             span { class: "t", "{text}" }
             if action == ObjectAction::Delete {
-                span { class: "kbd", "⌘⌫" }
+                span { class: "kbd", {view.cap(Stroke::CommandBackspace)} }
             }
             if let Some(reason) = reason {
                 span { id: "{reason_id}", class: "vh", "{reason}" }

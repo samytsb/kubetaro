@@ -44,10 +44,10 @@ BY_NUMBER = [
     ("Âge", "Tri : âge ↓", ["charlie", "alpha", "echo", "delta", "bravo"]),
 ]
 
-# The keys of the shortcuts sheet (K6), group by group, without the modifiers: each system writes them its own way.
+# The keys of the shortcuts sheet (K6), group by group, as a PC keyboard names them in French.
 SHEET_KEYS = {
-    "Partout": "K O N J 5 G I G C G O G P G E G A [ b ?",
-    "Listes": "j k ↑ ↓ ↵ esc 1 4 / c F10 ≣ x ↑ ↓ A esc R",
+    "Partout": "Ctrl K Ctrl O Ctrl Maj N Ctrl J Ctrl 5 G I G C G O G P G E G A Ctrl [ Tab Maj Tab b ?",
+    "Listes": "j k ↑ ↓ Entrée esc 1 4 / c Maj F10 ≣ x Maj ↑ Maj ↓ Ctrl A esc Maj R",
 }
 # What these keys do, as the sheet says it. The steps of this file press the keys of each line.
 ANYWHERE = [

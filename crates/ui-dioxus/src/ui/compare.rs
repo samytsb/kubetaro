@@ -19,6 +19,7 @@ use crate::compare::{
 };
 use crate::keys::{Effect, KeyInput, KeyName, focus_region};
 use crate::live::Banner;
+use crate::shortcuts::Stroke;
 use crate::state::{Region, UiState};
 use crate::text::display_safe;
 use crate::upgrade::{Enter, joined};
@@ -674,6 +675,7 @@ fn ask(view: &View, question: &Question) -> Element {
     let namespace = catalog.text(keys::ASK_NAMESPACE);
     let access = catalog.text(keys::ASK_ACCESS);
     let read = catalog.text(keys::ASK_READ);
+    let keycap = view.cap(Stroke::Enter);
     let cancel = catalog.text(kd_catalog::keys::ACTION_CANCEL);
     let compare = &view.ui.compare;
     let typed = match (&compare.typed, &compare.right) {
@@ -758,7 +760,7 @@ fn ask(view: &View, question: &Question) -> Element {
                     disabled: !ready,
                     onclick: move |_| read_view.update(crate::compare::read),
                     "{read}"
-                    span { class: "kbd", "↵" }
+                    span { class: "kbd", "{keycap}" }
                 }
                 button {
                     class: "btn",

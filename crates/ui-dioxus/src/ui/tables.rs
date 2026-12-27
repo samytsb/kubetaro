@@ -21,7 +21,7 @@ use kd_api::rows::{EsoSyncState, ExternalSecretRow, PodRow};
 use kd_api::usage::Resource;
 use kd_api::view::{HasKey, SortColumn, TableId, TableSnapshot};
 use kd_api::{Command, Freshness, Kind};
-use kd_catalog::{EXTERNAL_SECRETS_COLUMNS, KeyHint, PODS_COLUMNS, keys};
+use kd_catalog::{EXTERNAL_SECRETS_COLUMNS, PODS_COLUMNS, keys};
 
 use super::lists::{EmptyList, empty_list, ghost_rows};
 use super::usage::{self, Top};
@@ -29,6 +29,7 @@ use super::{View, checks, focus_table, group, icons, row_menu};
 use crate::checks::RowPress;
 use crate::keys::{Effect, note_row_click, open_detail};
 use crate::row_menu::RowMenu;
+use crate::shortcuts::Stroke;
 use crate::source::Frame;
 use crate::state::{Region, Screen};
 use crate::table::{
@@ -357,14 +358,20 @@ pub fn table_page<T: TableKind>(view: &View) -> Element {
     }
 }
 
+/// Keys that do the same thing, then the catalog key of what they do.
+pub type KeyHint = (&'static [Stroke], &'static str);
+
 /// A row of key hints: the keycaps of each hint side by side, then its label from the
 /// catalog. The context picker draws its footer hints with it (the lists have none:
 /// their keys are on their buttons and in the shortcuts sheet).
 pub fn key_hints(view: &View, hints: &[KeyHint]) -> Element {
     let catalog = view.catalog();
-    let hints: Vec<(&'static [&'static str], String)> = hints
+    let hints: Vec<(Vec<String>, String)> = hints
         .iter()
-        .map(|hint| (hint.keys, catalog.text(hint.label)))
+        .map(|(strokes, label)| {
+            let caps = strokes.iter().map(|stroke| view.cap(*stroke)).collect();
+            (caps, catalog.text(label))
+        })
         .collect();
     rsx! {
         div { class: "hints",

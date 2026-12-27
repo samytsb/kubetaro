@@ -56,7 +56,7 @@ pub mod keys {
     pub const TOKEN_STATUS: &str = "list.token.status";
     /// "Remove the filter {filter}": the title of the × of a token.
     pub const TOKEN_REMOVE: &str = "list.token.remove";
-    /// "Choose namespaces (⌘⇧N)": the title of the namespace token.
+    /// "Choose namespaces ({keys})": the title of the namespace token.
     pub const TOKEN_CHOOSE_NAMESPACE: &str = "list.token.choose_namespace";
 
     /// "{shown} / {total}": the count of the main bar when a filter hides rows.

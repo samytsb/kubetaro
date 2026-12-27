@@ -488,7 +488,7 @@ protected action: it asks for no confirmation.
 Events, every generic kind, cluster-scoped kinds and Namespaces); the owners of the chain
 that are not a listed kind cannot. "Supprimer…" is a button of the action bar of the
 detail drawer (D1), last of the buttons of the object, and the last action of an
-object in the command palette (K2). ⌘⌫ (Ctrl+⌫ outside macOS) asks for the object of
+object in the command palette (K2). ⌘⌫ (Ctrl+Suppr or Ctrl+⌫ outside macOS) asks for the object of
 the drawer when the drawer has the focus, or else for the selected row of a list, or for
 the checked rows when there are two or more and the selected row is one of them (or no row
 is selected, V10); never on Problems or the overview, never in a text field, never while a dialog or a menu is open. Plain ⌫ does
@@ -1089,7 +1089,13 @@ host. The diagnostic report never names an opened file. `settings.toml`
 
 ## K1 to K6: keyboard
 
-**K1. Window keys.** ⌘K opens the command palette and ⌘K or Escape closes it; `?`
+**K1. Window keys.** These rules write the keys as an Apple keyboard prints them. On Linux and
+Windows ⌘ is Ctrl, and the app writes every keycap, tooltip and sentence with the names of a PC
+keyboard, in its language: `Ctrl`, `Maj`, `Entrée`, `Suppr` ("Supprimer…" is Ctrl+Suppr, and
+Ctrl+⌫ does it too), `Retour arrière`, `Tab`. A button has them in one cap ("Ctrl+K"), the
+palette and the sheet have a cap for each key; `esc`, `End`, the arrows and the letters are the
+same everywhere.
+⌘K opens the command palette and ⌘K or Escape closes it; `?`
 opens the shortcuts sheet and Escape or `?` closes it; ⌘O opens the context picker
 (P3), on the current context, as the context switcher does, and closes it again; ⌘⇧N opens the namespace
 popover of the list shown (V3), or the palette on the namespaces elsewhere (K3); `1` to `4` show the saved views of the list shown
@@ -1104,7 +1110,7 @@ clusters" (Z1) (any other
 key ends the sequence and does what it does alone; a modifier pressed alone, the Shift
 of a capital included, does not; after one second, I, C, P, E, O and A are just themselves
 again); ⌘[ goes back one place (K4). ⌘0 shows "Problèmes". ⌘⌫
-(Ctrl+⌫ outside macOS) asks to delete the object of the open detail, or else the
+(Ctrl+Suppr or Ctrl+⌫ outside macOS) asks to delete the object of the open detail, or else the
 selected row of a list, or the checked rows when there are two or more and the selected row
 is one of them (or no row is selected) (never on Problems or the overview, never in a text
 field); it only opens the confirmation popup of L8, and plain ⌫ does nothing. ⌘E (Ctrl+E outside
@@ -1179,7 +1185,8 @@ palette while it is open. The highlight follows its row (its object, its action)
 the index is rebuilt and the results move; when that row is gone, the first row is
 highlighted. Only the highlighted row shows ↵ (after its own keys); a disabled row
 shows none. The other window shortcuts (⌘O, ⌘⇧N, ⌘[, ⌘0 to ⌘9) wait for the palette to
-close; every other command chord edits its field (⌘A, ⌘⌫, ⌘←, ⌘⇧←…). "Tous les
+close; every other command chord edits its field (⌘A, ⌘⌫, ⌘←, ⌘⇧←…). Its footer says the keys
+it has room for: "↑ ↓ naviguer" leaves first. "Tous les
 raccourcis" in its footer opens the sheet (with the mouse: `?` types into the field);
 the sheet, opened from the palette, gives the focus back where the palette was opened. Building the index and typing never send a request,
 never start a watch or a LIST, and never read Secret data: a Secret is in it by kind,

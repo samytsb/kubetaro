@@ -876,6 +876,8 @@ pub struct UiState {
     pub chain_owner: Screen,
     /// The clock of the click guards (the system clock; the tests set the time).
     pub clock: Clock,
+    /// The keyboard the keycaps are written for.
+    pub keyboard: crate::keycaps::Keyboard,
     /// The preview of the diagnostic report, while it is open.
     pub diagnostic: Option<DiagnosticUi>,
     /// The incident report, while its dialog is open ([`crate::incident`]).
@@ -1135,6 +1137,7 @@ impl Default for UiState {
             overview: crate::overview::OverviewUi::default(),
             chain_owner: Screen::Pods,
             clock: Clock::default(),
+            keyboard: crate::keycaps::Keyboard::default(),
             diagnostic: None,
             incident: None,
             language: Locale::default(),

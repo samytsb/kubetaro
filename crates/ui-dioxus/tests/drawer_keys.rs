@@ -6,13 +6,14 @@
 
 use std::time::{Duration, Instant};
 
+use dioxus::prelude::{Code as KeyCode, Key};
 use kd_api::detail::DetailTab;
 use kd_api::rows::{ExternalSecretRow, PodRow};
 use kd_api::view::{ListView, TableId, TableSnapshot};
 use kd_api::{Command, Kind, ObjectKey};
 use kd_ui_dioxus::fixture;
 use kd_ui_dioxus::keys::{
-    Effect, FocusTarget, KeyContext, KeyInput, KeyName, KeyOutcome, NavTable, handle_key,
+    COMMAND, Effect, FocusTarget, KeyContext, KeyInput, KeyName, KeyOutcome, NavTable, handle_key,
 };
 use kd_ui_dioxus::state::{Clock, FOLLOW_DEBOUNCE, Region, Screen, UiState};
 
@@ -372,10 +373,11 @@ fn command_backspace_and_shift_f_ask_for_the_object_of_the_drawer() {
         shift: true,
         ..KeyInput::char("F")
     };
-    assert_eq!(
-        sent(&press(&mut ui, &view, delete)),
-        vec![kd_ui_dioxus::protected::delete_request(&first)]
-    );
+    let asked = vec![kd_ui_dioxus::protected::delete_request(&first)];
+    assert_eq!(sent(&press(&mut ui, &view, delete)), asked);
+    // Outside macOS the keycap names the other key that deletes.
+    let other = KeyInput::from_dioxus(&Key::Delete, KeyCode::Delete, COMMAND);
+    assert_eq!(sent(&press(&mut ui, &view, other)), asked);
     assert_eq!(
         sent(&press(&mut ui, &view, forward)),
         vec![Command::RequestPortForward {

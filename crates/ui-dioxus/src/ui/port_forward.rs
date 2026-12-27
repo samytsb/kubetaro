@@ -35,6 +35,7 @@ use crate::port_forward::{
     ForwardFields, fields_for, local_typed, parse_port, ports_to_start, remote_typed,
     start_command, state_class,
 };
+use crate::shortcuts::Stroke;
 use crate::source::{Frame, Source};
 use crate::state::Region;
 use crate::text::display_safe;
@@ -467,7 +468,8 @@ pub fn page(view: &View) -> Element {
         })
         .collect();
     let caption = catalog.text(keys::PORT_FORWARD_SECTION);
-    let empty = catalog.text(keys::PORT_FORWARD_EMPTY);
+    let keycap = view.cap(Stroke::Shift("F"));
+    let empty = catalog.text_with(keys::PORT_FORWARD_EMPTY, &[("keys", &keycap)]);
     let nothing = rows.is_empty() && listed.saved.lines.is_empty();
     let saved = super::saved_forwards::section(view, &listed, has_focus);
     let mut handle = view.handles.table;

@@ -130,6 +130,7 @@ use crate::live::{
     ContextChoice, ModalKey, approval_to_show, choose_context, context_named, modal, modal_key,
 };
 use crate::logs::Reading;
+use crate::shortcuts::Stroke;
 use crate::source::{Frame, HostData, IssueNarrowing, Source};
 use crate::state::{Region, Screen, UiState, WindowSize};
 use crate::table::{free_height, reveal_scroll_top};
@@ -423,6 +424,16 @@ impl View {
     /// The catalog, in the language of this render.
     pub fn catalog(&self) -> &Catalog {
         &self.app.catalog
+    }
+
+    /// The keycap of a press ([`Stroke::cap`]).
+    pub fn cap(&self, stroke: Stroke) -> String {
+        stroke.cap(self.ui.keyboard, self.catalog())
+    }
+
+    /// The keycaps of a press, one for each key ([`Stroke::caps`]).
+    pub fn caps(&self, stroke: Stroke) -> Vec<String> {
+        stroke.caps(self.ui.keyboard, self.catalog())
     }
 
     /// Changes the UI state with `change`, then runs the effects it returns. Whether

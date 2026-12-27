@@ -656,7 +656,7 @@ def play_shells(window, cluster):
         shell(window, cluster, "box", "main")
         say(window, "exit 3")
         see(window, "Le programme s'est terminé avec le code 3.", "Rouvrir…")
-        window.click(re.compile(r"^Fermer( ↵)?$"), role="push button")
+        window.click(re.compile(r"^Fermer( Entrée)?$"), role="push button")
         gone(window, "Shells ouverts")
 
 
@@ -703,7 +703,7 @@ def play_debug(window, cluster):
         see(window, "Le shell est fermé.")
         cluster.wait("the container goes on without its shell", lambda: [
             list(state) for state in debuggers(cluster)] == [["terminated"]])
-        window.click(re.compile(r"^Fermer( ↵)?$"), role="push button")
+        window.click(re.compile(r"^Fermer( Entrée)?$"), role="push button")
         gone(window, "Shells ouverts")
 
 

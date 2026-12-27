@@ -40,6 +40,7 @@ use super::{View, icons};
 use crate::keys::{KeyInput, KeyName};
 use crate::language::{LANGUAGES, button_code, choose, close_menu, opens_menu, toggle_menu};
 use crate::live::Indicator;
+use crate::shortcuts::Stroke;
 
 /// The foot.
 pub fn render(view: &View) -> Element {
@@ -95,6 +96,7 @@ fn assistant_entry(view: &View, inert: Option<&'static str>) -> Element {
     } else {
         "nav assistant"
     };
+    let keycap = view.cap(Stroke::Command("J"));
     let click_view = view.clone();
     rsx! {
         div {
@@ -105,7 +107,7 @@ fn assistant_entry(view: &View, inert: Option<&'static str>) -> Element {
             onclick: move |_| click_view.update(crate::assistant::toggle),
             {FrameIcon::Assistant.draw(15)}
             span { class: "nl", "{label}" }
-            span { class: "kbd", "⌘J" }
+            span { class: "kbd", "{keycap}" }
         }
     }
 }

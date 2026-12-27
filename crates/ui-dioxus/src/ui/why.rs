@@ -60,6 +60,7 @@ use crate::keys::{
     Effect, chain_click, focus_region, open_from_chain, set_chain_cursor, summary_target,
     toggle_other_leads,
 };
+use crate::shortcuts::Stroke;
 use crate::state::{Region, Screen};
 use crate::why_chain::{
     ArgoInput, CertInput, DeletionInput, DocumentView, Gravity, HELD_CAUSE, NodeIcon, NodeInput,
@@ -1339,7 +1340,7 @@ fn actions(view: &View, surface: Surface, chain: &WhyChain) -> Element {
                     // the ↵ keycap stays.
                     span { class: "open-label", "{open_label}" }
                     if enter {
-                        span { class: "kbd", "↵" }
+                        span { class: "kbd", {view.cap(Stroke::Enter)} }
                     }
                 }
             }

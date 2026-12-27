@@ -31,11 +31,11 @@ fn label_text(view: &View, label: Label) -> String {
 }
 
 /// The keycaps of some strokes, keyed from `start`.
-fn caps(strokes: &[Stroke], start: usize, upper: bool) -> Vec<Element> {
+fn caps(view: &View, strokes: &[Stroke], start: usize, upper: bool) -> Vec<Element> {
     let mut items = Vec::new();
     let mut position = start;
     for stroke in strokes {
-        for cap in stroke.caps() {
+        for cap in view.caps(*stroke) {
             let cap = if upper { cap.to_uppercase() } else { cap };
             items.push(rsx! {
                 span { key: "{position}", class: "kbd", "{cap}" }
@@ -50,38 +50,38 @@ fn caps(strokes: &[Stroke], start: usize, upper: bool) -> Vec<Element> {
 fn keys_element(view: &View, keys: Keys) -> Element {
     let catalog = view.catalog();
     let items: Vec<Element> = match keys {
-        Keys::One(stroke) => caps(&[stroke], 0, false),
-        Keys::Each(strokes) => caps(strokes, 0, false),
+        Keys::One(stroke) => caps(view, &[stroke], 0, false),
+        Keys::Each(strokes) => caps(view, strokes, 0, false),
         Keys::Then(first, second) => {
             let then = catalog.text(keys::SHORTCUTS_THEN);
-            let mut items = caps(&[first], 0, true);
+            let mut items = caps(view, &[first], 0, true);
             let sep = "sep";
             items.push(rsx! {
                 span { key: "{sep}", class: "sep", "{then}" }
             });
-            items.extend(caps(&[second], 10, true));
+            items.extend(caps(view, &[second], 10, true));
             items
         }
         // "1 … 4": the first and the last key of the run.
         Keys::Span(strokes) => {
-            let mut items = caps(&strokes[..strokes.len().min(1)], 0, false);
+            let mut items = caps(view, &strokes[..strokes.len().min(1)], 0, false);
             if let Some(last) = strokes.get(1..).and_then(<[_]>::last) {
                 let sep = "sep";
                 items.push(rsx! {
                     span { key: "{sep}", class: "sep", "…" }
                 });
-                items.extend(caps(&[*last], 10, false));
+                items.extend(caps(view, &[*last], 10, false));
             }
             items
         }
         Keys::Or(first, second) => {
             let or = catalog.text(keys::SHORTCUTS_OR);
-            let mut items = caps(first, 0, false);
+            let mut items = caps(view, first, 0, false);
             let sep = "sep";
             items.push(rsx! {
                 span { key: "{sep}", class: "sep", "{or}" }
             });
-            items.extend(caps(second, 10, false));
+            items.extend(caps(view, second, 10, false));
             items
         }
     };

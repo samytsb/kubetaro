@@ -27,6 +27,7 @@ use kd_shell::pod_shell::{DrawnShell, PodShells};
 use kd_tokens::room::Light;
 use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::fixture::{detail_pod, detail_ui, pod_detail, screen_two};
+use kd_ui_dioxus::keycaps::Keyboard;
 use kd_ui_dioxus::keys::{KeyInput, KeyName};
 use kd_ui_dioxus::protected::fixture::{exec_confirmation, live_fixture, popup_open};
 use kd_ui_dioxus::protected::{
@@ -154,6 +155,14 @@ fn the_panel_is_under_the_list_with_a_tab_for_each_shell() {
     assert!(html.contains("cannot reach"));
     // The keyboard is in the terminal: the way out is written.
     assert!(html.contains("sh-screen has-focus") && html.contains("⇧ esc"));
+
+    let mut on_a_pc = ui.clone();
+    on_a_pc.keyboard = Keyboard::Pc;
+    let html = render("shell-pc", page(&shells), on_a_pc.clone());
+    assert!(html.contains("Maj+esc") && !html.contains('⇧'));
+    let _ = leave(&mut on_a_pc);
+    let html = render("shell-pc-away", page(&shells), on_a_pc);
+    assert!(html.contains("Ctrl+5") && !html.contains('⌘'));
 
     let mut night = ui.clone();
     night.light.system = Light::Night;

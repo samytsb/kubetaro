@@ -38,6 +38,7 @@ use crate::shell_panel::screen::{
 };
 use crate::shell_panel::typing::{Field, Press, TerminalKey, press, wheel_bytes};
 use crate::shell_panel::{self as panel, Mark, end_line, tab_name};
+use crate::shortcuts::Stroke;
 use crate::state::UiState;
 use crate::text::{display_safe, middle_truncate};
 
@@ -133,11 +134,15 @@ fn head(view: &View) -> Element {
     } else {
         keys::FOLD
     });
-    let (cap, cap_label) = if shells.focused {
-        (String::from("⇧ esc"), catalog.text(keys::LEAVE))
+    let (stroke, cap_label) = if shells.focused {
+        (Stroke::ShiftEscape, catalog.text(keys::LEAVE))
     } else {
-        (format!("⌘ {}", panel::DIGIT), catalog.text(keys::ENTER))
+        (
+            Stroke::CommandDigit(panel::DIGIT),
+            catalog.text(keys::ENTER),
+        )
     };
+    let cap = view.cap(stroke);
     let chevron = if shells.folded {
         "sh-chev up"
     } else {
@@ -398,7 +403,7 @@ fn ending(view: &View, shown: &ShellSummary) -> Element {
                 r#type: "button",
                 onclick: move |_| close(&close_view, id),
                 "{close_label}"
-                span { class: "kbd", "aria-hidden": "true", "↵" }
+                span { class: "kbd", "aria-hidden": "true", {view.cap(Stroke::Enter)} }
             }
         }
     }

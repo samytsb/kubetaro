@@ -134,9 +134,12 @@ pub enum KeyName {
     PageUp,
     /// Page down.
     PageDown,
-    /// Backspace (⌫): with the command modifier, "Supprimer…" (⌘⌫, Ctrl+⌫ outside
-    /// macOS); alone it does nothing.
+    /// Backspace (⌫): with the command modifier, "Supprimer…" (⌘⌫); alone, the parent
+    /// folder of the Files tab.
     Backspace,
+    /// The Delete key: with the command modifier, "Supprimer…" too (the Ctrl+Suppr of a PC
+    /// keyboard); alone it does nothing.
+    Delete,
     /// F10: with Shift, the menu of the selected row ([`crate::row_menu`]).
     F10,
     /// The context-menu key: the menu of the selected row ([`crate::row_menu`]).
@@ -248,6 +251,7 @@ fn key_name(key: &Key) -> KeyName {
         Key::PageUp => KeyName::PageUp,
         Key::PageDown => KeyName::PageDown,
         Key::Backspace => KeyName::Backspace,
+        Key::Delete => KeyName::Delete,
         Key::F10 => KeyName::F10,
         Key::ContextMenu => KeyName::ContextMenu,
         Key::Shift
@@ -749,12 +753,12 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
             return KeyOutcome::handled(vec![Effect::Send { table, command }]);
         }
     }
-    // ⌘⌫: "Supprimer…" of the open drawer or the selected row. It only asks
+    // ⌘⌫ (or the Delete key): "Supprimer…" of the open drawer or the selected row. It only asks
     // the host, which answers with its confirmation popup: nothing is deleted before
     // "Supprimer" of that popup ("Annuler" has the focus, so Enter right after ⌘⌫
     // cancels). A text field keeps it (its own editing), a dialog or a menu holds it.
     if input.command
-        && input.key == KeyName::Backspace
+        && matches!(input.key, KeyName::Backspace | KeyName::Delete)
         && !input.shift
         && !input.alt
         && !in_text_field(ui)

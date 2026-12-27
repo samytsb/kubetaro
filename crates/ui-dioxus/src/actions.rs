@@ -80,6 +80,7 @@ use crate::protected::{
     write_block,
 };
 use crate::release_changes::{Wanted, start};
+use crate::shortcuts::Stroke;
 use crate::source::Frame;
 use crate::state::{Region, UiState};
 
@@ -223,15 +224,15 @@ impl ObjectAction {
         }
     }
 
-    /// The keycap of its key, where it has one.
-    pub fn keycap(self) -> Option<&'static str> {
+    /// Its key, where it has one.
+    pub fn stroke(self) -> Option<Stroke> {
         match self {
-            ObjectAction::Logs => Some("l"),
-            ObjectAction::Shell => Some("s"),
-            ObjectAction::PortForward => Some("⇧F"),
-            ObjectAction::Edit => Some("⌘E"),
-            ObjectAction::Delete => Some("⌘⌫"),
-            ObjectAction::CopyChain => Some("y"),
+            ObjectAction::Logs => Some(Stroke::Char("l")),
+            ObjectAction::Shell => Some(Stroke::Char("s")),
+            ObjectAction::PortForward => Some(Stroke::Shift("F")),
+            ObjectAction::Edit => Some(Stroke::Command("E")),
+            ObjectAction::Delete => Some(Stroke::CommandBackspace),
+            ObjectAction::CopyChain => Some(Stroke::Char("y")),
             ObjectAction::Scale
             | ObjectAction::Restart
             | ObjectAction::Rollback
