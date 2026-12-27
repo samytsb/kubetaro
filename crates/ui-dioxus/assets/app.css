@@ -1214,6 +1214,8 @@ p.warns { color: var(--warning-text); }
 .kind-banner > .icon { position: absolute; left: var(--space-3); top: 10px; }
 .kind-banner .btn { margin-left: auto; }
 .kind-banner code + .btn { margin-left: 0; }
+/* A command and its button go to the next line together. */
+.can-i { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-2); }
 .relations { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .relation {
   display: flex; align-items: center; gap: var(--space-2); padding: 6px var(--space-2); border-radius: var(--r-radius-row); color: var(--text-2);

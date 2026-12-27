@@ -1310,6 +1310,12 @@ fn the_command_of_a_refused_list_is_copied_and_names_the_context() {
         r"kubectl auth can-i list certificates --all-namespaces --context='it'\''s prod'"
     );
     assert_eq!(count(&html, ">Copier la commande</button>"), 1);
+    // The strip wraps: the command and its button go to the next line together.
+    let together = html.split("<span class=\"can-i\">").nth(1);
+    let together = together.and_then(|rest| rest.split("</span>").next());
+    let together = together.expect("the command and its button");
+    assert!(together.contains("id=\"kd-kind-command\""));
+    assert!(together.contains(">Copier la commande</button>"));
 
     let mut picked = first_list(refused(), 0);
     let view = std::sync::Arc::make_mut(&mut picked.kind_view);

@@ -257,12 +257,16 @@ fn can_i(view: &View, command: String) -> Element {
     let click_view = view.clone();
     let text = command.clone();
     rsx! {
-        code { id: KIND_COMMAND_ID, class: "mono selectable", "{command}" }
-        button {
-            class: "btn small",
-            r#type: "button",
-            onclick: move |_| copy_command(&click_view, KIND_COMMAND_ID, &text),
-            "{copy_label}"
+        // One piece of the strip, which wraps. The note stays out of it: it comes after the
+        // click, and would send the button to the next line under the pointer.
+        span { class: "can-i",
+            code { id: KIND_COMMAND_ID, class: "mono selectable", "{command}" }
+            button {
+                class: "btn small",
+                r#type: "button",
+                onclick: move |_| copy_command(&click_view, KIND_COMMAND_ID, &text),
+                "{copy_label}"
+            }
         }
         if let Some(copied) = copied {
             span { class: "copied", role: "status", "{copied}" }
