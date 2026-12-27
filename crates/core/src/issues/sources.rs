@@ -4,7 +4,9 @@
 use kd_api::issues::{
     IssueArea, IssueObject, IssueReason, IssueSeverity, IssueSource, ReplicaCount,
 };
-use kd_api::overview::{ApplicationState, CertificateState, KindReadings, Reading};
+use kd_api::overview::{
+    ApplicationState, CertificateState, KindReadings, Reading, certificate_fails,
+};
 use kd_api::resources::cert_manager::{SOON_MILLIS, URGENT_MILLIS};
 use kd_api::rows::EsoSyncState;
 use kd_api::{Freshness, Kind, ObjectKey, UnixMillis};
@@ -321,7 +323,6 @@ fn application_issue(application: &ApplicationState) -> Option<Draft> {
 /// 7 days needs attention ("cannot renew" when its renewal time passed); ending within
 /// 30 days is watched.
 fn certificate_issue(certificate: &CertificateState, now: UnixMillis) -> Option<Draft> {
-    let ready = certificate.ready.as_deref() == Some("True");
     let left = certificate.not_after.map(|end| end - now);
     let renewal_due = certificate.renewal_at.is_some_and(|at| at <= now);
     let (reason, severity, since) = match left {
@@ -330,7 +331,7 @@ fn certificate_issue(certificate: &CertificateState, now: UnixMillis) -> Option<
             IssueSeverity::Critical,
             certificate.not_after,
         ),
-        _ if !ready => (
+        _ if certificate_fails(certificate.ready.as_deref(), left) => (
             IssueReason::CertificateNotReady,
             IssueSeverity::Critical,
             None,

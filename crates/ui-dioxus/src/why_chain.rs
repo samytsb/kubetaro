@@ -46,6 +46,7 @@ use std::collections::BTreeSet;
 
 use kd_api::application::ApplicationDepth;
 use kd_api::chain::{Certainty, ChainDocument, ChainNode, ChainOutcome, NodeRole, TrackSeverity};
+use kd_api::overview::certificate_fails;
 use kd_api::resources::SummaryField;
 use kd_api::resources::argo::fields as argo_fields;
 use kd_api::resources::cert_manager::{ChainRead, IssuanceChain, fields as cert_fields};
@@ -2797,10 +2798,10 @@ pub fn cert_chain(
         return WhyState::Shown(Box::new(whole));
     }
     // The Certificate.
-    let ready_tone = match ready.as_str() {
-        "True" => Tone::Good,
-        "False" => Tone::Critical,
-        _ => Tone::Neutral,
+    let ready_tone = if ready == "True" {
+        Tone::Good
+    } else {
+        Tone::Critical
     };
     let expiry_tone = match expiry {
         Expiry::Past | Expiry::Week => Tone::Critical,
@@ -2847,9 +2848,9 @@ pub fn cert_chain(
             head: safe(issuing_reason.as_deref().unwrap_or("Issuing")),
             message: safe(message),
         })
-    } else if ready == "False" {
+    } else if ready != "True" {
         one(cert_fields::READY_MESSAGE).map(|message| WhyRaw {
-            head: safe(ready_line.as_deref().unwrap_or("False")),
+            head: safe(ready_line.as_deref().unwrap_or(&ready)),
             message: safe(&message),
         })
     } else {
@@ -3356,7 +3357,7 @@ pub fn cert_chain(
             &[("name", &name)],
             &["name"],
         ),
-        _ if ready == "False" => segments(
+        _ if ready != "True" => segments(
             catalog,
             why_keys::CERT_HEADLINE_NOT_READY,
             &[("name", &name)],
@@ -3381,16 +3382,9 @@ pub fn cert_chain(
                 &[("name", &name), ("duration", &human_duration(at - now))],
                 &["name"],
             ),
-            // Never "isn't ready" of a Certificate that is.
-            None if ready == "True" => segments(
-                catalog,
-                why_keys::CERT_HEADLINE_READY,
-                &[("name", &name)],
-                &["name"],
-            ),
             None => segments(
                 catalog,
-                why_keys::CERT_HEADLINE_NOT_READY,
+                why_keys::CERT_HEADLINE_READY,
                 &[("name", &name)],
                 &["name"],
             ),
@@ -3408,7 +3402,7 @@ pub fn cert_chain(
         _ => 0,
     };
     // How bad is the Certificate, not the step that holds it, which may only wait (I3).
-    let fails = ready == "False" || expiry == Expiry::Past;
+    let fails = certificate_fails(Some(&ready), expires.map(|at| at - now));
     let header = WhyHeader {
         gravity: (cause_node.as_ref()).and_then(|node| match fails {
             true => Some(Gravity::Critical),
@@ -4654,6 +4648,41 @@ mod tests {
         let why = cert(&fields, None, 60 * DAY, false);
         assert_eq!(why.cause().map(|node| node.id), Some(0));
         assert_eq!(headline(&why), "shop-tls ne peut pas être émis");
+    }
+
+    /// "Problèmes" counts it as critical: nothing says that it is ready.
+    #[test]
+    fn a_certificate_whose_ready_is_unknown_or_absent_is_not_ready() {
+        let key = fixture::certificate("shop-tls");
+        let secret = field(cert_fields::SECRET, "shop-tls");
+        let unknown = vec![
+            field(cert_fields::READY, "Unknown (Pending)"),
+            field(cert_fields::READY_MESSAGE, "Waiting for the issuer"),
+            secret.clone(),
+        ];
+        for (fields, expires) in [
+            (unknown.clone(), None),
+            (unknown.clone(), Some(fixture::NOW + 60 * DAY)),
+            (vec![secret], None),
+        ] {
+            let input = CertInput {
+                key: &key,
+                fields: Some(&fields),
+                issuance: None,
+                row_ready: None,
+                expires,
+                renews: None,
+            };
+            let why = shown(cert_chain(&catalog(), input, false, None, fixture::NOW));
+            assert_eq!(why.header.gravity, Some(Gravity::Critical), "{fields:?}");
+            assert_eq!(headline(&why), "shop-tls n'est pas prêt");
+            let cause = why.cause().expect("a cause");
+            assert_eq!(cause.kind, "Certificate");
+            assert_eq!(tones(cause), vec![("Prêt · inconnu", Tone::Critical)]);
+            let said = cause.raw.as_ref().map(|raw| raw.message.as_str());
+            let expected = (fields.len() == unknown.len()).then_some("Waiting for the issuer");
+            assert_eq!(said, expected);
+        }
     }
 
     #[test]

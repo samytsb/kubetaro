@@ -76,7 +76,7 @@ use kd_api::overview::{
     OVERVIEW_MAX_APPLICATIONS, OVERVIEW_MAX_CERTIFICATES, OVERVIEW_MAX_DELETING,
     OVERVIEW_MAX_NOT_READY_NODES, OVERVIEW_MAX_PENDING_CLAIMS,
     OVERVIEW_MAX_UNAVAILABLE_DEPLOYMENTS, OVERVIEW_TOP_NAMESPACES, PvcCounts, Reading,
-    ServiceCounts, UnavailableDeployment,
+    ServiceCounts, UnavailableDeployment, certificate_fails,
 };
 use kd_api::resources::{ColumnDef, ColumnType, ResourceId, ResourceKind, argo, cert_manager};
 use kd_api::time::DurationMillis;
@@ -1617,8 +1617,8 @@ impl TableTally {
             Probe::Certificates => {
                 let now = self.now;
                 let rank = |state: &CertificateState| {
-                    let failing = state.ready.as_deref() != Some("True")
-                        || state.not_after.is_some_and(|end| end <= now);
+                    let left = state.not_after.map(|end| end - now);
+                    let failing = certificate_fails(state.ready.as_deref(), left);
                     (!failing, state.not_after.unwrap_or(UnixMillis::MAX))
                 };
                 self.certificates
