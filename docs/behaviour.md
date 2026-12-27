@@ -180,7 +180,8 @@ disc: the cause filled red (a warning cause is ringed amber), a failing link rin
 tone, the start ringed in `--text-2`, a probable or absent node dashed; siblings have
 small discs without a number, and a chain of one step has none. The state of a node is capitalized, each
 of its parts in its own tone ("Synced" in `--text-2`, "Degraded" red); a fine state is
-never red. The cause of a chain of the core says its own state as its sentence (its
+never red: the "1/1 Pods prêts" of a cause keeps its own tone. The cause of a chain of
+the core says its own state as its sentence (its
 rule sentence is the headline), or nothing when that would repeat the headline or the
 state. The header: the severity and "depuis
 HH:MM" when known, the cause as a sentence (for a chain of the core, the sentence of the

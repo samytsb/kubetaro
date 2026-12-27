@@ -339,6 +339,33 @@ fn no_room_is_a_failure_when_no_pod_is_ready() {
     assert_eq!(own.header.gravity, attention);
 }
 
+/// The number of Pods of a cause is not what is wrong with it when they are all ready.
+#[test]
+fn a_count_that_is_whole_is_never_red() {
+    let state = |what: Stops, gravity, pods: u32| {
+        let mut scaling = stopped(Step::Metric, what, gravity);
+        let hop = scaling.target.as_mut().expect("the workload");
+        (hop.wanted, hop.created, hop.ready) = (pods, pods, pods);
+        let cause = draw(scaling).cause().expect("the cause").clone();
+        let part = cause.state_parts[0].clone();
+        (cause.tone, plain_spaces(&part.text), part.tone)
+    };
+    let request = Stops::RequestMissing {
+        resource: "cpu".to_string(),
+        container: "app".to_string(),
+        pod: None,
+    };
+    assert_eq!(
+        state(request, BlockGravity::Broken, 1),
+        (Tone::Critical, "1/1 Pods prêts".to_string(), Tone::Good)
+    );
+    // That it has none is what turns its autoscaler off.
+    assert_eq!(
+        state(Stops::TurnedOff, BlockGravity::Choice, 0),
+        (Tone::Warning, "0/0 Pods prêts".to_string(), Tone::Warning)
+    );
+}
+
 /// Nothing says "nothing will add a Node" when the app only sees none.
 #[test]
 fn what_adds_nodes_is_said_as_it_is_known() {

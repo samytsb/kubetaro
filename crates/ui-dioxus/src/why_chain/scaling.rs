@@ -856,7 +856,9 @@ impl Drawn<'_> {
         let state = words_of(words::STATE_READY)
             .with("ready", self.catalog.count(u64::from(hop.ready)))
             .with("wanted", self.catalog.count(u64::from(hop.wanted)));
-        node = node.with_state(vec![part(state.text(self.catalog), Tone::Good)]);
+        let is_whole = hop.wanted > 0 && hop.ready >= hop.wanted;
+        let tone = if is_whole { Tone::Good } else { Tone::Neutral };
+        node = node.with_state(vec![part(state.text(self.catalog), tone)]);
         if let Some(said) = self.asked() {
             node = node.with_sentence(said);
         }
@@ -874,7 +876,9 @@ impl Drawn<'_> {
     fn blame(&self, node: &mut WhyNode, found: &ScalingBlock) {
         let tone = tone_of(self.scaling, found);
         node.tone = tone;
-        for part in &mut node.state_parts {
+        // What is fine about it is not what is wrong: all its Pods can be ready.
+        let parts = node.state_parts.iter_mut();
+        for part in parts.filter(|part| part.tone != Tone::Good) {
             part.tone = tone;
         }
         let said = self.blame_words(found).said(self.catalog);
