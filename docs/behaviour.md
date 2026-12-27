@@ -3759,7 +3759,8 @@ one on the way to the target, under what replaces it:
 - A version the cluster does not serve is used by nobody: one line counts them.
 - A version it serves without any of the three is "sans trace d'utilisation", unless the counter
   or the objects could not be read: then the page says that its use was not read to the end.
-- The counter is the one of the API server that answered; a cluster can have several.
+- The counter is the one of the API server that answered; a cluster can have several. The end of
+  the page says it where an API the cluster serves was counted ("Tout" and "API"), and nowhere else.
 
 **U6. The Helm releases.** An upgrade of a release fails when its last manifest names an API the
 cluster does not serve any more, even if the new chart does not. The manifests are in Secrets, so

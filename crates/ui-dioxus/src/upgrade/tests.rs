@@ -372,7 +372,32 @@ fn what_holds_is_not_said_of_what_was_not_read() {
             "Lecture du compteur des appels aux API dépréciées…".to_string()
         )]
     );
-    assert!(!page.limits.iter().any(|limit| limit.contains("compteur")));
+    assert!(!counts(&page));
+}
+
+/// Whether the end of the page speaks of the calls the API server counts.
+fn counts(page: &Page) -> bool {
+    page.limits.iter().any(|limit| limit.contains("comptés"))
+}
+
+/// What limits a count is said where something is counted.
+#[test]
+fn the_end_speaks_of_the_calls_where_they_were_counted() {
+    let read = report(answer());
+    for (tab, counted) in [
+        (UpgradeTab::All, true),
+        (UpgradeTab::Apis, true),
+        (UpgradeTab::Versions, false),
+        (UpgradeTab::Drain, false),
+        (UpgradeTab::Webhooks, false),
+    ] {
+        assert_eq!(counts(&page_of(&read, tab)), counted, "{tab:?}");
+    }
+    let mut none = answer();
+    for api in &mut none.apis.apis {
+        api.served = false;
+    }
+    assert!(!counts(&page_of(&report(none), UpgradeTab::Apis)));
 }
 
 #[test]

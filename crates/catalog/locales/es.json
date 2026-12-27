@@ -5704,7 +5704,7 @@
   "upgrade.lede.one": "{count} punto por resolver antes de pasar a {target}",
   "upgrade.lede.other": "{count} puntos por resolver antes de pasar a {target}",
   "upgrade.limit.controllers": "Argo CD, External Secrets, cert-manager y los demás controladores: cada uno publica las versiones de Kubernetes que acepta.",
-  "upgrade.limit.counter": "El contador es el de un solo API server, desde su arranque.",
+  "upgrade.limit.counter": "Las llamadas a las API obsoletas las cuenta un solo API server, desde su arranque.",
   "upgrade.limit.host": "kube-proxy, la red, el almacenamiento y los complementos de su proveedor.",
   "upgrade.limit.table": "Las retiradas vienen de la documentación de Kubernetes, hasta la {known}.",
   "upgrade.limits": "Lo que esta página no comprueba",

@@ -157,7 +157,7 @@ fn the_page_says_what_to_settle_before_the_next_version() {
             "Ce que cette page ne vérifie pas",
             "Argo CD, External Secrets, cert-manager",
             "jusqu'à la 1.38",
-            "Le compteur est celui d'une seule API server",
+            "Les appels aux API dépréciées sont comptés par une seule API server",
         ],
     );
     // The sure ones have the dot, the others the ring.

@@ -594,7 +594,12 @@ impl Words<'_> {
             self.text(keys::LIMIT_HOST),
             self.with(keys::LIMIT_TABLE, &[("known", &known)]),
         ];
-        if !answer.apis.reading_calls && self.was_read(&UpgradeRead::Calls) {
+        // What was counted is said of the APIs the cluster serves.
+        let counted = self.ui.tab.shows(UpgradeTab::Apis)
+            && answer.apis.apis.iter().any(|api| api.served)
+            && !answer.apis.reading_calls
+            && self.was_read(&UpgradeRead::Calls);
+        if counted {
             limits.push(self.text(keys::LIMIT_COUNTER));
         }
         limits

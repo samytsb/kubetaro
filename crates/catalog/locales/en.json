@@ -5704,7 +5704,7 @@
   "upgrade.lede.one": "{count} point to settle before going to {target}",
   "upgrade.lede.other": "{count} points to settle before going to {target}",
   "upgrade.limit.controllers": "Argo CD, External Secrets, cert-manager and the other controllers: each one publishes the versions of Kubernetes it accepts.",
-  "upgrade.limit.counter": "The counter is the one of a single API server, since it started.",
+  "upgrade.limit.counter": "The calls to the deprecated APIs are counted by a single API server, since it started.",
   "upgrade.limit.host": "kube-proxy, the network, the storage and the add-ons of your host.",
   "upgrade.limit.table": "The removals come from the documentation of Kubernetes, up to {known}.",
   "upgrade.limits": "What this page does not check",
