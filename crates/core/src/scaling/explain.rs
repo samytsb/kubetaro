@@ -476,7 +476,7 @@ impl Found<'_> {
     }
 
     fn create(&mut self, target: &TargetFacts, state: &State, pods_are_live: bool) {
-        use BlockGravity::{Broken, Limit};
+        use BlockGravity::{Broken, Choice, Limit};
         let step = Step::Create;
         let able = self
             .facts
@@ -494,6 +494,10 @@ impl Found<'_> {
             );
         }
         if target.hop.wanted <= target.hop.created {
+            return;
+        }
+        if target.never_started {
+            self.add(step, Choice, true, BlockKind::PausedFromStart, None);
             return;
         }
         if let Some((refusal, said)) = &target.refusal {

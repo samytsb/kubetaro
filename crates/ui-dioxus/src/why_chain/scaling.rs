@@ -342,6 +342,7 @@ impl Drawn<'_> {
                 }
                 Refusal::Other => target(words::TITLE_REFUSED),
             },
+            Stops::PausedFromStart => target(words::TITLE_NEVER_STARTED),
             Stops::WaitsForPod { pod } => target(words::TITLE_WAITS).code("pod", &pod.name),
             Stops::NoRoom { pods } => {
                 let new_nodes = self.scaling.room.as_ref().map(|room| &room.new_nodes);
@@ -483,10 +484,12 @@ impl Drawn<'_> {
         })
     }
 
-    /// A workload whose rollout is paused, then the lists that were cut and the steps that were
-    /// not read.
+    /// A workload whose rollout is paused and that still gets Pods, then the lists that were cut
+    /// and the steps that were not read.
     fn notes(&self) -> Vec<WhyNote> {
-        let paused = (self.scaling.target.as_ref()).filter(|hop| hop.paused);
+        let has_started =
+            (self.scaling.blocks.iter()).all(|found| found.what != Stops::PausedFromStart);
+        let paused = (self.scaling.target.as_ref()).filter(|hop| hop.paused && has_started);
         let paused = paused.map(|hop| {
             let line = words_of(words::PAUSED_ROLLOUT).code("target", &hop.name);
             WhyNote::from(line.said(self.catalog))
@@ -564,6 +567,7 @@ impl Drawn<'_> {
             | Stops::TargetUnread
             | Stops::SelectorInvalid
             | Stops::TurnedOff
+            | Stops::PausedFromStart
             | Stops::RequestMissing { .. } => self.chain_from(Level::Target, found),
             Stops::SharedPods { others } => {
                 let Some(other) = others.first() else {
@@ -951,6 +955,7 @@ impl Drawn<'_> {
                 Refusal::ServiceAccount { .. } => words_of(words::NODE_ACCOUNT),
                 Refusal::LimitRange | Refusal::Other => words_of(words::NODE_REFUSED),
             },
+            Stops::PausedFromStart => words_of(words::NODE_NEVER_STARTED),
             Stops::WaitsForPod { .. } => words_of(words::NODE_HOLDS),
             Stops::NoRoom { .. } => {
                 let room = self.scaling.room.as_ref();

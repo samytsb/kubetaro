@@ -83,7 +83,7 @@ const MAX_PAGE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_SHOWN_CHARS: usize = 200;
 
 /// The annotation that numbers the versions.
-const REVISION: &str = "deployment.kubernetes.io/revision";
+pub(crate) const REVISION: &str = "deployment.kubernetes.io/revision";
 
 /// Why the version was made, when somebody wrote it (`kubectl annotate`).
 const CHANGE_CAUSE: &str = "kubernetes.io/change-cause";

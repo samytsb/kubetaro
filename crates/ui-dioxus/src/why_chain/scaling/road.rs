@@ -589,6 +589,7 @@ impl Road<'_> {
                     ..said.into()
                 });
             }
+            Some(Stops::PausedFromStart) => words_of(words::NODE_NEVER_STARTED),
             Some(Stops::CreationRefused { refusal }) => match refusal {
                 Refusal::Quota { quota, .. } => by(&format!("ResourceQuota {quota}")),
                 Refusal::QuotaNeeds { fields, .. } => {

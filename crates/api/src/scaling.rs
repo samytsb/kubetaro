@@ -350,6 +350,8 @@ pub enum BlockKind {
         /// Why.
         refusal: Refusal,
     },
+    /// The workload was created with `spec.paused`: it gets its first Pod once it is resumed.
+    PausedFromStart,
     /// A StatefulSet creates its Pods one after another, and this one is not ready.
     WaitsForPod {
         /// The Pod.
@@ -591,7 +593,8 @@ pub struct TargetHop {
     pub created: u32,
     /// Those that are ready.
     pub ready: u32,
-    /// `spec.paused`: a paused Deployment still scales, so this is only said.
+    /// `spec.paused`: a Deployment that has a version still scales while it is paused, so this
+    /// is only said ([`BlockKind::PausedFromStart`] otherwise).
     pub paused: bool,
 }
 

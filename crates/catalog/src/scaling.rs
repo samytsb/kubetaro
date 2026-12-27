@@ -102,6 +102,9 @@ pub mod keys {
     /// "{target} creates its Pods one after another, and {pod} is not ready": a StatefulSet whose
     /// next Pods wait.
     pub const TITLE_WAITS: &str = "scaling.title.waits";
+    /// "{target} has been paused since it was created: no Pod is created before it is resumed": a
+    /// workload created with `spec.paused`.
+    pub const TITLE_NEVER_STARTED: &str = "scaling.title.never_started";
     /// "{count} Pods of {target} wait: no Node has room": counted: Pods without room, and nothing
     /// more is known.
     pub const TITLE_ROOM: &str = "scaling.title.room";
@@ -271,6 +274,8 @@ pub mod keys {
     pub const NODE_REFUSED: &str = "scaling.node.refused";
     /// "The next Pods wait until it is ready": the Pod a StatefulSet waits for.
     pub const NODE_HOLDS: &str = "scaling.node.holds";
+    /// "Paused since it was created": the same workload, in the chain and under the road.
+    pub const NODE_NEVER_STARTED: &str = "scaling.node.never_started";
     /// "Karpenter can add no more Nodes": a NodePool at its limit.
     pub const NODE_POOL_FULL: &str = "scaling.node.pool_full";
     /// "None of the {count} Nodes can take it": counted: a Pod no Node can take.
@@ -597,6 +602,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::TITLE_ACCOUNT,
     keys::TITLE_REFUSED,
     keys::TITLE_WAITS,
+    keys::TITLE_NEVER_STARTED,
     keys::TITLE_ROOM,
     keys::TITLE_ROOM_COMING,
     keys::TITLE_ROOM_STUCK,
@@ -667,6 +673,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::NODE_ACCOUNT,
     keys::NODE_REFUSED,
     keys::NODE_HOLDS,
+    keys::NODE_NEVER_STARTED,
     keys::NODE_POOL_FULL,
     keys::NODE_NO_ROOM,
     keys::NODE_NO_ROOM_ANY,
