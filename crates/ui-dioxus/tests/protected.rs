@@ -634,9 +634,9 @@ fn kubectl_not_found_shows_the_command_to_copy() {
     let title = catalog().message(Code::ExecKubectlNotFound, &params, NOW);
     assert!(html.contains(&esc(&title)), "{title}");
     assert!(html.contains(">kubectl exec -it api</code>"));
-    // The Shell button of the Pod is disabled with that reason.
+    // A folder can be added since, or the shell open in the app: the button still tries.
     let shell = catalog().text(keys::EXEC_ACTION);
-    assert!(button_tag(&html, &shell).contains("disabled"));
+    assert!(!button_tag(&html, &shell).contains("disabled"));
 }
 
 // ------------------------------------------------------------------ identity not confirmed

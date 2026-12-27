@@ -719,8 +719,9 @@ impl ProtectedData {
         self.toast(Toast::Reason { code, params });
     }
 
-    /// The host refused to start `action`: it is shown disabled with the reason. An
-    /// unknown uid is only a toast: the detail's GET brings it, and the next try works.
+    /// The host refused to start `action`, and the reason is said. It stays on the action, shown
+    /// disabled, only when it is about the object itself: the network, the identity, the session,
+    /// a uid not read yet or kubectl may be there at the next try.
     fn refused(&mut self, action: ProtectedAction, code: Code, params: Params) {
         if self
             .confirmation
@@ -743,7 +744,10 @@ impl ProtectedData {
                 params: params.clone(),
             });
         }
-        if matches!(code, Code::DeleteUidUnknown | Code::ProtectedUidUnknown) {
+        if !matches!(
+            code,
+            Code::ProtectedInvalidTarget | Code::ExecInvalidArgument
+        ) {
             return;
         }
         self.unavailable = Some(Unavailable {
@@ -2000,6 +2004,56 @@ mod tests {
         assert_eq!(banner.command.as_deref(), Some("kubectl exec"));
     }
 
+    /// The network, the session and the search for kubectl come back: the button does too.
+    #[test]
+    fn a_refusal_about_the_moment_is_said_and_stays_on_no_button() {
+        let pod = fixture::exec_pod();
+        let node = ObjectKey::cluster(Kind::Resource(ResourceId::of("", "nodes")), "worker-1");
+        let actions = [
+            ProtectedAction::Delete {
+                object: pod.clone(),
+            },
+            ProtectedAction::Exec {
+                pod: pod.clone(),
+                container: "app".to_string(),
+                shell: ExecShellChoice::Settings,
+                language: "fr".to_string(),
+            },
+            ProtectedAction::Drain {
+                object: node.clone(),
+                language: "fr".to_string(),
+            },
+        ];
+        let frame = crate::source::Source::fixture(crate::fixture::screen_two()).frame();
+        let said = |action: &ProtectedAction, code: Code| {
+            let mut data = ProtectedData::default();
+            data.apply(Event::ActionUnavailable {
+                action: action.clone(),
+                code,
+                params: Params::new(),
+            });
+            let dimmed = match action {
+                ProtectedAction::Exec { .. } => exec_block(&frame, &data, &pod),
+                ProtectedAction::Drain { .. } => drain_block(&frame, &data, &node),
+                _ => delete_block(&frame, &data, &pod),
+            };
+            (data.notice.is_some(), dimmed.map(|(code, _)| code))
+        };
+        for action in &actions {
+            for code in [
+                Code::ProtectedOffline,
+                Code::ProtectedRequestStale,
+                Code::ProtectedIdentityUnconfirmed,
+                Code::ExecKubectlNotFound,
+            ] {
+                assert_eq!(said(action, code), (true, None), "{action:?}: {code}");
+            }
+            // The object itself: it stays.
+            let code = Code::ProtectedInvalidTarget;
+            assert_eq!(said(action, code), (true, Some(code)), "{action:?}");
+        }
+    }
+
     #[test]
     fn navigation_drops_a_refusal_about_another_object() {
         let pod = fixture::exec_pod();
@@ -2009,7 +2063,7 @@ mod tests {
                 action: ProtectedAction::Delete {
                     object: pod.clone(),
                 },
-                code: Code::ProtectedOffline,
+                code: Code::ProtectedInvalidTarget,
                 params: Params::new(),
             }),
             ..ProtectedData::default()
