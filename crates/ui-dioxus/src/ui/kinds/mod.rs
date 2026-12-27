@@ -27,6 +27,7 @@ use kd_api::Kind;
 use kd_api::catalog::condition_state_key;
 use kd_api::compliance::ComplianceTools;
 use kd_api::detail::{ConditionState, ConditionView};
+use kd_api::helm::is_release;
 use kd_api::resources::argo::fields::AUTO_SYNC;
 use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind, ResourceSummary};
 use kd_api::scans::ScanTools;
@@ -248,9 +249,11 @@ pub fn kind_screen(view: &View, kind: ResourceId) -> Element {
     table::list_page(view, kind)
 }
 
-/// The Kubernetes name of a kind for the detail header (`Deployment`).
+/// The Kubernetes name of a kind for the detail header (`Deployment`). A release is no
+/// kind of Kubernetes: its name follows the language.
 pub fn kind_name(view: &View, kind: Kind) -> String {
     match kind {
+        _ if is_release(kind) => view.catalog().text(kd_catalog::compare::keys::RELEASE),
         Kind::Resource(id) => view
             .frame
             .kinds

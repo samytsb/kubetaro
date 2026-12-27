@@ -19,7 +19,7 @@ use std::cell::RefCell;
 use std::sync::{Arc, Weak};
 
 use dioxus::prelude::*;
-use kd_api::resources::{ResourceKind, argo, cert_manager};
+use kd_api::resources::{argo, cert_manager};
 use kd_api::rows::Severity;
 use kd_api::{Kind, ObjectKey};
 use kd_catalog::keys;
@@ -487,20 +487,6 @@ fn namespace_scope(view: &View) -> String {
         .unwrap_or_else(|| catalog.text(kd_catalog::kinds::keys::ALL_NAMESPACES))
 }
 
-/// The name of the kind of `key`: the engine kinds by their name, a kind of the generic
-/// browser by the kind the cluster serves.
-fn kind_name(view: &View, key: &ObjectKey) -> String {
-    match key.kind {
-        Kind::Resource(id) => view
-            .frame
-            .kinds
-            .get(id)
-            .map(|kind: &ResourceKind| kind.name.clone())
-            .unwrap_or_else(|| Kind::Resource(id).as_str().to_string()),
-        kind => kind.as_str().to_string(),
-    }
-}
-
 /// The CSS class of a state: its status color.
 fn tone_class(severity: Severity) -> &'static str {
     match severity {
@@ -849,7 +835,7 @@ fn row_body(view: &View, model: &Model, row: &PaletteRow, enter: bool, twin: boo
                     }
                 })
                 .collect();
-            let kind = kind_name(view, key);
+            let kind = super::kinds::kind_name(view, key.kind);
             let sub = match &key.namespace {
                 Some(namespace) => format!("{kind} · {}", display_safe(namespace)),
                 None => kind,

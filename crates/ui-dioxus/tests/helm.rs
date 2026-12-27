@@ -11,6 +11,7 @@ use kd_catalog::{Catalog, Locale};
 use kd_tokens::room::Light;
 use kd_ui_dioxus::actions::{ObjectAction, of};
 use kd_ui_dioxus::fixture::fleet::dump_page_at;
+use kd_ui_dioxus::fixture::group::checks;
 use kd_ui_dioxus::fixture::helm::{WITNESS, content, detail_over_list, empty, list, release};
 use kd_ui_dioxus::fixture::serve_add_ons;
 use kd_ui_dioxus::helm::{ContentTab, ReleaseState};
@@ -106,6 +107,45 @@ fn a_release_that_is_gone_says_so_on_its_row() {
         assert_eq!(row.contains(" deleted\""), gone, "{row}");
         assert_eq!(row.contains("title=\"supprimé\""), gone, "{row}");
     }
+}
+
+/// "Helm release" is no kind of Kubernetes: it follows the language, as on the other pages.
+#[test]
+fn a_release_is_called_one_in_the_language_of_the_page() {
+    fn text(html: &str) -> String {
+        let pieces = html.split('<').filter_map(|piece| piece.split_once('>'));
+        pieces.map(|(_, text)| text).collect()
+    }
+    for (locale, name) in [
+        (Locale::En, "Helm release in "),
+        (Locale::Fr, "Release Helm dans "),
+        (Locale::Es, "Release de Helm en "),
+        (Locale::De, "Helm-Release in "),
+        (Locale::Pt, "Release do Helm em "),
+    ] {
+        let (fixture, ui) = detail_over_list(None);
+        let text = text(&render_in(
+            &format!("helm-detail-{locale}"),
+            fixture,
+            ui,
+            locale,
+        ));
+        assert!(text.contains(name), "{locale}: {name}");
+        if locale != Locale::En {
+            assert!(!text.contains("Helm release"), "{locale}");
+        }
+    }
+    // Two of them checked.
+    let (mut fixture, ui) = list();
+    let mut view = (*fixture.kind_view).clone();
+    let two = view.table.rows.iter().take(2);
+    let two: Vec<_> = two.map(|row| row.key.clone()).collect();
+    view.table.checks = checks(&two, 0);
+    fixture.kind_view = std::sync::Arc::new(view);
+    let html = render_in("helm-checked", fixture, ui, Locale::Fr);
+    let (_, bar) = html.split_once("class=\"selbar ").expect("the bar");
+    let bar = text(&format!("<{bar}"));
+    assert!(bar.starts_with("2 Releases Helm"), "{bar:.200}");
 }
 
 #[test]
