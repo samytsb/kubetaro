@@ -370,13 +370,13 @@ fn source(object: &Value) -> Option<String> {
     Some(text)
 }
 
-/// The revision synced: a commit is cut to 7 characters, the revisions of a
+/// The revision synced: a commit is cut to 12 characters, the revisions of a
 /// multi-source application are joined.
 fn revision(object: &Value) -> Option<String> {
     let short = |revision: &str| {
         let commit = revision.len() == 40 && revision.bytes().all(|byte| byte.is_ascii_hexdigit());
         if commit {
-            revision[..7].to_string()
+            revision[..12].to_string()
         } else {
             revision.to_string()
         }
@@ -488,7 +488,7 @@ mod tests {
             value(fields::SOURCE),
             ["https://git.example.com/apps.git · payments/api @ main"]
         );
-        assert_eq!(value(fields::REVISION), ["4f1c2a4"]);
+        assert_eq!(value(fields::REVISION), ["4f1c2a4e9b7d"]);
         assert_eq!(value(fields::AUTO_SYNC), ["automated (prune, selfHeal)"]);
         assert_eq!(value(fields::OPERATION), ["Failed"]);
         assert_eq!(

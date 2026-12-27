@@ -732,12 +732,11 @@ fn short_tag(tag: &str) -> String {
     display_safe(&short).into_owned()
 }
 
-/// A commit by its first 7 characters, as Argo CD writes it; the version of a chart as it
-/// is.
+/// A commit by its first 12 characters, as everywhere; the version of a chart as it is.
 fn short_revision(revision: &str) -> String {
     let commit = revision.len() >= 40 && revision.bytes().all(|byte| byte.is_ascii_hexdigit());
     if commit {
-        revision.chars().take(7).collect()
+        revision.chars().take(12).collect()
     } else {
         revision.to_string()
     }

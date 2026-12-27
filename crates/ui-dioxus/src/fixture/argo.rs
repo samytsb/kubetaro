@@ -238,7 +238,7 @@ pub fn detail(depth: ApplicationDepth) -> DetailView {
         (fields::DESTINATION, "in-cluster / shop"),
         (fields::SOURCE, "https://git.example.com/platform/shop.git · deploy/production @ main"),
         (fields::SYNC, "OutOfSync"),
-        (fields::REVISION, "4f1c2a4"),
+        (fields::REVISION, "4f1c2a4b7d9e"),
         (fields::HEALTH, "Degraded"),
         (fields::OPERATION, "Succeeded"),
         (

@@ -3432,7 +3432,8 @@ or by its public address, counts as another one: only a Secret of Argo CD says t
 same, and the app does not read it.
 
 **G5. "Historique".** One row per entry of `status.history`, the newest first: number, revision
-(a commit is cut to 12 characters; "et 1 de plus" for several sources), when, who started it
+(a commit is cut to 12 characters, as everywhere in the app; "et 1 de plus" for several
+sources), when, who started it
 ("Automatique" when Argo CD did) and how long it took.
 - "en place" marks the last one, the one Argo CD deployed.
 - The version chosen is on the right, the one in place at first: its whole revision, its
