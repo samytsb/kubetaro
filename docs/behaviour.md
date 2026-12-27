@@ -1697,7 +1697,7 @@ the detail of the Secret only, never in a list, a menu or the palette's list. Th
 
 **D5. Related objects.** One line per object: its kind, its name as a link that opens
 its detail (through the history, so ⌘[ comes back), its state at the right in its tone.
-They come from what the detail already holds: for a Pod its owner (and the Deployment
+They come from what the app already holds, and follow it while the detail is open: for a Pod its owner (and the Deployment
 above a ReplicaSet when the index of what the host holds has it), the Secrets and
 ConfigMaps it references (env, envFrom, volumes, image pull secrets) with the
 ExternalSecret that writes such a Secret, its ServiceAccount and its Node; for an

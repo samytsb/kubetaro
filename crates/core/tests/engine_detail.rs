@@ -50,13 +50,18 @@ fn s1_pod() -> ObjectKey {
 /// A delta that replaces the S1 Pod with a Pod in `state`.
 fn change_pod(at: UnixMillis, state: PodState) -> Delta {
     let object = pod("payments", S1_PODS[0], Some("api-7d9f8"), -3_600, state);
+    applied(at, Kind::Pod, &object)
+}
+
+/// A delta that adds or changes `object`.
+fn applied(at: UnixMillis, kind: Kind, object: &serde_json::Value) -> Delta {
     Delta {
         seq: 10_000,
         at_ms: at,
-        kind: Kind::Pod,
+        kind,
         namespace: None,
         op: DeltaOp::Applied,
-        object: serde_json::value::to_raw_value(&object).ok(),
+        object: serde_json::value::to_raw_value(object).ok(),
         error: None,
     }
 }
@@ -149,6 +154,73 @@ fn a_stale_open_detail_is_ignored_and_an_unknown_object_is_not_found() {
     assert_eq!(views.len(), 1);
     assert_eq!(views[0].presence, DetailPresence::NotFound);
     assert_eq!(views[0].summary, DetailSummary::Empty);
+}
+
+/// The Pods that use the Secret of an ExternalSecret come and go while it is open.
+#[test]
+fn an_open_external_secret_follows_the_pods_that_use_its_secret() {
+    let (mut engine, handles, mut now) = s1_engine();
+    let key = ObjectKey::namespaced(Kind::ExternalSecret, "payments", "db-credentials");
+    send(&mut engine, Command::OpenDetail { key });
+    engine.tick(now);
+    let consumers = |handles: &UiHandles| -> Vec<Vec<String>> {
+        let views = details(handles).into_iter();
+        views
+            .map(|view| match view.summary {
+                DetailSummary::ExternalSecret(summary) => summary.consumers,
+                other => panic!("an ExternalSecret: {other:?}"),
+            })
+            .collect()
+    };
+    let before = S1_PODS.map(str::to_string).to_vec();
+    assert_eq!(consumers(&handles), std::slice::from_ref(&before));
+
+    let mut say = |engine: &mut Engine, state: PodState, op: DeltaOp| {
+        now += RECOMPUTE_INTERVAL_MS;
+        let worker = pod("payments", "worker-0", None, -60, state);
+        let mut delta = applied(now, Kind::Pod, &worker);
+        delta.op = op;
+        engine.apply_delta(&delta, now);
+        engine.tick(now);
+        consumers(&handles)
+    };
+    let with_worker = [before.clone(), vec!["worker-0".to_string()]].concat();
+    let come = say(&mut engine, PodState::MissingKey, DeltaOp::Applied);
+    assert_eq!(come, std::slice::from_ref(&with_worker));
+    // It is replaced by one that uses it no more, then uses it again, then goes.
+    let left = say(&mut engine, PodState::Running, DeltaOp::Applied);
+    assert_eq!(left, std::slice::from_ref(&before));
+    let back = say(&mut engine, PodState::MissingKey, DeltaOp::Applied);
+    assert_eq!(back, [with_worker]);
+    let gone = say(&mut engine, PodState::MissingKey, DeltaOp::Deleted);
+    assert_eq!(gone, [before]);
+}
+
+/// The Pod names the ExternalSecret that writes a Secret it uses.
+#[test]
+fn an_open_pod_follows_the_external_secret_of_a_secret_it_uses() {
+    let (mut engine, handles, mut now) = s1_engine();
+    send(&mut engine, Command::OpenDetail { key: s1_pod() });
+    engine.tick(now);
+    let writers = |handles: &UiHandles| -> Vec<Option<String>> {
+        let views = details(handles).into_iter();
+        views
+            .map(|view| match view.summary {
+                DetailSummary::Pod(summary) => summary.references[0].produced_by.clone(),
+                other => panic!("a Pod: {other:?}"),
+            })
+            .collect()
+    };
+    assert_eq!(writers(&handles), [Some("db-credentials".to_string())]);
+
+    now += RECOMPUTE_INTERVAL_MS;
+    let gone = serde_json::json!({"apiVersion": "external-secrets.io/v1", "kind": "ExternalSecret",
+        "metadata": {"name": "db-credentials", "namespace": "payments"}});
+    let mut delta = applied(now, Kind::ExternalSecret, &gone);
+    delta.op = DeltaOp::Deleted;
+    engine.apply_delta(&delta, now);
+    engine.tick(now);
+    assert_eq!(writers(&handles), [None]);
 }
 
 /// What the watch of the Events says, in every namespace or in one.

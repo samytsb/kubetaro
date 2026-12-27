@@ -481,6 +481,10 @@ impl Engine {
                 self.fleet.tracker.observe(&key, &pod, &row, now);
                 self.pods.upsert(row, scope, replaced);
                 self.persistence.upsert(pod.clone());
+                if let Some(detail) = self.detail.as_mut() {
+                    detail
+                        .note_pod_change(&key, self.state.pods.get(&key).into_iter().chain([&pod]));
+                }
                 self.state.upsert_pod(pod);
             }
             Decoded::ExternalSecret(external_secret) => {
@@ -626,6 +630,9 @@ impl Engine {
                 self.overview.sampler.pods_mut().remove(key);
                 self.fleet.tracker.remove(key);
                 self.pods.remove(key, scope);
+                if let Some(detail) = self.detail.as_mut() {
+                    detail.note_pod_change(key, self.state.pods.get(key));
+                }
                 self.state.remove(key)
             }
             Kind::ExternalSecret => {

@@ -284,6 +284,13 @@ fn secret_producers<'s>(state: &'s State, namespace: &str) -> BTreeMap<&'s str, 
     producers
 }
 
+/// Whether `pod` references the Secret `secret` of its namespace.
+pub(crate) fn uses_secret(pod: &Pod, secret: &str) -> bool {
+    pod_references(pod)
+        .iter()
+        .any(|(kind, name)| *kind == Kind::Secret && name == secret)
+}
+
 /// The Pods of `namespace` that reference the Secret `secret`: the first
 /// [`MAX_CONSUMERS`] names and how many in all.
 fn secret_consumers(state: &State, namespace: Option<&str>, secret: &str) -> (Vec<String>, u32) {
@@ -293,10 +300,7 @@ fn secret_consumers(state: &State, namespace: Option<&str>, secret: &str) -> (Ve
     let mut names = Vec::new();
     let mut count: u32 = 0;
     for (key, pod) in in_namespace(&state.pods, Kind::Pod, namespace) {
-        let uses = pod_references(pod)
-            .iter()
-            .any(|(kind, name)| *kind == Kind::Secret && name == secret);
-        if uses {
+        if uses_secret(pod, secret) {
             count = count.saturating_add(1);
             if names.len() < MAX_CONSUMERS {
                 names.push(key.name.clone());
