@@ -100,7 +100,7 @@ fn line(view: &View, shortcut: &Shortcut, position: usize) -> Element {
         shortcut.tag.map(|key| view.catalog().text(key))
     };
     rsx! {
-        div { key: "{position}", class: "sk",
+        div { key: "{position}", class: "sk", role: "listitem",
             span { class: "label",
                 "{label}"
                 if let Some(tag) = tag {
@@ -128,7 +128,7 @@ fn group(view: &View, group: &Group, position: usize) -> Element {
             if let Some(hint) = hint {
                 p { class: "sheet-hint", "{hint}" }
             }
-            {lines.into_iter()}
+            div { role: "list", {lines.into_iter()} }
         }
     }
 }
@@ -203,9 +203,8 @@ mod tests {
     use crate::state::UiState;
     use crate::ui::{App, AppContext};
 
-    /// Two sequences that go to two pages do not say the same one.
-    #[test]
-    fn each_sequence_that_goes_to_a_page_names_it() {
+    /// The app with the sheet open, in French.
+    fn sheet() -> String {
         let mut dom = VirtualDom::new(App).with_root_context(AppContext {
             source: Source::fixture(crate::fixture::screen_two()),
             catalog: Catalog::french_utc(),
@@ -217,7 +216,34 @@ mod tests {
             downloads: None,
         });
         dom.rebuild_in_place();
-        let html = dioxus_ssr::render(&dom);
+        dioxus_ssr::render(&dom)
+    }
+
+    /// One item of a list for a screen reader: what the line does, then its keys. A plain
+    /// line of a flex box would give it the keys alone.
+    #[test]
+    fn each_line_says_what_it_does_with_its_keys() {
+        let html = sheet();
+        let columns = &html[html.find("sheet-cols").expect("the columns")..];
+        let columns = &columns[..columns.find("sheet-note").expect("the note")];
+        let lines: Vec<&str> = columns
+            .split("<div class=\"sk\" role=\"listitem\">")
+            .skip(1)
+            .collect();
+        let groups: Vec<&Group> = COLUMNS.iter().flat_map(|groups| groups.iter()).collect();
+        let count: usize = groups.iter().map(|group| group.shortcuts.len()).sum();
+        assert_eq!(lines.len(), count);
+        for line in lines {
+            assert!(line.starts_with("<span class=\"label\">"), "{line}");
+            assert!(line.contains("class=\"kbd\""), "{line}");
+        }
+        assert_eq!(columns.matches("role=\"list\"").count(), groups.len());
+    }
+
+    /// Two sequences that go to two pages do not say the same one.
+    #[test]
+    fn each_sequence_that_goes_to_a_page_names_it() {
+        let html = sheet();
         let names: Vec<&str> = html
             .split(">Aller à ")
             .skip(1)

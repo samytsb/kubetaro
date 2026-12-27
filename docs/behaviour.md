@@ -1236,6 +1236,7 @@ then), then "Le graphique en tableau `t`" (M4), "Copier la chaîne `y`", "Retour
 confirmation popup of L8), "Éditer ⌘E" and "Supprimer… ⌘⌫" (both protected); "Logs" has
 the search (`/`, `n`, `N`), "Suivre la fin" (End) and "Erreurs seulement" (`⇧E`); "Fichiers"
 has the keys of F4.
+A screen reader reads a line as what it does, then its keys.
 "Partout" has "Assistant ⌘J" after "Changer de namespace ⌘⇧N", then "Écrire dans le terminal
 ⌘5" (T3), and "Replier ou déplier la
 barre latérale `b`". A group "Vue d'ensemble" lists the keys of O6: the period `1` … `3`,

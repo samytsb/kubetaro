@@ -361,13 +361,13 @@ def issues(window):
 
 
 def sheet_group(window, title):
-    """What the sheet says under `title`, up to the next title: the name of each element."""
+    """What the sheet says under `title`, up to the next title: the words of each line."""
     said, inside = [], False
     for node in window.nodes():
         if node.role == "heading":
             inside = node.name == title
-        elif inside:
-            said.append(node.name)
+        elif inside and node.role == "list item":
+            said.append(node.words())
     return said
 
 
@@ -1102,7 +1102,7 @@ def the_sheet(window):
         window.key("question")
         window.see("Raccourcis clavier")
         for title, keys in SHEET_KEYS.items():
-            said = [name for name in sheet_group(window, title) if name in keys.split()]
+            said = [word for line in sheet_group(window, title) for word in line.split() if word in keys.split()]
             assert said == keys.split(), f"the keys of {title} are {said}"
         window.shot("the shortcuts sheet")
         window.key("question")
@@ -1112,7 +1112,6 @@ def the_sheet(window):
         window.key("Escape")
         window.gone("Raccourcis clavier")
 
-    # Alone in its step: on Linux a screen reader gets the keys of the sheet, and not what they do.
     with window.step("the shortcuts sheet says what each key does"):
         window.go("Nodes")
         window.key("question")
@@ -1125,7 +1124,6 @@ def the_sheet(window):
         finally:
             window.key("Escape")
 
-    # Alone in its step: today the sheet says "Aller à Pods" twice.
     with window.step("the shortcuts sheet says where G then A goes"):
         window.go("Nodes")
         window.key("question")
