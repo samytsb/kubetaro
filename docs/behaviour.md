@@ -1857,10 +1857,10 @@ terms; the tabs count what stays; a search that leaves nothing says "Aucun résu
 The list: on "Ouverts", the headers "Critique n" and "À surveiller n" (34 px, folded
 and unfolded with the mouse, with Enter on a header, ← and →), then rows of 58 px, on two
 lines: the severity (a full red hexagon, a hollow amber one, an eye when watched, a check
-when resolved), the title sentence over the mono `ns/name` of the cause and the area (the
-sidebar section of the kind of the cause), "N concernés", the age ("2h 41m", "19h", "6m":
+when resolved), the title sentence over the mono `ns/name` of the object of the problem and
+the area (the sidebar section of its kind), "N concernés", the age ("2h 41m", "19h", "6m":
 kubectl units in every language) over "depuis HH:MM" ("vu depuis" when the cluster did not
-give the start), then "⋮", the menu of its cause (V9; none when the cause is an owner the
+give the start), then "⋮", the menu of that object (V9; none when it is an owner the
 app cannot open). A title or a name too long is cut in its middle, so that what is wrong
 and the end of the name stay in sight; the area is there when it fits whole; "N concernés"
 and the times never move. A resolved row says "résolu à HH:MM" over "a duré 2h 41m" in
@@ -1873,7 +1873,7 @@ aujourd'hui (50 sent). Coming back from a detail or another screen, the list scr
 back to where it was. When the highlighted issue leaves its tab, the highlight goes to
 the issue that takes its place (the next row, the previous one when it was the last)
 and the list keeps its scroll; merged into another issue, it follows it there. A
-double click on a row opens its cause, also under 1 280 px where the first click opens
+double click on a row opens its cause (I5), also under 1 280 px where the first click opens
 the drawer over the row (the click guard of the lists: while it runs, the second click
 does nothing in the drawer, "Voir le pourquoi complet" and the copy button of "Vérifier
 le droit" included).

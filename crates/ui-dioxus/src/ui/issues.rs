@@ -4,7 +4,7 @@
 //! - The main bar: "Issues", the tabs Open n, Watching n, Resolved today n ([`tabs`]).
 //! - The list: the group headers "Critical n" and "Needs attention n" (34 px, foldable),
 //!   rows of 44 px (severity icon, title sentence, mono `ns/name`, "N affected", area,
-//!   age); the highlighted row has the selection wash and the 2 px accent bar. Below:
+//!   age); the highlighted row has the ground and the ring of a current row. Below:
 //!   "Everything else is healthy" with four stats and their sparklines, then the recent
 //!   Warning Events. Empty states: one sentence with an icon, skeleton rows before the
 //!   first data, a quiet line per refused source.
