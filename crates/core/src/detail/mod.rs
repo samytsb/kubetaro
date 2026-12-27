@@ -55,6 +55,7 @@ pub fn detail_view(state: &State, key: &ObjectKey, now: UnixMillis) -> DetailVie
         metadata,
         summary,
         events: state.events_for(key).into_iter().map(event_view).collect(),
+        events_refused: state.events_refused(key.namespace.as_deref()),
         tabs,
         computed_at: now,
     }

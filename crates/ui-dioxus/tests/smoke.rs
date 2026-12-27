@@ -1551,6 +1551,7 @@ fn the_why_tab_of_a_certificate_draws_its_issuance_chain() {
         metadata: MetadataView::default(),
         summary: summary(issuance),
         events: Vec::new(),
+        events_refused: false,
         tabs: vec![DetailTab::Overview],
         computed_at: now,
     };

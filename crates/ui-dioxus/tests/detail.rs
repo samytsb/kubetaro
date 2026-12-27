@@ -341,6 +341,13 @@ fn an_events_tab_without_a_row_says_what_the_app_looked_for() {
         assert!(html.contains(">Aucun événement<"));
         assert!(!html.contains(warnings));
     }
+    // Nothing could be read: neither "none" nor what the app reads.
+    for mut refused in [pod_detail(), workload_detail(1)] {
+        refused.events_refused = true;
+        let html = tab(refused);
+        assert!(html.contains(">Impossible de lire les Events\u{a0}: accès refusé<"));
+        assert!(!html.contains(">Aucun événement<") && !html.contains(warnings));
+    }
 }
 
 #[test]

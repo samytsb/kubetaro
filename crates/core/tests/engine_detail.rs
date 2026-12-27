@@ -8,7 +8,7 @@ mod engine_support;
 use kd_api::detail::{
     ContainerRole, ContainerStateView, DetailPresence, DetailStatus, DetailSummary, DetailView,
 };
-use kd_api::{Command, CommandMessage, Event, Kind, ObjectKey, UnixMillis};
+use kd_api::{Code, Command, CommandMessage, Event, Kind, ObjectKey, UnixMillis};
 use kd_core::chain::RECOMPUTE_INTERVAL_MS;
 use kd_core::engine::{Engine, UiHandles};
 use kd_core::model::{Delta, DeltaOp};
@@ -149,4 +149,49 @@ fn a_stale_open_detail_is_ignored_and_an_unknown_object_is_not_found() {
     assert_eq!(views.len(), 1);
     assert_eq!(views[0].presence, DetailPresence::NotFound);
     assert_eq!(views[0].summary, DetailSummary::Empty);
+}
+
+/// What the watch of the Events says, in every namespace or in one.
+fn events_watch(at: UnixMillis, namespace: Option<&str>, op: DeltaOp) -> Delta {
+    Delta {
+        seq: 20_000,
+        at_ms: at,
+        kind: Kind::Event,
+        namespace: namespace.map(str::to_string),
+        op,
+        object: None,
+        error: (op == DeltaOp::WatchError).then_some(Code::RbacForbidden),
+    }
+}
+
+/// A Pod without an Event, and an account that may not read them: the view does not leave it to
+/// be guessed. One that may read those of its namespace has them all.
+#[test]
+fn a_detail_says_that_the_events_are_refused_until_they_are_read() {
+    let (mut engine, handles) = memory_engine(1_024);
+    let mut now = session_end();
+    engine.apply_delta(&change_pod(now, PodState::Running), now);
+    send(&mut engine, Command::OpenDetail { key: s1_pod() });
+    engine.tick(now);
+    let refused = |handles: &UiHandles| -> Vec<bool> {
+        details(handles)
+            .iter()
+            .map(|view| view.events_refused)
+            .collect()
+    };
+    assert_eq!(refused(&handles), [false]);
+
+    now += RECOMPUTE_INTERVAL_MS;
+    engine.apply_delta(&events_watch(now, None, DeltaOp::WatchError), now);
+    engine.tick(now);
+    assert_eq!(refused(&handles), [true]);
+
+    now += RECOMPUTE_INTERVAL_MS;
+    engine.apply_delta(
+        &events_watch(now, Some("payments"), DeltaOp::InitStarted),
+        now,
+    );
+    engine.apply_delta(&events_watch(now, Some("payments"), DeltaOp::InitDone), now);
+    engine.tick(now);
+    assert_eq!(refused(&handles), [false]);
 }

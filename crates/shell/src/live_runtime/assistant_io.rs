@@ -883,7 +883,7 @@ impl Question<'_> {
                 };
                 let read = fetch_events(&*transport, uid, resolved.key.namespace.as_deref());
                 let mut events = match self.cluster(read).await {
-                    Ok(events) => events,
+                    Ok(events) => events.unwrap_or_default(),
                     Err(refusal) => return Executed::refused(refusal, kind_name),
                 };
                 events.sort_by_key(|event| std::cmp::Reverse(event.last_at.or(event.first_at)));

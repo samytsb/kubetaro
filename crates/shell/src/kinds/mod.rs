@@ -50,7 +50,8 @@ use kd_api::resources::{
 };
 use kd_api::view::{NamespaceFilter, TableId};
 use kd_api::{
-    Command, CommandMessage, Envelope, Event, EventMessage, Generation, Kind, ObjectKey, UnixMillis,
+    Code, Command, CommandMessage, Envelope, Event, EventMessage, Generation, Kind, ObjectKey,
+    UnixMillis,
 };
 use kd_core::engine::{Engine, EngineChannels};
 use kd_core::helm::{is_releases, summary_of};
@@ -159,8 +160,8 @@ pub(crate) enum KindInput {
         request: u64,
         /// The object (sanitized) or the failure.
         outcome: ObjectOutcome,
-        /// Its Events, newest first.
-        events: Vec<DetailEvent>,
+        /// Its Events, newest first, or why they could not be read.
+        events: Result<Vec<DetailEvent>, Code>,
     },
 }
 
@@ -202,7 +203,7 @@ struct OpenDetail {
     kind: ResourceKind,
     request: u64,
     object: Option<Result<Value, ()>>,
-    events: Vec<DetailEvent>,
+    events: Result<Vec<DetailEvent>, Code>,
     dirty: bool,
     /// A Certificate: the tables of its issuance chain, held while it is open.
     chain: Option<ChainTables>,
@@ -449,7 +450,9 @@ impl KindHost {
     /// The Events of the generic detail open now, when it is `key`.
     pub(crate) fn detail_events(&self, key: &ObjectKey) -> &[DetailEvent] {
         let detail = self.detail.as_ref().filter(|detail| &detail.key == key);
-        detail.map_or(&[], |detail| &detail.events)
+        detail
+            .and_then(|detail| detail.events.as_deref().ok())
+            .unwrap_or_default()
     }
 
     /// Takes the actions queued for the source.
@@ -498,7 +501,7 @@ impl KindHost {
         self.revision += 1;
         if let Some(detail) = &mut self.detail {
             detail.object = None;
-            detail.events.clear();
+            detail.events = Ok(Vec::new());
             detail.dirty = true;
         }
         // An empty list that is still read.
@@ -740,7 +743,7 @@ impl KindHost {
             kind: kind.clone(),
             request,
             object: None,
-            events: Vec::new(),
+            events: Ok(Vec::new()),
             dirty: true,
             chain,
             pods: None,
@@ -1157,10 +1160,11 @@ impl KindHost {
             &detail.kind,
             &detail.key,
             object,
-            detail.events.clone(),
+            detail.events.clone().unwrap_or_default(),
             &context,
             now,
         );
+        view.events_refused = detail.events == Err(Code::RbacForbidden);
         if let (Some(chain), DetailSummary::Resource(summary)) = (&detail.chain, &mut view.summary)
         {
             let uid = match &detail.object {
@@ -1757,7 +1761,7 @@ mod tests {
         kinds.apply(KindInput::Detail {
             request,
             outcome: ObjectOutcome::Found(object),
-            events: Vec::new(),
+            events: Ok(Vec::new()),
         });
         kinds.tick(NOW + 1, &engine, &channels);
         let summary = summary_of(&events, &checkout).expect("the detail of the Certificate");
@@ -1935,12 +1939,25 @@ mod tests {
         kinds.apply(KindInput::Detail {
             request: *request,
             outcome: ObjectOutcome::Found(object),
-            events: Vec::new(),
+            events: Ok(Vec::new()),
         });
         kinds.tick(later + 2, &engine, &channels);
         let summary = summary_of(&events, &key).expect("the detail of the row");
         assert_eq!(summary.kind_name, "Deployment");
         assert!(!summary.conditions.is_empty(), "{summary:?}");
+
+        // Its Events are refused: that none is there says nothing.
+        kinds.apply(KindInput::Detail {
+            request: *request,
+            outcome: ObjectOutcome::Absent,
+            events: Err(Code::RbacForbidden),
+        });
+        kinds.tick(later + 3, &engine, &channels);
+        let refused = events.try_iter().find_map(|message| match message.body {
+            Event::DetailUpdated { detail } => Some(detail.events_refused),
+            _ => None,
+        });
+        assert_eq!(refused, Some(true));
     }
 
     /// The namespaces picked stay across `OpenKind` and filter in memory (no new
@@ -2136,7 +2153,7 @@ mod tests {
         kinds.apply(KindInput::Detail {
             request: kinds.last_request,
             outcome: ObjectOutcome::Found(json!({"metadata": {"name": "api"}})),
-            events: Vec::new(),
+            events: Ok(Vec::new()),
         });
         assert!(kinds.detail_object(&api).is_some());
 
@@ -2519,7 +2536,7 @@ mod tests {
         kinds.apply(KindInput::Detail {
             request,
             outcome: ObjectOutcome::Found(object),
-            events: Vec::new(),
+            events: Ok(Vec::new()),
         });
         let target = resolve(&kinds, &scale, NOW).expect("a target");
         assert_eq!(target.replicas, Some(4));

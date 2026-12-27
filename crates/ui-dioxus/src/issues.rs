@@ -1273,6 +1273,12 @@ pub fn unreadable(catalog: &Catalog, source: IssueSource) -> String {
     catalog.text_with(keys::UNREADABLE, &[("source", &name)])
 }
 
+/// "Can't read Events: forbidden", in place of the word that says there is none.
+pub fn events_refused(catalog: &Catalog) -> String {
+    let events = catalog.text(keys::SOURCE_EVENTS);
+    catalog.text_with(keys::UNREADABLE, &[("source", &events)])
+}
+
 // ---------------------------------------------------------------- the healthy strip
 
 /// The four stats of the healthy strip.

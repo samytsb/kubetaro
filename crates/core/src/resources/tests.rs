@@ -502,6 +502,7 @@ async fn events_are_read_newest_first_without_their_tokens() {
         ),
     );
     let events = fetch_events(&server, "u-web", Some("shop")).await;
+    let events = events.expect("the events");
     assert_eq!(events.len(), 2);
     assert_eq!(events[0].reason.as_deref(), Some("BackOff"));
     assert_eq!(events[0].count, 4);
@@ -510,6 +511,15 @@ async fn events_are_read_newest_first_without_their_tokens() {
         Some("denied for Bearer [redacted]")
     );
     assert_eq!(events[1].message.as_deref(), Some("ok"));
+
+    server.on(
+        RouteMatch::get("/api/v1/namespaces/web/events"),
+        FakeResponse::kube_status(403, "Forbidden", "events is forbidden"),
+    );
+    assert_eq!(
+        fetch_events(&server, "u-web", Some("web")).await,
+        Err(Code::RbacForbidden)
+    );
 }
 
 /// The message of a condition, and the one of an Event opened from the list of the Events.

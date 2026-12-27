@@ -101,10 +101,10 @@ impl KindTasks {
                                 Some(uid) => {
                                     fetch_events(&*transport, uid, key.namespace.as_deref()).await
                                 }
-                                None => Vec::new(),
+                                None => Ok(Vec::new()),
                             }
                         }
-                        _ => Vec::new(),
+                        _ => Ok(Vec::new()),
                     };
                     let _ = inputs.send(EngineInput::Kinds(KindInput::Detail {
                         request,

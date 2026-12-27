@@ -636,15 +636,15 @@ pub async fn fetch_object(
 }
 
 /// Lists the Events about one object (`fieldSelector=involvedObject.uid=<uid>`), newest
-/// first, at most 20. A failure gives no Event.
+/// first, at most 20; or why they could not be read.
 pub async fn fetch_events(
     transport: &dyn ApiTransport,
     uid: &str,
     namespace: Option<&str>,
-) -> Vec<DetailEvent> {
+) -> Result<Vec<DetailEvent>, Code> {
     let spec = ResourceSpec::events();
     let Ok(collection) = spec.collection_path(namespace) else {
-        return Vec::new();
+        return Err(Code::WatchError);
     };
     let params = ListParams {
         field_selector: Some(format!("involvedObject.uid={uid}")),
@@ -652,15 +652,15 @@ pub async fn fetch_events(
         ..ListParams::default()
     };
     let Ok(mut request) = Request::new(&collection).list(&params) else {
-        return Vec::new();
+        return Err(Code::WatchError);
     };
     if finish(&mut request, "application/json", "Metadata", &[]).is_err() {
-        return Vec::new();
+        return Err(Code::WatchError);
     }
-    match exchange(transport, request).await {
-        Ok(body) => events_of(&body),
-        Err(_) => Vec::new(),
-    }
+    exchange(transport, request)
+        .await
+        .map(|body| events_of(&body))
+        .map_err(|failure| failure.code())
 }
 
 /// The Events of an `EventList`, newest first, at most 20: those of a Pod read the same.

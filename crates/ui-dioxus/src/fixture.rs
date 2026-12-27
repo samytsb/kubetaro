@@ -1609,6 +1609,7 @@ pub fn pod_detail() -> DetailView {
                 last_at: Some(NOW - 2 * MINUTE),
             },
         ],
+        events_refused: false,
         tabs: DetailTab::for_kind(Kind::Pod),
         computed_at: NOW,
     }
@@ -1656,6 +1657,7 @@ pub fn external_secret_detail() -> DetailView {
             consumer_count: 1,
         }),
         events: Vec::new(),
+        events_refused: false,
         tabs: DetailTab::for_kind(Kind::ExternalSecret),
         computed_at: NOW,
     }
@@ -1677,6 +1679,7 @@ pub fn secret_detail(keys: KeyList) -> DetailView {
         },
         summary: DetailSummary::Keys(KeysSummary { keys }),
         events: Vec::new(),
+        events_refused: false,
         tabs: DetailTab::for_kind(Kind::Secret),
         computed_at: NOW,
     }
@@ -1710,6 +1713,7 @@ pub fn store_detail() -> DetailView {
             provider: Some("vault".to_string()),
         }),
         events: Vec::new(),
+        events_refused: false,
         tabs: DetailTab::for_kind(Kind::SecretStore),
         computed_at: NOW,
     }
@@ -1988,6 +1992,7 @@ pub fn resource_detail(
             application_set: None,
         }),
         events: Vec::new(),
+        events_refused: false,
         tabs: DetailTab::for_kind(key.kind),
         computed_at: NOW,
     }

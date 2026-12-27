@@ -191,6 +191,7 @@ pub fn resource_detail_view(
         metadata,
         summary,
         events,
+        events_refused: false,
         tabs,
         computed_at: now,
     }

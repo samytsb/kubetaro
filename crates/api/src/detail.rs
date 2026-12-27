@@ -244,6 +244,8 @@ pub struct DetailView {
     pub summary: DetailSummary,
     /// The "Événements" tab: the Events about the object, newest first (at most 20).
     pub events: Vec<DetailEvent>,
+    /// The Events of its namespace cannot be read (403): that `events` is empty says nothing.
+    pub events_refused: bool,
     /// The tabs to show, in order ([`DetailTab::for_object`]): Why only while the
     /// object fails, as its status says. The UI also shows it while a chain it holds
     /// for the object has a cause, and keeps it while it is the tab shown.

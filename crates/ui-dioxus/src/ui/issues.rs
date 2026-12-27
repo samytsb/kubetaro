@@ -606,8 +606,7 @@ fn events(view: &View) -> Element {
         .collect();
     let empty = rows.is_empty().then(|| {
         if refused {
-            let events = catalog.text(keys::SOURCE_EVENTS);
-            catalog.text_with(keys::UNREADABLE, &[("source", &events)])
+            crate::issues::events_refused(catalog)
         } else {
             catalog.text(ov_keys::EVENTS_EMPTY)
         }

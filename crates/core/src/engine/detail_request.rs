@@ -1,11 +1,12 @@
 //! The detail the UI opened, kept up to date.
 //!
 //! The view is computed again at most every [`crate::chain::RECOMPUTE_INTERVAL_MS`], and
-//! only when the object, an Event about it, or the freshness of its scope changed. A
+//! only when the object, an Event about it, or the freshness of its scope or of the Events
+//! changed. A
 //! view equal to the last one sent (but for its computation time) is not sent again.
 
 use kd_api::detail::{DetailPresence, DetailView};
-use kd_api::{ObjectKey, Scope, UnixMillis};
+use kd_api::{Kind, ObjectKey, Scope, UnixMillis};
 
 use crate::chain::ChainThrottle;
 use crate::detail::detail_view;
@@ -52,9 +53,9 @@ impl DetailRequest {
 
     /// Records that the freshness of `scope` changed.
     pub(crate) fn note_scope_change(&mut self, scope: &Scope) {
-        let same_kind = scope.kind == self.key.kind;
+        let shown = scope.kind == self.key.kind || scope.kind == Kind::Event;
         let covers = scope.namespace.is_none() || scope.namespace == self.key.namespace;
-        if same_kind && covers {
+        if shown && covers {
             self.throttle.mark_dirty();
         }
     }
@@ -102,7 +103,6 @@ fn same_content(left: &DetailView, right: &DetailView) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use kd_api::Kind;
     use kd_api::detail::DetailPresence;
 
     use super::*;

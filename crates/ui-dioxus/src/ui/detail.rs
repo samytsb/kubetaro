@@ -2185,15 +2185,18 @@ fn only_warnings(detail: &DetailView) -> bool {
     !matches!(detail.summary, DetailSummary::Resource(_)) && detail.key.kind != Kind::ExternalSecret
 }
 
-/// The "Events" tab: every event, newest first, in the rows of "Latest events".
+/// The "Events" tab: every event, newest first, in the rows of "Latest events"; without one, what
+/// the app looked for, or that it may not read them.
 fn events_tab(view: &View, detail: &DetailView) -> Element {
     let catalog = view.catalog();
     if detail.events.is_empty() {
-        let text = catalog.text(if only_warnings(detail) {
-            keys::DETAIL_NO_WARNINGS
+        let text = if detail.events_refused {
+            crate::issues::events_refused(catalog)
+        } else if only_warnings(detail) {
+            catalog.text(keys::DETAIL_NO_WARNINGS)
         } else {
-            keys::DETAIL_NO_EVENTS
-        });
+            catalog.text(keys::DETAIL_NO_EVENTS)
+        };
         return rsx! {
             div { class: "detail-state", role: "status", "{text}" }
         };
