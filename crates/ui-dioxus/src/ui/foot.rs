@@ -65,6 +65,14 @@ fn still_holds(status: &HostStatus, code: Code, params: &Params) -> bool {
     })
 }
 
+/// Drops the notices that are over for good: what they say was true with the status `before`
+/// and is not with `now`. A list that is read again later does not bring them back.
+pub(super) fn drop_over(notices: &mut Vec<(Code, Params)>, before: &HostStatus, now: &HostStatus) {
+    notices.retain(|(code, params)| {
+        still_holds(now, *code, params) || !still_holds(before, *code, params)
+    });
+}
+
 /// The foot.
 pub fn render(view: &View) -> Element {
     let inert = super::behind_inert(view);
@@ -780,6 +788,78 @@ mod tests {
             shown(kept(), &[(Kind::Pod, None, &Freshness::Live)]),
             before
         );
+    }
+
+    /// A notice that is over goes for good: the same list read again later, or another one, does
+    /// not bring it back.
+    #[test]
+    fn a_notice_that_is_over_does_not_come_back() {
+        use kd_api::codes::param;
+        use kd_api::{Code, Freshness, Kind, Params};
+
+        let status = |freshness: Freshness| {
+            std::sync::Arc::new(kd_shell::HostStatus {
+                scopes: vec![kd_shell::ScopeState {
+                    kind: Kind::Event,
+                    namespace: None,
+                    freshness,
+                }],
+                ..kd_shell::HostStatus::default()
+            })
+        };
+        let stale = || status(Freshness::PossiblyStale { last_proof: 1_000 });
+        let live = || status(Freshness::Live);
+        let about = Params::from([(param::KIND.to_string(), Kind::Event.as_str().to_string())]);
+        let all = vec![
+            (Code::StoreIo, Params::new()),
+            (Code::WatchUnreachable, about),
+            (Code::WatchClockJump, Params::new()),
+        ];
+        let left = |before: std::sync::Arc<kd_shell::HostStatus>,
+                    now: std::sync::Arc<kd_shell::HostStatus>| {
+            let mut fixture = fixture::screen_two();
+            fixture.status = (*now).clone();
+            fixture.data.notices = all.clone();
+            let source = Source::fixture(fixture);
+            let mut dom = VirtualDom::new(App).with_root_context(AppContext {
+                source: source.clone(),
+                catalog: Catalog::french_utc(),
+                preferences: None,
+                initial: UiState::default(),
+                downloads: None,
+            });
+            dom.rebuild_in_place();
+            let data: Signal<crate::source::HostData> = dom.in_scope(ScopeId::APP, consume_context);
+            let state: Signal<UiState> = dom.in_scope(ScopeId::APP, consume_context);
+            dom.in_scope(ScopeId::APP, || {
+                let mut pump = crate::ui::Pump {
+                    state,
+                    data,
+                    revision: Signal::new(0),
+                    handles: crate::ui::Handles::new(),
+                    preferences: None,
+                    catalog: Catalog::french_utc(),
+                    status: before,
+                };
+                let notify = tokio::sync::Notify::new();
+                notify.notify_one();
+                spawn(async move {
+                    let _ = pump.step(&source, &notify).await;
+                });
+            });
+            let _ = dom.render_immediate_to_vec();
+            let data = data.peek();
+            data.notices
+                .iter()
+                .map(|(code, _)| *code)
+                .collect::<Vec<_>>()
+        };
+        let every = [Code::StoreIo, Code::WatchUnreachable, Code::WatchClockJump];
+        assert_eq!(left(stale(), live()), [Code::StoreIo]);
+        assert_eq!(left(stale(), stale()), every);
+        // The notice comes a moment before the status that tells the same.
+        assert_eq!(left(live(), live()), every);
+        assert_eq!(left(live(), stale()), every);
     }
 
     /// Text as dioxus-ssr writes it in the page.

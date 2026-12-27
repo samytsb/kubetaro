@@ -2021,6 +2021,7 @@ system:serviceaccount:checkout:eso-reader --context";
                         handles,
                         preferences: None,
                         catalog: Catalog::french_utc(),
+                        status: Default::default(),
                     };
                     let (source, notify) = (source.clone(), notify.clone());
                     notify.notify_one();

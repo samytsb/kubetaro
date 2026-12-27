@@ -2804,6 +2804,8 @@ struct Pump {
     preferences: Option<kd_shell::settings::PreferencesWriter>,
     /// The catalog of the app (the search of the Issues screen reads its titles).
     catalog: Catalog,
+    /// The status of the step before.
+    status: std::sync::Arc<kd_shell::HostStatus>,
 }
 
 impl Pump {
@@ -2847,10 +2849,12 @@ impl Pump {
         notify.notified().await;
         let events = source.drain_events();
         let frame = source.frame();
+        let status = std::mem::replace(&mut self.status, frame.status.clone());
         // Before the events: the ones of a new engine are not what is forgotten.
-        let rebuilt = self
-            .data
-            .with_mut(|data| data.note_context(frame.context_gen()));
+        let rebuilt = self.data.with_mut(|data| {
+            foot::drop_over(&mut data.notices, &status, &frame.status);
+            data.note_context(frame.context_gen())
+        });
         let lines_before = self.data.peek().logs.read().last_seq;
         // Read before the events: the answer of the host closes the dialog as it is
         // folded.
@@ -3111,6 +3115,7 @@ fn start_wake_loop(
         handles,
         preferences: app.preferences.clone(),
         catalog: app.catalog.clone(),
+        status: Default::default(),
     };
     spawn(async move {
         loop {
