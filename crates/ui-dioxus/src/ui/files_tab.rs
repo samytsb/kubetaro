@@ -931,7 +931,8 @@ fn left_text(view: &View, left: LeftOut) -> String {
 
 // ------------------------------------------------------------------ the last line
 
-/// How much the folder holds, and how much a copy takes: said before the first one.
+/// How much the folder holds, and how much a copy takes, said before the first one, or why there
+/// is no copy to this computer.
 fn foot(view: &View, files: &FilesUi) -> Element {
     let Some(folder) = files.folder() else {
         return rsx! {};
@@ -943,13 +944,15 @@ fn foot(view: &View, files: &FilesUi) -> Element {
     } else {
         catalog.text_count(keys::COUNT, count, &[])
     };
-    let limit = catalog.text_with(
-        keys::LIMIT,
-        &[
-            ("size", &catalog.file_size(MAX_COPY_BYTES)),
-            ("count", &catalog.count(MAX_COPY_ENTRIES)),
-        ],
-    );
+    let limit = no_downloads(view).unwrap_or_else(|| {
+        catalog.text_with(
+            keys::LIMIT,
+            &[
+                ("size", &catalog.file_size(MAX_COPY_BYTES)),
+                ("count", &catalog.count(MAX_COPY_ENTRIES)),
+            ],
+        )
+    });
     let wrong = files.bad_path.then(|| catalog.text(keys::BAD_PATH));
     rsx! {
         div { class: "fl-foot",

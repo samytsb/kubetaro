@@ -213,6 +213,24 @@ fn a_folder_shows_its_entries_and_what_each_allows() {
     render("files-night", night);
 }
 
+/// Without a Downloads folder no copy comes to this computer: the last line does not say where
+/// one goes.
+#[test]
+fn the_last_line_announces_no_copy_without_a_downloads_folder() {
+    let (fixture, ui) = read("/srv/api", srv());
+    let mut context = context(fixture, ui, Locale::Fr, WINDOW);
+    context.downloads = None;
+    let mut dom = VirtualDom::new(App).with_root_context(context);
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom);
+    let foot = html.split("class=\"limit\"").nth(1).expect("the last line");
+    let foot = foot[..foot.find("</div>").expect("its end")].replace("&#39;", "'");
+    assert!(
+        foot.contains(">Pas de dossier Téléchargements où enregistrer<"),
+        "{foot}"
+    );
+}
+
 #[test]
 fn the_copy_that_runs_shows_how_far_it_is_and_can_be_stopped() {
     let running = copy(
