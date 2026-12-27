@@ -12,7 +12,6 @@ import contextlib
 import datetime
 import gzip
 import json
-import os
 import pathlib
 import re
 import socket
@@ -21,12 +20,12 @@ import subprocess
 import tempfile
 import threading
 import time
-from unittest import mock
 
 from capacity import claim, deployment, kept, tab_named
 from cluster import BUSYBOX
 from rights import every_namespace, only_namespace
-from window import FIELDS, clipboard, flat, open_app
+from second import Relay, second_app
+from window import FIELDS, clipboard, flat
 
 NS = "kd-win-upgrade"
 NODE = "kd-it-control-plane"
@@ -550,40 +549,12 @@ def assistant(window):
 
 
 class Server(socketserver.ThreadingTCPServer):
-    daemon_threads = allow_reuse_address = True
+    daemon_threads, request_queue_size = True, 128
 
     def __init__(self, handler):
-        self.held = set()
         super().__init__(("127.0.0.1", 0), handler)
         self.port = self.server_address[1]
         threading.Thread(target=self.serve_forever, daemon=True).start()
-
-    def process_request(self, request, address):
-        self.held.add(request)
-        super().process_request(request, address)
-
-    def shutdown_request(self, request):
-        self.held.discard(request)
-        super().shutdown_request(request)
-
-    def cut(self):
-        """The network goes away: what is open ends, and nobody answers at this port."""
-        if self.socket.fileno() < 0:
-            # It is away already. One more `shutdown` would stop the next `serve_forever` as it starts.
-            return
-        self.shutdown()
-        self.server_close()
-        for request in list(self.held):
-            with contextlib.suppress(OSError):
-                request.shutdown(socket.SHUT_RDWR)
-
-    def back(self):
-        """The network is there again, at the same port."""
-        if self.socket.fileno() < 0:
-            self.socket = socket.socket(self.address_family, self.socket_type)
-            self.server_bind()
-            self.server_activate()
-            threading.Thread(target=self.serve_forever, daemon=True).start()
 
 
 class ClosedDoor(socketserver.StreamRequestHandler):
@@ -631,54 +602,47 @@ class OlderCluster(socketserver.StreamRequestHandler):
 
 @contextlib.contextmanager
 def older_cluster(cluster):
-    """The kubeconfig of the same cluster, that says it is in version 1.34, and the server that says it."""
+    """The kubeconfig of the same cluster, that says it is in version 1.34, and the relay that is its
+    network."""
     proxy = subprocess.Popen(
         ["kubectl", "--kubeconfig", cluster.kubeconfig, "--context", cluster.context, "proxy", "--port=0"],
         stdout=subprocess.PIPE, text=True,
     )
-    try:
+    with contextlib.ExitStack() as held:
+        held.callback(proxy.wait, timeout=20)
+        held.callback(proxy.terminate)
         # "Starting to serve on 127.0.0.1:41234"
         port = int(proxy.stdout.readline().rsplit(":", 1)[1])
-        server = Server(OlderCluster)
+        server = held.enter_context(Server(OlderCluster))
+        held.callback(server.shutdown)
         server.behind = ("127.0.0.1", port)
         server.version = json.loads(cluster.kubectl("get", "--raw", "/version"))
         server.version.update(minor="34", gitVersion="v1.34.0")
-        with tempfile.TemporaryDirectory() as folder:
-            config = pathlib.Path(folder, "config.json")
-            config.write_text(json.dumps({
-                "apiVersion": "v1", "kind": "Config", "current-context": "older",
-                "clusters": [{"name": "older", "cluster": {"server": f"http://127.0.0.1:{server.port}"}}],
-                "users": [{"name": "nobody", "user": {}}],
-                "contexts": [{"name": "older", "context": {"cluster": "older", "user": "nobody"}}],
-            }))
-            yield str(config), server
-        server.shutdown()
-    finally:
-        proxy.terminate()
-        proxy.wait(timeout=20)
+        relay = Relay("127.0.0.1", server.port)
+        held.callback(relay.cut)
+        config = pathlib.Path(held.enter_context(tempfile.TemporaryDirectory()), "config.json")
+        config.write_text(json.dumps({
+            "apiVersion": "v1", "kind": "Config", "current-context": "older",
+            "clusters": [{"name": "older", "cluster": {"server": f"http://127.0.0.1:{relay.port}"}}],
+            "users": [{"name": "nobody", "user": {}}],
+            "contexts": [{"name": "older", "context": {"cluster": "older", "user": "nobody"}}],
+        }))
+        yield config, relay
 
 
 @contextlib.contextmanager
-def second_window(window, name, config, saved=""):
-    """The app a second time, with folders of its own, its settings `saved`, and a proxy that refuses
-    everything. Its steps go in the report of the first. Gives the window, what it asked the proxy
-    for, and its settings."""
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-        home = pathlib.Path(folder)
-        door = Server(ClosedDoor)
+def without_github(window, name, title, config, saved=""):
+    """`second_app` with its settings `saved`, and a proxy that refuses everything. Gives the window, what
+    it asked the proxy for, and its settings."""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home, Server(ClosedDoor) as door:
         door.asked = []
-        told = {f"XDG_{what}_HOME": str(home / what.lower()) for what in ("CONFIG", "DATA", "STATE", "CACHE")}
-        told |= {"HTTPS_PROXY": f"http://127.0.0.1:{door.port}", "NO_PROXY": "127.0.0.1,localhost"}
-        settings = home / "config" / "kubetaro" / "preferences.toml"
+        settings = pathlib.Path(home, "config", "kubetaro", "preferences.toml")
         if saved:
             settings.parent.mkdir(mode=0o700, parents=True)
             settings.write_text(saved)
-        with mock.patch.dict(os.environ, told):
-            second = open_app(window.app.args[0], window.out / name, "--kubeconfig", config, "--context", "older",
-                              "--lang", "fr", "--window-bounds", "0,0,1440,900")
-        second.out, second.steps = window.out, window.steps
+        way_out = {"HTTPS_PROXY": f"http://127.0.0.1:{door.port}", "NO_PROXY": "127.0.0.1,localhost"}
         try:
-            with second as other:
+            with second_app(window, name, title, config, "older", home=home, more=way_out) as other:
                 yield other, door.asked, lambda: settings.read_text() if settings.exists() else ""
         finally:
             door.shutdown()
@@ -751,7 +715,7 @@ def older(other, asked, settings):
         assert asked == [GITHUB], asked
 
 
-def offline(other, server):
+def offline(other, relay):
     """The API server of this window goes away, then comes back. `objects.py` plays what is dimmed
     meanwhile, and why."""
     words = "Hors ligne · cache local"
@@ -761,17 +725,22 @@ def offline(other, server):
         return other.find(words, role="section") is not None
 
     def without_a_server():
-        server.cut()
+        relay.cut()
         other.wait_for("the foot does not say that the app is offline", is_offline, timeout=60)
 
     def shown():
         return {row[0] for row in other.rows() if len(row) > 1}
 
+    def unreachable():
+        """The foot says that a server does not answer. It is in the sidebar, which `see` leaves out."""
+        return "Serveur injoignable" in other.said(sidebar=True)
+
     with other.step("the network goes away under an open list: its rows stay, and the window says offline"):
         other.go("Pods")
         before = other.wait_for("no Pod in the list", shown)
         without_a_server()
-        other.see(words)
+        other.see(words, "watches périmées")
+        other.wait_for("the foot does not say what is out of reach", unreachable)
         assert shown() == before, f"the rows changed: {before ^ shown()}"
 
     with other.step("offline, a namespace that is picked and a Pod that is opened do not say connected"):
@@ -781,9 +750,11 @@ def offline(other, server):
         other.wait_for("the Pods of the other namespaces stay",
                        lambda: (found := shown()) and f"kube-apiserver-{NODE}" not in found)
         assert is_offline(), "a namespace that is picked says that the app is connected"
+        other.shot("offline, a namespace is picked")
         other.open_object("Pods", min(shown()))
         other.see(words)
         assert is_offline(), "a Pod that is opened says that the app is connected"
+        other.shot("offline, a Pod is open")
         other.go("Pods")
         every_namespace(other)
 
@@ -793,6 +764,7 @@ def offline(other, server):
         other.click(menu(other, "Rapport de diagnostic…"))
         report = other.popup("Rapport de diagnostic", "[connection]", "state: offline")
         assert "state: connected" not in report.said(), "the report says that the app is connected"
+        other.shot("offline, the diagnostic report")
         other.press("Fermer", within=report)
 
     with other.step("offline, a list that nobody has read says why it is empty, and not that it is loading"):
@@ -808,13 +780,16 @@ def offline(other, server):
         without_a_server()
         other.go("DaemonSets")
         every_namespace(other)
-        server.back()
+        relay.open()
         # Nobody asks for it: the app tries again every 30 s at most.
         other.wait_for("the foot does not say that the app is connected",
                        lambda: not is_offline() and other.find(re.compile("^Connecté"), role="section"), timeout=90)
         other.see(re.compile(r"live · \d\d:\d\d"), timeout=60)
         other.gone("Hors ligne")
         other.row("kube-proxy", timeout=60)
+        # What was said of the watches that were lost goes with the cut: in the top bar, and in the foot.
+        other.gone("watches périmées", timeout=60)
+        other.wait_for("the foot still says that a server does not answer", lambda: not unreachable(), timeout=60)
 
 
 def told_before(other, asked, settings, old):
@@ -872,10 +847,10 @@ def key_of_the_assistant(other, asked, settings):
             open_settings()
             # Under the two buttons. The words beside them ("Gardée en mémoire…") have no element of their own.
             other.popup(title, "Elle n'est écrite nulle part")
+            other.shot(f"a key that is kept until the app closes, before {button}")
             other.press(button)
             # Both buttons go away for the field of the key, which has the keys then.
             other.wait_for(f"after {button!r} the field of the key does not have the keys", types_a_key)
-            other.shot(f"the field of the key after {button}")
             other.press("Annuler", within=other.popup(title))
             other.closed(title)
         shown = open_settings()
@@ -895,15 +870,20 @@ def play(window, cluster):
     diagnostic_report(window, cluster)
     assistant(window)
 
-    with window.step("the same app on an older cluster, without a network"):
-        with older_cluster(cluster) as (config, server):
-            with second_window(window, "older", config) as (other, asked, settings):
-                older(other, asked, settings)
-                offline(other, server)
-            server.back()
-            two_days = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=2)
-            old = two_days.strftime("%Y-%m-%dT%H:%M:%SZ")
-            saved = f'[new_version]\non = true\nchecked = "{old}"\nlatest = "9.9.9"\n'
-            with second_window(window, "newer", config, saved) as (other, asked, settings):
-                told_before(other, asked, settings, old)
-                key_of_the_assistant(other, asked, settings)
+    with contextlib.ExitStack() as held:
+        config = None
+        with window.step("a way to the cluster that says it is in 1.34"):
+            config, relay = held.enter_context(older_cluster(cluster))
+        if config is None:
+            return
+        with without_github(window, "older", "open the app on the older cluster", config) as (other, asked, settings):
+            older(other, asked, settings)
+            offline(other, relay)
+        relay.open()
+        two_days = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=2)
+        old = two_days.strftime("%Y-%m-%dT%H:%M:%SZ")
+        saved = f'[new_version]\non = true\nchecked = "{old}"\nlatest = "9.9.9"\n'
+        with without_github(window, "newer", "open the app that already knows a newer version", config,
+                            saved) as (other, asked, settings):
+            told_before(other, asked, settings, old)
+            key_of_the_assistant(other, asked, settings)

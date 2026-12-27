@@ -40,6 +40,7 @@ def after_a_key(window):
         window.shot("the ring of the title of a section")
         window.key("Left")
         window.wait_for("the title does not have the keys", folded)
+        window.shot("a section that is folded, with its count")
         window.key("Right")
         window.wait_for("the section stays folded", lambda: not folded())
 

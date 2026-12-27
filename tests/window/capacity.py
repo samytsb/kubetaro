@@ -14,7 +14,7 @@ import subprocess
 import time
 
 from cluster import BUSYBOX
-from objects import second_window
+from second import app_behind_relay
 from window import clipboard, says
 
 NS = "kd-win-capacity"
@@ -241,7 +241,11 @@ subjects: [{{kind: ServiceAccount, name: {READER}, namespace: {NS}}}]
 """
 
 # Paused before its first Pod: its controller makes no ReplicaSet, and says nothing.
-STILL = deployment("still", replicas=2).replace("spec:", "spec:\n  paused: true", 1)
+NEVER, STILL = (deployment(name, replicas=2).replace("spec:", "spec:\n  paused: true", 1)
+                for name in ("never-started", "still"))
+# The mark of a Deployment that had a ReplicaSet: the pause alone does not explain this one, and the app
+# reads the ReplicaSets of its namespace.
+STILL = STILL.replace("{name: still}", "{name: still, annotations: {deployment.kubernetes.io/revision: '1'}}")
 # The first of its two Pods waits for a Node, and the second one for the first.
 TALL = deployment("tall", "{requests: {cpu: '1000'}}", replicas=2).replace("kind: Deployment", "kind: StatefulSet")
 
@@ -368,6 +372,7 @@ def play(window, cluster):
     week(window)
     volumes(window)
     growth(window, cluster)
+    paused(window, cluster)
     in_part(window, cluster)
     unread(window, cluster)
 
@@ -681,6 +686,21 @@ def growth(window, cluster):
         window.see("Pas assez de CPU libre")
 
 
+def paused(window, cluster):
+    """A3: what somebody chose is a cause too."""
+    try:
+        with window.step("a Deployment that was created in pause: the pause is why it has no Pod"):
+            cluster.apply(NEVER, NS)
+            open_object(window, "Deployments", "never-started", "Pourquoi")
+            window.see(re.compile("[Ee]n pause depuis sa création"),
+                       re.compile("[Aa]ucun Pod n'est créé avant sa reprise"), timeout=90)
+            said = window.said()
+            for wrong in ("rien de ce qui a été lu ne l'explique", "il reçoit quand même de nouveaux Pods"):
+                assert not says(said, wrong), f"it says {wrong!r}"
+    finally:
+        cluster.kubectl("-n", NS, "delete", "deployment", "never-started", "--ignore-not-found", check=False)
+
+
 def in_part(window, cluster):
     """A8: what the app says of a list that the cluster has more of than one reading."""
     def cut(count, kinds):
@@ -715,25 +735,31 @@ def in_part(window, cluster):
 
 def unread(window, cluster):
     """A5, A8: what an account may not read, then what stays without a network."""
-    with window.step("an account that may not read whether something adds a Node, then without a network"):
-        cluster.apply(ACCOUNT)
-        token = cluster.kubectl("-n", NS, "create", "token", READER).strip()
-        title, away = r"2 Pods de huge attendent : aucun Node n'a la place", "Hors ligne · cache local"
-        try:
-            with second_window(window, cluster, out="small-account", token=token) as (second, relay):
+    title, away = r"2 Pods de huge attendent : aucun Node n'a la place", "Hors ligne · cache local"
+    token = None
+    try:
+        with window.step("make an account that may not read whether something adds a Node"):
+            cluster.apply(ACCOUNT)
+            token = cluster.kubectl("-n", NS, "create", "token", READER).strip()
+        if not token:
+            return
+        with app_behind_relay(window, cluster, "small-account", "open the app with that account",
+                              token) as (second, relay):
+            with second.step("an account that may not read whether something adds a Node (A5)"):
                 why(second, "Deployments", "huge", title)
                 second.see("Impossible de lire si quelque chose ajoute un Node", "Pas assez de CPU libre",
-                           "configmaps : pas vérifié, get est refusé sur configmaps",
-                           "kubectl auth can-i get configmaps --namespace kube-system")
+                           "Pas vérifié : get est refusé sur configmaps.",
+                           "kubectl auth can-i get configmaps --namespace kube-system --context=kind-kd-it")
                 assert "L'app ne voit rien qui ajoute des Nodes" not in second.said(), second.said()
-                second.shot("nobody knows whether something adds a Node")
+
+            with second.step("without a network, what was read of a scale-up stays (A8)"):
+                why(second, "Deployments", "huge", title)
                 relay.cut()
                 second.see(away, timeout=90)
                 # The time of one more read (30 s): it fails, and must not take the place of the answer.
                 time.sleep(35)
                 answer(second, title)
                 second.see("Le chemin", "Pas assez de CPU libre", "lu à ")
-                second.shot("a scale-up without a network")
-        finally:
-            for kind in ("clusterrolebinding", "clusterrole"):
-                cluster.kubectl("delete", kind, READER, "--ignore-not-found", check=False)
+    finally:
+        for kind in ("clusterrolebinding", "clusterrole"):
+            cluster.kubectl("delete", kind, READER, "--ignore-not-found", check=False)

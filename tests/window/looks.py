@@ -14,12 +14,12 @@ import os
 import pathlib
 import re
 import subprocess
-import tempfile
 import time
 from unittest import mock
 
 from cluster import BUSYBOX
-from window import FIELDS, Failed, flat, open_app, put_clipboard, run
+from second import second_app
+from window import FIELDS, Failed, flat, put_clipboard, run
 
 NS = "kd-win-looks"
 NODE = "kd-it-control-plane"
@@ -618,32 +618,19 @@ def at_this_size(window, label, pod):
 
 
 @contextlib.contextmanager
-def wide(window):
-    """The app once more, on a screen of its own: the one of run.sh is 1440 wide, and cannot grow.
-
-    It has its own home too, since the app opens once in each. Its steps go in the report of `window`.
-    """
-    home = pathlib.Path(tempfile.mkdtemp())
-    own = {f"XDG_{what}_HOME": str(home / what.lower()) for what in ("CONFIG", "DATA", "STATE", "CACHE")}
-    program, *arguments = window.app.args
-    arguments[arguments.index("--window-bounds") + 1] = "0,0,1920,930"
-    quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
-    # The variables of this process, for as long as this lasts: xdotool and import read them as well.
-    with mock.patch.dict(os.environ, {"DISPLAY": ":10", "HOME": str(home), **own}):
-        started = [subprocess.Popen(["Xvfb", ":10", "-screen", "0", "1920x960x24", "-nolisten", "tcp"], **quiet)]
-        try:
-            window.wait_for("no second screen",
-                            lambda: subprocess.run(["xdpyinfo"], check=False, **quiet).returncode == 0)
-            started.append(subprocess.Popen(["openbox"], **quiet))
-            second = open_app(program, window.out / "wide", *arguments)
-            started.append(second.app)
-            second.out, second.steps = window.out, window.steps
-            second.see("Pods en échec", timeout=60)
-            yield second
-        finally:
-            # Not `with open_app(…)`: on its way out it looks for the first window, which is not on this screen.
-            for one in reversed(started):
-                one.terminate()
+def wide_screen(window):
+    """A second screen, 1920 wide: the one of run.sh is 1440 wide, and cannot grow. Gives its name."""
+    name, quiet = ":10", {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    there = os.environ | {"DISPLAY": name}
+    started = [subprocess.Popen(["Xvfb", name, "-screen", "0", "1920x960x24", "-nolisten", "tcp"], **quiet)]
+    try:
+        window.wait_for("no second screen", lambda: subprocess.run(
+            ["xdpyinfo"], env=there, check=False, **quiet).returncode == 0)
+        started.append(subprocess.Popen(["openbox"], env=there, **quiet))
+        yield name
+    finally:
+        for one in reversed(started):
+            one.terminate()
 
 
 # --- the scenario ----------------------------------------------------------------------------
@@ -749,9 +736,18 @@ def play(window, cluster):
         window.resize(right - left, bottom - top)
         assert window.frame()[2] == right, window.frame()
         rest()
-    with window.step("the app on a screen 1920 wide"):
-        with wide(window) as second:
-            at_this_size(second, "1920 x 930", pod)
+    with contextlib.ExitStack() as held:
+        screen = None
+        with window.step("a second screen, 1920 wide"):
+            screen = held.enter_context(wide_screen(window))
+        if screen:
+            # In this process, for as long as the window is there: xdotool and import read it as well.
+            with mock.patch.dict(os.environ, {"DISPLAY": screen}), second_app(
+                    window, "wide", "open the app on that screen", cluster.kubeconfig, cluster.context,
+                    bounds="0,0,1920,930") as second:
+                with second.step("its overview has what the first one says"):
+                    second.see("Pods en échec", timeout=60)
+                at_this_size(second, "1920 x 930", pod)
     with window.step("no popup did anything to the cluster"):
         assert before, "what the cluster had before was not read"
         after = in_the_cluster(cluster, pod)

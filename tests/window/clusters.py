@@ -8,6 +8,7 @@ scenario, with both clusters and four contexts that go wrong each in its way. Wh
 
 import contextlib
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -16,7 +17,8 @@ import tempfile
 import time
 
 from cluster import BUSYBOX, Cluster
-from rights import second_app, starts, token
+from rights import starts, token
+from second import second_app
 from window import clipboard, flat, put_clipboard, says
 
 LEFT, RIGHT = "kd-win-clusters-a", "kd-win-clusters-b"
@@ -623,7 +625,9 @@ def compare_clusters(many, two):
             many.see(answer, timeout=60)
         with silent(two):
             many.key("r")
-            many.press("Annuler", timeout=30)
+            many.wait_for("it does not read", lambda: many.find("Annuler", role="push button"), timeout=30)
+            many.shot("the other cluster is being read")
+            many.press("Annuler")
             many.wait_for("it still reads", lambda: many.find("Annuler", role="push button") is None)
             many.see(answer)
             # Down to the last line, which has what is the same on both sides, then unfold it.
@@ -672,16 +676,13 @@ def play(window, cluster):
     folder = pathlib.Path(tempfile.mkdtemp(prefix="kd-win-clusters-"))
     marker = folder / "plugin-runs"
     try:
-        many = None
-        with window.step("open the app on a kubeconfig with six contexts"):
-            write_all(folder, private, marker)
-            many = second_app(window, "clusters", "--kubeconfig", str(folder / "all.kubeconfig"),
-                              programs=fake_dialog(folder))
-        if many:
-            with many:
-                contexts_list(many, folder, marker)
-                every_cluster(many, two, marker)
-                compare_clusters(many, two)
+        write_all(folder, private, marker)
+        path = f"{fake_dialog(folder)}:{os.environ['PATH']}"
+        with second_app(window, "clusters", "open the app on a kubeconfig with six contexts",
+                        folder / "all.kubeconfig", says="Non connecté", more={"PATH": path}) as many:
+            contexts_list(many, folder, marker)
+            every_cluster(many, two, marker)
+            compare_clusters(many, two)
     finally:
         # It holds the keys of the two clusters.
         shutil.rmtree(folder, ignore_errors=True)

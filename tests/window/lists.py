@@ -1010,6 +1010,7 @@ def the_picker(window, cluster):
         window.click("Ouvrir un fichier kubeconfig…", "push button", whole=False)
         window.type("zzqqxx")
         window.see("Aucun contexte trouvé pour « zzqqxx »")
+        window.shot("the picker, typed in after its button for a file")
         window.key("Escape")
         closed(window, "picker-heading")
         on_page(window, "Nodes")

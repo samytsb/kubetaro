@@ -4,15 +4,14 @@
 It reads the Pods that the fixtures of tests/kind/it.sh broke, and breaks a few of its own.
 """
 
-import os
 import pathlib
 import re
 import stat
 import tempfile
-from unittest import mock
 
 from cluster import BUSYBOX
-from window import clipboard, flat, open_app, put_clipboard, says
+from second import second_app
+from window import clipboard, flat, put_clipboard, says
 
 HERE, APP, GOLDEN, OTHER = "kd-win-understand", "kd-it-app", "kd-it-golden", "kd-it-other"
 WITNESS = "kd-win-witness-understand"
@@ -178,24 +177,16 @@ def problems(window):
 
 
 def problem(window, title, timeout=20):
-    """Clicks the problem `title`: the pane explains it."""
-    window.click(re.compile("^" + re.escape(title)), role="list item", timeout=timeout)
-    opened(window, title)
+    """Clicks the problem whose title begins so: the pane explains it."""
+    begins = re.compile("^" + re.escape(title))
+    window.click(begins, role="list item", timeout=timeout)
+    opened(window, begins)
 
 
 def change(window, pattern, timeout=45):
     """The change that matches."""
     found = window.wait_for(f"no change {pattern!r}", lambda: items(window, pattern), timeout)
     return found[0]
-
-
-def again(window, cluster, home, out):
-    """The app over the first window, for a `with`. It keeps what it counts in the folder `home`: the next
-    one on this folder finds it. `out`: the folder of its pictures."""
-    told = {f"XDG_{name}_HOME": f"{home}/{name.lower()}" for name in ("CONFIG", "DATA", "STATE", "CACHE")}
-    with mock.patch.dict(os.environ, told):
-        return open_app(window.app.args[0], window.out / out, "--kubeconfig", cluster.kubeconfig,
-                        "--context", cluster.context, "--lang", "fr", "--window-bounds", "0,0,1440,900")
 
 
 # --- the scenario --------------------------------------------------------------------------------
@@ -297,7 +288,7 @@ def listed(window):
 
     with window.step("a problem of one Pod names the cause that its chain tags (I5)"):
         window.go(PROBLEMS)
-        problem(window, "api-s2 ne peut pas démarrer")
+        problem(window, "api-s2 ne peut pas démarrer : CreateContainerConfigError")
         window.see("Cause racine", "ExternalSecret kd-it-app/api-keys")
         window.click("Ouvrir l'ExternalSecret", role="push button", whole=False)
         opened(window, "api-keys")
@@ -357,8 +348,9 @@ def listed(window):
 
 def counted(window, cluster, home):
     """The first of the two runs of an app that somebody closes: `away` is the second one."""
-    with window.step("an app counts two minutes, then somebody closes it (O5)"):
-        with again(window, cluster, home, "first-run") as other:
+    with second_app(window, "first-run", "open an app that counts what happens (O5)",
+                    cluster.kubeconfig, cluster.context, home=home) as other:
+        with other.step("it counts two minutes, then somebody closes it (O5)"):
             other.go(OVERVIEW)
             # The minute under way may be one of the two: the other one is written.
             other.wait_for("no minute is counted", lambda: re.search(
@@ -776,8 +768,9 @@ def solved(window):
 
 def away(window, cluster, home):
     """The app that `counted` closed, some ten minutes later."""
-    with window.step("an app that was closed says that nothing was counted, over the hole of its graph (O5)"):
-        with again(window, cluster, home, "second-run") as other:
+    with second_app(window, "second-run", "open the app that was closed (O5)",
+                    cluster.kubeconfig, cluster.context, home=home) as other:
+        with other.step("it says that nothing was counted, over the hole of its graph (O5)"):
             other.go(OVERVIEW)
             other.key("1")
             becomes(other, "checked", "1 h", "radio button")

@@ -28,7 +28,7 @@ Drawn, but not read:
 - A tooltip is not in `see`, except the one of a paragraph, which is its name there. It is the `tip` of
   its element: `popup` and `Node.said` read it. The tooltip of the `span` around a dimmed button is
   nowhere.
-- The tone of a dot, and an icon.
+- The tone of a dot, and an icon. `window.colours(x, y)` reads one on the screen, under a popup too.
 - The place of a line of a log: its words are in the page, but it has no element.
 
 Read, but not drawn:
@@ -57,8 +57,11 @@ text file per step (what the page said, with the place of each element), and wha
 
 - a wait: the dialog in the way, the toasts that came and went, and the first lines of the page. The
   picture is the one of that moment;
-- an `assert`: its line, then its message, or the values in it when it has none;
-- a second window: a picture of its own, or the last page it said when it is closed by then.
+- an `assert`: its line, then its message, or the values in it when it has none.
+
+The picture and the text of a step are those of its window: `second.step(…)` is about the second one,
+which comes in front for them. A window that is closed by then leaves the last page it said, and the
+step fails.
 
 [run.sh](run.sh) refuses to run elsewhere: it is not made for the screen of a person.
 
@@ -90,9 +93,21 @@ def play(window, cluster):
   - the mouse: `with held("ctrl"):` around a click, `click(…, side="right")` for a button that is part
     of its line, `in_sight` for what a list may cut;
   - the keys: `focused()`, which is `None` when the page lost them;
-  - the clipboard: `put_clipboard(text)`, `put_clipboard("")` before a copy, `clipboard()`;
-  - a second window: `with open_app(…) as other:` closes it at the end, and keeps its picture first if
-    the block fails.
+  - the clipboard: `put_clipboard(text)`, `put_clipboard("")` before a copy, `clipboard()`.
 - `see` leaves the sidebar out, since it names every page.
 - Check the cluster after each action, not only the page.
 - The text files of an earlier run are the best way to know the names and the roles of a page.
+
+A second window comes from [second.py](second.py), with folders of its own. Its opening is a step, its steps go
+in the same report, and it closes with its block:
+
+```python
+with second_app(window, "small-account", "open the app with a small account", kubeconfig, context) as small:
+    with small.step("it may not read the Secrets"):
+        ...
+with app_behind_relay(window, cluster, "offline", "open the app on a network that goes down") as (second, relay):
+    with second.step("the network goes down, then it is back"):
+        relay.cut()
+        second.see("Hors ligne")
+        relay.open()
+```

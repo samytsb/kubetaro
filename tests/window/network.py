@@ -6,7 +6,7 @@ import re
 import time
 
 from cluster import BUSYBOX
-from objects import second_window
+from second import app_behind_relay
 from window import clipboard, flat, says
 
 HERE, FAR = "kd-win-network", "kd-win-network-far"
@@ -112,6 +112,21 @@ TRIO = service("trio", "part: trio") + "".join(
     pod(f"trio-{number}", ", part: trio", "true" if number == 1 else "false") for number in (1, 2, 3))
 
 
+# Nothing answers for this class: the claim stays as it is, whoever mounts it.
+CLAIM = """
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: shared}
+spec: {accessModes: [ReadWriteOnce], storageClassName: kd-win-none, resources: {requests: {storage: 1Mi}}}
+---"""
+
+
+def mounts(name):
+    """A Pod that mounts `shared`. It never starts, and the claim counts it all the same."""
+    volumes = "volumes: [{name: shared, persistentVolumeClaim: {claimName: shared}}], containers: ["
+    return pod(name).replace("containers: [", volumes, 1)
+
+
 # --- what the hand does ----------------------------------------------------------------------
 
 
@@ -196,6 +211,7 @@ def play(window, cluster):
     talk(window, cluster)
     way(window, cluster)
     links(window)
+    followed(window, cluster)
     offline(window, cluster)
     cluster.kubectl("delete", "namespace", HERE, FAR, "--wait=false", check=False)
 
@@ -515,11 +531,36 @@ def links(window):
                    "Service, kd-win-network, 1 Pod")
 
 
+def followed(window, cluster):
+    """A page that counts Pods follows them while it is open: its own object does not change (D5)."""
+    for kind, page, name, made, before, a_pod, new, after in (
+        ("NetworkPolicy", "NetworkPolicies", "later", policy("later", "selected-later", "ingress: []"),
+         "Pods sélectionnés : 0", pod, "selected-later", "Pods sélectionnés : 1"),
+        ("PersistentVolumeClaim", "PersistentVolumeClaims", "shared", CLAIM + mounts("mounts-first"),
+         "Monté par 1 Pod", mounts, "mounts-later", "Monté par 2 Pods"),
+    ):
+        with window.step(f"a {kind} left open while one more of its Pods comes: the page counts it (D5)"):
+            def version(kind=kind, name=name):
+                return cluster.get(kind, name, HERE)["metadata"]["resourceVersion"]
+
+            cluster.apply(made, HERE)
+            window.open_object(page, name, "Vue d'ensemble")
+            window.see(before, timeout=60)
+            window.shot(f"a {kind} before its next Pod")
+            was = version()
+            cluster.apply(a_pod(new), HERE)
+            window.see(after)
+            window.wait_for(f"no link to {new}", lambda new=new: window.find(new, role="link"))
+            # A change of the object itself makes the app read its page again.
+            assert version() == was, f"the {kind} changed too: this proves nothing"
+
+
 def offline(window, cluster):
     """What stays of an answer without a network."""
-    with window.step("the network goes down: a chain and the overview keep what they read (W2, L3)"):
-        with second_window(window, cluster) as (second, relay):
-            sentence, away = "Le sélecteur de nobody ne correspond à aucun Pod", "Hors ligne · cache local"
+    away = "Hors ligne · cache local"
+    with app_behind_relay(window, cluster, "offline", "open the app on a network that goes down") as (second, relay):
+        with second.step("the network goes down: a chain keeps what it read (W2)"):
+            sentence = "Le sélecteur de nobody ne correspond à aucun Pod"
 
             def read_at():
                 found = re.search(r"\blu à (\d\d:\d\d)", second.said())
@@ -536,10 +577,11 @@ def offline(window, cluster):
             time.sleep(35)
             second.see(sentence, "Cause racine", f"Service {HERE}/nobody")
             assert read_at() == before, f"read at {before}, and offline at {read_at()}"
-            second.shot("a chain without a network")
+
+        with second.step("without a network the overview keeps what it read too (L3)"):
+            relay.cut()
             second.go("Vue d'ensemble")
-            second.see(away)
+            second.see(away, timeout=90)
             second.wait_for("the overview lost its Node", lambda: second.find(
                 re.compile(r"\b1 Node prêt sur 1$"), role="push button"))
             says_not(second, "Lecture du cluster…")
-            second.shot("the overview without a network")

@@ -562,11 +562,12 @@ def slow(window, cluster):
 
 
 def takes_turns(window, cluster):
-    with window.step("the two Services of a canary that take turns are in its links"):
-        # No traffic router and no Pod: whatever Argo Rollouts makes of it, the manifest names the two.
-        services = "ping", "pong"
-        turns = {"pingPong": {"pingService": services[0], "pongService": services[1]}}
-        try:
+    services = "ping", "pong"
+    # Around the step: its picture and its text are those of a Service that is still there.
+    try:
+        with window.step("the two Services of a canary that take turns are in its links"):
+            # No traffic router and no Pod: whatever Argo Rollouts makes of it, the manifest names the two.
+            turns = {"pingPong": {"pingService": services[0], "pongService": services[1]}}
             apply(cluster, *(service(name, TURNS) for name in services), rollout(TURNS, 0, {"canary": turns}))
             window.open_object("Rollouts", TURNS)
             for name in services:
@@ -575,6 +576,6 @@ def takes_turns(window, cluster):
             window.shot("the links of a Rollout with two Services")
             window.click("pong", role="link")
             window.wait_for("the link does not open the Service", lambda: window.object() == "pong")
-        finally:
-            cluster.kubectl("-n", NS, "delete", f"{KIND}/{TURNS}", *(f"service/{name}" for name in services),
-                            "--ignore-not-found")
+    finally:
+        cluster.kubectl("-n", NS, "delete", f"{KIND}/{TURNS}", *(f"service/{name}" for name in services),
+                        "--ignore-not-found", check=False)

@@ -160,6 +160,12 @@ def reported(cluster, policy, name="bare"):
     return None
 
 
+def in_reports(cluster, policy):
+    """A report of the namespace has a result for this policy, there or deleted."""
+    found = json.loads(cluster.kubectl("-n", NAMESPACE, "get", REPORTS, "-o", "json"))["items"]
+    return any(one["policy"] == policy for report in found for one in report.get("results") or [])
+
+
 # --- the window -------------------------------------------------------------------------------
 
 
@@ -615,13 +621,20 @@ def play(window, cluster):
         window.see("Ses parties n'ont pas toutes le même mode.", "refused-label", "memory", timeout=60)
         window.see(re.compile(r"Ses parties\s?2"))
 
+    lost = "allowed-registries"
     with window.step("delete a rule: Escape leaves it, the button takes it away (X15, L8)"):
-        delete_rule(window, cluster, "ValidatingPolicy", VALIDATING, "allowed-registries")
+        assert cluster.get(VALIDATING, lost), f"no model made {lost}"
+        # The next step is about what its reports become.
+        cluster.wait(f"no report names {lost}", lambda: in_reports(cluster, lost), 180)
+        delete_rule(window, cluster, "ValidatingPolicy", VALIDATING, lost)
 
     with window.step("a rule of Kyverno that was deleted is not a rule of another tool (X11)"):
         # Its reports stay for minutes. The five rules of the old family are gone too.
         rules(window)
         assert OTHERS not in window.said(), "the deleted rules of Kyverno are said to be of another tool"
+        assert cluster.get(VALIDATING, lost) is None, f"{lost} is not deleted: this proves nothing"
+        # Read after the page: what a report says now, it said then.
+        assert in_reports(cluster, lost), f"no report names {lost}: this proves nothing"
 
     refused = "new", "The label kd-it-refuse is not allowed."
     with window.step("create an object that a rule refuses, then leave with Annuler (L8)"):

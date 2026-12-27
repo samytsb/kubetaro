@@ -12,17 +12,15 @@ The app is opened once more on them, for what it only does when it starts.
 
 import contextlib
 import http.client
-import os
 import pathlib
 import re
 import shutil
 import tempfile
 import time
 import urllib.request
-from unittest import mock
 
 from cluster import BUSYBOX
-from rights import second_app
+from second import second_app
 from window import clipboard, put_clipboard, run
 
 NS = "kd-win-pods"
@@ -920,16 +918,11 @@ def play_again(window, cluster):
     folder = pathlib.Path(tempfile.mkdtemp(prefix="kd-win-pods-"))
     own = folder / "Téléchargements"
     own.mkdir()
-    again = None
     try:
-        with window.step("Open the app again, for somebody whose downloads go to another folder"):
-            with mock.patch.dict(os.environ, {"XDG_DOWNLOAD_DIR": str(own)}):
-                again = second_app(window, "pods-again", "--kubeconfig", cluster.kubeconfig,
-                                   "--context", cluster.context)
-        if again:
-            with again:
-                first_seconds(again)
-                other_folder(again, own)
+        with second_app(window, "pods-again", "Open the app again, for somebody whose downloads go to another folder",
+                        cluster.kubeconfig, cluster.context, more={"XDG_DOWNLOAD_DIR": str(own)}) as again:
+            first_seconds(again)
+            other_folder(again, own)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
 

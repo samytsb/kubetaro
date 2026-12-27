@@ -10,17 +10,18 @@ import importlib
 import sys
 
 from cluster import Cluster
-from window import open_app
+from window import start_app
 
 
 def main():
     program, out, kubeconfig, context, *scenarios = sys.argv[1:]
     cluster = Cluster(kubeconfig, context)
-    window = open_app(
+    window = start_app(
         program, out, "--kubeconfig", kubeconfig, "--context", context,
         "--lang", "fr", "--window-bounds", "0,0,1440,900",
     )
     try:
+        window.ready()
         for name in scenarios:
             print(f"--- {name}", flush=True)
             importlib.import_module(name).play(window, cluster)
