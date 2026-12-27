@@ -474,4 +474,4 @@ spec: {selfSigned: {}}
         window.click("Tous", role="page tab", whole=False)
         open_row(window, "later")
         window.see("Prêt", "Révision 1")
-        window.gone("Non émis")
+        window.gone("Non émis", "Rapport d'incident…")

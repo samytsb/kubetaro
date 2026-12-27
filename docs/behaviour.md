@@ -2072,7 +2072,9 @@ minutes after, in the namespace of the object, with the Applications that deploy
 has no namespace. The row of the failure is the current one. The token "Autour de api en échec à
 14:04" stands in the filter row in place of the namespace and the period, and there are no tabs;
 its cross, Escape, "Voir tout ce qui a changé" or the entry of the sidebar shows the whole page
-again, and ⌘[ goes back to the problem or the object. The namespaces picked for the lists do not change. When nothing is
+again, and ⌘[ goes back to the problem or the object. An Application or a Certificate that is well
+in its detail has no such link, even while the last reading of the problems, some minutes old,
+still has it. The namespaces picked for the lists do not change. When nothing is
 found, the page says it with the two times, and with what it did not see between them.
 
 **J6. What is kept.** The changes go to the journal of the cluster, on this computer, for 7 days,

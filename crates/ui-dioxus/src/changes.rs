@@ -17,6 +17,8 @@ use kd_api::changes::{
 };
 use kd_api::detail::{DetailStatus, DetailSummary, DetailTab, DetailView};
 use kd_api::issues::{Issue, IssueList, IssueSource};
+use kd_api::resources::argo::applications;
+use kd_api::resources::cert_manager::certificates;
 use kd_api::resources::{KindList, ResourceId};
 use kd_api::rows::{EsoSyncState, Severity};
 use kd_api::{Command, Kind, ObjectKey, UnixMillis};
@@ -248,10 +250,23 @@ pub fn failure_of_detail(
         DetailStatus::ExternalSecret { state } => *state == EsoSyncState::Failing,
         _ => false,
     };
+    // An open problem can be older than the detail (an Application, a Certificate, read every few
+    // minutes), or be about the other Pods of the workload.
+    let is_well = match &detail.summary {
+        DetailSummary::Pod(_) => true,
+        DetailSummary::Resource(summary) => {
+            summary.severity == Severity::Healthy
+                && [certificates(), applications()]
+                    .map(Kind::Resource)
+                    .contains(&detail.key.kind)
+        }
+        _ => false,
+    };
     // The host finds the start of a failure that lasts from any time inside it.
-    let pod_is_well = matches!(detail.summary, DetailSummary::Pod(_)) && !status_fails && !fails;
     match issue {
-        Some(issue) if !pod_is_well => Some(failure_of_issue(issue, detail.computed_at)),
+        Some(issue) if !is_well || status_fails || fails => {
+            Some(failure_of_issue(issue, detail.computed_at))
+        }
         _ => (fails || status_fails).then_some(ChangeFocus {
             object,
             at: detail.computed_at,

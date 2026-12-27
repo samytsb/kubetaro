@@ -511,3 +511,30 @@ fn a_detail_that_fails_leads_to_its_failure() {
     assert!(failure.at > MINUTE);
 }
 
+/// The problems of these kinds come from a reading of some minutes ago: the detail is newer.
+#[test]
+fn a_certificate_that_is_well_again_has_no_failure() {
+    let key = crate::fixture::certificate("web");
+    let mut detail = crate::fixture::resource_detail(key.clone(), Vec::new(), None);
+    let mut issues = IssueList::empty(CHANGES_NOW);
+    issues.open.push(crate::fixture::issue(
+        "Certificate",
+        key,
+        IssueReason::CertificateNotReady,
+        IssueSeverity::Critical,
+        IssueArea::CertManager,
+        1,
+        10,
+    ));
+    for (severity, fails) in [
+        (Severity::Healthy, false),
+        (Severity::Warning, true),
+        (Severity::Failing, true),
+    ] {
+        if let DetailSummary::Resource(summary) = &mut detail.summary {
+            summary.severity = severity;
+        }
+        let failure = failure_of_detail(&detail, false, Some(&issues));
+        assert_eq!(failure.is_some(), fails, "{severity:?}");
+    }
+}
