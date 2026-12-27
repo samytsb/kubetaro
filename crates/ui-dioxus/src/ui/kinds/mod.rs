@@ -305,7 +305,7 @@ fn fact(view: &View, value: &str) -> (String, bool) {
 }
 
 /// What a Node offers and what it has ("940m / 4000m", "15360Mi / 15983Mi"), as the charts write
-/// it: "15 Gi / 15,6 Gi".
+/// it: "15 Gi / 15,6 Gi", or the only one of the two that it says.
 fn node_amounts(catalog: &Catalog, label: &str, value: &str) -> Option<String> {
     let (resource, unit) = match label {
         "kinds.field.node_cpu" => (Resource::Cpu, "m"),
@@ -316,8 +316,8 @@ fn node_amounts(catalog: &Catalog, label: &str, value: &str) -> Option<String> {
         let amount = text.strip_suffix(unit)?.parse().ok()?;
         Some(crate::ui::usage::short(catalog, resource, amount))
     };
-    let (offered, whole) = value.split_once(" / ")?;
-    Some(format!("{} / {}", write(offered)?, write(whole)?))
+    let amounts: Option<Vec<String>> = value.split(" / ").map(write).collect();
+    Some(amounts?.join(" / "))
 }
 
 /// The kinds whose objects have no `status.conditions`: their detail draws no

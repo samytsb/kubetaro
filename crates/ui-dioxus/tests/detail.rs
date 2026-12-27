@@ -463,6 +463,10 @@ fn a_node_says_its_cpu_and_its_memory_as_the_charts_do() {
     let html = page("940m / 4000m", "15360Mi / 15983Mi");
     assert!(html.contains(">940m / 4</dd>"), "{html}");
     assert!(html.contains(">15 Gi / 15,6 Gi</dd>"), "{html}");
+    // A Node that says one of the two only.
+    let html = page("4000m", "15983Mi");
+    assert!(html.contains(">4</dd>"), "{html}");
+    assert!(html.contains(">15,6 Gi</dd>"), "{html}");
     // What the app cannot read stays as the cluster writes it.
     assert!(page("4 / 4", "lots / 16Gi").contains(">lots / 16Gi</dd>"));
 }
