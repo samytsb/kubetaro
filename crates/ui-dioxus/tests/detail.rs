@@ -12,8 +12,10 @@ use kd_api::detail::{
     LogPodsChange, LogState, WorkloadContainer, WorkloadPod, WorkloadPods,
 };
 use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind, SummaryField};
+use kd_api::rows::Severity;
 use kd_api::{Code, Kind, ObjectKey, Params};
 use kd_catalog::Catalog;
+use kd_shell::palette::{PaletteCell, PaletteEntry, PaletteIndex};
 use kd_tokens::room::Light;
 use kd_ui_dioxus::fixture::fleet::dump_page;
 use kd_ui_dioxus::fixture::{
@@ -346,6 +348,34 @@ fn a_fact_is_in_the_words_and_the_time_of_the_app() {
     let schedule = [("kinds.field.schedule", "0 3 * * *")];
     let nightly = generic_page("cronjobs", "batch", "CronJob", &schedule);
     assert!(nightly.contains("<dd class=\"mono\">0 3 * * *</dd>"));
+}
+
+/// The link of a name in a message names the kind of the object, as the links of "Liés" do.
+#[test]
+fn a_link_in_an_event_names_the_kind_of_its_object() {
+    let nodes = Kind::Resource(ResourceId::of("", "nodes"));
+    let node = ObjectKey::cluster(nodes, "kd-it-control-plane");
+    let mut detail = pod_detail();
+    detail.events[1].message = Some("Stopping on Node kd-it-control-plane".to_string());
+    let mut fixture = detail_fixture(detail);
+    fixture.kinds = Arc::new(KindList {
+        kinds: vec![generic_kind("", "nodes", "Node")],
+        ..KindList::default()
+    });
+    fixture.palette = PaletteCell::with_index(PaletteIndex {
+        revision: 1,
+        entries: vec![PaletteEntry::new(
+            node,
+            "Ready".to_string(),
+            Severity::Healthy,
+        )],
+    });
+    let html = render(fixture, detail_ui(detail_pod(), DetailTab::Events));
+    assert!(
+        html.contains("title=\"Ouvrir Node kd-it-control-plane\""),
+        "{html}"
+    );
+    assert!(!html.contains("Ouvrir Resource"));
 }
 
 #[test]
