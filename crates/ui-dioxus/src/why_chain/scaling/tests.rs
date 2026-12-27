@@ -357,12 +357,12 @@ fn a_count_that_is_whole_is_never_red() {
     };
     assert_eq!(
         state(request, BlockGravity::Broken, 1),
-        (Tone::Critical, "1/1 Pods prêts".to_string(), Tone::Good)
+        (Tone::Critical, "1/1 Pod prêt".to_string(), Tone::Good)
     );
     // That it has none is what turns its autoscaler off.
     assert_eq!(
         state(Stops::TurnedOff, BlockGravity::Choice, 0),
-        (Tone::Warning, "0/0 Pods prêts".to_string(), Tone::Warning)
+        (Tone::Warning, "0/0 Pod prêt".to_string(), Tone::Warning)
     );
 }
 
