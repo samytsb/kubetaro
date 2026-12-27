@@ -3005,7 +3005,8 @@ object ("Suppression demandée il y a 2d14h"); a Pod also shows its grace period
 d'arrêt 30s, passé depuis 17m").
 
 **B3. What keeps it.** In this order: what is broken and proven, what is broken and likely, what
-only waits. The first one is the cause, the others are in "Autres pistes" (R2):
+only waits. The first one is the cause, the others are in "Autres pistes" (R2). What is broken
+is red; what only waits is amber, its tag "Cause racine" too:
 - a Namespace: an API that does not answer (its condition
   `NamespaceDeletionDiscoveryFailure` names the group; the APIService says why and which
   Service serves it), a deletion that fails (`NamespaceDeletionContentFailure`, but not when it

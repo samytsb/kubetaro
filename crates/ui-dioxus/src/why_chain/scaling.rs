@@ -28,7 +28,8 @@ mod road;
 
 pub use self::road::{Mark, Meter, RoadLine, Side, SideRow, road, room_sides, sides};
 
-/// The class of the tag of a cause that is a limit, or somebody's choice: amber.
+/// The class of the tag of a cause that breaks nothing (what waits, a limit, somebody's
+/// choice): amber.
 pub const HELD_CAUSE: &str = "root held";
 
 /// The ids of the steps that stand alone; those of the Pods come from their names.

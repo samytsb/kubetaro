@@ -425,13 +425,16 @@ impl Drawn<'_> {
         }
         if let Some(node) = nodes.first_mut() {
             mark_cause(self.catalog, node, None);
-            if !found.certain
-                && let Some(tag) = node.tags.first_mut()
-            {
-                *tag = WhyTag {
-                    class: "prob",
-                    text: self.catalog.text(why_keys::PROBABLE_CAUSE),
-                };
+            if let Some(tag) = node.tags.first_mut() {
+                if !found.certain {
+                    *tag = WhyTag {
+                        class: "prob",
+                        text: self.catalog.text(why_keys::PROBABLE_CAUSE),
+                    };
+                } else if tone != Tone::Critical {
+                    // It waits: nothing is broken.
+                    tag.class = HELD_CAUSE;
+                }
             }
         }
     }
