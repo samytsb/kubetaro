@@ -793,7 +793,11 @@ def the_custom_resources(window):
         opened(window, "secretstores.external-secrets.io")
         window.click("Ouvrir le tableau des SecretStore", "push button")
         on_page(window, "SecretStores")
-        window.wait_for("the SecretStores are not there", lambda: sorted(names(window)) == ["source", "vault"])
+        # The store that is not ready comes first, and has its view (V2).
+        shows(window, ["source", "vault"])
+        window.tab("En échec")
+        shows(window, ["source"])
+        window.tab("Tous")
         window.click(window.row("vault"))
         opened(window, "vault")
 

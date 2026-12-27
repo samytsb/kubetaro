@@ -171,7 +171,7 @@ pod_logs/     log request (tailLines, sinceTime, timestamps), line reader with a
 discovery/    API discovery (aggregated, then legacy) of the kinds a cluster serves, and
               the sidebar section of each kind
 kinds/        the per-kind hooks of the generic browser, one file per sidebar group,
-              plus Argo CD and cert-manager
+              plus Argo CD, cert-manager and the stores of External Secrets
 resources/    the generic browser: `Table` lists, watches and details of any kind, the
               406 fallback, the sanitizer of a full object
 helm/         the Helm releases, read from the Secrets Helm keeps: the list and the

@@ -1319,7 +1319,7 @@ left when the row arrived, as the severity of a Certificate); Deployments
 "Indisponibles" (fewer available replicas than desired), "En cours" (fewer up-to-date);
 PersistentVolumeClaims "En échec" (`Lost`), "En attente" (`Pending`: waiting for a
 volume); a generic kind whose severity can say so "En échec" and/or "À surveiller"
-(only those its severity can give: an Issuer fails, never warns); a kind with only
+(only those its severity can give: an Issuer and a SecretStore fail, never warn); a kind with only
 "Tous" has no tabs. The core filters by the view with the namespace and the
 filter text, and counts the rows of every view among those of the namespace and the
 filter text, row by row (`TableSnapshot::view_counts`): no request, no walk of the rows
