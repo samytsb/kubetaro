@@ -672,6 +672,33 @@ fn the_versions_that_settle_a_package_come_the_highest_first() {
     );
 }
 
+/// Trivy writes one version for each branch in one text, and the constraint of some tools.
+#[test]
+fn the_versions_of_every_branch_are_told_apart_and_a_release_is_after_its_candidates() {
+    let versions = |written: &[&str]| {
+        let flaws: Vec<Value> = written
+            .iter()
+            .enumerate()
+            .map(|(id, fixed)| flaw(&format!("CVE-{id}"), "stdlib", fixed, "HIGH"))
+            .collect();
+        let body = image_body("2.4", &flaws).to_string();
+        let report = wire::ImageReport::read(body.as_bytes()).expect("a report");
+        report.fixes().updates[0].fixed.clone()
+    };
+    assert_eq!(
+        versions(&["1.24.4", "1.23.12, 1.24.6", "1.23.12,1.24.4"]),
+        ["1.24.6", "1.24.4", "1.23.12"]
+    );
+    assert_eq!(
+        versions(&["2.0.0-rc.1", "2.0.0", "2.0.0-beta.2", "1.9.9"]),
+        ["2.0.0", "2.0.0-rc.1", "2.0.0-beta.2", "1.9.9"]
+    );
+    assert_eq!(
+        versions(&["~> 7.0.8, >= 7.0.8.7", ">= 7.1.3", "1.2.0-r1", "1.2.0"]),
+        [">= 7.1.3", "~> 7.0.8, >= 7.0.8.7", "1.2.0-r1", "1.2.0"]
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn without_the_pods_the_page_shows_what_the_reports_name() {
     let server = server(vec![(

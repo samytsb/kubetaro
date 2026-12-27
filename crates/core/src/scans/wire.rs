@@ -438,8 +438,10 @@ impl ImageReport {
             let Some(update) = updates.get_mut(place) else {
                 continue;
             };
-            if !update.fixed.contains(fixed) {
-                update.fixed.push(fixed.clone());
+            for version in versions(fixed) {
+                if !update.fixed.iter().any(|known| known == version) {
+                    update.fixed.push(version.to_string());
+                }
             }
             add(&mut update.counts, flaw);
         }
@@ -468,11 +470,38 @@ impl ImageReport {
     }
 }
 
+/// The versions of what Trivy writes: one for each branch that has a fix ("1.23.12, 1.24.6"). A
+/// constraint (`~> 7.0.8, >= 7.0.8.7`) stays whole: a part of it alone settles nothing.
+fn versions(fixed: &str) -> Vec<&str> {
+    if fixed.contains(['<', '>', '=']) {
+        return vec![fixed];
+    }
+    fixed
+        .split(',')
+        .map(str::trim)
+        .filter(|version| !version.is_empty())
+        .collect()
+}
+
+/// Whether the text of a version says that it comes before the release: `-rc.`, `~deb`.
+fn is_early(text: &str) -> bool {
+    const WORDS: [&str; 8] = [
+        "alpha", "beta", "dev", "m", "pre", "preview", "rc", "snapshot",
+    ];
+    let word = text.trim_matches(|c: char| !c.is_ascii_alphabetic());
+    text.contains('~') || WORDS.iter().any(|early| word.eq_ignore_ascii_case(early))
+}
+
 /// What two versions are compared by, `r10` after `r9`: each number after the text before it, a
-/// longer one first compared by its length.
-fn version_parts(version: &str) -> Vec<(&str, usize, &str)> {
+/// longer one first compared by its length. The end of a version is after what comes before its
+/// release ([`is_early`]) and before anything else. A constraint is compared by its last version.
+fn version_parts(version: &str) -> Vec<(bool, &str, usize, &str)> {
     let mut parts = Vec::new();
-    let mut rest = version;
+    let mut rest = version
+        .rsplit(',')
+        .next()
+        .unwrap_or(version)
+        .trim_start_matches(|c: char| !c.is_ascii_alphanumeric());
     while !rest.is_empty() {
         let (text, after) = rest.split_at(
             rest.find(|c: char| c.is_ascii_digit())
@@ -484,9 +513,10 @@ fn version_parts(version: &str) -> Vec<(&str, usize, &str)> {
                 .unwrap_or(after.len()),
         );
         let number = number.trim_start_matches('0');
-        parts.push((text, number.len(), number));
+        parts.push((!is_early(text), text, number.len(), number));
         rest = next;
     }
+    parts.push((true, "", 0, ""));
     parts
 }
 
