@@ -1027,20 +1027,19 @@ fn no_number_of_the_scale_stands_beside_the_legend() {
         let mut ui = overview_ui();
         ui.window = SMALL;
         let html = render(&format!("scale-{nodes}"), fixture, ui);
-        assert_scale_apart(&nodes.to_string(), &html);
+        let numbers = scale_apart(&nodes.to_string(), &html);
+        assert!(!numbers.is_empty(), "{nodes}: the lines have a number");
     }
 }
 
-/// The scale has a number, and none is near the legend: what stands at its height, or just
-/// under it, is far from its end.
-fn assert_scale_apart(name: &str, html: &str) {
+/// The numbers of the scale, each at its right end and its height: none is near the legend. What
+/// stands at its height, or just under it, is far from its end.
+fn scale_apart(name: &str, html: &str) -> Vec<f64> {
     let (left, legend) = legend_at(html);
     let lead = between(html, "class=\"lead-svg", "</svg>");
     // In French its three values take less than 400 px here.
     let end = left + 400.0;
-    let ticks: Vec<&str> = lead.split("<text class=\"tick halo\"").skip(1).collect();
-    assert!(!ticks.is_empty(), "{name}: the lines have a number");
-    for tick in ticks {
+    let ticks = lead.split("<text class=\"tick halo\"").skip(1).map(|tick| {
         let (x, y) = (number(tick, "x"), number(tick, "y"));
         // A line of the legend is 20 px high, a figure 8.
         let level = y > legend && y - 8.0 < legend + 35.0;
@@ -1048,15 +1047,23 @@ fn assert_scale_apart(name: &str, html: &str) {
             !level || x > end + 40.0,
             "{name}: {x}, {y} by a legend at {legend}"
         );
-    }
+        x
+    });
+    ticks.collect()
 }
 
-/// With 32 Pods on the scale there is one line, at 20: no other can say the scale.
-#[test]
-fn the_only_line_of_the_scale_keeps_its_number() {
+/// The wide window, where the line of the scale may be right under the legend.
+const WIDE: WindowSize = WindowSize {
+    width: 1920.0,
+    height: 930.0,
+};
+
+/// A day of which only the last `hours` had Pods that fail, 25 and `pending` more. Before them
+/// all was well, or the app was closed.
+fn unwell_for(hours: usize, pending: u32, closed: bool) -> Fixture {
     let unwell = PodCounts {
-        running: 33,
-        pending: 7,
+        running: 40 - pending,
+        pending,
         crash_loop_back_off: 3,
         image_pull_back_off: 4,
         failed: 18,
@@ -1066,43 +1073,90 @@ fn the_only_line_of_the_scale_keeps_its_number() {
         running: 65,
         ..PodCounts::default()
     };
-    let windows = [
-        ("usual", overview_ui().window),
-        ("small", SMALL),
-        (
-            "wide",
-            WindowSize {
-                width: 1920.0,
-                height: 930.0,
-            },
-        ),
-    ];
-    for (name, window) in windows {
-        // The app was opened within the hour, or all was well until then.
-        for (since, before) in [("opened", None), ("began", Some(well))] {
-            let (mut fleet, issues) = fleet::with_issues(6);
-            fleet.counts = unwell;
-            let mut fixture = page_of(fleet, issues, OverviewRange::Day);
-            let series = fixture.data.overview_series.as_mut().expect("a history");
-            let last = series.buckets.len() - 1;
-            for bucket in &mut series.buckets[..last] {
-                *bucket = OverviewBucket {
-                    start: bucket.start,
-                    covered: before.map_or(0, |_| 60 * MINUTE),
-                    pods: before,
-                    ..OverviewBucket::default()
-                };
+    let (mut fleet, issues) = fleet::with_issues(6);
+    fleet.counts = unwell;
+    let mut fixture = page_of(fleet, issues, OverviewRange::Day);
+    let series = fixture.data.overview_series.as_mut().expect("a history");
+    let first = series.buckets.len() - hours;
+    for (index, bucket) in series.buckets.iter_mut().enumerate() {
+        let pods = if index >= first { unwell } else { well };
+        let pods = (index >= first || !closed).then_some(pods);
+        *bucket = OverviewBucket {
+            start: bucket.start,
+            covered: pods.map_or(0, |_| 60 * MINUTE),
+            pods,
+            ..OverviewBucket::default()
+        };
+    }
+    let since = if closed { first } else { 0 };
+    series.collecting_since = Some(series.buckets[since].start);
+    fixture
+}
+
+/// With 27 to 32 Pods there is one line, at 20: no other can say the scale. It is at the height
+/// of the legend, right under it or lower.
+#[test]
+fn the_only_line_of_the_scale_keeps_its_number() {
+    let usual = overview_ui().window;
+    let mut near = 0;
+    for (name, window) in [("usual", usual), ("small", SMALL), ("wide", WIDE)] {
+        for pending in [2, 3, 5, 7] {
+            for closed in [true, false] {
+                let mut ui = overview_ui();
+                ui.window = window;
+                let name = format!("scale-one-{name}-{pending}-{closed}");
+                let html = render(&name, unwell_for(1, pending, closed), ui);
+                let lead = between(&html, "class=\"lead-svg", "</svg>");
+                assert_eq!(count(lead, "class=\"grid\""), 1, "{name}: one line");
+                assert_eq!(scale_apart(&name, &html).len(), 1, "{name}");
+                let (_, legend) = legend_at(&html);
+                let line = between(lead, "class=\"grid\" d=\"M", "H");
+                let line = line.split_once(' ').expect("a point").1;
+                let line: f64 = line.parse().expect("a height");
+                near += usize::from((legend + 36.0..legend + 46.0).contains(&line));
             }
-            let first = if before.is_some() { 0 } else { last };
-            series.collecting_since = Some(series.buckets[first].start);
-            let mut ui = overview_ui();
-            ui.window = window;
-            let name = format!("scale-one-{name}-{since}");
-            let html = render(&name, fixture, ui);
-            let lead = between(&html, "class=\"lead-svg", "</svg>");
-            assert_eq!(count(lead, "class=\"grid\""), 1, "{name}: one line");
-            assert_scale_apart(&name, &html);
         }
+    }
+    assert!(near > 0, "a line is right under the legend");
+}
+
+/// The failures began long ago: what is before them is under the legend, where a number would
+/// be one more of its values.
+#[test]
+fn no_number_of_the_scale_stands_under_the_legend() {
+    for hours in 9..24 {
+        for pending in 0..8 {
+            let mut ui = overview_ui();
+            ui.window = WIDE;
+            let name = format!("scale-long-{hours}-{pending}");
+            scale_apart(&name, &render(&name, unwell_for(hours, pending, false), ui));
+        }
+    }
+}
+
+/// The line of the main cause goes over the whole height, often just before the threads rise.
+#[test]
+fn no_number_of_the_scale_is_struck_by_the_line_of_the_cause() {
+    for minutes in (0..180).step_by(10) {
+        let mut fixture = unwell_for(1, 2, false);
+        let series = fixture.data.overview_series.as_ref().expect("a history");
+        let rise = series.buckets.last().expect("an hour").start;
+        let issues = fixture.data.issues.as_mut().expect("the problems");
+        issues.open[0].since = Some(rise - minutes * MINUTE);
+        let name = format!("scale-cause-{minutes}");
+        let html = render(&name, fixture, overview_ui());
+        let lead = between(&html, "class=\"lead-svg", "</svg>");
+        let cause = between(lead, "class=\"fibre\" d=\"M", " ");
+        let cause: f64 = cause.parse().expect("a place");
+        let ends = scale_apart(&name, &html);
+        assert_eq!(ends.len(), 1, "{name}");
+        // Its two figures take 14 px.
+        let clear = cause < ends[0] - 15.0 || cause > ends[0] + 1.0;
+        assert!(
+            clear,
+            "{name}: a number ends at {}, the line is at {cause}",
+            ends[0]
+        );
     }
 }
 
