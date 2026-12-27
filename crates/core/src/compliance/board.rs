@@ -558,7 +558,7 @@ impl ComplianceBoard<'_> {
     }
 
     /// The exception of `rule` a skipped result names among `words`, and whether its end has
-    /// passed: one that does something first.
+    /// passed: one it names with its namespace first, then one that does something.
     fn named(&self, rule: &Definition, words: &[String]) -> Option<(String, bool)> {
         self.definitions
             .exceptions
@@ -566,13 +566,13 @@ impl ComplianceBoard<'_> {
             .filter(|exception| exception.rules.iter().any(|own| own.is(rule)))
             .filter_map(|exception| {
                 let whole = format!("{}/{}", exception.namespace, exception.name);
-                let named = words
-                    .iter()
-                    .any(|word| *word == whole || *word == exception.name);
+                let exact = words.contains(&whole);
+                let named = exact || words.contains(&exception.name);
                 let ended = exception.ends_at.is_some_and(|at| at <= self.now);
-                named.then_some((whole, ended))
+                named.then_some((exact, whole, ended))
             })
-            .min_by_key(|(_, ended)| *ended)
+            .min_by_key(|(exact, _, ended)| (!exact, *ended))
+            .map(|(_, whole, ended)| (whole, ended))
     }
 
     /// What a rule looks at. The second family of Kyverno names the kinds by their plural.

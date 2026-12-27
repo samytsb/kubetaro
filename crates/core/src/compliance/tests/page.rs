@@ -619,6 +619,14 @@ async fn what_an_engine_left_out_is_counted_with_the_exception_it_names() {
     db["results"][0]["properties"] = Value::Null;
     let of = |about, results: &[(&str, &str, &str, &str)]| report(about, results);
     let ended = format!("{skip} shop/ended");
+    // The property has the name alone, the message the namespace too.
+    let api = json!({
+        "kind": "PolicyReport", "metadata": {"name": "r", "namespace": "shop"},
+        "scope": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "api",
+            "namespace": "shop"},
+        "results": [{"source": HOST, "policy": "host", "result": "skip", "message": ended,
+            "properties": {"exceptions": "ended"}}],
+    });
     let kinds = served(true, false);
     let policies = ["labels", "requests", "parts"].map(|name| cluster_policy(name, "Audit"));
     let at = |name: &str| format!("{REPORTS}/namespaces/shop/policyreports/{name}");
@@ -630,11 +638,17 @@ async fn what_an_engine_left_out_is_counted_with_the_exception_it_names() {
         ),
         (
             format!("{NEW}/policyexceptions"),
-            list_of(&[exception(
-                "ended",
-                json!({"policyRefs": [{"kind": "ValidatingPolicy", "name": "host"}],
-                    "expiresAt": "2026-12-01T00:00:00Z"}),
-            )]),
+            list_of(&[
+                exception(
+                    "ended",
+                    json!({"policyRefs": [{"kind": "ValidatingPolicy", "name": "host"}],
+                        "expiresAt": "2026-12-01T00:00:00Z"}),
+                ),
+                // Another one of the same name.
+                json!({"kind": "PolicyException", "metadata": {"name": "ended",
+                    "namespace": "security", "uid": UID},
+                    "spec": {"policyRefs": [{"kind": "ValidatingPolicy", "name": "host"}]}}),
+            ]),
         ),
         (
             format!("{OLD}/v2/policyexceptions"),
@@ -655,10 +669,7 @@ async fn what_an_engine_left_out_is_counted_with_the_exception_it_names() {
             ]),
         ),
         (format!("{REPORTS}/clusterpolicyreports"), heads(&[])),
-        (
-            at("api"),
-            of(("Deployment", "api"), &[(HOST, "host", "skip", &ended)]),
-        ),
+        (at("api"), FakeResponse::json(200, &api.to_string())),
         (
             at("pod"),
             of(
