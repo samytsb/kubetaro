@@ -175,7 +175,8 @@ pub(super) fn render(page: &Page<'_>) -> Element {
                         }
                     }
                 }
-                h2 { class: size, title: "{title}", {unbroken(&title)} }
+                // Two lines are several texts, and WebKit drops the space where a line ends.
+                h2 { class: size, title: "{title}", "aria-label": "{title}", {unbroken(&title)} }
                 if let Some(cause) = cause {
                     p { class: "hero-cause f-sub", title: "{cause}", "{cause}" }
                 }
