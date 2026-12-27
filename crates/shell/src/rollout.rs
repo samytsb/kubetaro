@@ -74,6 +74,8 @@ pub(crate) struct RolloutHost {
     outbox: VecDeque<Event>,
 }
 
+crate::host::forgets!(RolloutHost);
+
 impl RolloutHost {
     /// No detail open.
     pub(crate) fn new() -> Self {

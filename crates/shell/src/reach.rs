@@ -179,6 +179,8 @@ pub(crate) struct ReachHost {
     outbox: VecDeque<Event>,
 }
 
+crate::host::forgets!(ReachHost);
+
 impl ReachHost {
     /// No detail open.
     pub(crate) fn new() -> Self {

@@ -79,6 +79,8 @@ pub(crate) struct IncidentHost {
     outbox: Option<Box<IncidentFacts>>,
 }
 
+crate::host::forgets!(IncidentHost);
+
 impl IncidentHost {
     /// Nothing asked.
     pub(crate) fn new() -> Self {

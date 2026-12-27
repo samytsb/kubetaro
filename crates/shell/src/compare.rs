@@ -144,6 +144,8 @@ pub(crate) struct CompareHost {
     outbox: Option<Box<CompareReport>>,
 }
 
+crate::host::forgets!(CompareHost);
+
 impl CompareHost {
     /// Nothing asked.
     pub(crate) fn new() -> Self {

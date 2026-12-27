@@ -194,6 +194,8 @@ pub(crate) struct ScalingHost {
     outbox: VecDeque<Event>,
 }
 
+crate::host::forgets!(ScalingHost);
+
 impl ScalingHost {
     /// No detail open.
     pub(crate) fn new() -> Self {

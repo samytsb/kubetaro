@@ -223,6 +223,8 @@ pub(crate) struct ComplianceHost {
     outbox: Option<Box<ComplianceReport>>,
 }
 
+crate::host::forgets!(ComplianceHost);
+
 impl ComplianceHost {
     /// Nothing asked.
     pub(crate) fn new() -> Self {

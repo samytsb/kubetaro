@@ -2719,6 +2719,10 @@ impl Pump {
         notify.notified().await;
         let events = source.drain_events();
         let frame = source.frame();
+        // Before the events: the ones of a new engine are not what is forgotten.
+        let rebuilt = self
+            .data
+            .with_mut(|data| data.note_context(frame.context_gen()));
         let lines_before = self.data.peek().logs.read().last_seq;
         // Read before the events: the answer of the host closes the dialog as it is
         // folded.
@@ -2746,7 +2750,9 @@ impl Pump {
             data.protected.tick(frame.now);
         });
         crate::clipboard::clear_when_due();
-        reopen_detail_after_rebuild(source, &mut self.state, &mut self.data, &frame);
+        if rebuilt {
+            ask_again(source, &mut self.state, &self.data, &frame);
+        }
         // A group action that waited for the checks is asked for now.
         let asked = reconcile(&mut self.state, &frame);
         // A namespace picked that the cluster no longer lists leaves the choice.
@@ -2915,18 +2921,14 @@ fn open_triggered_job(state: &mut Signal<UiState>, data: &mut Signal<HostData>) 
 }
 
 /// The engine was rebuilt (a new context generation): the open detail asks again for
-/// what its dropped commands asked ([`HostData::reopen_detail`]).
-fn reopen_detail_after_rebuild(
-    source: &Source,
-    state: &mut Signal<UiState>,
-    data: &mut Signal<HostData>,
-    frame: &Frame,
-) {
-    if !data.with_mut(|data| data.note_context(frame.context_gen())) {
-        return;
-    }
+/// what its dropped commands asked ([`HostData::reopen_detail`]), and so does the setting of
+/// Prometheus. The pages ask by themselves.
+fn ask_again(source: &Source, state: &mut Signal<UiState>, data: &Signal<HostData>, frame: &Frame) {
     let mut next = state.peek().clone();
-    let commands = data.peek().reopen_detail(&mut next);
+    let mut commands = data.peek().reopen_detail(&mut next);
+    if next.prometheus_setting.is_some() {
+        commands.push(kd_api::Command::FindPrometheus);
+    }
     let table = next.active_table();
     if next != *state.peek() {
         state.set(next);

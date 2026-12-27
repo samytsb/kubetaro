@@ -193,6 +193,8 @@ pub(crate) struct ScansHost {
     tab_outbox: Option<Box<WorkloadScans>>,
 }
 
+crate::host::forgets!(ScansHost);
+
 impl ScansHost {
     /// Nothing asked.
     pub(crate) fn new() -> Self {

@@ -274,8 +274,10 @@ New credentials do not end the connection: while they are renewed, what was read
 values of a Secret too), what is asked waits for them, and a group or a creation that runs sends
 nothing, then goes on. When they cannot be renewed, the connection is lost. Once they are, the
 app asks the cluster whose they are before it says "Connecté" again. Those of another user start
-the connection over: the lists and the open detail are read again as that user, and the foot
-says it as for a cache that belonged to another identity.
+the connection over: the lists, the open detail with its YAML and its logs, and the open page are
+read again as that user, and nothing the first one read stays on the screen: not the answer of a
+page, nor a popup that waits for one. The foot says it as for a cache that belonged to another
+identity.
 A network that goes away does not end the connection either: the app is offline once none of its
 watches reaches the cluster, each one having failed twice in a row, and it says "Hors ligne · cache
 local" here and in the pill. What it holds stays on the screen, and the actions that need the

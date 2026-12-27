@@ -243,6 +243,8 @@ pub(crate) struct DeletionHost {
     outbox: VecDeque<Event>,
 }
 
+crate::host::forgets!(DeletionHost);
+
 impl DeletionHost {
     /// No detail open.
     pub(crate) fn new() -> Self {

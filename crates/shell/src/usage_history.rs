@@ -139,6 +139,8 @@ pub(crate) struct UsageHistoryHost {
     outbox: VecDeque<Event>,
 }
 
+crate::host::forgets!(UsageHistoryHost);
+
 impl UsageHistoryHost {
     /// No chart shows.
     pub(crate) fn new() -> Self {

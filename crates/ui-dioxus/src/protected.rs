@@ -737,6 +737,14 @@ impl ProtectedData {
         });
     }
 
+    /// Closes the popups that wait for an answer: what they tell was read by the user before.
+    pub(crate) fn close_questions(&mut self) {
+        self.confirmation = None;
+        if self.group.progress.is_none() && self.group.report.is_none() {
+            self.group.confirmation = None;
+        }
+    }
+
     /// Closes the popup once its action answered.
     fn close_dialog_of(&mut self, object: &ObjectKey) {
         if self

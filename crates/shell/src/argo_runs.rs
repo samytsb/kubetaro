@@ -90,6 +90,8 @@ pub(crate) struct ArgoRunsHost {
     outbox: VecDeque<Event>,
 }
 
+crate::host::forgets!(ArgoRunsHost);
+
 impl ArgoRunsHost {
     /// No detail open.
     pub(crate) fn new() -> Self {
