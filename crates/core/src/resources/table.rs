@@ -21,7 +21,8 @@
 //! - A watch event holds a `Table` of one row; its `columnDefinitions` may be absent or
 //!   empty: the last columns are kept ([`TableConverter`]).
 //! - The `Age` column is computed by the server at the time of the answer: it is
-//!   replaced by the creation time, so the UI shows an age that keeps growing.
+//!   replaced by the creation time, so the UI shows an age that keeps growing. Another
+//!   column that says how long ago (`Last Seen` of an Event) is read back into a time.
 
 use std::collections::BTreeMap;
 
@@ -574,18 +575,22 @@ impl TableConverter {
             .filter(|index| !order.contains(index))
             .collect();
         order.extend(rest);
-        let bare = matches!(
-            source.as_slice(),
-            [_, date] if date.name.eq_ignore_ascii_case(CREATED_AT)
-        );
+        let is_crd = self.kind.group == "apiextensions.k8s.io"
+            && self.kind.plural == "customresourcedefinitions";
+        // The "Created At" of any other kind can be a date of its own.
+        let own_date = is_crd
+            || matches!(
+                source.as_slice(),
+                [_, date] if date.name.eq_ignore_ascii_case(CREATED_AT)
+            );
         let columns = order
             .iter()
             .map(|index| {
                 let mut column = source[*index].clone();
-                if bare && column.name.eq_ignore_ascii_case(CREATED_AT) {
+                if own_date && column.name.eq_ignore_ascii_case(CREATED_AT) {
                     column.name = "Age".to_string();
                 }
-                if is_age(&column) {
+                if is_age(&column) || is_since(&self.kind, &column) {
                     column.column_type = ColumnType::Date;
                 }
                 column
@@ -621,6 +626,13 @@ impl TableConverter {
         }
     }
 
+    /// The time a column of dates says "2m13s" of.
+    fn read_back(&self, column: &ColumnDef, cell: &Value) -> Option<UnixMillis> {
+        let text = cell.as_str();
+        let ago = kubectl_duration(text.filter(|_| column.column_type == ColumnType::Date)?)?;
+        Some(self.now?.saturating_sub(ago))
+    }
+
     fn row(&self, raw: &RawRow) -> GenericRow {
         let cells: Vec<CellValue> = if self.fallback {
             vec![
@@ -640,7 +652,11 @@ impl TableConverter {
                             .created_at
                             .map_or(CellValue::Empty, CellValue::Date);
                     }
-                    match raw.cells.get(*index) {
+                    let cell = raw.cells.get(*index);
+                    if let Some(at) = cell.and_then(|cell| self.read_back(column, cell)) {
+                        return CellValue::Date(at);
+                    }
+                    match cell {
                         Some(Value::String(text)) if can_quote(column, text) => {
                             cell_of(&json!(clean_message(text)), column.column_type)
                         }
@@ -684,13 +700,50 @@ impl TableConverter {
     }
 }
 
-/// The date the server gives next to the name, and nothing else, for a kind without columns of
-/// its own (Roles, ClusterRoles): the age of the object, as in the other lists.
+/// The date the server gives a kind without columns of its own (Roles, ClusterRoles) next to the
+/// name and nothing else, and the CRDs: the age of the object, as in the other lists.
 const CREATED_AT: &str = "Created At";
 
 /// Whether a column is the age of the object (`Age`, computed by the server).
 fn is_age(column: &ColumnDef) -> bool {
     column.name.eq_ignore_ascii_case("age")
+}
+
+/// Whether a column of the server says how long ago something was, without being typed as a
+/// date.
+fn is_since(kind: &ResourceKind, column: &ColumnDef) -> bool {
+    let is = |name: &str| column.name.eq_ignore_ascii_case(name);
+    match (kind.group.as_str(), kind.plural.as_str()) {
+        ("" | "events.k8s.io", "events") => is("Last Seen") || is("First Seen"),
+        ("batch", "cronjobs") => is("Last Schedule"),
+        _ => false,
+    }
+}
+
+/// How long ago, as the server writes it (`45s`, `2m13s`, `3d4h`), in milliseconds. `None` for
+/// any other text (`<unknown>`, `<none>`).
+fn kubectl_duration(text: &str) -> Option<i64> {
+    if text.is_empty() {
+        return None;
+    }
+    let mut rest = text;
+    let mut seconds: i64 = 0;
+    while !rest.is_empty() {
+        let end = rest.find(|letter: char| !letter.is_ascii_digit())?;
+        let (count, unit) = rest.split_at(end);
+        let each = match unit.chars().next()? {
+            'y' => 365 * 86_400,
+            'd' => 86_400,
+            'h' => 3_600,
+            'm' => 60,
+            's' => 1,
+            _ => return None,
+        };
+        let part = count.parse::<i64>().ok()?.checked_mul(each)?;
+        seconds = seconds.checked_add(part)?;
+        rest = &unit[1..];
+    }
+    seconds.checked_mul(1_000)
 }
 
 /// Whether a cell can hold the words of a controller, which can quote a token or an address. A

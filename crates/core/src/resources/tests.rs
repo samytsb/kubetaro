@@ -5,7 +5,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kd_api::resources::{
-    CellValue, ColumnType, KindList, KindMode, KindStatus, KindViewCell, ResourceId,
+    CellValue, ColumnDef, ColumnType, KindList, KindMode, KindStatus, KindViewCell, ResourceId,
+    ResourceKind,
 };
 use kd_api::rows::Severity;
 use kd_api::search::SearchQuery;
@@ -136,6 +137,42 @@ fn a_creation_date_is_an_age_and_is_named_so() {
         row.created_at.map(CellValue::Date),
         Some(row.cells[1].clone())
     );
+}
+
+/// The date of a CRD is its creation, beside its other columns; the "Created At" of a custom
+/// kind can be another date.
+#[test]
+fn a_crd_has_an_age_and_a_custom_kind_keeps_its_column() {
+    let kind = |group: &'static str, plural: &'static str, name: &'static str| {
+        resource_kind(
+            &KindRef::cluster(group, "v1", plural, name),
+            kd_api::resources::KindCategory::Cluster,
+        )
+    };
+    let names = |kind: ResourceKind, columns: &[&str]| -> Vec<String> {
+        let mut converter = TableConverter::new(kind);
+        let source = columns.iter().map(|name| ColumnDef {
+            name: name.to_string(),
+            column_type: ColumnType::String,
+            format: String::new(),
+            priority: 0,
+        });
+        converter.set_columns(source.collect());
+        let columns = converter.columns().iter();
+        columns.map(|column| column.name.clone()).collect()
+    };
+    let crds = kind(
+        "apiextensions.k8s.io",
+        "customresourcedefinitions",
+        "CustomResourceDefinition",
+    );
+    assert_eq!(
+        names(crds, &["Name", "Scope", "Versions", "Created At"]),
+        ["Name", "Scope", "Versions", "Age"]
+    );
+    let backups = kind("example.com", "backups", "Backup");
+    let columns = ["Name", "State", "Created At"];
+    assert_eq!(names(backups, &columns), columns);
 }
 
 #[test]

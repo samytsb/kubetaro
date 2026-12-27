@@ -4562,7 +4562,10 @@ its title and the tests of Y7 come with it.
   default sort, the arrow sits on the state column ("Statut ↓" for Pods, "État ↓" for
   ExternalSecrets). An old ReplicaSet, at zero by design, is as healthy as one that works.
 - The age of an object is in the column "Age" of every list, also where the server gives a
-  "Created At" (the Roles, the ClusterRoles).
+  "Created At" (the Roles, the ClusterRoles, the CRDs). A list says how long ago something was
+  as it says an age, and it goes on by itself: "Last Seen" of the Events, "Last Schedule" of the
+  CronJobs. The "Created At" of a custom kind with other columns keeps its name: it can be another
+  date.
 - A status label that does not fit next to its dot ends with an ellipsis. The Store
   column of the ExternalSecrets table uses the UI font.
 - Rows are 34 px under a 32 px header (`layout::TABLE_ROW_HEIGHT`,

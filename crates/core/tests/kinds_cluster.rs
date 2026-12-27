@@ -2,14 +2,17 @@
 //! the Node summary, the Pods of a Node and the counts of a Namespace.
 
 use kd_api::detail::DetailSummary;
-use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind};
+use kd_api::resources::{CellValue, ColumnType, KindCategory, KindList, ResourceId, ResourceKind};
 use kd_api::rows::Severity;
 use kd_api::{Kind, ObjectKey};
 use kd_core::kinds::{KindRef, RelationContext, builtin_kinds, enricher_for, resource_kind};
 use kd_core::model::pod::PodPhase;
 use kd_core::model::{Meta, OwnerRef, Pod, PodIndex, State, Sym, Uid};
-use kd_core::resources::{ObjectState, TableConverter, parse_table, resource_detail_view};
+use kd_core::resources::{
+    ObjectState, TableConverter, compare_cells, parse_table, resource_detail_view,
+};
 use serde_json::{Value, json};
+use std::cmp::Ordering;
 
 const EVENTS_TABLE: &str = r#"{
   "kind": "Table", "apiVersion": "meta.k8s.io/v1", "metadata": {"resourceVersion": "7"},
@@ -82,6 +85,52 @@ fn event_rows_put_warnings_first_with_the_page_columns() {
     assert_eq!(rows[0].severity, Severity::Healthy);
     assert_eq!(rows[1].severity, Severity::Warning);
     assert_eq!(rows[1].key.kind, Kind::Event);
+}
+
+/// The server writes how long ago an Event was, once: the list counts on from it.
+#[test]
+fn the_times_of_an_event_and_of_a_cron_job_go_on() {
+    const NOW: i64 = 1_763_107_200_000;
+    let cells = |kind: ResourceKind, column: &str, said: &[&str]| {
+        let rows = said.iter().map(|text| {
+            json!({"cells": ["one", text], "object": {"metadata": {"name": "one", "namespace": "shop"}}})
+        });
+        let table = json!({
+            "kind": "Table", "apiVersion": "meta.k8s.io/v1", "metadata": {},
+            "columnDefinitions": [
+                {"name": "Name", "type": "string", "format": "name", "priority": 0},
+                {"name": column, "type": "string", "priority": 0}],
+            "rows": rows.collect::<Vec<_>>(),
+        });
+        let page = parse_table(table.to_string().as_bytes()).expect("a table");
+        let mut converter = TableConverter::new(kind);
+        converter.set_columns(page.columns.clone().expect("columns"));
+        converter.set_now(NOW);
+        let index = (converter.columns().iter())
+            .position(|own| own.name == column)
+            .expect("the column");
+        assert_eq!(converter.columns()[index].column_type, ColumnType::Date);
+        let rows = converter.rows(&page).into_iter();
+        rows.map(|row| row.cells[index].clone()).collect::<Vec<_>>()
+    };
+    let ago = |seconds: i64| CellValue::Date(NOW - seconds * 1_000);
+    let events = cells(
+        kind("", "events"),
+        "Last Seen",
+        &["2m13s", "9s", "10m", "3d4h", "<unknown>"],
+    );
+    assert_eq!(events[0], ago(133));
+    assert_eq!(events[3], ago(3 * 86_400 + 4 * 3_600));
+    assert_eq!(events[4], CellValue::Text("<unknown>".to_string()));
+    let order = compare_cells(Some(&events[1]), Some(&events[2]));
+    assert_eq!(order, Ordering::Less, "9s is before 10m");
+    let schedules = cells(
+        kind("batch", "cronjobs"),
+        "Last Schedule",
+        &["45s", "<none>"],
+    );
+    let none = CellValue::Text("<none>".to_string());
+    assert_eq!(schedules, [ago(45), none]);
 }
 
 #[test]
