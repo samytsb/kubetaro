@@ -597,7 +597,8 @@ draft the host cannot plan) shows over the text field with the draft kept: the
 message, what to do, the causes of the server with their fields, for a 403 the
 `kubectl auth can-i patch …` command with "Copier la commande", and "Recharger" when a
 new read helps (a 409, a read the host no longer holds, a changed identity field, no
-answer). "Recharger" reads the YAML again and starts again from it (the draft goes).
+answer). "Recharger" reads the YAML again and starts again from it (the draft goes); offline it
+is dimmed with the reason, and the draft stays.
 The popup of an edit says "Modifier Secret api-token", adds the object version to the
 recap, then "Changements": each path with its value before and after, "valeur masquée"
 for a value of a Secret, and "+n autres changements" past the list. A list is written whole, and
@@ -2775,9 +2776,9 @@ cluster before the popup of L8 is confirmed.
 
 A change is prepared from the last revision. When another one comes meanwhile, the page
 starts again from it, unless something was typed: then the next step says so, and
-"Recharger" starts again. The last check is made after the popup: the last revision must
-still be the one shown, and no operation of Helm pending. Otherwise nothing is sent, and the
-page comes back with what was typed and the reason.
+"Recharger" starts again, dimmed offline as in L8. The last check is made after the popup: the
+last revision must still be the one shown, and no operation of Helm pending. Otherwise nothing
+is sent, and the page comes back with what was typed and the reason.
 
 **H6. Preparing an upgrade.** At the left, the values the user gave to the last revision, as
 text; not the defaults of the chart. What is on screen is what is applied, whole

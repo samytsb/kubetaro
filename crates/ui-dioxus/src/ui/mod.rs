@@ -1725,6 +1725,32 @@ fn read_again(
     }
 }
 
+/// "Recharger" of an editor: what it reads takes the place of the draft. Offline it is dimmed
+/// with the reason, and the draft stays. Never `disabled`, so that it keeps the focus.
+fn reload_button(
+    view: &View,
+    reload: impl Fn(&mut UiState) -> Vec<Effect> + Copy + 'static,
+) -> Element {
+    let label = view.catalog().text(kd_catalog::keys::EDIT_RELOAD);
+    let offline = offline_reason(view);
+    let dimmed = offline.is_some();
+    let click_view = view.clone();
+    rsx! {
+        button {
+            class: "btn small",
+            r#type: "button",
+            title: offline,
+            "aria-disabled": if dimmed { "true" },
+            onclick: move |_| {
+                if !dimmed {
+                    click_view.update(reload);
+                }
+            },
+            "{label}"
+        }
+    }
+}
+
 /// Why nothing is read again ([`crate::protected::offline`]), as text.
 fn offline_reason(view: &View) -> Option<String> {
     let (code, params) = crate::protected::offline(&view.frame)?;
