@@ -1426,7 +1426,7 @@ impl HostData {
     /// again, since its commands or their answers may have been dropped: the detail
     /// itself (`OpenDetail`), its files, the YAML of an open YAML tab not received yet
     /// (`RequestYaml`), and a log session that never answered (its `StartLogs` is made
-    /// pending again, sent once the detail is there). Returns the commands to send.
+    /// pending again: [`crate::logs::start_pending_logs`]). Returns the commands to send.
     pub fn reopen_detail(&self, ui: &mut UiState) -> Vec<Command> {
         // A drawer whose `OpenDetail` still waits ([`crate::state::DetailUi::due`]) asks
         // once it is due.
@@ -1746,6 +1746,16 @@ mod tests {
             .as_ref()
             .map(|detail| (detail.yaml_requested, detail.logs.start_pending));
         assert_eq!(detail, Some((true, true)));
+        // The new engine holds no Pod yet: the log is asked for all the same.
+        let mut empty = crate::fixture::pod_detail();
+        empty.key = pod.clone();
+        empty.presence = kd_api::detail::DetailPresence::NotFound;
+        empty.summary = kd_api::detail::DetailSummary::Empty;
+        let asked = crate::logs::start_pending_logs(&mut ui, Some(&empty));
+        assert!(
+            matches!(asked, Some(Command::StartLogs { .. })),
+            "{asked:?}"
+        );
 
         // The YAML arrived and the session answered: only the detail is asked again.
         data.yaml = Some(Arc::new(YamlAnswer::Ready {
