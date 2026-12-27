@@ -1249,7 +1249,7 @@ p.warns { color: var(--warning-text); }
 .pf-line-row { display: flex; align-items: center; height: var(--row-h); padding-right: 6px; }
 .pf-main {
   flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 10px;
-  padding: 0 0 0 var(--space-3); border: 0; border-radius: var(--r-radius-row); background: transparent;
+  padding: 0 6px 0 var(--space-3); border: 0; border-radius: var(--r-radius-row); background: transparent;
   font-size: inherit; font-stretch: inherit; text-align: left; white-space: nowrap; color: var(--text); cursor: pointer;
 }
 .pf-main:focus-visible { outline: none; box-shadow: inset 0 0 0 var(--focus-ring-width) var(--focus-ring); }
