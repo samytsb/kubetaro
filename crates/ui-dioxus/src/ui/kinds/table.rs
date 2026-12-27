@@ -20,7 +20,7 @@ use dioxus::html::geometry::PixelsVector2D;
 use dioxus::prelude::*;
 use kd_api::resources::{
     CellValue, ColumnDef, ColumnType, GenericRow, KindMode, KindStatus, KindView, ResourceId,
-    ResourceKind, WATCH_ROW_LIMIT,
+    ResourceKind, WATCH_ROW_LIMIT, argo,
 };
 use kd_api::rows::Severity;
 use kd_api::usage::Resource;
@@ -333,11 +333,32 @@ fn sort_column(column: &Shown) -> SortColumn {
     }
 }
 
-/// Whether the cells of a column are drawn with a status dot (the sync and health of
-/// an Application, the `Ready` of cert-manager).
-fn has_dot(column: &str) -> bool {
+/// Whether the cells of a column are drawn in the tone of a status (the sync and health of
+/// an Application, the `Ready` of cert-manager, the word a row is severe by).
+fn has_tone(kind_view: &KindView, column: &str) -> bool {
     crate::argo::status_tone(column, "").is_some()
         || crate::cert_manager::ready_tone(column, "True").is_some()
+        || says_severity(kind_view, column)
+}
+
+/// Whether `column` holds the word the severity of a row was read from: the phase of a Rollout,
+/// the state of an ACME Order or Challenge, the status of a kind that has no `Ready` beside it.
+fn says_severity(kind_view: &KindView, column: &str) -> bool {
+    use kd_api::resources::cert_manager;
+    let is = |name: &str| column.eq_ignore_ascii_case(name);
+    let has = |name: &str| {
+        let mut columns = kind_view.columns.iter();
+        columns.any(|column| column.name.eq_ignore_ascii_case(name))
+    };
+    let of = |kind: fn() -> ResourceId| kind_view.kind == Some(kind());
+    let rollouts = || ResourceId::of(argo::GROUP, kd_api::argo_rollout::ROLLOUTS);
+    if of(rollouts) {
+        is("Phase")
+    } else if of(cert_manager::orders) || of(cert_manager::challenges) {
+        is("State")
+    } else {
+        is("Status") && !has("Ready")
+    }
 }
 
 /// The tracks of the shown columns: how narrow their values may be cut (the name the
@@ -345,7 +366,7 @@ fn has_dot(column: &str) -> bool {
 /// a header, [`crate::table::fit_columns`]) and their share of the room to spare (a
 /// message and the name the largest, a number the smallest). An Event starts with its
 /// type, a word that needs no more than its width.
-fn tracks(shown: &[Shown]) -> Vec<Track> {
+fn tracks(kind_view: &KindView, shown: &[Shown]) -> Vec<Track> {
     shown
         .iter()
         .enumerate()
@@ -357,7 +378,9 @@ fn tracks(shown: &[Shown]) -> Vec<Track> {
             (_, Shown::Namespace) => Track::flexible(96.0, 0.8),
             (_, Shown::Usage(_) | Shown::Filled | Shown::FullIn) => Track::fixed(NEVER_CUT),
             (_, Shown::Server(_, def)) if is_numeric(def) => Track::flexible(NEVER_CUT, 0.6),
-            (_, Shown::Server(_, def)) if has_dot(&def.name) => Track::flexible(NEVER_CUT, 0.8),
+            (_, Shown::Server(_, def)) if has_tone(kind_view, &def.name) => {
+                Track::flexible(NEVER_CUT, 0.8)
+            }
             (_, Shown::Server(_, def)) if def.name.eq_ignore_ascii_case("Message") => {
                 Track::flexible(80.0, 4.0)
             }
@@ -384,9 +407,15 @@ fn gives(shown: &[Shown]) -> Vec<Give> {
 /// The columns of the table laid out in `width` px for what they want (one [`Want`] per
 /// shown column): its IP columns give way as soon as a value would be cut, its last
 /// columns when much more room is missing ([`fit_columns`]).
-fn fit(shown: &[Shown], wants: &[Want], width: f64) -> Fit {
+fn fit(kind_view: &KindView, shown: &[Shown], wants: &[Want], width: f64) -> Fit {
     let early = shown.iter().skip(1).filter(|column| is_ip(column)).count();
-    fit_columns(&tracks(shown), wants, &gives(shown), early, width)
+    fit_columns(
+        &tracks(kind_view, shown),
+        wants,
+        &gives(shown),
+        early,
+        width,
+    )
 }
 
 /// What the shown columns want for the rows drawn (`len` rows from `start`), never less
@@ -457,8 +486,9 @@ fn wants(
 
 /// The text of the cell of `row` in `column`, and the tone it is drawn with: the sync
 /// and health statuses of Argo CD Applications, the `Ready` states of cert-manager (and
-/// of the CRDs that print `True` or `False`) and the expiry of a Certificate that comes
-/// close, like the states of the ESO table.
+/// of the CRDs that print `True` or `False`), the expiry of a Certificate that comes
+/// close, and the word a row is severe by ([`says_severity`]), like the states of the ESO
+/// table.
 fn cell_value(
     view: &View,
     kind_view: &KindView,
@@ -483,6 +513,10 @@ fn cell_value(
             let tone = crate::argo::status_tone(&def.name, &text)
                 .or_else(|| crate::cert_manager::ready_tone(&def.name, &text))
                 .or_else(|| expiry_tone(kind_view, def, row.cells.get(*index), now))
+                .or_else(|| {
+                    let said = says_severity(kind_view, &def.name);
+                    said.then(|| name_tone(row)).flatten()
+                })
                 .filter(|_| !text.is_empty());
             (text, tone)
         }
@@ -584,6 +618,7 @@ pub(in crate::ui) fn table(
     let wants = wants(view, kind_view, &all_shown, window.start, window.len);
     // The box of the rows takes its track at the start, their "⋮" at the end.
     let fit = with_side_tracks(fit(
+        kind_view,
         &all_shown,
         &wants,
         columns_width(view.ui.table_width(TABLE)),

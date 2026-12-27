@@ -4578,6 +4578,8 @@ track of 32 px, 16 px from the edge; the name starts at 42 px. A
   room to spare.
 - On a generic list a column that holds only numbers is at the right, its header too,
   whatever the type the server gives it; so are the dates, those in a colour as well.
+- On a generic list the word a row is severe by (the status of a Job, a Node or an
+  ApplicationSet, the phase of a Rollout) has the colour of its dot, and is never cut.
 - "Rechercher ou lancer…", the second row of the sidebar, shows the ⌘K keycap and
   opens the command palette (K2); `/` focuses the filter of the list on screen (the
   search field on the Issues screen).

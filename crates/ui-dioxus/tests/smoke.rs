@@ -1235,6 +1235,87 @@ fn a_refused_list_has_the_icon_of_a_refusal() {
     assert!(!icon(KindStatus::Ok, "strip-loading").contains(lock));
 }
 
+/// The table of `list_of` for another kind: the one of `plural` in `group`.
+fn list_of_kind(
+    (group, plural): (&str, &str),
+    columns: &[(&str, ColumnType)],
+    rows: &[(&str, &[CellValue])],
+) -> (Fixture, UiState) {
+    let id = kd_api::ResourceId::of(group, plural);
+    let mut fixture = list_of(columns, rows);
+    let kinds = std::sync::Arc::make_mut(&mut fixture.kinds);
+    let kind = kinds.kinds.first_mut().expect("a kind");
+    (kind.id, kind.kind) = (id, Kind::Resource(id));
+    (kind.group, kind.plural) = (group.to_string(), plural.to_string());
+    std::sync::Arc::make_mut(&mut fixture.kind_view).kind = Some(id);
+    let ui = UiState {
+        screen: kd_ui_dioxus::state::Screen::Kind(id),
+        ..UiState::default()
+    };
+    (fixture, ui)
+}
+
+/// The row `name` of a list of `kind` whose column `column` holds `text`, for a row this
+/// severe.
+fn status_row(kind: (&str, &str), column: &str, text: &str, severity: Severity) -> String {
+    let columns = [("Name", ColumnType::String), (column, ColumnType::String)];
+    let (mut fixture, ui) = list_of_kind(kind, &columns, &[("one", &[cell("one"), cell(text)])]);
+    let view = std::sync::Arc::make_mut(&mut fixture.kind_view);
+    let mut row = view.table.rows.first().expect("a row").clone();
+    row.severity = severity;
+    view.table.rows = std::iter::once(row).collect();
+    let html = render(fixture, ui, &format!("list-status-{}-{text}", kind.1));
+    row_of(&html, "one").to_string()
+}
+
+/// The status of a row has the colour of its dot, whatever the kind the word comes from.
+#[test]
+fn a_status_has_the_colour_of_its_row() {
+    let rollouts = ("argoproj.io", "rollouts");
+    let sets = ("argoproj.io", "applicationsets");
+    let orders = ("acme.cert-manager.io", "orders");
+    for (kind, column, text, severity, class) in [
+        (sets, "Status", "Error", Severity::Failing, "st crit"),
+        (sets, "Status", "Empty", Severity::Warning, "st warn"),
+        (rollouts, "Phase", "Degraded", Severity::Failing, "st crit"),
+        (orders, "State", "invalid", Severity::Failing, "st crit"),
+        (
+            ("", "nodes"),
+            "Status",
+            "NotReady",
+            Severity::Failing,
+            "st crit",
+        ),
+    ] {
+        let row = status_row(kind, column, text, severity);
+        let toned = format!("<span class=\"{class}\"><span>{text}</span></span>");
+        assert!(row.contains(&toned), "{text} of {}", kind.1);
+    }
+    for (kind, column, text) in [
+        (rollouts, "Phase", "Healthy"),
+        (sets, "Status", "Up to date"),
+    ] {
+        let row = status_row(kind, column, text, Severity::Healthy);
+        assert!(!row.contains("class=\"st "), "{text} of {}", kind.1);
+    }
+    // The colour of another word than the one the row fails by would be a guess.
+    let columns = [
+        ("Name", ColumnType::String),
+        ("Ready", ColumnType::String),
+        ("Status", ColumnType::String),
+    ];
+    let said = "secret not found";
+    let rows: [(&str, &[CellValue]); 1] = [("one", &[cell("one"), cell("False"), cell(said)])];
+    let html = render(
+        list_of(&columns, &rows),
+        certificates_ui(),
+        "list-ready-status",
+    );
+    let row = row_of(&html, "one");
+    assert!(row.contains(">False</span>") && row.contains("class=\"st crit\""));
+    assert!(row.contains(&format!("title=\"{said}\"><span>{said}</span>")));
+}
+
 /// The first list of the Certificates in `status`, `received` rows in.
 fn first_list(status: KindStatus, received: usize) -> Fixture {
     let mut fixture = cert_manager_fixture();
