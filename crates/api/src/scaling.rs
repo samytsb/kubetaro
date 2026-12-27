@@ -145,6 +145,17 @@ pub struct Scaling {
     pub down: Option<DownNote>,
     /// The steps that could not be read.
     pub unread: Vec<ChainRead>,
+    /// The lists read in part, where what was looked for was not in that part.
+    pub cut: Vec<CutList>,
+}
+
+/// A list the cluster holds more of than the app reads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CutList {
+    /// What it lists, as Kubernetes writes it ("ReplicaSets").
+    pub kinds: String,
+    /// How many were read, the first ones by name.
+    pub read: u32,
 }
 
 impl Scaling {
@@ -176,7 +187,7 @@ pub enum Verdict {
     Growing,
     /// KEDA sees nothing to do: the workload stays at its lowest.
     Idle,
-    /// A step could not be read, and no other one explains it.
+    /// A step could not be read, or a list was read in part, and nothing else explains it.
     NotKnown,
     /// Every step was read, and none explains it.
     Unexplained,

@@ -1280,6 +1280,32 @@ mod tests {
         assert_eq!(catalog.action(Code::ReasonSynced, &without, NOW), None);
     }
 
+    /// Nobody is sent to a kubelet message that is not there.
+    #[test]
+    fn a_cause_without_a_message_names_the_state() {
+        for locale in Locale::ALL {
+            let catalog = Catalog::new(locale);
+            let say = |pairs: &[(&str, &str)]| {
+                catalog.message(Code::RuleCauseUntracked, &params(pairs), NOW)
+            };
+            assert!(say(&[]).contains("kubelet"), "{locale:?}");
+            assert!(say(&[("container", "api")]).contains("kubelet"));
+            let ended = [
+                ("container", "api"),
+                ("status", "OOMKilled"),
+                ("exit_code", "137"),
+            ];
+            let text = say(&ended);
+            for (_, value) in ended {
+                assert!(text.contains(value), "{locale:?}: {text}");
+            }
+            assert!(!text.contains("kubelet"), "{locale:?}: {text}");
+            let text = say(&[("container", "api"), ("status", "Terminating")]);
+            assert!(text.contains("Terminating"), "{locale:?}: {text}");
+            assert!(!text.contains("kubelet"), "{locale:?}: {text}");
+        }
+    }
+
     #[test]
     fn time_parameters_are_rendered_as_times() {
         let catalog = catalog();

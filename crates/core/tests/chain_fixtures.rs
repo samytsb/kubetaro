@@ -10,9 +10,11 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use kd_api::chain::{Certainty, ChainNode, NodeRole, StatusCount, TrackSeverity};
-use kd_api::{ChainDocument, Code, ObjectKey, Params};
+use kd_api::codes::param;
+use kd_api::{ChainDocument, Code, Kind, ObjectKey, Params};
 use kd_core::chain::compute_chain;
-use kd_core::model::StateFixture;
+use kd_core::decode_pod::decode_pod;
+use kd_core::model::{Interner, State, StateFixture};
 use serde::{Deserialize, Serialize};
 
 /// The expected codes of a chain. Optional sections are compared only when present.
@@ -510,6 +512,48 @@ fn missing_start_is_not_found() {
 }
 
 #[test]
+fn an_evicted_pod_shows_the_message_of_its_status() {
+    run_case("evicted");
+}
+
+#[test]
+fn a_container_that_ended_names_its_reason_and_its_exit_code() {
+    run_case("oom-killed");
+}
+
+/// "See the kubelet message" is only said with one to see: without it, the state is named.
+#[test]
+fn a_cause_that_is_not_tracked_gives_a_message_or_names_the_state() {
+    let folder = common::fixture_path("pods/status");
+    let mut untracked = 0;
+    for entry in std::fs::read_dir(folder).expect("the status folder") {
+        let file = entry.expect("an entry").file_name();
+        let file = file.to_str().expect("UTF-8").to_string();
+        if !file.ends_with(".yaml") {
+            continue;
+        }
+        let json = common::fixture_as_json(&format!("pods/status/{file}"));
+        let pod = decode_pod(&json, &mut Interner::new()).expect("a Pod");
+        let namespace = pod.meta.namespace.as_deref().expect("a namespace");
+        let start = ObjectKey::namespaced(Kind::Pod, namespace, pod.meta.name.as_str());
+        let mut state = State::default();
+        state.pods.insert(start.clone(), pod);
+        let document = compute_chain(&state, &start, 0);
+        for node in &document.nodes {
+            if node.rule == Some(Code::RuleCauseUntracked) {
+                untracked += 1;
+                assert_eq!(
+                    node.raw_message.is_none(),
+                    node.params.contains_key(param::STATUS),
+                    "{file}: {node:?}"
+                );
+            }
+        }
+    }
+    assert!(untracked > 20, "{untracked}");
+}
+
+#[test]
 fn every_fixture_pair_has_a_test() {
     let tested: BTreeSet<&str> = [
         "secret-missing-env",
@@ -531,6 +575,8 @@ fn every_fixture_pair_has_a_test() {
         "key-read-twice",
         "config-map-key-read-twice",
         "failed-mount-over",
+        "evicted",
+        "oom-killed",
         "creation-policy-none",
         "creation-policy-none-healthy",
         "key-absent-without-evidence",

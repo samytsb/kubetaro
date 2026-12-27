@@ -65,6 +65,25 @@ fn a_list_without_names_or_in_another_order_is_one_change() {
         json!({"env": [{"name": "B"}, {"name": "A"}]}),
     );
     assert_eq!(swapped.len(), 1, "{swapped:?}");
+    // One that changes does not hide that they moved; one that is new or goes moves nothing.
+    let env = |entries: &[(&str, &str)]| {
+        let entries = entries.iter();
+        let entries = entries.map(|(name, value)| json!({"name": name, "value": value}));
+        json!({"env": entries.collect::<Vec<_>>()})
+    };
+    let paths = |before: Value, after: Value| -> Vec<String> {
+        let changes = template_changes(&before, &after).0.into_iter();
+        changes.map(|change| change.path).collect()
+    };
+    let before = env(&[("A", "1"), ("B", "2"), ("C", "3")]);
+    assert_eq!(
+        paths(before.clone(), env(&[("B", "2"), ("A", "9"), ("C", "3")])),
+        ["env[A].value", "env"]
+    );
+    assert_eq!(
+        paths(before, env(&[("D", "4"), ("A", "1"), ("C", "3")])),
+        ["env[B]", "env[D]"]
+    );
     // Two entries of the same name are told apart by the next field.
     assert_eq!(
         changes(

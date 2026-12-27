@@ -109,7 +109,10 @@ pane of the Issues screen draw one component (`ui::why`) from one model
 (`why_chain`), filled by one of six adapters, whatever the object:
 - the chain of the core (a Pod, an ExternalSecret): its main track, sibling groups that
   unfold, "Autres pistes (n)" (R2), the live indicator, "Conclusion mise à jour à
-  HH:MM", the absent and unreadable nodes, the reveal once per conclusion;
+  HH:MM", the absent and unreadable nodes, the reveal once per conclusion. A Pod that
+  fails for a cause no rule knows sends to the message only when there is one (the one of
+  its status when it was evicted, else the one of the kubelet); without one, its sentence
+  names the state ("le conteneur api s'est arrêté (OOMKilled, code 137)");
 - an Argo CD Application, from its detail: the Application at the bottom (its sync and
   health, "n ressources gérées…"), above it each managed resource that is not synced or
   not healthy (3 at most, worst first, then a folded "+n autres ressources en écart"),
@@ -270,6 +273,8 @@ folded sidebar the foot is the assistant icon, the mark of the state (the dot or
 icon, the whole sentence and the identity in its tooltip), the language button and "⋯".
 It never hides a question: while a login waits, a plugin approval is asked or the
 connection can be cancelled, an "Annuler" icon button stands under the mark (O9).
+The last notice of the host stands over the foot. A watch the server ends because it is too
+old (410) gives none: that is its normal course, and the list is read again at once.
 New credentials do not end the connection: while they are renewed, what was read stays (the
 values of a Secret too), what is asked waits for them, and a group or a creation that runs sends
 nothing, then goes on. When they cannot be renewed, the connection is lost. Once they are, the
@@ -569,8 +574,12 @@ new read helps (a 409, a read the host no longer holds, a changed identity field
 answer). "Recharger" reads the YAML again and starts again from it (the draft goes).
 The popup of an edit says "Modifier Secret api-token", adds the object version to the
 recap, then "Changements": each path with its value before and after, "valeur masquée"
-for a value of a Secret, and "+n autres changements" past the list. Once "Appliquer" is
-pressed, "Modification de api-token en cours…" until the answer. Success closes the
+for a value of a Secret, and "+n autres changements" past the list. A list is written whole, and
+the popup still says what changes in it, its entries by their names:
+`spec.template.spec.containers[app].image`. Entries that changed places are told by the whole
+list, beside what changes in them: the order of `env` counts. Two long values are shown around
+what differs, and a value whose type alone changes with its quotes: `"8080"`, then `8080`. Once
+"Appliquer" is pressed, "Modification de api-token en cours…" until the answer. Success closes the
 editor with the toast "Modification appliquée : Secret api-token" and the tab reads
 the object again. A failure (409, 403, 404, 422, no answer) closes the popup and shows
 why in the editor, the draft kept. "Annuler" leaves edit mode and drops the draft.
@@ -1264,7 +1273,8 @@ chips and the pill with "Protégé", L3), the filter row (the tokens, the filter
 "Colonnes `c`", the frozen-order pill, the sort label), the table edge to edge. The
 detail of a row takes the place of the list once it is opened (V4). The count is the rows the list holds ("49 870");
 while a filter hides rows (the search, a saved view, the namespaces) it is the rows shown
-over them ("120 / 49 870", "Affichés : 120 sur 49 870" in its tooltip). No page head, no strip of figures, no chart, no key-hint
+over them ("120 / 49 870", "Affichés : 120 sur 49 870" in its tooltip). A deleted row that
+the frozen order keeps greyed is in neither number. No page head, no strip of figures, no chart, no key-hint
 strip, no row count repeated in the filter row: the charts are on the dashboard and in
 the detail of an object (M4). A list without a row says why, once: the filter text finds
 nothing (with what it looks in), the saved view holds nothing, the namespaces hold
@@ -1276,8 +1286,8 @@ shows over the rows it holds, until a watch opens again.
 
 **V2. Saved views.** The tabs of the top bar, "Tous" first, each with the count of
 its rows (12 px, quieter than the label; "Tous" has none, the count is the one beside the title): Pods
-"En échec", "En attente" (starting: `Pending`, `ContainerCreating`, `PodInitializing`,
-`Init:n/m`), "Redémarrés" (a container restarted at least once); External Secrets "En
+"En échec", "En attente" (starting: `Pending`, `SchedulingGated`, `ContainerCreating`,
+`PodInitializing`, `Init:n/m`; the Overview counts the same ones), "Redémarrés" (a container restarted at least once); External Secrets "En
 échec", "En retard"; Applications "Dégradées" (`Degraded` or `Missing`), "Désynchronisées",
 "En cours"; Certificates "Pas prêts", "Expirent bientôt" (expired or less than 7 days
 left when the row arrived, as the severity of a Certificate); Deployments
@@ -1844,9 +1854,10 @@ image pull, CreateContainerConfigError and the other start errors, OOMKilled and
 Error, Evicted, Unschedulable; a ReplicaSet named `<deployment>-<hash>` whose Pods
 carry that `pod-template-hash` is folded into its Deployment; a Pod without owner and a
 static Pod, owned by its Node, are each their own group; a container running again
-between two back-offs, not ready, whose last run failed less than 15 minutes ago, is
-still in its crash loop (the kubelet starts it again up to 5 minutes after its exit
-and forgets the back-off only after 10 minutes of running); a failed Pod of a Job that
+between two back-offs, not ready, or one that just ended in error again, whose run before
+failed less than 15 minutes ago, is still in its crash loop (the kubelet starts it again up
+to 5 minutes after its exit and forgets the back-off only after 10 minutes of running): one
+problem, with one title and the earliest start it had; a failed Pod of a Job that
 a later Pod of the same Job completed is not failing); ExternalSecrets failing or late,
 SecretStores and ClusterSecretStores
 not ready; Deployments with unavailable replicas, Nodes NotReady and pending claims
@@ -1874,7 +1885,8 @@ fail. The Deployments reading (every 2 minutes) lags the Pods: read before a gro
 failing Pods of a Deployment went, it echoes them and makes no issue (the group
 resolves as itself, with its own length); read since, while the group may come back,
 it keeps the row of the group (its id, its title). A reading that becomes refused (403)
-takes its issues away without "résolu": nobody can tell whether they cleared. Kept by the
+takes its issues away without "résolu": nobody can tell whether they cleared. So do the Pods of a
+namespace that the app stops following. Kept by the
 host since local midnight or the start of the app, whichever is later, never stored. The order:
 severity, most affected, oldest, then id. The list recomputes only when what it reads
 changed (a reading counts when its value or its refusal changed, not its time).
@@ -2133,7 +2145,9 @@ one refresh: the number, the last point of its curve, the legend, the namespaces
 cabinets are the same count of the same second; the past of the curves is the
 history the app keeps in whole periods (a minute, an hour or six hours, in UTC), so a
 figure of the period under way names its start ("depuis 08:00") and never says "last
-hour". A period when the app was closed is hatched and named, never a zero. The restarts,
+hour". A period without a count (the app was closed, or a list was being read again) is
+hatched and says "rien de compté", never a zero; a history begins at its first minute, and
+what is before it is no such period. The restarts,
 the Warning Events and the syncs of a time nobody watched (a lost connection, a sleep) are
 not counted: they would all fall in the minute the app is back. The failing count is the
 one of the sidebar and of the list.
@@ -2241,8 +2255,8 @@ by the range. While one is pointed at or pinned:
   "Les Nodes et les namespaces ne montrent que les Pods encore en échec maintenant.", the
   zones count "52 encore", the list "3 problèmes encore ouverts". A Pod whose start is not
   known counts as failing before any moment; an issue whose start is not known is not listed.
-- "L'app était fermée à HH:MM : rien n'a été compté." for a period when the app was closed,
-  and "HH:MM est avant l'historique de cette app." before its first one: never a zero.
+- "Rien n'a été compté à HH:MM : app fermée, ou liste en cours de relecture." for a period
+  without a count, and "HH:MM est avant l'historique de cette app." before its first one: never a zero.
 
 The live data goes on arriving meanwhile, and shows at once when the moment is released.
 
@@ -2990,7 +3004,8 @@ does not read this chain.
 **B1. What is said.** An object that somebody deleted and that is still there (its
 `metadata.deletionTimestamp` is set) has the "Pourquoi ?" tab whatever its kind, right after
 "Vue d'ensemble" (D3), and "Terminating", Kubernetes' word, beside its kind (D2; the badge of a
-Pod says it already). The tab says since when, what keeps it, and what the app cannot know. It
+Pod says it already, in the list too, until the Pod is gone: `kubectl get pods` prints the word of
+its container again, "Error" or "Completed", once its containers have ended). The tab says since when, what keeps it, and what the app cannot know. It
 takes the place of the other "Pourquoi ?" of the object: once it is being deleted, that is the
 question. Read only: the two actions of B7 and B8 ask first. Once the object is gone, the tab
 says so.
@@ -3109,7 +3124,8 @@ Rollout is named and its Pods are followed, nothing more (its page is the one of
 numbers. The mark tells by its shape first: a check when it passes, a cross on a red disc when it
 is broken, a dash in an amber ring for a limit, a choice or a lead, an empty dashed ring under way,
 a "?" when it is not known, an empty ring when it was not reached because one before it stops the
-autoscaler. The line between two marks is dashed after the step that stops. The metric has a small
+autoscaler: a metric, and what is counted with it, when KEDA lost its only trigger; the room, when
+the Pods are refused before they exist. The line between two marks is dashed after the step that stops. The metric has a small
 bar with its target as a tick. What the blocked step is made of stands beside the road, under it
 when the page is narrow: the room and the new Node (A5), the triggers of KEDA (A6), the metrics
 when there are several, the lines of the quota. The steps after the bounds are still read then: the Pods asked for before may be
@@ -3129,7 +3145,9 @@ opens it (X13).
 alone: "3 Pods suffisent : 41 % pour une cible de 70 %". So are a metric over its target by less
 than the tolerance, a scale-up under way, and KEDA that sees nothing to do. When nothing explains
 the missing Pods, the page says so and what was checked; when a step could not be read, it says
-"rien ne bloque dans ce qui a pu être lu", never more. No dot on the tab, and no issue in
+"rien ne bloque dans ce qui a pu être lu", never more. When a list was cut at its limit (A8) and
+what was looked for is not in the part that was read, it does not say that nothing blocks: "Ce qui
+bloque web n'a peut-être pas été lu", or that Pods are missing and nothing explains it. No dot on the tab, and no issue in
 "Problèmes".
 
 **A5. No room on the Nodes.** The message of the scheduler is read into its reasons, each with how
@@ -3145,8 +3163,9 @@ nothing will add a Node.
 
 **A6. KEDA.** The page names the triggers by their type and their name, those that fail with their
 message, and the autoscaler KEDA made. KEDA counts the failures of a trigger only where a
-`fallback` waits for them; without one, a trigger that is alone is the one that fails, and among
-several the app says only that the object is not ready. The metadata of a trigger can hold a
+`fallback` waits for them; without one, a trigger that is alone is the one that fails, also when
+KEDA cannot even reach what it reads, and among several the app says only that the object is not
+ready. The metadata of a trigger can hold a
 connection string that somebody typed: it is dropped when it is read, its values are taken out of
 every message, and neither is ever on screen, in the copy, in a log or in the diagnostic report. A
 TriggerAuthentication is a name; it is not read, nor the Secrets it uses. The page of a ScaledJob
@@ -3161,7 +3180,10 @@ limits written in [network.md](network.md) and no new watch; the Pods are those 
 Pod is asked about only once it waits for room. The road is read again when its Pods or one of its
 objects change, after a confirmed action, and every 30 s while an autoscaler drives the workload
 or something blocks, never twice in 3 s. Leaving the detail stops everything; offline, what was
-read stays, with "lu à HH:MM". A step that is refused (403) names the missing right and its
+read stays, with "lu à HH:MM". A list the cluster holds more of than its limit has its line, when
+what was looked for is not in what was read: "Seuls les 500 premiers ReplicaSets ont été lus : la
+raison est peut-être dans un autre." Of the lists about new Nodes, it then says that whether
+something adds one could not be read, unless what was read says it. A step that is refused (403) names the missing right and its
 `kubectl auth can-i` command, proves nothing, hides nothing else and is not asked again while the
 detail stays open.
 
@@ -4419,7 +4441,9 @@ its title and the tests of Y7 come with it.
   namespace, nom", in its tooltip), and a column sort reads "Tri : nom ↑" (a click on
   the label goes back to the default sort). Under the
   default sort, the arrow sits on the state column ("Statut ↓" for Pods, "État ↓" for
-  ExternalSecrets).
+  ExternalSecrets). An old ReplicaSet, at zero by design, is as healthy as one that works.
+- The age of an object is in the column "Age" of every list, also where the server gives a
+  "Created At" (the Roles, the ClusterRoles).
 - A status label that does not fit next to its dot ends with an ellipsis. The Store
   column of the ExternalSecrets table uses the UI font.
 - Rows are 34 px under a 32 px header (`layout::TABLE_ROW_HEIGHT`,

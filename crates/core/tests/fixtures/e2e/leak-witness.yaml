@@ -3,8 +3,8 @@
 # and `stringData`, ConfigMap `data`, `last-applied-configuration` (escaped JSON, as
 # kubectl writes it), other annotations outside the allowlist, provider configuration
 # values (`spec.provider.fake.data[].value`), template bodies, env literal values,
-# commands and arguments, skipped status messages, Event `source` and `related`.
-# Kept raw cluster messages (condition, waiting, Event messages) hold the witness only
+# commands and arguments, termination messages, Event `source` and `related`.
+# Kept raw cluster messages (Pod status, condition, waiting, Event messages) hold it only
 # in a form that `RawMessage::sanitized` redacts (after `Bearer`).
 # The `billing` watches receive full Secrets and ConfigMaps instead of the
 # metadata-only form: the engine must stop them without keeping anything.
@@ -57,7 +57,7 @@ watches:
                   - {key: app.yaml, path: kd-witness.yaml}
         status:
           phase: Pending
-          message: kd-witness
+          message: "The node was low on resource: memory. Bearer kd-witness"
           conditions:
             - type: Ready
               status: "False"

@@ -573,7 +573,7 @@ pub fn history(series: &OverviewSeries) -> History {
     }
 }
 
-/// Whether a bucket holds no sample (the app was closed, or before the history).
+/// Whether a bucket holds no sample (nothing was counted, or before the history).
 pub fn empty_bucket(bucket: &OverviewBucket) -> bool {
     bucket.covered <= 0
 }
@@ -599,7 +599,7 @@ pub fn reading_age<T>(reading: &Reading<T>, now: UnixMillis) -> Option<UnixMilli
 pub enum Past {
     /// It counted.
     Counted,
-    /// It was closed.
+    /// It did not: it was closed, or it read a list again.
     Closed,
     /// It had never run yet.
     Before,

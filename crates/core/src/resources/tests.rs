@@ -100,6 +100,44 @@ fn a_table_page_gives_columns_rows_and_sanitized_metadata() {
     assert_eq!(rows[1].cells[4], CellValue::Text("api[31m".to_string()));
 }
 
+/// The server gives "Created At" and a date to a kind without columns of its own (Roles,
+/// ClusterRoles): the list shows an age, and says so, as the lists beside it.
+#[test]
+fn a_creation_date_is_an_age_and_is_named_so() {
+    const ROLES_TABLE: &str = r#"{
+      "kind": "Table", "apiVersion": "meta.k8s.io/v1", "metadata": {"resourceVersion": "9"},
+      "columnDefinitions": [
+        {"name": "Name", "type": "string", "format": "name", "priority": 0},
+        {"name": "Created At", "type": "date", "priority": 0}
+      ],
+      "rows": [
+        {"cells": ["reader", "2026-11-10T10:00:00Z"],
+         "object": {"metadata": {"name": "reader", "namespace": "shop",
+           "creationTimestamp": "2026-11-10T10:00:00Z"}}}
+      ]
+    }"#;
+    let roles = resource_kind(
+        &KindRef::namespaced("rbac.authorization.k8s.io", "v1", "roles", "Role"),
+        kd_api::resources::KindCategory::Access,
+    );
+    let page = parse_table(ROLES_TABLE.as_bytes()).expect("a table");
+    let mut converter = TableConverter::new(roles);
+    let source = page.columns.clone().expect("columns");
+    assert!(converter.set_columns(source.clone()));
+    assert!(!converter.set_columns(source), "the same columns");
+    let names: Vec<&str> = converter
+        .columns()
+        .iter()
+        .map(|column| column.name.as_str())
+        .collect();
+    assert_eq!(names, ["Name", "Age"]);
+    let row = &converter.rows(&page)[0];
+    assert_eq!(
+        row.created_at.map(CellValue::Date),
+        Some(row.cells[1].clone())
+    );
+}
+
 #[test]
 fn watch_events_without_column_definitions_keep_the_last_columns() {
     let (mut converter, _) = converter_with_page();
@@ -510,6 +548,50 @@ async fn events_are_read_newest_first_without_their_tokens() {
         Some("denied for Bearer [redacted]")
     );
     assert_eq!(events[1].message.as_deref(), Some("ok"));
+}
+
+/// An `EventList` of the Events numbered `numbers`, one second apart, in the order of their
+/// names; `next` gives the page after it.
+fn event_page(numbers: std::ops::Range<u32>, next: &str) -> FakeResponse {
+    let items: Vec<serde_json::Value> = numbers
+        .map(|number| {
+            serde_json::json!({
+                "metadata": {"name": format!("web.{number:03}"), "namespace": "shop"},
+                "type": "Normal", "reason": format!("Step{number}"), "count": 1,
+                "lastTimestamp": format!("2026-11-10T10:{:02}:{:02}Z", number / 60, number % 60),
+            })
+        })
+        .collect();
+    let page = serde_json::json!({"kind": "EventList", "apiVersion": "v1",
+        "metadata": {"continue": next}, "items": items});
+    FakeResponse::json(200, &page.to_string())
+}
+
+/// The tab has every Event of the object, and so has its count: the pages come in the order of
+/// the names, the newest one can be in the last.
+#[tokio::test]
+async fn every_page_of_the_events_is_read() {
+    let events = "/api/v1/namespaces/shop/events";
+    let server = FakeApiServer::new();
+    server.always(
+        RouteMatch::get(events).query("continue", "next+page"),
+        event_page(25..30, ""),
+    );
+    server.always(RouteMatch::get(events), event_page(0..25, "next+page"));
+    let read = fetch_events(&server, "u-web", Some("shop")).await;
+    let reasons: Vec<&str> = (read.iter())
+        .filter_map(|event| event.reason.as_deref())
+        .collect();
+    let newest_first: Vec<String> = (0..30)
+        .rev()
+        .map(|number| format!("Step{number}"))
+        .collect();
+    assert_eq!(reasons, newest_first);
+    let asked = server.requests_to(events);
+    assert_eq!(asked.len(), 2);
+    assert!(asked.iter().all(|request| {
+        request.query_value("fieldSelector").as_deref() == Some("involvedObject.uid=u-web")
+    }));
 }
 
 /// The message of a condition, and the one of an Event opened from the list of the Events.
@@ -1059,6 +1141,34 @@ async fn a_server_that_closes_each_watch_at_once_is_asked_less_and_less() {
     assert_eq!(next_status(&mut feeds).await, None);
     let sent = watches(&server);
     assert!((3..=8).contains(&sent), "{sent} watches in a minute");
+}
+
+/// The first list after a 410 is asked at once, the next ones wait.
+#[tokio::test(start_paused = true)]
+async fn a_server_that_answers_gone_to_each_watch_is_listed_less_and_less() {
+    let gone = [
+        FakeResponse::kube_status(410, "Expired", "too old resource version"),
+        FakeResponse::watch().event("ERROR", r#"{"kind":"Status","code":410}"#),
+    ];
+    for answer in gone {
+        let server = FakeApiServer::new();
+        let watch = RouteMatch::get(DEPLOYMENTS).query("watch", "true");
+        for _ in 0..40 {
+            server.on(watch.clone(), answer.clone());
+        }
+        server.always(watch, FakeResponse::watch().then_hang());
+        let started = Instant::now();
+        let (mut feeds, _refresh) = follow_deployments(&server);
+        let mut lists = Vec::new();
+        while started.elapsed() < Duration::from_secs(60) && lists.len() < 41 {
+            let feed = tokio::time::timeout(Duration::from_secs(60), feeds.recv());
+            if let Ok(Some(KindFeed::ListStarted)) = feed.await {
+                lists.push(started.elapsed());
+            }
+        }
+        assert!((3..=12).contains(&lists.len()), "{lists:?}");
+        assert!(lists[1] < Duration::from_millis(100), "{lists:?}");
+    }
 }
 
 #[tokio::test(start_paused = true)]

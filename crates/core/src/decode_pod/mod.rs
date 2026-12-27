@@ -5,7 +5,7 @@
 //! 1. private wire structs (`wire.rs`) that declare only the kept fields, read with
 //!    [`crate::model::wire::from_json`]; serde skips everything else without allocating it;
 //! 2. conversion (`convert.rs`) into the model, interning strings with the engine
-//!    [`Interner`] and sanitizing kubelet and condition messages.
+//!    [`Interner`] and sanitizing the messages of the Pod, the kubelet and the conditions.
 //!
 //! Kept fields: see [`crate::model::pod`] (with the image and the declared ports of each
 //! container, for the detail).

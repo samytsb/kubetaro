@@ -143,7 +143,11 @@ async fn golden_status_matches_the_real_kubectl() {
     let transport = KindCluster::admin().transport();
     let golden = golden_rows();
     let printed = kubectl_rows(NS_GOLDEN);
-    let computed = core_rows(&*transport, NS_GOLDEN).await;
+    let mut computed = core_rows(&*transport, NS_GOLDEN).await;
+    // The one word that differs from kubectl: a Pod that is being deleted and has ended.
+    let ended = computed.get_mut("terminating-succeeded").expect("its row");
+    assert_eq!(ended.status, "Terminating");
+    ended.status = "Completed".to_string();
     assert_eq!(printed.len(), golden.len(), "every golden Pod was loaded");
     let server_vs_golden = differences("kubectl 1.37", &printed, "golden.txt", &golden);
     let core_vs_server = differences("core", &computed, "kubectl 1.37", &printed);

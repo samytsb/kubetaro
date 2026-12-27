@@ -286,6 +286,9 @@ pub struct Pod {
     pub phase: Option<PodPhase>,
     /// `status.reason` (for example `Evicted`, `NodeLost`).
     pub reason: Option<Sym>,
+    /// `status.message`, sanitized: why a Pod was evicted or refused by its Node.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<RawMessage>,
     /// `status.conditions`; messages are kept only for conditions that are not `True`.
     pub conditions: Vec<Condition>,
     /// `status.containerStatuses`.

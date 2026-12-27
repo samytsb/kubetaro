@@ -207,7 +207,7 @@ The app sends these requests for as long as a context is connected, on any scree
   the page. That includes the generic **Secrets** page, which lists and watches Secret
   **metadata** cluster-wide, never their values.
 - **Opening an object.** The app GETs it (a Secret in metadata form only) and lists its
-  Events. The Logs tab streams the logs of a Pod (`GET` of `pods/log`). For a
+  Events (`limit=500`, then the next pages). The Logs tab streams the logs of a Pod (`GET` of `pods/log`). For a
   Deployment, StatefulSet, DaemonSet, ReplicaSet, Job or Rollout it opens one such stream per Pod,
   20 at once at most, and one more for each Pod that joins or container that restarts
   while the tab reads; the Pods are those the app already watches, with no request to

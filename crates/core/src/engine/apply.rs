@@ -81,7 +81,8 @@ impl Engine {
     /// counted as current any more. Its objects, undecoded records and freshness go (the
     /// store drops them too), its list in progress is dropped, and its proof of life is
     /// forgotten, so it never turns "possibly stale" and never holds back the overview
-    /// counters.
+    /// counters. The issues its Pods told go without being "resolved today": nobody solved
+    /// them.
     ///
     /// A cluster-wide scope is left as it is (a refusal stays shown), and so are the
     /// ExternalSecrets and SecretStores of a namespace: its ExternalSecrets are what
@@ -95,7 +96,10 @@ impl Engine {
     /// Events, the ESO Event list makes the cluster-wide scope live while the Warning
     /// Event watch may still be refused.
     pub fn unwatch(&mut self, scope: &Scope, refused_cluster_wide: bool, now: UnixMillis) {
-        if scope.namespace.is_none() || matches!(scope.kind, Kind::Owner | Kind::Resource(_)) {
+        let Some(namespace) = scope.namespace.as_deref() else {
+            return;
+        };
+        if matches!(scope.kind, Kind::Owner | Kind::Resource(_)) {
             return;
         }
         if !refused_cluster_wide && self.covered_cluster_wide(scope.kind) {
@@ -120,6 +124,9 @@ impl Engine {
         for key in self.keys_covered_by(scope) {
             let event = self.state.events.get(&key).cloned();
             self.remove_object(&key, event, scope, now);
+        }
+        if scope.kind == Kind::Pod {
+            self.issues.tracker.forget_pods_of(namespace);
         }
         if scope.kind == Kind::Event {
             // Its Events may come back with a later watch: their occurrences of the gap
@@ -288,6 +295,9 @@ impl Engine {
             }
             // Symbols of objects that disappeared with the relist.
             self.interner.purge_unused();
+            if scope.kind == Kind::Pod {
+                self.recount_usage();
+            }
         }
         if scope.namespace.is_none() {
             // A cluster-wide list covers every namespace: narrower scopes left by the
@@ -324,7 +334,9 @@ impl Engine {
     }
 
     /// A watch failed: its scope becomes "possibly stale" (or "forbidden"), its list in
-    /// progress is dropped, and a notice names the kind and the namespace.
+    /// progress is dropped, and a notice names the kind and the namespace. A watch that is too
+    /// old (410) sends none: the server ends them in the normal course of things, and the list
+    /// is asked again at once.
     fn fail_watch(&mut self, scope: &Scope, code: Code, now: UnixMillis) {
         self.relists.abandon(scope);
         let freshness = if code == Code::RbacForbidden {
@@ -335,7 +347,9 @@ impl Engine {
             }
         };
         self.set_scope_freshness(scope, freshness);
-        self.send_notice(code, scope_params(scope));
+        if code != Code::WatchRelist {
+            self.send_notice(code, scope_params(scope));
+        }
     }
 
     /// Stops a Secret or ConfigMap watch whose server did not answer in the

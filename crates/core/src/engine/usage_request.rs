@@ -38,6 +38,14 @@ impl Engine {
         self.show_usage();
     }
 
+    /// The list of the Pods is complete, or more is known of the Nodes: what a Pod asks for and
+    /// what a Node offers do not wait for the next reading.
+    pub(super) fn recount_usage(&mut self) {
+        if self.usage.tracker.recount(&self.state) {
+            self.show_usage();
+        }
+    }
+
     /// Writes what is used into the rows of the Pods, and publishes the snapshot.
     fn show_usage(&mut self) {
         for key in self.state.pods.keys() {
@@ -74,7 +82,7 @@ impl Engine {
             .reduce(|sum, own| (sum.0 + own.0, sum.1 + own.1))
     }
 
-    /// The revision of the last reading: the host wakes the UI when it moved.
+    /// The revision of the last snapshot: the host wakes the UI when it moved.
     pub fn usage_revision(&self) -> u32 {
         self.usage.tracker.revision()
     }

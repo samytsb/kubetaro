@@ -242,7 +242,8 @@ pub struct DetailView {
     pub metadata: MetadataView,
     /// The "Résumé" tab.
     pub summary: DetailSummary,
-    /// The "Événements" tab: the Events about the object, newest first (at most 20).
+    /// The "Événements" tab: the Events about the object, newest first. Those of a Pod and of
+    /// an ExternalSecret are the ones the engine keeps, every other kind has all of them.
     pub events: Vec<DetailEvent>,
     /// The tabs to show, in order ([`DetailTab::for_object`]): Why only while the
     /// object fails, as its status says. The UI also shows it while a chain it holds

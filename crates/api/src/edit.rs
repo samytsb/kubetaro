@@ -60,7 +60,8 @@ pub const MAX_DRAFT_BYTES: usize = 3 * 1024 * 1024;
 /// Most changed paths an [`EditFacts`] lists ([`EditFacts::more`] counts the others).
 pub const MAX_EDIT_CHANGES: usize = 50;
 
-/// Longest value shown before or after a change, in characters (then "…").
+/// Longest value shown before or after a change, in characters (then "…"). Two longer ones
+/// that begin the same start with "…", shortly before what differs.
 pub const MAX_CHANGE_VALUE_CHARS: usize = 120;
 
 /// Most server causes an answer keeps.

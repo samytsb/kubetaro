@@ -123,6 +123,75 @@ fn a_removed_key_is_null_and_a_list_is_written_whole() {
         r#"metadata.labels["app.kubernetes.io/name"]"#
     );
     assert_eq!(plan.changes[0].kind, EditChangeKind::Removed);
+    // The popup goes down into the list: what changes, and not the whole list twice.
+    assert_eq!(
+        plan.changes[1..],
+        [EditChange {
+            path: "spec.template.spec.containers[app].image".to_string(),
+            kind: EditChangeKind::Changed,
+            before: Some("api:1".to_string()),
+            after: Some("api:2".to_string()),
+            masked: false,
+        }]
+    );
+}
+
+/// A text that becomes a number reads the same: the popup writes both as they are in the YAML.
+#[test]
+fn a_value_that_changes_its_type_alone_is_told_apart() {
+    let object = json!({
+        "apiVersion": "example.com/v1",
+        "kind": "Tool",
+        "metadata": {"name": "tool", "uid": "u-tool", "resourceVersion": "7"},
+        "spec": {"port": "8080", "level": "8"}
+    });
+    let kind = Kind::Resource(ResourceId::of("example.com", "tools"));
+    let (text, base) = yaml_tab_with_base(kind, &object.to_string()).expect("valid JSON");
+    let draft = (text.as_str())
+        .replace("\"8080\"", "8080")
+        .replace("\"8\"", "9");
+    let plan = plan_edit(&base, &draft).expect("a valid edit");
+    let shown: Vec<_> = (plan.changes.iter())
+        .map(|change| (change.before.as_deref(), change.after.as_deref()))
+        .collect();
+    assert_eq!(
+        shown,
+        [(Some("8"), Some("9")), (Some("\"8080\""), Some("8080")),]
+    );
+}
+
+/// Two long values that begin the same are shown around what differs.
+#[test]
+fn a_change_far_in_a_long_text_is_shown() {
+    let long = "a".repeat(300);
+    let (args, file) = (format!("--{long}=old"), format!("{long}\nlevel: old\n"));
+    let object = json!({
+        "apiVersion": "example.com/v1",
+        "kind": "Tool",
+        "metadata": {"name": "tool", "uid": "u-tool", "resourceVersion": "7"},
+        "spec": {"args": [args], "file": file}
+    });
+    let kind = Kind::Resource(ResourceId::of("example.com", "tools"));
+    let (text, base) = yaml_tab_with_base(kind, &object.to_string()).expect("valid JSON");
+    let draft = text
+        .as_str()
+        .replace("=old", "=new")
+        .replace("level: old", "level: new");
+    let plan = plan_edit(&base, &draft).expect("a valid edit");
+    let paths: Vec<&str> = (plan.changes.iter())
+        .map(|change| change.path.as_str())
+        .collect();
+    assert_eq!(paths, ["spec.args", "spec.file"]);
+    for change in &plan.changes {
+        let before = change.before.as_deref().expect("a value before");
+        let after = change.after.as_deref().expect("a value after");
+        assert!(
+            before.contains("old") && after.contains("new"),
+            "{change:?}"
+        );
+        assert!(before.starts_with('…') && after.starts_with('…'));
+        assert!(before.chars().count() <= MAX_CHANGE_VALUE_CHARS + 2);
+    }
 }
 
 #[test]

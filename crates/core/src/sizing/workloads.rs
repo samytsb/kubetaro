@@ -397,7 +397,8 @@ fn weigh_one(
             );
             ContainerSizing {
                 name: container.name.clone(),
-                hours: used.hours,
+                // A container that has numbers was seen, if only for a few minutes.
+                hours: (used.hours).max(u32::from(used.cpu_milli.or(used.memory_mib).is_some())),
                 cpu: advice.cpu,
                 memory: advice.memory,
                 killed_at,

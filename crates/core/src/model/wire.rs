@@ -94,6 +94,9 @@ pub struct WireListMeta {
     /// `resourceVersion` of the list (resume token only, never an order).
     #[serde(default)]
     pub resource_version: Option<String>,
+    /// `continue`: the token of the next page.
+    #[serde(rename = "continue", default)]
+    pub continue_token: Option<String>,
 }
 
 /// Splits a list response into raw items.

@@ -195,6 +195,7 @@ pods:
       owner_references: [{kind: StatefulSet, name: cache, controller: true}]
     phase: Failed
     reason: Evicted
+    message: "The node was low on resource: memory."
   - meta:
       name: db-0
       namespace: shop
@@ -302,12 +303,11 @@ fn failing_pods_are_grouped_by_owner_and_reason() {
     assert_eq!(bare.affected.sample, [pod("shop", "debug")]);
 
     let cache = resource_key("apps", "statefulsets", Some("shop"), "cache");
+    let evicted = &find(&issues, &cache, IssueReason::Evicted).cause;
+    assert_eq!(evicted.state.as_deref(), Some("Evicted"));
     assert_eq!(
-        find(&issues, &cache, IssueReason::Evicted)
-            .cause
-            .state
-            .as_deref(),
-        Some("Evicted")
+        evicted.message.as_deref(),
+        Some("The node was low on resource: memory.")
     );
     let db = resource_key("apps", "statefulsets", Some("shop"), "db");
     let start = find(&issues, &db, IssueReason::CannotStart);
@@ -1300,6 +1300,16 @@ fn the_next_engine_keeps_what_was_resolved() {
 /// (restart 31): waiting in its back-off, or running again (`ready` tells whether it
 /// got ready since); `finished` is the end of its last run.
 fn crash_loop(running: bool, ready: bool, finished: UnixMillis) -> State {
+    crash_loop_not_ready_since(running, ready, finished, 1_794_600_000_000)
+}
+
+/// [`crash_loop`], its Pod not ready since `since`.
+fn crash_loop_not_ready_since(
+    running: bool,
+    ready: bool,
+    finished: UnixMillis,
+    since: UnixMillis,
+) -> State {
     let container = if running {
         format!(
             "running\n        ready: {ready}\n        last_terminated: {{reason: Error, exit_code: 1, finished_at: {finished}}}"
@@ -1309,6 +1319,21 @@ fn crash_loop(running: bool, ready: bool, finished: UnixMillis) -> State {
             "{{waiting: {{reason: CrashLoopBackOff, message: \"back-off 5m0s restarting failed container\"}}}}\n        last_terminated: {{reason: Error, exit_code: 1, finished_at: {finished}}}"
         )
     };
+    api_pod(31, &container, since)
+}
+
+/// The Pod of `shop/api` a moment after its container ended, before the kubelet says that it
+/// waits; `before` is the end of its run before this one.
+fn just_ended(restarts: u32, before: UnixMillis, since: UnixMillis) -> State {
+    let container = format!(
+        "{{terminated: {{reason: Error, exit_code: 1}}}}\n        last_terminated: {{reason: Error, exit_code: 1, finished_at: {before}}}"
+    );
+    api_pod(restarts, &container, since)
+}
+
+/// The Pod of `shop/api` whose container restarted `restarts` times and is in the state
+/// `container`, not ready since `since`.
+fn api_pod(restarts: u32, container: &str, since: UnixMillis) -> State {
     state(&format!(
         r#"pods:
   - meta:
@@ -1319,10 +1344,10 @@ fn crash_loop(running: bool, ready: bool, finished: UnixMillis) -> State {
       owner_references: [{{kind: ReplicaSet, name: api-5f6g, controller: true}}]
     phase: Running
     conditions:
-      - {{condition_type: Ready, status: "False", last_transition_at: 1794600000000}}
+      - {{condition_type: Ready, status: "False", last_transition_at: {since}}}
     container_statuses:
       - name: app
-        restart_count: 31
+        restart_count: {restarts}
         state: {container}
 freshness:
   - {{kind: Pod, freshness: {{state: live}}}}
@@ -1383,27 +1408,35 @@ fn open_ids(tracker: &IssueTracker) -> Vec<String> {
 
 /// The kubelet at the cap of its back-off for 30 minutes: the container of `shop/api`
 /// starts again 300 s after each exit, runs `run` ms (not ready, killed by its liveness
-/// probe), exits. The engine notes the Pod each time it changes and recomputes when it
-/// is due; the open ids and the number of resolved issues of every recompute.
+/// probe), exits, and is said to wait a moment later. The engine notes the Pod each time it
+/// changes and recomputes when it is due; the open ids and the number of resolved issues of
+/// every recompute.
 fn steady_crash_loop(readings: &KindReadings, run: i64) -> Vec<(Vec<String>, u32)> {
     let mut tracker = IssueTracker::with_time_zone(NOW, jiff::tz::TimeZone::UTC);
     let back_off = 300_000;
     let mut finished = NOW - MINUTE;
+    let mut before = finished - back_off - run;
     let mut seen = Vec::new();
-    let mut last_running = None;
+    let mut last_step = None;
     let mut at = NOW;
     while at < NOW + 30 * MINUTE {
         let restart = finished + back_off;
         if at >= restart + run {
+            before = finished;
             finished = restart + run;
         }
-        let running = at >= finished + back_off;
-        if last_running != Some(running) {
+        let (ended, running) = (at < finished + 15_000, at >= finished + back_off);
+        if last_step != Some((ended, running)) {
             tracker.note_all();
-            last_running = Some(running);
+            last_step = Some((ended, running));
         }
         if tracker.due(at) {
-            tracker.recompute(&crash_loop(running, false, finished), readings, at);
+            let state = if ended {
+                just_ended(31, before, 1_794_600_000_000)
+            } else {
+                crash_loop(running, false, finished)
+            };
+            tracker.recompute(&state, readings, at);
             seen.push((open_ids(&tracker), tracker.list().counts.resolved));
         }
         at += 1_000;
@@ -1451,6 +1484,57 @@ fn a_crash_loop_between_two_back_offs_is_still_a_crash_loop() {
         NOW,
     );
     assert!(ready.is_empty(), "{ready:#?}");
+}
+
+/// A container without a readiness probe is ready while it runs: its Pod stops being ready
+/// again at each exit. The problem is still the one that began with the first of them.
+#[test]
+fn a_crash_loop_keeps_its_title_and_its_start_at_each_exit() {
+    let id = "Deployment:shop/api#crash_loop_back_off";
+    let mut tracker = IssueTracker::with_time_zone(NOW, jiff::tz::TimeZone::UTC);
+    let first = NOW - 5 * MINUTE;
+    let mut last = first;
+    let mut at = NOW - 4 * MINUTE;
+    for restart in 1..5 {
+        let exit = at + 40_000;
+        for (at, state) in [
+            (at, crash_loop_not_ready_since(false, false, last, last)),
+            (at + 20_000, crash_loop(true, true, last)),
+            (exit, just_ended(restart, last, exit)),
+        ] {
+            tracker.note_all();
+            tracker.recompute(&state, &KindReadings::default(), at);
+            let open = &tracker.list().open;
+            // Not failing for the time it runs, too short for the problem to resolve.
+            if at != exit - 20_000 {
+                assert_eq!(open_ids(&tracker), [id], "restart {restart}");
+                assert_eq!(open[0].since, Some(first), "restart {restart}");
+            }
+            assert_eq!(tracker.list().counts.resolved, 0);
+        }
+        last = exit;
+        at = exit + 10_000;
+    }
+}
+
+/// A container that ends in error for the first time is no crash loop yet, nor is one whose
+/// last error is old.
+#[test]
+fn a_first_failure_is_no_crash_loop() {
+    let failed = |state: &State| issues(state, &KindReadings::default(), NOW)[0].reason;
+    let old = NOW - pods::CRASH_LOOP_WINDOW_MS - 1;
+    assert_eq!(
+        failed(&just_ended(0, NOW - MINUTE, NOW)),
+        IssueReason::ContainerFailed
+    );
+    assert_eq!(
+        failed(&just_ended(3, old, NOW)),
+        IssueReason::ContainerFailed
+    );
+    assert_eq!(
+        failed(&just_ended(3, NOW - MINUTE, NOW)),
+        IssueReason::CrashLoopBackOff
+    );
 }
 
 #[test]

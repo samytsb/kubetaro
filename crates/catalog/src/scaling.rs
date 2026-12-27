@@ -149,6 +149,9 @@ pub mod keys {
     /// "Nothing blocks {name} in what could be read": a step could not be read, and no other one
     /// blocks.
     pub const FINE_NOT_KNOWN: &str = "scaling.fine.not_known";
+    /// "What blocks {name} may not have been read": a list was read in part, and nothing in that
+    /// part blocks.
+    pub const FINE_CUT: &str = "scaling.fine.cut";
     /// "{target} lacks Pods, and nothing that was read explains it": Pods are missing and nothing
     /// that was read explains it.
     pub const FINE_SHORT: &str = "scaling.fine.short";
@@ -166,6 +169,12 @@ pub mod keys {
     /// "A step could not be read: this answer is not complete.": under a headline that is not
     /// complete.
     pub const OUTCOME_PARTIAL: &str = "scaling.outcome.partial";
+    /// "A list was read in part: this answer is not complete.": under a headline when a list was
+    /// cut.
+    pub const OUTCOME_CUT: &str = "scaling.outcome.cut";
+    /// "Only the first {count} {kinds} were read: the reason may be in another one.": a note, for
+    /// each list that was cut; `kinds` is Kubernetes' word ("ReplicaSets").
+    pub const CUT: &str = "scaling.cut";
     /// "Each step below was read, and none of them stops it.": under a headline when every step was
     /// read and none explains it.
     pub const OUTCOME_READ: &str = "scaling.outcome.read";
@@ -603,12 +612,15 @@ pub const ALL_KEYS: &[&str] = &[
     keys::FINE_IDLE,
     keys::FINE_JOBS,
     keys::FINE_NOT_KNOWN,
+    keys::FINE_CUT,
     keys::FINE_SHORT,
     keys::FINE_NOTHING,
     keys::OUTCOME_FINE,
     keys::OUTCOME_KEDA,
     keys::OUTCOME_GROWING,
     keys::OUTCOME_PARTIAL,
+    keys::OUTCOME_CUT,
+    keys::CUT,
     keys::OUTCOME_READ,
     keys::EDGE_DRIVES,
     keys::EDGE_DRIVEN,

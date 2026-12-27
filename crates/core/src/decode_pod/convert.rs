@@ -74,6 +74,7 @@ pub fn pod_from_wire(wire: WirePod, interner: &mut Interner) -> Result<Pod, Deco
         pvc_claims,
         phase: pod_phase(status.phase.as_deref(), interner),
         reason: intern_non_empty(status.reason.as_deref(), interner),
+        message: sanitized_message(status.message.as_deref()),
         conditions: conditions(status.conditions, interner)?,
         container_statuses: container_statuses(
             status.container_statuses,

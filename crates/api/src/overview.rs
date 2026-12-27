@@ -463,7 +463,8 @@ pub struct KindReadings {
 pub struct PodCounts {
     /// Phase `Running`, not failing (ready or not, terminating included).
     pub running: u32,
-    /// Phase `Pending`, not failing (`Pending`, `ContainerCreating`, `Init:0/1`).
+    /// Starting or waiting, not failing (`Pending`, `SchedulingGated`, `ContainerCreating`,
+    /// `Init:0/1`): the rows of the view "En attente" of the Pods.
     pub pending: u32,
     /// `CrashLoopBackOff` (of a container or an init container).
     pub crash_loop_back_off: u32,
@@ -474,7 +475,7 @@ pub struct PodCounts {
     pub failed: u32,
     /// Phase `Succeeded` (`Completed`).
     pub succeeded: u32,
-    /// Anything else (`Unknown`, no phase yet).
+    /// Anything else (`Unknown`, no phase yet, `Terminating` before it ran).
     pub other: u32,
 }
 

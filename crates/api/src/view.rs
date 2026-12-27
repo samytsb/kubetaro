@@ -436,6 +436,10 @@ pub struct TableSnapshot<R> {
     pub rows: rpds::VectorSync<R>,
     /// Number of rows before the filter.
     pub unfiltered_count: u32,
+    /// How many of `rows` are deleted and kept greyed by a frozen order:
+    /// `unfiltered_count` leaves them out.
+    #[serde(default)]
+    pub greyed: u32,
     /// The current filter text, as the UI sent it ([`crate::search`]).
     pub filter: String,
     /// The namespaces the rows are limited to ([`crate::Command::SetNamespace`]), empty
@@ -479,6 +483,7 @@ impl<R: Clone> TableSnapshot<R> {
             table,
             rows: rpds::VectorSync::new_sync(),
             unfiltered_count: 0,
+            greyed: 0,
             filter: String::new(),
             namespace: NamespaceFilter::all(),
             namespaces: Vec::new(),

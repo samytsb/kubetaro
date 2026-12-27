@@ -588,12 +588,16 @@ impl<R: TableRow> Table<R> {
     pub fn snapshot(&mut self, context_gen: u64, view_gen: u64) -> TableSnapshot<R> {
         let rows = self.shown_rows();
         let checks = self.published_checks(&rows);
+        let greyed = self
+            .frozen_view()
+            .map_or(0, |frozen| rows.len() - frozen.live_count());
         TableSnapshot {
             context_gen,
             view_gen,
             table: self.table,
             rows,
             unfiltered_count: u32::try_from(self.rows.len()).unwrap_or(u32::MAX),
+            greyed: u32::try_from(greyed).unwrap_or(u32::MAX),
             filter: self.filter.clone(),
             namespace: self.namespace.clone(),
             namespaces: self.namespaces(),
@@ -1051,6 +1055,7 @@ mod tests {
         assert!(super::row::is_pending_status("Pending"));
         assert!(super::row::is_pending_status("ContainerCreating"));
         assert!(super::row::is_pending_status("Init:0/2"));
+        assert!(super::row::is_pending_status("SchedulingGated"));
         assert!(!super::row::is_pending_status("Init:CrashLoopBackOff"));
         assert!(!super::row::is_pending_status("Running"));
         assert!(!super::row::is_pending_status("Terminating"));

@@ -41,6 +41,10 @@ pub(crate) struct PodFacts {
     /// The raw reason behind the node reason (kubelet waiting reason, Event reason or
     /// condition reason), if known.
     pub condition_reason: Option<String>,
+    /// The exit code of `container`, when it ended in error.
+    pub exit_code: Option<i32>,
+    /// The Status column of the Pod.
+    pub status: String,
     /// The Pod is healthy (`Running` and ready, or `Completed`).
     pub healthy: bool,
     /// The message of a container that cannot pull its image, if any.
@@ -49,7 +53,8 @@ pub(crate) struct PodFacts {
 
 /// Reads the facts of a Pod.
 pub(crate) fn pod_facts(state: &State, key: &ObjectKey, pod: &Pod) -> PodFacts {
-    let healthy = display_status(pod).severity == Severity::Healthy;
+    let display = display_status(pod);
+    let healthy = display.severity == Severity::Healthy;
     let image_pull = waiting_with(pod, IMAGE_PULL_REASONS);
     let image_pull_message = image_pull.and_then(|status| raw_text(waiting_message(status)));
     let mut facts = PodFacts {
@@ -58,6 +63,8 @@ pub(crate) fn pod_facts(state: &State, key: &ObjectKey, pod: &Pod) -> PodFacts {
         raw_message: None,
         message_at: None,
         condition_reason: None,
+        exit_code: None,
+        status: display.status,
         healthy,
         image_pull_message,
     };
@@ -140,11 +147,18 @@ fn has_mounted(pod: &Pod) -> bool {
         })
 }
 
-/// The message of a Pod that is not ready for an untracked reason: the first waiting
-/// message (with its waiting reason), else the message of the `Ready` or `PodScheduled`
+/// The message of a Pod that is not ready for an untracked reason: the one of its own status
+/// (evicted, refused by its Node), else the first waiting message, each with its reason. Else a
+/// container that ended in error, which has no message: its reason and its exit code say more
+/// than the condition that names it. Else the message of the `Ready` or `PodScheduled`
 /// condition (with its reason). Without any message, the reason of the first waiting
 /// container, else of the first not-true condition, still names the state.
 fn set_not_ready_message(pod: &Pod, facts: &mut PodFacts) {
+    if pod.message.is_some() {
+        facts.raw_message = raw_text(pod.message.as_ref());
+        facts.condition_reason = reason_text(pod.reason.as_ref());
+        return;
+    }
     let statuses = || {
         pod.init_container_statuses
             .iter()
@@ -155,6 +169,18 @@ fn set_not_ready_message(pod: &Pod, facts: &mut PodFacts) {
         facts.raw_message = raw_text(waiting_message(status));
         facts.condition_reason = reason_text(waiting_reason(status));
         return;
+    }
+    for status in statuses() {
+        if let ContainerState::Terminated {
+            reason, exit_code, ..
+        } = &status.state
+            && (*exit_code != 0 || reason.as_deref() == Some("OOMKilled"))
+        {
+            facts.container = Some(status.name.clone());
+            facts.condition_reason = reason_text(reason.as_ref());
+            facts.exit_code = Some(*exit_code);
+            return;
+        }
     }
     let conditions = || {
         ["Ready", "PodScheduled"]

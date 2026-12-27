@@ -194,7 +194,11 @@ impl KindEnricher for WorkloadKinds {
                 row.integer("Desired"),
                 row.integer("Available").or_else(|| row.integer("Ready")),
             ),
-            "replicasets" => availability(row.integer("Desired"), row.integer("Ready")),
+            // An old revision is at zero by design: it is not listed before the ones that work.
+            "replicasets" => match row.integer("Desired") {
+                Some(0) => Severity::Healthy,
+                desired => availability(desired, row.integer("Ready")),
+            },
             "jobs" => job_severity(row.text("Status"), row.text("Completions")),
             "cronjobs" => match row.text("Suspend") {
                 Some(suspend) if suspend.eq_ignore_ascii_case("true") => Severity::Warning,

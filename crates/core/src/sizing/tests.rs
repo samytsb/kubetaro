@@ -419,8 +419,10 @@ async fn less_than_five_days_proposes_nothing_but_says_what_is_about_to_break() 
         ("shop", "r/new", "app", 50, 100, 119),
         ("shop", "r/tight", "app", 50, 1_000, 30),
         ("shop", "r/enough", "app", 50, 100, 120),
+        ("shop", "r/minutes", "app", 1, 4, 0),
     ];
-    let pods = vec![one("new"), one("tight"), one("enough"), one("unknown")];
+    let names = ["new", "tight", "enough", "minutes", "unknown"];
+    let pods = names.map(one).into();
     let rows = rows(pods, &Scalers::default(), &seen).await;
     let new = row(&rows, "new");
     assert_eq!((new.verdict, new.hours()), (SizingVerdict::Unseen, 119));
@@ -430,6 +432,13 @@ async fn less_than_five_days_proposes_nothing_but_says_what_is_about_to_break() 
     assert_eq!(tight.verdict, SizingVerdict::Raise);
     assert!(!tight.changes());
     assert_eq!(row(&rows, "enough").verdict, SizingVerdict::Lower);
+    // Started a moment ago: it has numbers, so it was seen.
+    let minutes = row(&rows, "minutes");
+    assert_eq!(
+        (minutes.verdict, minutes.hours()),
+        (SizingVerdict::Unseen, 1)
+    );
+    assert_eq!(minutes.cpu.used, Some(1));
     let unknown = row(&rows, "unknown");
     assert_eq!(
         (unknown.verdict, unknown.hours()),

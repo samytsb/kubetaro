@@ -5,13 +5,13 @@
 //!   like), then a container that ended in `OOMKilled` or with an error; an evicted Pod
 //!   is `Evicted`; a `Pending` Pod with `PodScheduled=False` (`Unschedulable`) is
 //!   unschedulable. A Pod that is being deleted, or that succeeded, is not failing.
-//! - A crash loop between two back-offs is still a crash loop: a container running
-//!   again, not ready, restarted, whose last run ended in `OOMKilled` or with an error
-//!   less than [`CRASH_LOOP_WINDOW_MS`] ago keeps its Pod in the `CrashLoopBackOff`
-//!   group, so that the issue does not "resolve" each time the kubelet starts the
-//!   container again. The window is the kubelet's own: it restarts the container at
-//!   most 5 min after its exit (its longest back-off), and forgets the back-off only once
-//!   the container ran 10 min.
+//! - A crash loop between two back-offs is still a crash loop: a restarted container that
+//!   runs again, not ready, or that just ended in error again, and whose run before ended in
+//!   `OOMKilled` or with an error less than [`CRASH_LOOP_WINDOW_MS`] ago keeps its Pod in the
+//!   `CrashLoopBackOff` group, so that the issue neither "resolves" nor changes its title each
+//!   time the kubelet starts the container again. The window is the kubelet's own: it
+//!   restarts the container at most 5 min after its exit (its longest back-off), and
+//!   forgets the back-off only once the container ran 10 min.
 //! - The group of a Pod is its controller owner (else its first owner): a ReplicaSet
 //!   named `<deployment>-<hash>` whose Pod carries `pod-template-hash: <hash>` is folded
 //!   into its Deployment; StatefulSets, DaemonSets, Jobs and ReplicationControllers are
@@ -31,7 +31,7 @@ use kd_api::issues::{
 use kd_api::{Kind, ObjectKey, UnixMillis};
 
 use super::{Draft, issue_message, resource_key};
-use crate::model::pod::{ContainerState, PodPhase};
+use crate::model::pod::{ContainerState, ContainerStatus, PodPhase};
 use crate::model::{ConditionStatus, Pod, State};
 
 /// What is wrong with one Pod.
@@ -92,6 +92,19 @@ fn rank(reason: IssueReason) -> u8 {
     }
 }
 
+/// Whether a container restarted after a run that ended in error less than
+/// [`CRASH_LOOP_WINDOW_MS`] ago.
+fn is_crash_looping(status: &ContainerStatus, now: UnixMillis) -> bool {
+    status.restart_count > 0
+        && status.last_terminated.as_ref().is_some_and(|last| {
+            let error = last.exit_code != 0 || last.reason.as_deref() == Some("OOMKilled");
+            let recent = last
+                .finished_at
+                .is_some_and(|at| now - at <= CRASH_LOOP_WINDOW_MS);
+            error && recent
+        })
+}
+
 /// What is wrong with `pod` at `now`, `None` when it is not failing.
 pub(crate) fn pod_problem(pod: &Pod, now: UnixMillis) -> Option<PodProblem> {
     if pod.meta.deleted_at.is_some() || pod.phase == Some(PodPhase::Succeeded) {
@@ -102,11 +115,18 @@ pub(crate) fn pod_problem(pod: &Pod, now: UnixMillis) -> Option<PodProblem> {
         return Some(PodProblem {
             reason: IssueReason::Evicted,
             state: "Evicted".to_string(),
-            message: None,
+            message: pod_message(pod),
             message_at: None,
             since: not_ready_since(pod),
         });
     }
+    let crash_loop = || {
+        (
+            IssueReason::CrashLoopBackOff,
+            "CrashLoopBackOff".to_string(),
+            None,
+        )
+    };
     let mut worst: Option<PodProblem> = None;
     for status in pod
         .init_container_statuses
@@ -131,25 +151,18 @@ pub(crate) fn pod_problem(pod: &Pod, now: UnixMillis) -> Option<PodProblem> {
                 reason, exit_code, ..
             } => {
                 let reason_text = reason.as_deref().unwrap_or("Error");
-                (*exit_code != 0 || reason_text == "OOMKilled")
-                    .then(|| (IssueReason::ContainerFailed, reason_text.to_string(), None))
+                (*exit_code != 0 || reason_text == "OOMKilled").then(|| {
+                    // Ended again, the kubelet does not say yet that it waits.
+                    if !failed && is_crash_looping(status, now) {
+                        crash_loop()
+                    } else {
+                        (IssueReason::ContainerFailed, reason_text.to_string(), None)
+                    }
+                })
             }
             // Between two back-offs: running again after an error, not ready yet.
             ContainerState::Running => {
-                let recent_error = status.last_terminated.as_ref().is_some_and(|last| {
-                    let error = last.exit_code != 0 || last.reason.as_deref() == Some("OOMKilled");
-                    let recent = last
-                        .finished_at
-                        .is_some_and(|at| now - at <= CRASH_LOOP_WINDOW_MS);
-                    error && recent
-                });
-                (status.restart_count > 0 && !status.ready && recent_error).then(|| {
-                    (
-                        IssueReason::CrashLoopBackOff,
-                        "CrashLoopBackOff".to_string(),
-                        None,
-                    )
-                })
+                (!status.ready && is_crash_looping(status, now)).then(crash_loop)
             }
             ContainerState::Unknown => None,
         };
@@ -162,12 +175,17 @@ pub(crate) fn pod_problem(pod: &Pod, now: UnixMillis) -> Option<PodProblem> {
         {
             continue;
         }
+        // Without a readiness probe the Pod is ready at each run: a loop is older than the
+        // last time it stopped being ready.
+        let ended = (reason == IssueReason::CrashLoopBackOff)
+            .then(|| status.last_terminated.as_ref()?.finished_at)
+            .flatten();
         worst = Some(PodProblem {
             reason,
             state,
             message: message.and_then(|message| issue_message(message.as_str())),
             message_at: None,
-            since: not_ready_since(pod),
+            since: [not_ready_since(pod), ended].into_iter().flatten().min(),
         });
     }
     if worst.is_some() {
@@ -177,7 +195,7 @@ pub(crate) fn pod_problem(pod: &Pod, now: UnixMillis) -> Option<PodProblem> {
         return Some(PodProblem {
             reason: IssueReason::ContainerFailed,
             state: pod.reason.as_deref().unwrap_or("Failed").to_string(),
-            message: None,
+            message: pod_message(pod),
             message_at: None,
             since: not_ready_since(pod),
         });
@@ -198,6 +216,11 @@ pub(crate) fn pod_problem(pod: &Pod, now: UnixMillis) -> Option<PodProblem> {
             .last_transition_at
             .or(Some(pod.meta.created_at).filter(|at| *at > 0)),
     })
+}
+
+/// The message of the status of the Pod itself: why it was evicted or refused.
+fn pod_message(pod: &Pod) -> Option<String> {
+    issue_message(pod.message.as_ref()?.as_str())
 }
 
 /// When the Pod stopped being ready: the transition of its `Ready` (else
