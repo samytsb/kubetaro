@@ -28,7 +28,7 @@ pub struct EventsAsk {
     /// The engine that asks: the next one may have the rights of another user.
     pub(super) context_gen: u64,
     pub(super) number: u64,
-    /// The uid of the object.
+    /// The uid that its Events give the object.
     pub uid: String,
     /// Its namespace.
     pub namespace: Option<String>,

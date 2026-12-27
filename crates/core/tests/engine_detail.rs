@@ -368,3 +368,31 @@ fn an_open_pod_shows_the_events_read_with_the_newer_ones_of_the_watch() {
     now += DETAIL_READ_AGAIN_MS;
     assert!(engine.detail_events_to_read(now).is_some());
 }
+
+/// The kubelet names a static Pod by the hash of its file in the Events about it, as its mirror
+/// says in an annotation: the uid of the mirror finds none of them.
+#[test]
+fn the_events_of_a_static_pod_are_asked_by_the_name_the_kubelet_gives_it() {
+    let hash = "3b1f0c7e2d5a49688f0e1d2c3b4a5968";
+    let asked = |annotation: Option<&str>| {
+        let (mut engine, _handles) = memory_engine(1_024);
+        let now = session_end();
+        let mut object = pod("payments", S1_PODS[0], None, -3_600, PodState::Running);
+        if let Some(value) = annotation {
+            object["metadata"]["annotations"] =
+                serde_json::json!({"kubernetes.io/config.mirror": value});
+        }
+        let uid = object["metadata"]["uid"].as_str().map(str::to_string);
+        engine.apply_delta(&applied(now, Kind::Pod, &object), now);
+        send(&mut engine, Command::OpenDetail { key: s1_pod() });
+        assert_eq!(engine.detail_events_to_read(now), None, "just opened");
+        let ask = engine.detail_events_to_read(now + DETAIL_REST_MS);
+        (ask.expect("a read").uid, uid.expect("a uid"))
+    };
+    assert_eq!(asked(Some(hash)).0, hash);
+    // It goes in a selector: a value that is no hash is not the name of anything.
+    for other in [None, Some(""), Some("a,involvedObject.name=b")] {
+        let (asked, uid) = asked(other);
+        assert_eq!(asked, uid, "{other:?}");
+    }
+}

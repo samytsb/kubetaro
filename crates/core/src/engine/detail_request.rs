@@ -13,7 +13,8 @@ use kd_api::{Kind, ObjectKey, Scope, UnixMillis};
 use super::detail_events::DetailEvents;
 use crate::chain::ChainThrottle;
 use crate::detail::{detail_view, uses_secret};
-use crate::model::{Pod, State};
+use crate::model::meta::MIRROR_POD;
+use crate::model::{Meta, Pod, State};
 use crate::resources::ObjectEvents;
 
 /// The detail opened by the UI.
@@ -93,16 +94,21 @@ impl DetailRequest {
         }
     }
 
-    /// Whether the Events of the object are to be read, under `number`: its uid and its
-    /// namespace.
+    /// Whether the Events of the object are to be read, under `number`: the uid they name it
+    /// by and its namespace.
     pub(crate) fn events_to_read(
         &mut self,
         state: &State,
         number: u64,
         now: UnixMillis,
     ) -> Option<(String, Option<String>)> {
-        let uid = state.meta(&self.key)?.uid;
-        (self.events.ask(uid, number, now)).then(|| (uid.to_string(), self.key.namespace.clone()))
+        let meta = state.meta(&self.key)?;
+        (self.events.ask(meta.uid, number, now)).then(|| {
+            (
+                uid_in_events(self.key.kind, meta),
+                self.key.namespace.clone(),
+            )
+        })
     }
 
     /// The Events read under `number`.
@@ -174,6 +180,17 @@ fn same_content(left: &DetailView, right: &DetailView) -> bool {
     let mut right = right.clone();
     right.computed_at = left.computed_at;
     *left == right
+}
+
+/// The uid that the Events about an object give it: its own, except those about a static Pod,
+/// which the kubelet names by the hash of its file ([`MIRROR_POD`]).
+fn uid_in_events(kind: Kind, meta: &Meta) -> String {
+    (meta.annotations.get(MIRROR_POD))
+        .filter(|_| kind == Kind::Pod)
+        .map(|hash| hash.as_str())
+        // It goes in a selector.
+        .filter(|hash| !hash.is_empty() && hash.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+        .map_or_else(|| meta.uid.to_string(), str::to_string)
 }
 
 #[cfg(test)]

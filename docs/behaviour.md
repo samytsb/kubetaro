@@ -1733,9 +1733,10 @@ holds. Opening a related object sends what opening it from its list sends, and s
 that list first (V4), which lists its kind as its page does when it was not shown
 already; a Secret opens over the screen shown instead, so opening it never starts the
 list of the Secrets of every namespace: only its metadata GET is sent. The Events of an object the
-app watches (a Pod, an ExternalSecret, a store) are read once its detail has been open for 250 ms,
-then again when a watch brings one about it, as those of any other kind: one list of its uid, all
-the pages, one at a time, every 2 s at most. "Pourquoi ?", the problems, the assistant and the
+app watches (a Pod, an ExternalSecret, a store, a Secret or a ConfigMap it holds) are read once its
+detail has been open for 250 ms, then again when a watch brings one about it, as those of any other
+kind: one list of its uid (of the hash of its file for a static Pod, by which the kubelet names it),
+all the pages, one at a time, every 2 s at most. "Pourquoi ?", the problems, the assistant and the
 incident report do not use them. The object of the
 generic browser open in the detail is read again when its row changes in the watch of its
 list (one GET and its Events, one at a time, every 2 s at most), so that every tab follows

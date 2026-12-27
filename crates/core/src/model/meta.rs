@@ -8,11 +8,17 @@ use serde::{Deserialize, Serialize};
 use super::interner::Sym;
 use super::uid::Uid;
 
+/// The annotation of the mirror of a static Pod, which the kubelet starts from a file of its
+/// Node: the hash of that file. The kubelet names the Pod by it in its Events.
+pub const MIRROR_POD: &str = "kubernetes.io/config.mirror";
+
 /// Annotations whose values may be kept. Every other annotation value is skipped at
 /// deserialization without being allocated, in particular
 /// `kubectl.kubernetes.io/last-applied-configuration`.
 pub const ANNOTATION_ALLOWLIST: &[&str] = &[
     "kubernetes.io/description",
+    // The Events of a static Pod are read by it.
+    MIRROR_POD,
     "kubernetes.io/service-account.name",
     // `"true"` on the default StorageClass (the "Stockage" group reads it).
     "storageclass.kubernetes.io/is-default-class",
