@@ -53,7 +53,7 @@ pub mod keys {
     pub const COL_COUNT: &str = "compliance.col.count";
     /// "Exceptions".
     pub const COL_EXCEPTIONS: &str = "compliance.col.exceptions";
-    /// "Workload".
+    /// "Object": a workload most often, or what no workload made.
     pub const COL_WORKLOAD: &str = "compliance.col.workload";
     /// "The rules it breaks".
     pub const COL_BREAKS: &str = "compliance.col.breaks";
@@ -106,7 +106,7 @@ pub mod keys {
     pub const LEDE_NONE: &str = "compliance.lede.none";
     /// "The rules could not be read".
     pub const LEDE_UNREADABLE: &str = "compliance.lede.unreadable";
-    /// "{count} workloads break at least one rule" (counted).
+    /// "{count} objects break at least one rule" (counted): a rule can be about a ConfigMap.
     pub const LEDE_WHO: &str = "compliance.lede.who";
     /// "{what}, in {count} namespaces" (counted).
     pub const IN_NAMESPACES: &str = "compliance.lede.in_namespaces";
@@ -125,9 +125,9 @@ pub mod keys {
     /// "Kyverno {version} no longer applies {count} rules of kyverno.io: they do nothing until
     /// they are written again in policies.kyverno.io." (counted).
     pub const FACT_NOT_APPLIED: &str = "compliance.fact.not_applied";
-    /// "What blocks comes first.".
+    /// "For each object, what blocks comes first.".
     pub const FACT_ORDER: &str = "compliance.fact.order";
-    /// "Gatekeeper lists 20 violations for each rule at most: workloads can be missing.".
+    /// "Gatekeeper lists only a part of the violations of each rule: objects can be missing.".
     pub const FACT_CUT: &str = "compliance.fact.cut";
     /// "being read…".
     pub const UNKNOWN_READING: &str = "compliance.unknown.reading";
@@ -157,13 +157,13 @@ pub mod keys {
     pub const UNKNOWN_UNREAD: &str = "compliance.unknown.unread";
     /// "No rule here has this mode.".
     pub const NO_RULE_LEFT: &str = "compliance.no_rule_left";
-    /// "Gatekeeper counts violations, not objects, and lists 20 for each rule at most.".
+    /// "Gatekeeper counts violations, not objects.".
     pub const LIMIT_COUNTS: &str = "compliance.limit.counts";
     /// "The ValidatingAdmissionPolicies of Kubernetes are not shown.".
     pub const LIMIT_NATIVE: &str = "compliance.limit.native";
     /// "{count} more rules are not shown: pick a namespace." (counted).
     pub const LIMIT_ROWS: &str = "compliance.limit.rows";
-    /// "{count} more workloads are not shown: pick a namespace." (counted).
+    /// "{count} more objects are not shown: pick a namespace." (counted).
     pub const LIMIT_DEBTORS: &str = "compliance.limit.debtors";
     /// "This page shows the rules of Kyverno and Gatekeeper, and who breaks them".
     pub const EMPTY: &str = "compliance.empty.title";

@@ -4055,8 +4055,9 @@ percentage, no grade, no green and no red anywhere.
   appliquée", whatever their mode, with what to do about it.
 - A rule that changes, creates or deletes objects has nothing to respect: it is under a fold,
   without a mode.
-- Gatekeeper counts violations, not objects, and lists 20 of them for each rule at most. The number
-  is its own, the page says "violations", and it never adds them to the objects of Kyverno.
+- Gatekeeper counts violations, not objects, and lists only a part of them when a rule has many. The
+  number is its own, the page says "violations", and it never adds them to the objects of Kyverno.
+  "Des objets peuvent manquer" shows only when a list is cut.
 - When the part of an engine that looks at what arrives, or at what exists, does not run, the page
   says it at the top: its rules check nothing new, or its numbers are old.
 
@@ -4092,8 +4093,9 @@ not have the same mode, who manages it, and its YAML. An object opens its worklo
   the page shows them and opens none.
 
 **X14. "Qui les enfreint".** The same rules, by namespace and by workload: who has to fix what. For
-each workload, the rules that block come first. A Pod or a ReplicaSet is said by its workload, once.
-What has no namespace is under a title of its own.
+each one, the rules that block come first. A Pod or a ReplicaSet is said by its workload, once. The
+page says "objets", since a rule can be about a ConfigMap or a Node. What has no namespace is under a
+title of its own.
 
 **X15. The changes.** The page changes the mode (X16), makes an exception and removes it (X17), and
 creates a rule (X18). "Éditer" and "Supprimer…" are those of every object (L8). Each one goes

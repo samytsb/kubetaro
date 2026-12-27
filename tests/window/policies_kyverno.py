@@ -731,8 +731,8 @@ def play(window, cluster):
 
     with window.step("who has to fix what: a workload, its rules, then its page (X14)"):
         rules(window, "Qui les enfreint")
-        window.see(re.compile(r"\d+ workloads? enfrei\w+ au moins une règle"))
-        window.see("Ce qui bloque vient d'abord.")
+        window.see(re.compile(r"\d+ objets? enfrei\w+ au moins une règle"))
+        window.see("Pour chaque objet, ce qui bloque vient d'abord.")
         unfolded(window, "bare")
         window.see(NO_TEAM, SAYS["require-app-label"], SAYS["require-requests"])
         assert window.find("Exception…", role="push button"), "no way to an exception"

@@ -671,11 +671,12 @@ pub struct ComplianceReport {
     pub rules: Vec<PolicyRule>,
     /// How many there are.
     pub rules_total: u32,
-    /// The workloads that break rules, by namespace. Cut at [`COMPLIANCE_MAX_DEBTORS`].
+    /// The workloads and the other objects that break rules, by namespace. Cut at
+    /// [`COMPLIANCE_MAX_DEBTORS`].
     pub debtors: Vec<Debtor>,
     /// How many there are.
     pub debtors_total: u32,
-    /// Constraints list fewer violations than they count: workloads can be missing.
+    /// Constraints list fewer violations than they count: objects can be missing.
     pub debtors_cut: bool,
     /// What another engine or Trivy found: rules the app only shows.
     pub others: Vec<RuleScan>,
