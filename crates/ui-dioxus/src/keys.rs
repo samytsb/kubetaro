@@ -729,12 +729,13 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
     if input.is_char("s")
         && let Some(pod) = exec_target(ui, cx)
     {
-        let effects = match &cx.exec_block {
-            Some((code, params)) => vec![Effect::ProtectedReason {
+        let effects = match (gone(ui, &pod), &cx.exec_block) {
+            (Some(gone), _) => vec![gone],
+            (None, Some((code, params))) => vec![Effect::ProtectedReason {
                 code: *code,
                 params: params.clone(),
             }],
-            None => start_exec(ui, table, pod),
+            (None, None) => start_exec(ui, table, pod),
         };
         return KeyOutcome::handled(effects);
     }
@@ -742,15 +743,16 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
     // Pod, Service, Deployment or StatefulSet). It only asks the host, which answers
     // with the dialog (or a toast): nothing starts before its Start.
     let shared = |ui: &UiState, action: ObjectAction| {
-        action_target(ui, cx, action)
-            .and_then(|object| crate::actions::command(&object, action, ui.language))
+        let object = action_target(ui, cx, action)?;
+        let command = crate::actions::command(&object, action, ui.language)?;
+        Some(gone(ui, &object).unwrap_or(Effect::Send { table, command }))
     };
     if input.is_char("F") && input.shift && !in_text_field(ui) {
         if shortcuts_locked(ui, cx) {
             return KeyOutcome::handled(Vec::new());
         }
-        if let Some(command) = shared(ui, ObjectAction::PortForward) {
-            return KeyOutcome::handled(vec![Effect::Send { table, command }]);
+        if let Some(effect) = shared(ui, ObjectAction::PortForward) {
+            return KeyOutcome::handled(vec![effect]);
         }
     }
     // ⌘⌫ (or the Delete key): "Supprimer…" of the open drawer or the selected row. It only asks
@@ -769,8 +771,8 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
         if let Some(effects) = group_delete(ui, cx) {
             return KeyOutcome::handled(effects);
         }
-        if let Some(command) = shared(ui, ObjectAction::Delete) {
-            return KeyOutcome::handled(vec![Effect::Send { table, command }]);
+        if let Some(effect) = shared(ui, ObjectAction::Delete) {
+            return KeyOutcome::handled(vec![effect]);
         }
     }
     // ⌘E: "Éditer" of the open drawer or the selected row: its YAML tab in edit mode.
@@ -787,12 +789,13 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
             return KeyOutcome::handled(Vec::new());
         }
         if let Some(object) = action_target(ui, cx, ObjectAction::Edit) {
-            let effects = match &cx.edit_block {
-                Some((code, params)) => vec![Effect::ProtectedReason {
+            let effects = match (gone(ui, &object), &cx.edit_block) {
+                (Some(gone), _) => vec![gone],
+                (None, Some((code, params))) => vec![Effect::ProtectedReason {
                     code: *code,
                     params: params.clone(),
                 }],
-                None => crate::edit::start(ui, table, object),
+                (None, None) => crate::edit::start(ui, table, object),
             };
             return KeyOutcome::handled(effects);
         }
@@ -1520,6 +1523,16 @@ fn row_menu_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<crate::row_menu:
     };
     menu.cursor = Some(0);
     Some(menu)
+}
+
+/// What the key of an action says in its place when `object` left the cluster with its detail
+/// open; `None`: it did not.
+fn gone(ui: &UiState, object: &ObjectKey) -> Option<Effect> {
+    let detail = ui.detail.as_ref()?;
+    (detail.gone && &detail.key == object).then(|| Effect::ProtectedReason {
+        code: kd_api::Code::ProtectedObjectGone,
+        params: kd_api::Params::new(),
+    })
 }
 
 /// The Pod `s` opens a shell in (like k9s): the selected row of the Pods

@@ -1469,6 +1469,9 @@
     "Action impossible sur {kind} {name}",
     "Action impossible sur cet objet"
   ],
+  "code.protected.object_gone.message": [
+    "Cet objet n'existe plus"
+  ],
   "code.protected.offline.message": [
     "Hors ligne : cette action demande une connexion à {context}",
     "Hors ligne : cette action demande une connexion au cluster"

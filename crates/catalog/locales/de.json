@@ -1469,6 +1469,9 @@
     "Aktion für {kind} {name} nicht möglich",
     "Aktion für dieses Objekt nicht möglich"
   ],
+  "code.protected.object_gone.message": [
+    "Dieses Objekt gibt es nicht mehr"
+  ],
   "code.protected.offline.message": [
     "Offline: Diese Aktion erfordert eine Verbindung zu {context}",
     "Offline: Diese Aktion erfordert eine Verbindung zum Cluster"

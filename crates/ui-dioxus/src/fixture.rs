@@ -1749,6 +1749,7 @@ pub fn log_lines(count: u64) -> Vec<LogLine> {
 /// The screen 2 fixture with `detail` received from the core.
 pub fn detail_fixture(detail: DetailView) -> Fixture {
     let mut fixture = screen_two();
+    fixture.data.protected.note_detail(Some(&detail));
     fixture.data.detail = Some(Box::new(detail));
     fixture
 }

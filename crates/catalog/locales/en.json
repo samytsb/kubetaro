@@ -1469,6 +1469,9 @@
     "Can't run this action on {kind} {name}",
     "Can't run this action on this object"
   ],
+  "code.protected.object_gone.message": [
+    "This object no longer exists"
+  ],
   "code.protected.offline.message": [
     "Offline: this action needs a connection to {context}",
     "Offline: this action needs a connection to the cluster"

@@ -622,6 +622,9 @@ pub struct DetailUi {
     /// The Pod waits for room on a Node, and the chain of the core has no other cause: its Why
     /// tab says why no Node takes it (noted with [`DetailUi::failing`]).
     pub waits: bool,
+    /// The object left the cluster while its detail stayed open: the keys of its actions say
+    /// so (noted with [`DetailUi::failing`]).
+    pub gone: bool,
     /// The YAML tab edits the object ("Éditer", ⌘E): its draft and its check
     /// ([`crate::edit`]). `None`: the tab is read only.
     pub edit: Option<crate::edit::EditUi>,
@@ -666,6 +669,7 @@ impl DetailUi {
             leaving: false,
             scales: false,
             waits: false,
+            gone: false,
             due: None,
             edit: None,
             release: crate::release_changes::ReleasePage::default(),

@@ -1571,7 +1571,7 @@ critical text, is on every object of a listed kind (an owner of the chain has no
 protected, it only opens the confirmation popup of L8. "Afficher les valeurs" of a
 Secret stays in its Keys section (D4), not on the bar. A button that cannot run
 (Shell, "Redirection de port…", "Mettre à l'échelle…", "Redémarrer…", "Éditer" or "Supprimer…" without a confirmed identity or offline,
-or refused by the host for this object) is dimmed, its reason its tooltip and the
+or refused by the host for this object, or the object is gone: "Cet objet n'existe plus") is dimmed, its reason its tooltip and the
 accessible description of its button, not a line of the bar. "⋯" ("Copier le nom",
 "Copier la chaîne `y`" where a chain applies) ends the line. The line never wraps: the
 actions it has no room for go into "⋯", above the copies, each with its key and its

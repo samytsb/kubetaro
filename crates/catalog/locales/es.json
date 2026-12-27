@@ -1469,6 +1469,9 @@
     "No se puede actuar sobre {kind} {name}",
     "No se puede actuar sobre este objeto"
   ],
+  "code.protected.object_gone.message": [
+    "Este objeto ya no existe"
+  ],
   "code.protected.offline.message": [
     "Sin conexión: esta acción necesita conexión con {context}",
     "Sin conexión: esta acción necesita conexión con el clúster"
