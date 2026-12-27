@@ -430,4 +430,4 @@ spec: {selfSigned: {}}
         window.see("Rien dans « Pas prêts »")
         open_object(window, "Certificates", "later")
         window.see("Prêt", "Révision 1")
-        window.gone("Non émis")
+        window.gone("Non émis", "Rapport d'incident…")

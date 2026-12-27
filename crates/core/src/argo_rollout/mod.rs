@@ -63,6 +63,7 @@ pub use self::orders::{OrderRefused, Patches, patches, read_order, send_order};
 pub use self::runs::{asks_for_analyses, read_runs, runs_stamp};
 use crate::auth::sanitize::REDACTED;
 use crate::model::pod_status::display_status;
+use crate::model::text::clean_message;
 use crate::model::time::parse_rfc3339_millis;
 use crate::model::{Pod, State};
 use crate::operate::shown;
@@ -680,33 +681,10 @@ fn count_of(count: usize) -> u32 {
     u32::try_from(count).unwrap_or(u32::MAX)
 }
 
-/// A message of a controller, word for word, but the user name, the password and the query of
-/// the addresses it quotes: display-safe and cut; `None` when it is empty.
+/// A message of a controller, word for word but for its secrets ([`clean_message`]):
+/// display-safe and cut; `None` when it is empty.
 pub(crate) fn said(value: Option<&Value>) -> Option<String> {
-    let raw = value?.as_str()?.trim();
-    let mut safe = String::with_capacity(raw.len());
-    let mut rest = raw;
-    while let Some(at) = rest.find("://") {
-        let after = at + 3;
-        safe.push_str(&rest[..after]);
-        rest = &rest[after..];
-        let end = rest
-            .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '`' | ')' | '>' | ','))
-            .unwrap_or(rest.len());
-        let address = &rest[..end];
-        let host_end = address.find(['/', '?']).unwrap_or(address.len());
-        let from = address[..host_end].rfind('@').map_or(0, |at| at + 1);
-        match address.find('?') {
-            Some(query) => {
-                safe.push_str(&address[from.min(query)..query]);
-                safe.push_str("?…");
-            }
-            None => safe.push_str(&address[from..]),
-        }
-        rest = &rest[end..];
-    }
-    safe.push_str(rest);
-    let safe: String = display_safe(&safe)
+    let safe: String = display_safe(&clean_message(value?.as_str()?.trim()))
         .chars()
         .take(MAX_MESSAGE_CHARS)
         .collect();

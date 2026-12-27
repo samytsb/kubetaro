@@ -143,20 +143,35 @@ fn short_revision(revision: &str) -> (String, Option<String>) {
     }
 }
 
-/// The revision of `version` in a row: the one of its first source, and how many others.
-fn revision_of(view: &View, version: &DeployedVersion) -> (String, Option<String>) {
+/// The revision of `version` in a row: the one of its first source and "and 1 more" for the
+/// others, all of them whole in its tooltip.
+fn revision_of(view: &View, version: &DeployedVersion) -> Element {
+    let (short, more, whole) = revision_parts(view, version);
+    rsx! {
+        code { title: whole.as_deref(), "{short}" }
+        if let Some(more) = more {
+            span { class: "ag-more", title: whole.as_deref(), "{more}" }
+        }
+    }
+}
+
+/// The short revision, the words for the other sources, the whole ones.
+fn revision_parts(
+    view: &View,
+    version: &DeployedVersion,
+) -> (String, Option<String>, Option<String>) {
     let catalog = view.catalog();
     let first = version
         .sources
         .iter()
         .find_map(|source| source.revision.as_deref());
     let Some(first) = first else {
-        return (catalog.text(text::TABLE_CELL_EMPTY), None);
+        return (catalog.text(text::TABLE_CELL_EMPTY), None, None);
     };
     let (short, whole) = short_revision(first);
     let others = version.sources.len().saturating_sub(1);
     if others == 0 {
-        return (short, whole);
+        return (short, None, whole);
     }
     let count = catalog.count(u64::try_from(others).unwrap_or(u64::MAX));
     let more = catalog.text_with(group_keys::MORE, &[("count", &count)]);
@@ -166,7 +181,7 @@ fn revision_of(view: &View, version: &DeployedVersion) -> (String, Option<String
         .filter_map(|source| source.revision.as_deref())
         .map(safe)
         .collect();
-    (format!("{short} {more}"), Some(all.join("\n")))
+    (short, Some(more), Some(all.join("\n")))
 }
 
 /// Who started the sync of `version`. None: Argo CD did not write it.
@@ -662,7 +677,7 @@ fn version_row(view: &View, index: usize, version: &DeployedVersion, selected: b
     let catalog = view.catalog();
     let id = version.id;
     let empty = catalog.text(text::TABLE_CELL_EMPTY);
-    let (revision, whole) = revision_of(view, version);
+    let revision = revision_of(view, version);
     let here = version.current.then(|| catalog.text(keys::IN_PLACE));
     let when = catalog.date_time(version.deployed_at, view.frame.now);
     let age = catalog.age(version.deployed_at, view.frame.now);
@@ -686,7 +701,7 @@ fn version_row(view: &View, index: usize, version: &DeployedVersion, selected: b
             },
             span { role: "gridcell", "{id}" }
             span { class: "rev", role: "gridcell",
-                code { title: whole, "{revision}" }
+                {revision}
                 if let Some(here) = here {
                     span { class: "ag-here", "{here}" }
                 }
@@ -980,14 +995,14 @@ pub(super) fn versions_section(view: &View, detail: &DetailView) -> Option<Eleme
         .take(FEW_VERSIONS)
         .map(|version| {
             let id = version.id;
-            let (revision, whole) = revision_of(view, version);
+            let revision = revision_of(view, version);
             let here = version.current.then(|| catalog.text(keys::IN_PLACE));
             let when = catalog.date_time(version.deployed_at, view.frame.now);
             let age = catalog.age(version.deployed_at, view.frame.now);
             rsx! {
                 div { key: "{id}", class: "rel ag-ver",
                     span { class: "kd", "{id}" }
-                    code { title: whole, "{revision}" }
+                    {revision}
                     if let Some(here) = here {
                         span { class: "ag-here", "{here}" }
                     }

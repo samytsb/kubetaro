@@ -100,6 +100,7 @@ fn rule(family: PolicyFamily, name: &str, title: &str, mode: PolicyMode) -> Poli
         finding: PolicyFinding::Respected { at: None },
         objects: Vec::new(),
         unchecked: Vec::new(),
+        skipped: Vec::new(),
     }
 }
 
@@ -201,6 +202,7 @@ pub fn rules() -> Vec<PolicyRule> {
         finding: PolicyFinding::Violations {
             total: 2,
             listed: 2,
+            objects: 2,
             cut: false,
             at: Some(COMPLIANCE_NOW - 40_000),
         },
@@ -245,6 +247,7 @@ pub fn rules() -> Vec<PolicyRule> {
         finding: PolicyFinding::Violations {
             total: 134,
             listed: 20,
+            objects: 6,
             cut: true,
             at: Some(COMPLIANCE_NOW - 40_000),
         },

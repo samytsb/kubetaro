@@ -17,7 +17,7 @@ use kd_api::upgrade::GapWhy;
 use super::image::{ImageName, named};
 use super::read::{ImageHead, Lists, ReportRef, RuleHead};
 use super::runs::{Named, Place, Runs, cron_of, key_of};
-use super::wire::{RuleReport, RuleResult};
+use super::wire::{RuleReport, RuleResult, RuleSkip};
 use crate::model::State;
 
 /// The whole reports read so far, or why they were not.
@@ -294,14 +294,35 @@ impl Board {
         &'a self,
         wholes: &'a Wholes,
     ) -> impl Iterator<Item = (Option<&'a str>, &'a (String, String))> {
+        self.read(wholes).flat_map(|(at, report)| {
+            let namespace = at.namespace.as_deref();
+            report.checked.iter().map(move |own| (namespace, own))
+        })
+    }
+
+    /// What the engines left out of what runs, each with its workload.
+    pub(crate) fn skipped<'a>(
+        &'a self,
+        wholes: &'a Wholes,
+    ) -> impl Iterator<Item = (Named, &'a RuleSkip)> {
+        self.read(wholes)
+            .flat_map(|(_, report)| &report.skipped)
+            .filter_map(|skip| {
+                let about = &skip.about;
+                let top = self.top(about.namespace.as_deref(), &about.kind, &about.name)?;
+                Some((top, skip))
+            })
+    }
+
+    /// The whole reports of the page that were read, with a broken rule or without.
+    fn read<'a>(
+        &'a self,
+        wholes: &'a Wholes,
+    ) -> impl Iterator<Item = (&'a ReportRef, &'a RuleReport)> {
         let broken = self.rules.iter().map(|head| &head.at);
         broken
             .chain(&self.clean)
             .filter_map(|at| Some((at, wholes.rules.get(at)?.as_ref().ok()?)))
-            .flat_map(|(at, report)| {
-                let namespace = at.namespace.as_deref();
-                report.checked.iter().map(move |own| (namespace, own))
-            })
     }
 
     /// The workload of an object, or itself. `None`: it does not run any more.

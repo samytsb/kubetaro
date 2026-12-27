@@ -643,6 +643,172 @@ fn the_messages_of_a_detail_lose_their_tokens() {
     }
 }
 
+fn argo_kind(plural: &'static str, name: &'static str) -> kd_api::ResourceKind {
+    resource_kind(
+        &KindRef::namespaced("argoproj.io", "v1alpha1", plural, name),
+        kd_api::resources::KindCategory::Custom,
+    )
+}
+
+/// The summary of `object`, a `kind` named `shop/web`, while the app holds `rows`.
+fn summary_with(
+    kind: &kd_api::ResourceKind,
+    object: &serde_json::Value,
+    rows: &[kd_api::resources::GenericRow],
+) -> kd_api::resources::ResourceSummary {
+    let service = KindRef::namespaced("", "v1", "services", "Service");
+    let kinds = KindList {
+        kinds: vec![
+            deployments(),
+            resource_kind(&service, kd_api::resources::KindCategory::Network),
+            argo_kind("applications", "Application"),
+            argo_kind("applicationsets", "ApplicationSet"),
+            argo_kind("rollouts", "Rollout"),
+        ],
+        ..KindList::default()
+    };
+    let state = State::default();
+    let context = RelationContext {
+        state: &state,
+        pods: &PodIndex::from_state(&state),
+        kinds: &kinds,
+        rows,
+    };
+    let view = resource_detail_view(
+        kind,
+        &kd_api::ObjectKey::namespaced(kind.kind, "shop", "web"),
+        ObjectState::Found(object),
+        Vec::new(),
+        &context,
+        0,
+    );
+    let kd_api::detail::DetailSummary::Resource(summary) = view.summary else {
+        panic!("a summary");
+    };
+    summary
+}
+
+#[test]
+fn the_conditions_of_an_application_set_lose_the_secrets_of_their_addresses() {
+    let set = serde_json::json!({
+        "metadata": {"name": "web", "namespace": "shop"},
+        "status": {"conditions": [{"type": "ParametersGenerated", "status": "False",
+            "message": "Get \"https://bot:witness@git.example.com/envs.git?x=1\": 401"}]},
+    });
+    let summary = summary_with(&argo_kind("applicationsets", "ApplicationSet"), &set, &[]);
+    assert_eq!(
+        summary.conditions[0].message.as_deref(),
+        Some("Get \"https://git.example.com/envs.git?…\": 401")
+    );
+}
+
+/// The Applications the app holds tell an Argo CD that lists none.
+#[test]
+fn an_application_set_without_a_list_is_read_with_the_applications_the_app_holds() {
+    let kind = argo_kind("applicationsets", "ApplicationSet");
+    let set = serde_json::json!({
+        "metadata": {"name": "web", "namespace": "shop", "uid": "u-set"},
+        "status": {"conditions": [{"type": "ResourcesUpToDate", "status": "True"}]},
+    });
+    let page = r#"{
+      "kind": "Table", "apiVersion": "meta.k8s.io/v1", "metadata": {"resourceVersion": "7"},
+      "columnDefinitions": [{"name": "Name", "type": "string", "format": "name", "priority": 0}],
+      "rows": [{"cells": ["web-prod"], "object": {"kind": "Application", "metadata": {
+        "name": "web-prod", "namespace": "shop", "ownerReferences": [{"kind": "ApplicationSet",
+          "name": "web", "uid": "u-set", "controller": true}]}}}]
+    }"#;
+    let page = parse_table(page.as_bytes()).expect("table");
+    let mut converter = TableConverter::new(argo_kind("applications", "Application"));
+    converter.set_columns(page.columns.clone().expect("columns"));
+    let rows = converter.rows(&page);
+    let listed = |rows: &[kd_api::resources::GenericRow]| {
+        let summary = summary_with(&kind, &set, rows);
+        summary.application_set.expect("a set").listed
+    };
+    assert!(listed(&[]));
+    assert!(!listed(&rows));
+}
+
+/// What the spec of a Rollout names: the workload it takes its Pods from and its Services.
+#[test]
+fn a_rollout_is_related_to_its_workload_and_to_its_services() {
+    let related = |spec: serde_json::Value| -> Vec<(String, String, bool)> {
+        let rollout = serde_json::json!({
+            "metadata": {"name": "web", "namespace": "shop"}, "spec": spec});
+        summary_with(&argo_kind("rollouts", "Rollout"), &rollout, &[])
+            .relations
+            .into_iter()
+            .map(|object| {
+                assert_eq!(object.namespace.as_deref(), Some("shop"));
+                (object.kind_name, object.name, object.key.is_some())
+            })
+            .collect()
+    };
+    let service = |name: &str| ("Service".to_string(), name.to_string(), true);
+    assert_eq!(
+        related(serde_json::json!({
+            "workloadRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "source"},
+            "strategy": {"canary": {"stableService": "web", "canaryService": "web-canary"}},
+        })),
+        [
+            ("Deployment".to_string(), "source".to_string(), true),
+            service("web"),
+            service("web-canary"),
+        ]
+    );
+    assert_eq!(
+        related(serde_json::json!({"strategy": {"blueGreen": {
+            "activeService": "web", "previewService": "web-preview"}}})),
+        [service("web"), service("web-preview")]
+    );
+    assert_eq!(
+        related(serde_json::json!({"strategy": {"blueGreen": {
+            "activeService": "web", "previewService": "web"}}})),
+        [service("web")]
+    );
+    assert_eq!(
+        related(serde_json::json!({"strategy": {"canary": {"steps": [{"setWeight": 20}]}}})),
+        []
+    );
+    // Two Services that take turns at being the stable one.
+    assert_eq!(
+        related(serde_json::json!({"strategy": {"canary": {"pingPong": {
+            "pingService": "web-ping", "pongService": "web-pong"}}}})),
+        [service("web-ping"), service("web-pong")]
+    );
+}
+
+/// The list says what the detail says: without a token, nor the password of an address.
+#[test]
+fn the_messages_of_a_list_lose_their_tokens() {
+    let raw = "Bearer kd-witness-token refused by https://bot:witness@example.com/x?token=witness";
+    for (kind, column) in [
+        (KindRef::namespaced("", "v1", "events", "Event"), "Message"),
+        (crate::kinds::cert_manager::KINDS[0], "Status"),
+    ] {
+        let kind = resource_kind(&kind, kd_api::resources::KindCategory::Custom);
+        let table = serde_json::json!({
+            "kind": "Table", "apiVersion": "meta.k8s.io/v1",
+            "columnDefinitions": [
+                {"name": "Name", "type": "string", "format": "name", "priority": 0},
+                {"name": column, "type": "string", "priority": 0}],
+            "rows": [{"cells": ["web", raw], "object": {"metadata": {
+                "name": "web", "namespace": "shop"}}}],
+        });
+        let page = parse_table(table.to_string().as_bytes()).expect("table");
+        let mut converter = TableConverter::new(kind);
+        converter.set_columns(page.columns.clone().expect("columns"));
+        let rows = converter.rows(&page);
+        assert_eq!(
+            rows[0].cell_named(converter.columns(), column),
+            Some(&CellValue::Text(
+                "Bearer [redacted] refused by https://example.com/x?…".to_string()
+            )),
+            "{column}"
+        );
+    }
+}
+
 /// The names of RBAC hold `:` and capitals: they are read as they are. A name that would make
 /// the request another one is not sent.
 #[tokio::test]

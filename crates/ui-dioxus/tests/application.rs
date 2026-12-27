@@ -305,15 +305,28 @@ fn a_version_of_several_sources_shows_each() {
         ],
         ..depth.versions[1].clone()
     };
+    let sources = depth.clone();
     let html = history("application-history-sources", depth, Some(13));
-    for text in [
-        "1.4.0 et 1 de plus",
-        "Source 1",
-        "Source 2",
-        "https://charts.example.com",
-        "1.x",
-    ] {
+    for text in ["Source 1", "Source 2", "https://charts.example.com", "1.x"] {
         assert!(html.contains(text), "{text}");
+    }
+    let ui = on(DetailTab::Overview, |_| {});
+    let overview = page("application-overview-sources", argo::fixture(sources), ui);
+    // The words are no part of the revision.
+    for (page, html) in [("history", html), ("overview", overview)] {
+        assert!(html.contains(">1.4.0</code>"), "{page}");
+        assert!(html.contains(">et 1 de plus</span>"), "{page}");
+    }
+}
+
+#[test]
+fn how_it_syncs_is_in_the_language_of_the_app() {
+    let source = Source::fixture(argo::fixture(depth()));
+    for (locale, says) in [(Locale::Fr, "manuelle"), (Locale::En, "manual")] {
+        let name = format!("application-auto-sync-{locale:?}").to_lowercase();
+        let ui = on(DetailTab::Overview, |_| {});
+        let html = draw(&name, &source, ui, locale, Light::Day);
+        assert!(html.contains(&format!(">{says}</dd>")), "{locale:?}");
     }
 }
 

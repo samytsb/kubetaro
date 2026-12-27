@@ -100,7 +100,7 @@ fn a_container_that_crashes_is_told_from_its_cause_to_what_was_not_seen() {
             ```\n\n\
          ### Ce qui a changé juste avant\n\
          - 18:57 · checkout-api passe à la version 12, image `2.4.0`, avant `2.3.9`\n\
-         - 18:56 · checkout synchronisée, révision `4f1c2a4`, automatique\n\n\
+         - 18:56 · checkout synchronisée, révision `4f1c2a4d0b7e`, automatique\n\n\
          ### Événements\n\
          - 21:43 · BackOff ×148 · Pod `checkout-api-5b7d9f-k2x9p` et 3 autres : \
            Back-off restarting failed container api\n\

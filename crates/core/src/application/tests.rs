@@ -88,6 +88,27 @@ fn what_drifts_comes_first_and_opens() {
     assert_eq!((read.kept, read.more_resources), (5, 0));
 }
 
+/// The tab "Resources" says what the list and the sentence say: no token, no address with its
+/// password.
+#[test]
+fn the_message_of_a_resource_loses_its_tokens() {
+    let read = depth(
+        &status(json!({
+            "group": "apps", "kind": "Deployment", "namespace": "shop", "name": "web",
+            "status": "Synced", "health": {"status": "Degraded", "message":
+                "git https://bot:witness@git.example.com/x.git?a=1: Bearer kd-witness-token"},
+        })),
+        &served,
+    );
+    let message = read.resources[0].message.as_deref().expect("a message");
+    assert!(
+        message.starts_with("git https://git.example.com/x.git"),
+        "{message}"
+    );
+    assert!(message.ends_with("[redacted]"), "{message}");
+    assert!(!message.contains("witness"), "{message}");
+}
+
 /// Argo CD 3 keeps the health elsewhere: an old one left in the status is not read.
 #[test]
 fn a_health_kept_elsewhere_is_not_known() {

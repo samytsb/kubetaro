@@ -1,17 +1,22 @@
 //! The page: the rules, with what the reports and the audits say of them. Pure.
 //!
 //! - A result of Kyverno is given to its rule by the engine that wrote it and its name. What
-//!   finds no rule, and what other engines wrote, stays apart ([`ComplianceReport::others`]).
+//!   finds no rule is about one that was deleted: its reports outlive it for some minutes. It
+//!   stays apart, with what other engines wrote ([`ComplianceReport::others`]), only when some
+//!   rules of Kyverno could not be read.
 //! - A rule nobody breaks is respected only if an engine says that it checked it. Otherwise the
 //!   page says why nothing is known ([`PolicyUnknown`]).
+//! - What an engine left out is counted apart ([`PolicySkipped`]): it may break the rule. An
+//!   exception is named only when it is one of this rule: a report can say anything.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use kd_api::compliance::{
-    COMPLIANCE_MAX_DEBTORS, COMPLIANCE_MAX_RULES, ComplianceReport, Debt, Debtor, ExceptionCovers,
-    ExceptionPlace, ExceptionWorks, PolicyDoes, PolicyEngine, PolicyException, PolicyFamily,
-    PolicyFinding, PolicyHealth, PolicyMode, PolicyRule, PolicyTargets, PolicyUnknown,
+    COMPLIANCE_MAX_DEBTORS, COMPLIANCE_MAX_RULES, ComplianceRead, ComplianceReport, Debt, Debtor,
+    ExceptionCovers, ExceptionPlace, ExceptionWorks, PolicyDoes, PolicyEngine, PolicyException,
+    PolicyFamily, PolicyFinding, PolicyHealth, PolicyMode, PolicyRule, PolicySkipped,
+    PolicyTargets, PolicyTool, PolicyUnknown,
 };
 use kd_api::resources::KindList;
 use kd_api::scans::{RuleObject, RuleOutcome, RuleSource, SCANS_MAX_OBJECTS, ScansReport};
@@ -60,6 +65,10 @@ pub enum Listed {
 type Objects = BTreeMap<(Option<String>, Named), Seen>;
 /// What breaks a rule, by namespace then by name, with where it opens and all it breaks.
 type Debtors = BTreeMap<(Option<String>, Named), (Option<ObjectKey>, Vec<Ranked>)>;
+
+/// What the engine of a rule left out, each with the exception it names and whether its end has
+/// passed.
+type Skips = BTreeMap<(Option<String>, Named), Option<(String, bool)>>;
 
 /// What came of an object.
 struct Seen {
@@ -134,6 +143,16 @@ impl<'a> Names<'a> {
     }
 }
 
+/// Whether what `engine` calls `policy` in a report is a rule of Kyverno.
+fn of_kyverno(engine: &str, policy: &str) -> bool {
+    engine.eq_ignore_ascii_case("kyverno")
+        || engine.starts_with("Kyverno")
+        || (engine.ends_with("AdmissionPolicy")
+            && ["cpol-", "vpol-", "mpol-"]
+                .iter()
+                .any(|start| policy.starts_with(start)))
+}
+
 /// Whether there is something to respect in a rule that does this.
 fn checks(does: PolicyDoes) -> bool {
     matches!(does, PolicyDoes::Checks | PolicyDoes::ChecksImages)
@@ -174,6 +193,18 @@ impl ComplianceBoard<'_> {
                 add(own, (namespace.map(str::to_string), found.top), seen);
             }
         }
+        let mut skips: Vec<Skips> = rules.iter().map(|_| Skips::new()).collect();
+        for (top, skip) in self.reports.skipped(self.wholes) {
+            let namespace = skip.about.namespace.as_deref();
+            let Some(at) = names.find(&skip.engine, &skip.policy, namespace) else {
+                continue;
+            };
+            let named = self.named(&rules[at], &skip.names);
+            let own = skips[at]
+                .entry((namespace.map(str::to_string), top))
+                .or_default();
+            *own = own.take().or(named);
+        }
         let checked: HashSet<usize> = self
             .reports
             .checked(self.wholes)
@@ -183,7 +214,7 @@ impl ComplianceBoard<'_> {
         let mut debtors = Debtors::new();
         let mut made: Vec<PolicyRule> = Vec::new();
         let mut cut = whole.rules_read.left() > 0 || whole.rules_lost.is_some();
-        for (at, (rule, mut own)) in rules.iter().zip(objects).enumerate() {
+        for (at, ((rule, mut own), mut skips)) in rules.iter().zip(objects).zip(skips).enumerate() {
             let Some(kind) = served.key_kind(rule.family, &rule.kind) else {
                 continue;
             };
@@ -204,18 +235,27 @@ impl ComplianceBoard<'_> {
             // changed yet "fails" the rule that changes it: it breaks nothing.
             if rule.health == PolicyHealth::NotApplied || !checks(rule.does) {
                 own.clear();
+                skips.clear();
             }
+            skips.retain(|object, _| !own.contains_key(object));
             let listed = self.violations(rule, &mut own);
             // What the engine could not check is not broken: nobody knows.
             let (failed, own): (Objects, Objects) = own
                 .into_iter()
                 .partition(|(_, seen)| seen.outcome == RuleOutcome::Error);
             let finding = match rule.family {
-                PolicyFamily::Gatekeeper => self.audited(rule, listed),
+                PolicyFamily::Gatekeeper => self.audited(rule, listed, number(own.len())),
                 _ if own.is_empty() && !failed.is_empty() => {
                     PolicyFinding::Unknown(PolicyUnknown::NotChecked)
                 }
-                _ => self.reported(rule, own.len(), checked.contains(&at), &whole),
+                _ => {
+                    let said = Said {
+                        broken: own.len(),
+                        checked: checked.contains(&at),
+                        skipped: !skips.is_empty(),
+                    };
+                    self.reported(rule, said, &whole)
+                }
             };
             cut |= matches!(
                 finding,
@@ -259,7 +299,11 @@ impl ComplianceBoard<'_> {
                     },
                 });
             }
-            made.push(self.rule(rule, key, finding, (shown, unchecked), &served));
+            let rule = PolicyRule {
+                skipped: by_exception(skips),
+                ..self.rule(rule, key, finding, (shown, unchecked), &served)
+            };
+            made.push(rule);
         }
         made.sort_by_cached_key(order);
         let rules_total = number(made.len());
@@ -279,11 +323,17 @@ impl ComplianceBoard<'_> {
                 }
             })
             .collect();
+        let all_read = !self.definitions.missing.iter().any(|missing| {
+            let family = PolicyFamily::of_group(&missing.group);
+            missing.read == ComplianceRead::Rules
+                && family.is_some_and(|family| family.tool() == PolicyTool::Kyverno)
+        });
         let others = whole
             .rules
             .iter()
             .filter(|scan| match &scan.source {
                 RuleSource::Trivy => true,
+                RuleSource::Policy(engine) if all_read && of_kyverno(engine, &scan.policy) => false,
                 RuleSource::Policy(engine) => {
                     let of = |namespace| names.find(engine, &scan.policy, namespace);
                     of(None).is_none()
@@ -323,8 +373,19 @@ impl ComplianceBoard<'_> {
                     .is_some_and(|own| self.namespaces.contains(own))
         };
         let mut listed = 0;
+        // The audit has one violation for each thing an object lacks.
+        let mut audited: BTreeMap<_, (&Violation, Vec<&str>)> = BTreeMap::new();
         for violation in audit.violations.iter().filter(here) {
             listed += 1;
+            let object = (&violation.namespace, &violation.kind, &violation.name);
+            let (_, said) = audited
+                .entry(object)
+                .or_insert_with(|| (violation, Vec::new()));
+            if !said.contains(&violation.message.as_str()) {
+                said.push(&violation.message);
+            }
+        }
+        for (violation, said) in audited.into_values() {
             let namespace = violation.namespace.as_deref();
             // A Pod that is gone since the audit is still what the audit counted.
             let top = self
@@ -334,7 +395,7 @@ impl ComplianceBoard<'_> {
             let group = violation.group.clone().filter(|_| top.0 == violation.kind);
             let seen = Seen {
                 outcome: RuleOutcome::Fail,
-                message: violation.message.clone(),
+                message: said.join(" · "),
                 group,
             };
             add(objects, (violation.namespace.clone(), top), seen);
@@ -342,8 +403,8 @@ impl ComplianceBoard<'_> {
         listed
     }
 
-    /// Who breaks a rule of Gatekeeper.
-    fn audited(&self, rule: &Definition, here: usize) -> PolicyFinding {
+    /// Who breaks a rule of Gatekeeper: `here` violations, of `objects`.
+    fn audited(&self, rule: &Definition, here: usize, objects: u32) -> PolicyFinding {
         let unknown = PolicyFinding::Unknown;
         let Some(audit) = &rule.audit else {
             return unknown(PolicyUnknown::NeverAudited);
@@ -364,6 +425,7 @@ impl ComplianceBoard<'_> {
             return PolicyFinding::Violations {
                 total: audit.total,
                 listed,
+                objects,
                 cut,
                 at,
             };
@@ -374,6 +436,7 @@ impl ComplianceBoard<'_> {
             (here, cut) => PolicyFinding::Violations {
                 total: number(here),
                 listed: number(here),
+                objects,
                 cut,
                 at,
             },
@@ -381,21 +444,15 @@ impl ComplianceBoard<'_> {
     }
 
     /// Who breaks a rule of Kyverno.
-    fn reported(
-        &self,
-        rule: &Definition,
-        broken: usize,
-        checked: bool,
-        reports: &ScansReport,
-    ) -> PolicyFinding {
+    fn reported(&self, rule: &Definition, said: Said, reports: &ScansReport) -> PolicyFinding {
         let left = reports.rules_read.left() > 0;
         let why = if !checks(rule.does) {
             PolicyUnknown::ChecksNothing
         } else if rule.health == PolicyHealth::NotApplied {
             PolicyUnknown::NotApplied
-        } else if broken > 0 {
+        } else if said.broken > 0 {
             return PolicyFinding::Objects {
-                total: number(broken),
+                total: number(said.broken),
                 whole: !left && reports.rules_lost.is_none(),
             };
         } else if matches!(rule.health, PolicyHealth::NotReady(_)) {
@@ -411,8 +468,9 @@ impl ComplianceBoard<'_> {
                 Listed::Yes if left => PolicyUnknown::NotAllRead,
                 Listed::Yes => match reports.rules_lost {
                     Some(lost) => PolicyUnknown::Unread(lost.why),
-                    None if checked => return PolicyFinding::Respected { at: None },
+                    None if said.checked => return PolicyFinding::Respected { at: None },
                     None if self.reading_whole => PolicyUnknown::Reading,
+                    None if said.skipped => PolicyUnknown::Skipped,
                     None => PolicyUnknown::NoReport,
                 },
             }
@@ -495,7 +553,26 @@ impl ComplianceBoard<'_> {
             finding,
             objects,
             unchecked,
+            skipped: Vec::new(),
         }
+    }
+
+    /// The exception of `rule` a skipped result names among `words`, and whether its end has
+    /// passed: one it names with its namespace first, then one that does something.
+    fn named(&self, rule: &Definition, words: &[String]) -> Option<(String, bool)> {
+        self.definitions
+            .exceptions
+            .iter()
+            .filter(|exception| exception.rules.iter().any(|own| own.is(rule)))
+            .filter_map(|exception| {
+                let whole = format!("{}/{}", exception.namespace, exception.name);
+                let exact = words.contains(&whole);
+                let named = exact || words.contains(&exception.name);
+                let ended = exception.ends_at.is_some_and(|at| at <= self.now);
+                named.then_some((exact, whole, ended))
+            })
+            .min_by_key(|(exact, _, ended)| (!exact, *ended))
+            .map(|(_, whole, ended)| (whole, ended))
     }
 
     /// What a rule looks at. The second family of Kyverno names the kinds by their plural.
@@ -535,6 +612,35 @@ impl ComplianceBoard<'_> {
             ExceptionPlace::Unknown => ExceptionWorks::Unknown,
         }
     }
+}
+
+/// What the reports say of a rule.
+struct Said {
+    /// How many objects break it.
+    broken: usize,
+    /// Something was checked against it.
+    checked: bool,
+    /// Something was left out.
+    skipped: bool,
+}
+
+/// How many objects each exception left out, those it does not name last.
+fn by_exception(skips: Skips) -> Vec<PolicySkipped> {
+    let mut found: BTreeMap<(bool, Option<(String, bool)>), usize> = BTreeMap::new();
+    for exception in skips.into_values() {
+        *found.entry((exception.is_none(), exception)).or_default() += 1;
+    }
+    found
+        .into_iter()
+        .map(|((_, exception), objects)| {
+            let (exception, ended) = exception.unzip();
+            PolicySkipped {
+                objects: number(objects),
+                exception,
+                ended: ended.unwrap_or_default(),
+            }
+        })
+        .collect()
 }
 
 /// A broken rule of a workload, with what it does.

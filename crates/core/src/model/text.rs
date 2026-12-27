@@ -58,6 +58,38 @@ impl From<RawMessage> for String {
     }
 }
 
+/// A message of a controller as the app shows it: without the user name, the password and the
+/// query of the addresses it quotes, then sanitized ([`RawMessage`]).
+pub(crate) fn clean_message(text: &str) -> String {
+    RawMessage::sanitized(&with_plain_addresses(text)).into()
+}
+
+fn with_plain_addresses(text: &str) -> String {
+    let mut safe = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("://") {
+        let after = at + 3;
+        safe.push_str(&rest[..after]);
+        rest = &rest[after..];
+        let end = rest
+            .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '`' | ')' | '>' | ','))
+            .unwrap_or(rest.len());
+        let address = &rest[..end];
+        let host_end = address.find(['/', '?']).unwrap_or(address.len());
+        let from = address[..host_end].rfind('@').map_or(0, |at| at + 1);
+        match address.find('?') {
+            Some(query) => {
+                safe.push_str(&address[from.min(query)..query]);
+                safe.push_str("?…");
+            }
+            None => safe.push_str(&address[from..]),
+        }
+        rest = &rest[end..];
+    }
+    safe.push_str(rest);
+    safe
+}
+
 fn is_removed_character(character: char) -> bool {
     let is_control = character.is_control() && character != '\n' && character != '\t';
     let is_bidi = matches!(

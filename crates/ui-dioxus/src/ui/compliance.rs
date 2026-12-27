@@ -1000,6 +1000,9 @@ fn draw_card(view: &View, rule: &PolicyRule, card: &Card, labels: Element) -> El
     let one = !super::detail::two_columns(view);
     rsx! {
         p { class: "rul-lede", role: "status", "{card.lede}" }
+        for (index , line) in card.skipped.iter().enumerate() {
+            p { key: "{index}", class: "rul-says selectable", "{line}" }
+        }
         if !card.says.is_empty() {
             p { class: "rul-says selectable", "{card.says}" }
         }

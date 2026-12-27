@@ -20,13 +20,18 @@
 use kd_api::application_set::APPLICATION_SETS;
 use kd_api::argo_rollout::ROLLOUTS;
 use kd_api::resources::argo::application_severity;
-use kd_api::resources::{ColumnType, KindCategory, ResourceKind, SummaryField};
+use kd_api::resources::{
+    ColumnType, KindCategory, RelatedObject, RelationKind, ResourceKind, SummaryField,
+};
 use kd_api::rows::Severity;
 use kd_api::view::{ListView, ViewMarks};
 use serde_json::Value;
 
-use super::{KindEnricher, KindRef, RowCells, StatusColumn, field, text_at, value_at};
+use super::{
+    KindEnricher, KindRef, RelationContext, RowCells, StatusColumn, field, text_at, value_at,
+};
 use crate::application::syncs_by_itself;
+use crate::model::text::clean_message;
 use crate::operate::without_credentials;
 
 pub use kd_api::resources::argo::{APPLICATIONS, GROUP as ARGO_GROUP, columns, fields};
@@ -118,6 +123,14 @@ const SET_STATUS_COLUMNS: &[StatusColumn] = &[
     },
 ];
 
+/// The columns of ApplicationSets shown by default.
+const SET_COLUMNS: &[&str] = &[
+    "Name",
+    set_columns::STATUS,
+    set_columns::APPLICATIONS,
+    "Age",
+];
+
 /// Most resources listed in the summary of an Application.
 pub const MAX_RESOURCES: usize = 20;
 
@@ -184,10 +197,24 @@ impl KindEnricher for ArgoKinds {
         }
     }
 
+    fn relations(
+        &self,
+        kind: &ResourceKind,
+        object: &Value,
+        context: &RelationContext<'_>,
+    ) -> Vec<RelatedObject> {
+        if kind.plural == ROLLOUTS {
+            rollout_relations(object, context)
+        } else {
+            Vec::new()
+        }
+    }
+
     fn preferred_columns(&self, kind: &ResourceKind) -> Option<&'static [&'static str]> {
         match kind.plural.as_str() {
             APPLICATIONS => Some(APPLICATION_COLUMNS),
             ROLLOUTS => Some(ROLLOUT_COLUMNS),
+            APPLICATION_SETS => Some(SET_COLUMNS),
             _ => None,
         }
     }
@@ -199,6 +226,47 @@ impl KindEnricher for ArgoKinds {
             _ => &[],
         }
     }
+}
+
+/// What the spec of a Rollout names: the workload it takes its Pods from, then the Services of
+/// its strategy, each once.
+fn rollout_relations(object: &Value, context: &RelationContext<'_>) -> Vec<RelatedObject> {
+    let text = |path: &[&str]| text_at(object, path).filter(|text| !text.is_empty());
+    let namespace = text(&["metadata", "namespace"]);
+    let mut named = Vec::new();
+    if let (Some(kind), Some(name)) = (
+        text(&["spec", "workloadRef", "kind"]),
+        text(&["spec", "workloadRef", "name"]),
+    ) {
+        named.push((text(&["spec", "workloadRef", "apiVersion"]), kind, name));
+    }
+    let services: [&[&str]; 6] = [
+        &["spec", "strategy", "canary", "stableService"],
+        &["spec", "strategy", "canary", "canaryService"],
+        &["spec", "strategy", "canary", "pingPong", "pingService"],
+        &["spec", "strategy", "canary", "pingPong", "pongService"],
+        &["spec", "strategy", "blueGreen", "activeService"],
+        &["spec", "strategy", "blueGreen", "previewService"],
+    ];
+    for path in services {
+        if let Some(name) = text(path) {
+            let service = (Some("v1"), "Service", name);
+            if !named.contains(&service) {
+                named.push(service);
+            }
+        }
+    }
+    named
+        .into_iter()
+        .map(|(api_version, kind, name)| RelatedObject {
+            relation: RelationKind::Related,
+            label: None,
+            kind_name: kind.to_string(),
+            namespace: namespace.map(str::to_string),
+            name: name.to_string(),
+            key: context.key_in(api_version, kind, namespace, name),
+        })
+        .collect()
 }
 
 /// The summary lines of an Application, from its full object (sanitized).
@@ -226,7 +294,7 @@ fn application_fields(object: &Value) -> Vec<SummaryField> {
     );
     push(
         fields::HEALTH_MESSAGE,
-        text_at(object, &["status", "health", "message"]).map(str::to_string),
+        text_at(object, &["status", "health", "message"]).map(clean_message),
     );
     push(fields::AUTO_SYNC, auto_sync(object));
     push(
@@ -235,7 +303,7 @@ fn application_fields(object: &Value) -> Vec<SummaryField> {
     );
     push(
         fields::OPERATION_MESSAGE,
-        text_at(object, &["status", "operationState", "message"]).map(str::to_string),
+        text_at(object, &["status", "operationState", "message"]).map(clean_message),
     );
     push(
         fields::OPERATION_FINISHED,
@@ -243,7 +311,7 @@ fn application_fields(object: &Value) -> Vec<SummaryField> {
     );
     for condition in array_at(object, &["status", "conditions"]) {
         let kind = text_at(condition, &["type"]).unwrap_or("Condition");
-        let message = text_at(condition, &["message"]).unwrap_or_default();
+        let message = clean_message(text_at(condition, &["message"]).unwrap_or_default());
         push(fields::CONDITION, Some(format!("{kind} : {message}")));
     }
     let drifted: Vec<String> = array_at(object, &["status", "resources"])
@@ -305,13 +373,13 @@ fn source(object: &Value) -> Option<String> {
     Some(text)
 }
 
-/// The revision synced: a commit is cut to 7 characters, the revisions of a
+/// The revision synced: a commit is cut to 12 characters, the revisions of a
 /// multi-source application are joined.
 fn revision(object: &Value) -> Option<String> {
     let short = |revision: &str| {
         let commit = revision.len() == 40 && revision.bytes().all(|byte| byte.is_ascii_hexdigit());
         if commit {
-            revision[..7].to_string()
+            revision[..12].to_string()
         } else {
             revision.to_string()
         }
@@ -367,7 +435,7 @@ fn drifted_resource(resource: &Value) -> Option<String> {
         text.push_str(&format!(" · {status}"));
     }
     if let Some(message) = text_at(resource, &["health", "message"]) {
-        text.push_str(&format!(" : {message}"));
+        text.push_str(&format!(" : {}", clean_message(message)));
     }
     Some(text)
 }
@@ -423,7 +491,7 @@ mod tests {
             value(fields::SOURCE),
             ["https://git.example.com/apps.git · payments/api @ main"]
         );
-        assert_eq!(value(fields::REVISION), ["4f1c2a4"]);
+        assert_eq!(value(fields::REVISION), ["4f1c2a4e9b7d"]);
         assert_eq!(value(fields::AUTO_SYNC), ["automated (prune, selfHeal)"]);
         assert_eq!(value(fields::OPERATION), ["Failed"]);
         assert_eq!(
@@ -438,6 +506,47 @@ mod tests {
             ]
         );
         assert!(value(fields::MORE_RESOURCES).is_empty());
+    }
+
+    #[test]
+    fn its_messages_lose_their_tokens_and_the_secrets_of_their_addresses() {
+        let raw = "git https://bot:witness@git.example.com/x.git?a=1: Bearer kd-witness-token";
+        let object = json!({
+            "status": {
+                "health": {"status": "Degraded", "message": raw},
+                "operationState": {"phase": "Failed", "message": raw},
+                "conditions": [{"type": "SyncError", "message": raw}],
+                "resources": [{"kind": "Deployment", "name": "api", "status": "Synced",
+                    "health": {"status": "Degraded", "message": raw}}],
+            },
+        });
+        let clean = "git https://git.example.com/x.git?… Bearer [redacted]";
+        let said: Vec<String> = application_fields(&object)
+            .into_iter()
+            .filter(|line| line.value.contains("git.example.com"))
+            .map(|line| line.value)
+            .collect();
+        assert_eq!(
+            said,
+            [
+                clean.to_string(),
+                clean.to_string(),
+                format!("SyncError : {clean}"),
+                format!("Deployment api · Degraded : {clean}"),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_columns_of_the_application_sets_end_with_their_age() {
+        let kind = crate::kinds::resource_kind(
+            &KindRef::namespaced(ARGO_GROUP, "v1alpha1", APPLICATION_SETS, "ApplicationSet"),
+            KindCategory::Custom,
+        );
+        assert_eq!(
+            ArgoKinds.preferred_columns(&kind),
+            Some(&["Name", "Status", "Applications", "Age"][..])
+        );
     }
 
     #[test]

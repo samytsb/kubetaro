@@ -27,6 +27,7 @@ use kd_api::Kind;
 use kd_api::catalog::condition_state_key;
 use kd_api::compliance::ComplianceTools;
 use kd_api::detail::{ConditionState, ConditionView};
+use kd_api::resources::argo::fields::AUTO_SYNC;
 use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind, ResourceSummary};
 use kd_api::scans::ScanTools;
 use kd_catalog::keys;
@@ -266,7 +267,8 @@ const SERVICE_PORT: &str = "kinds.field.service_port";
 /// The summary fields whose value is prose (a message, a sentence of the cluster): set
 /// in the UI font; every other value is a name, an id, a version, a date or a number,
 /// set in mono.
-const PROSE_FIELDS: [&str; 7] = [
+const PROSE_FIELDS: [&str; 8] = [
+    AUTO_SYNC,
     kd_api::resources::argo::fields::HEALTH_MESSAGE,
     kd_api::resources::argo::fields::OPERATION_MESSAGE,
     kd_api::resources::argo::fields::CONDITION,
@@ -326,6 +328,12 @@ fn shown_elsewhere(label: &str, value: &str, summary: &ResourceSummary, badges: 
     }
 }
 
+/// Whether the sections of its own lead the Overview of an object: its API version is then with
+/// its properties, since it has no other key field.
+pub(super) fn has_own_page(summary: &ResourceSummary) -> bool {
+    summary.rollout.is_some() || summary.application_set.is_some()
+}
+
 /// The Overview part of an object of the generic browser: its API version and the key
 /// fields of its kind (those the page shows nowhere else; prose in the UI font), the
 /// part of its group file, its declared ports (each with its forward), then its
@@ -339,11 +347,14 @@ pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
     let badges = key.as_ref().is_some_and(|key| {
         super::badges::find_row(&view.frame.kind_view.table, key, scroll_top).is_some()
     });
-    let mut fields = vec![(
-        catalog.text(kind_keys::SUMMARY_API_VERSION),
-        summary.api_version.clone(),
-        true,
-    )];
+    let mut fields = Vec::new();
+    if !has_own_page(summary) {
+        fields.push((
+            catalog.text(kind_keys::SUMMARY_API_VERSION),
+            summary.api_version.clone(),
+            true,
+        ));
+    }
     fields.extend(
         summary
             .fields
@@ -355,11 +366,13 @@ pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
             // The "Ports" section draws the ports of a Service, one row each.
             .filter(|field| summary.ports.is_empty() || field.label != SERVICE_PORT)
             .map(|field| {
-                (
-                    catalog.text(&field.label),
-                    field.value.clone(),
-                    !PROSE_FIELDS.contains(&field.label.as_str()),
-                )
+                let value = if field.label == AUTO_SYNC {
+                    crate::argo::auto_sync(catalog, &field.value)
+                } else {
+                    field.value.clone()
+                };
+                let mono = !PROSE_FIELDS.contains(&field.label.as_str());
+                (catalog.text(&field.label), value, mono)
             }),
     );
     let kind = key
@@ -391,11 +404,13 @@ pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
         && !(summary.conditions.is_empty()
             && KINDS_WITHOUT_CONDITIONS.contains(&summary.kind_name.as_str()));
     rsx! {
-        dl { class: "kv",
-            for (index , (label , value , mono)) in fields.into_iter().enumerate() {
-                div { key: "{index}", class: "kv-row",
-                    dt { "{label}" }
-                    dd { class: if mono { "mono" } else { "" }, "{value}" }
+        if !fields.is_empty() {
+            dl { class: "kv",
+                for (index , (label , value , mono)) in fields.into_iter().enumerate() {
+                    div { key: "{index}", class: "kv-row",
+                        dt { "{label}" }
+                        dd { class: if mono { "mono" } else { "" }, "{value}" }
+                    }
                 }
             }
         }
@@ -436,8 +451,8 @@ fn group_summary(view: &View, kind: &ResourceKind, summary: &ResourceSummary) ->
 
 /// Whether `True` is the bad state of a condition type: the pressure conditions of a
 /// Node (`MemoryPressure`, `DiskPressure`, `PIDPressure`), `NetworkUnavailable`,
-/// `ReplicaFailure` of a Deployment, `Failed` and `FailureTarget` of a Job, `ErrorOccurred` of
-/// an ApplicationSet, `InvalidSpec` of a Rollout.
+/// `ReplicaFailure` of a Deployment, `Failed` and `FailureTarget` of a Job, `ErrorOccurred` and
+/// `InvalidRolloutConfig` of an ApplicationSet, `InvalidSpec` of a Rollout, `Fallback` of KEDA.
 fn true_is_bad(condition_type: &str) -> bool {
     condition_type.ends_with("Pressure")
         || matches!(
@@ -447,7 +462,9 @@ fn true_is_bad(condition_type: &str) -> bool {
                 | "Failed"
                 | "FailureTarget"
                 | "ErrorOccurred"
+                | "InvalidRolloutConfig"
                 | "InvalidSpec"
+                | "Fallback"
         )
 }
 
@@ -462,14 +479,22 @@ fn condition_tone(condition_type: &str, status: &ConditionState) -> StatusTone {
 }
 
 /// The conditions of `summary` that say where it is, not how it goes: a paused canary is not
-/// "Completed", and nothing is wrong.
+/// "Completed", and nothing is wrong; a Certificate is `Issuing` when its issuance fails too; an
+/// autoscaler that has nothing to do is `ScalingLimited` by its minimum.
 fn calm(summary: &ResourceSummary) -> &'static [&'static str] {
     if summary.rollout.is_some() {
         &["Paused", "Completed", "Healthy"]
     } else if summary.application_set.is_some() {
         &["RolloutProgressing"]
     } else {
-        &[]
+        match summary.kind_name.as_str() {
+            "ScaledObject" | "ScaledJob" => &["Paused", "Active"],
+            "PersistentVolumeClaim" => &["Unused"],
+            "Job" => &["Suspended"],
+            "Certificate" => &["Issuing"],
+            "HorizontalPodAutoscaler" => &["ScalingLimited"],
+            _ => &[],
+        }
     }
 }
 
@@ -556,6 +581,49 @@ mod tests {
             StatusTone::Critical
         );
         assert_eq!(tone("Ready", ConditionState::Unknown), StatusTone::Done);
+    }
+
+    /// These are fine when they are false.
+    #[test]
+    fn a_condition_that_is_false_in_its_good_state_is_no_failure() {
+        for kind in ["Fallback", "InvalidRolloutConfig"] {
+            assert_eq!(
+                condition_tone(kind, &ConditionState::False),
+                StatusTone::Good,
+                "{kind}"
+            );
+            assert_eq!(
+                condition_tone(kind, &ConditionState::True),
+                StatusTone::Critical,
+                "{kind}"
+            );
+        }
+    }
+
+    /// A condition that only says where the object is has no tone, whatever it says.
+    #[test]
+    fn a_condition_that_is_only_a_fact_has_no_tone() {
+        let key = crate::fixture::certificate("web");
+        let detail = crate::fixture::resource_detail(key, Vec::new(), None);
+        let kd_api::detail::DetailSummary::Resource(mut summary) = detail.summary else {
+            panic!("a summary");
+        };
+        for (kind, facts) in [
+            ("ScaledObject", &["Paused", "Active"][..]),
+            ("ScaledJob", &["Paused", "Active"]),
+            ("PersistentVolumeClaim", &["Unused"]),
+            ("Job", &["Suspended"]),
+            ("Certificate", &["Issuing"]),
+            // At its minimum, or at its maximum: both are where it was told to stay.
+            ("HorizontalPodAutoscaler", &["ScalingLimited"]),
+        ] {
+            summary.kind_name = kind.to_string();
+            let calm = calm(&summary);
+            for fact in facts {
+                assert!(calm.contains(fact), "{kind} {fact}");
+            }
+            assert!(!calm.contains(&"Ready"), "{kind}");
+        }
     }
 
     fn custom(group: &str, plural: &str, name: &str) -> ResourceKind {

@@ -164,7 +164,7 @@ pub struct ApplicationSetDepth {
     #[serde(default)]
     pub more: u32,
     /// Argo CD lists the Applications it made. False: an Argo CD before 2.12, whose status
-    /// does not say them.
+    /// does not say them while the app holds one.
     pub listed: bool,
     /// The steps of its progressive sync; none: all its Applications at once.
     pub steps: Vec<SyncStep>,

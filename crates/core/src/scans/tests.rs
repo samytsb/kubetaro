@@ -224,7 +224,11 @@ fn flaw(id: &str, package: &str, fixed: &str, severity: &str) -> Value {
 }
 
 fn image_report(tag: &str, flaws: &[Value]) -> FakeResponse {
-    let body = json!({
+    FakeResponse::json(200, &image_body(tag, flaws).to_string())
+}
+
+fn image_body(tag: &str, flaws: &[Value]) -> Value {
+    json!({
         "kind": "VulnerabilityReport",
         "metadata": {"name": "r", "namespace": "shop"},
         "report": {
@@ -233,8 +237,7 @@ fn image_report(tag: &str, flaws: &[Value]) -> FakeResponse {
             "updateTimestamp": "2026-07-19T12:00:00Z",
             "vulnerabilities": flaws,
         },
-    });
-    FakeResponse::json(200, &body.to_string())
+    })
 }
 
 const POLICY_COLUMNS: [&str; 8] = [
@@ -647,9 +650,53 @@ async fn the_worst_are_read_whole_and_say_what_a_new_version_settles() {
         "a package without a fix is no update"
     );
     let openssl = &fixes.updates[0];
-    assert_eq!(openssl.fixed, ["3.0.14", "3.0.15"]);
+    assert_eq!(openssl.fixed, ["3.0.15", "3.0.14"]);
     assert_eq!(openssl.worst.id, "CVE-1");
     assert_eq!(openssl.place, FlawPlace::System);
+}
+
+/// The first one is always seen: it settles them all.
+#[test]
+fn the_versions_that_settle_a_package_come_the_highest_first() {
+    let flaws: Vec<Value> = ["1.36.1-r1", "1.36.1-r7", "1.9.0", "1.36.0", "1.36.1-r10"]
+        .iter()
+        .zip(["CRITICAL", "CRITICAL", "HIGH", "HIGH", "LOW"])
+        .enumerate()
+        .map(|(id, (fixed, severity))| flaw(&format!("CVE-{id}"), "busybox", fixed, severity))
+        .collect();
+    let body = image_body("2.4", &flaws).to_string();
+    let report = wire::ImageReport::read(body.as_bytes()).expect("a report");
+    assert_eq!(
+        report.fixes().updates[0].fixed,
+        ["1.36.1-r10", "1.36.1-r7", "1.36.1-r1", "1.36.0"]
+    );
+}
+
+/// Trivy writes one version for each branch in one text, and the constraint of some tools.
+#[test]
+fn the_versions_of_every_branch_are_told_apart_and_a_release_is_after_its_candidates() {
+    let versions = |written: &[&str]| {
+        let flaws: Vec<Value> = written
+            .iter()
+            .enumerate()
+            .map(|(id, fixed)| flaw(&format!("CVE-{id}"), "stdlib", fixed, "HIGH"))
+            .collect();
+        let body = image_body("2.4", &flaws).to_string();
+        let report = wire::ImageReport::read(body.as_bytes()).expect("a report");
+        report.fixes().updates[0].fixed.clone()
+    };
+    assert_eq!(
+        versions(&["1.24.4", "1.23.12, 1.24.6", "1.23.12,1.24.4"]),
+        ["1.24.6", "1.24.4", "1.23.12"]
+    );
+    assert_eq!(
+        versions(&["2.0.0-rc.1", "2.0.0", "2.0.0-beta.2", "1.9.9"]),
+        ["2.0.0", "2.0.0-rc.1", "2.0.0-beta.2", "1.9.9"]
+    );
+    assert_eq!(
+        versions(&["~> 7.0.8, >= 7.0.8.7", ">= 7.1.3", "1.2.0-r1", "1.2.0"]),
+        [">= 7.1.3", "~> 7.0.8, >= 7.0.8.7", "1.2.0-r1", "1.2.0"]
+    );
 }
 
 #[tokio::test(start_paused = true)]

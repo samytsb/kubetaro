@@ -93,7 +93,7 @@ use crate::live::{
     ApiRequest, ApiResponse, ApiTransport, HasCode, TransportError, code_for_status, retry_after,
 };
 use crate::model::quantity::{cpu_milli, memory_mib};
-use crate::model::text::RawMessage;
+use crate::model::text::clean_message;
 use crate::model::time::parse_rfc3339_millis;
 use crate::resources::{RawRow, TABLE_MEDIA_TYPE, TablePage, parse_table_with};
 use crate::watch::backoff::{clamp_retry_after, jittered};
@@ -1486,7 +1486,7 @@ impl TableTally {
         if (not_ready || ending) && !row.meta.name.is_empty() {
             let message = self
                 .text(row, cert_manager::columns::STATUS)
-                .map(|text| RawMessage::sanitized(text).as_str().trim().to_string())
+                .map(|text| clean_message(text).trim().to_string())
                 .filter(|text| !text.is_empty());
             let secret = self.word(row, cert_manager::columns::SECRET);
             self.certificates.attention.push(CertificateState {

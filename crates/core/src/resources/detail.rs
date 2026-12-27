@@ -30,8 +30,8 @@ use serde_json::Value;
 use crate::application_set::is_application_set;
 use crate::argo_rollout::is_rollout;
 use crate::kinds::{RelationContext, enricher_for};
-use crate::model::RawMessage;
 use crate::model::meta::is_allowed_annotation;
+use crate::model::text::clean_message;
 use crate::model::time::parse_rfc3339_millis;
 use crate::model::uid::Uid;
 use crate::workload_pods;
@@ -145,6 +145,12 @@ pub fn resource_detail_view(
                 .collect();
             let mut children = children_of(object, context);
             children.retain(|child| child.key.as_ref().is_none_or(|key| !listed.contains(key)));
+            let made_one = children.iter().any(|child| {
+                child
+                    .key
+                    .as_ref()
+                    .is_some_and(|key| is_application(key.kind))
+            });
             relations.extend(children);
             relations.extend(extra);
             let summary = ResourceSummary {
@@ -173,6 +179,7 @@ pub fn resource_detail_view(
                 application_set: is_application_set(key.kind).then(|| {
                     Box::new(crate::application_set::depth(
                         object,
+                        made_one,
                         &|group, kind, ns, name| context.served_key(group, kind, ns, name),
                     ))
                 }),
@@ -259,8 +266,8 @@ fn metadata_of(object: &Value) -> MetadataView {
     }
 }
 
-/// `status.conditions`: messages only for conditions that are not `True`, sanitized as every
-/// message of the cluster ([`RawMessage`]).
+/// `status.conditions`: messages only for conditions that are not `True`, cleaned
+/// ([`clean_message`]).
 fn conditions_of(object: &Value) -> Vec<ConditionView> {
     let Some(conditions) = object
         .pointer("/status/conditions")
@@ -288,7 +295,7 @@ fn conditions_of(object: &Value) -> Vec<ConditionView> {
                 message: if status == ConditionState::True {
                     None
                 } else {
-                    text("message").map(|text| RawMessage::sanitized(text).into())
+                    text("message").map(clean_message)
                 },
                 status,
                 reason: text("reason").map(safe),

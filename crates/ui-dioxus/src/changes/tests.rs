@@ -76,7 +76,10 @@ fn a_row_says_what_happened_and_one_detail() {
             ("db n'est plus prêt", "SecretSyncedError"),
             ("api : 3 Pods en échec", "CrashLoopBackOff"),
             ("api passe à la version 12", "image 2.4.0, avant 2.3.9"),
-            ("checkout synchronisée", "révision 3f2a91c, automatique"),
+            (
+                "checkout synchronisée",
+                "révision 3f2a91c0d4e5, automatique"
+            ),
             ("redis est rétabli", "après 6m"),
             ("redis : 1 Pod en échec", "OOMKilled"),
             ("search-synonyms supprimé", "avant 13:38"),
@@ -91,7 +94,7 @@ fn a_row_says_what_happened_and_one_detail() {
             ("stripe-keys n'est plus prêt", "SecretSyncedError"),
             (
                 "ingest : synchro en échec",
-                "révision b81c0d4, lancée à la main"
+                "révision b81c0d4e5f60, lancée à la main"
             ),
             (
                 "storefront passe à la version 87",
@@ -166,7 +169,7 @@ fn two_images_are_told_apart_with_as_little_as_it_takes() {
 #[test]
 fn a_revision_is_short_when_it_is_a_commit() {
     let commit = "3f2a91c0d4e5f60718293a4b5c6d7e8f90a1b2c3";
-    assert_eq!(short_revision(commit), "3f2a91c");
+    assert_eq!(short_revision(commit), "3f2a91c0d4e5");
     assert_eq!(short_revision("1.42.0"), "1.42.0");
 }
 
@@ -506,4 +509,32 @@ fn a_detail_that_fails_leads_to_its_failure() {
     let failure = failure_of_detail(&detail, true, None).expect("it fails");
     assert_eq!(failure.object, detail.key);
     assert!(failure.at > MINUTE);
+}
+
+/// The problems of these kinds come from a reading of some minutes ago: the detail is newer.
+#[test]
+fn a_certificate_that_is_well_again_has_no_failure() {
+    let key = crate::fixture::certificate("web");
+    let mut detail = crate::fixture::resource_detail(key.clone(), Vec::new(), None);
+    let mut issues = IssueList::empty(CHANGES_NOW);
+    issues.open.push(crate::fixture::issue(
+        "Certificate",
+        key,
+        IssueReason::CertificateNotReady,
+        IssueSeverity::Critical,
+        IssueArea::CertManager,
+        1,
+        10,
+    ));
+    for (severity, fails) in [
+        (Severity::Healthy, false),
+        (Severity::Warning, true),
+        (Severity::Failing, true),
+    ] {
+        if let DetailSummary::Resource(summary) = &mut detail.summary {
+            summary.severity = severity;
+        }
+        let failure = failure_of_detail(&detail, false, Some(&issues));
+        assert_eq!(failure.is_some(), fails, "{severity:?}");
+    }
 }

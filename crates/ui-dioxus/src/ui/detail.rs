@@ -517,10 +517,13 @@ fn status_badge(view: &View, detail: &DetailView) -> Element {
     }
 }
 
-/// The badge of an object of the generic browser: the statuses of its row when the list
-/// under the detail holds it (the sync and health of an Application, the `Ready` and
-/// the expiry of a Certificate), else its `Ready` condition in its tone.
+/// The badge of an object of the generic browser: the phase of a Rollout, else the statuses of
+/// its row when the list under the detail holds it (the sync and health of an Application, the
+/// `Ready` and the expiry of a Certificate), else its `Ready` condition in its tone.
 fn generic_badge(view: &View, detail: &DetailView, summary: &ResourceSummary) -> Element {
+    if let Some((severity, word)) = super::argo_rollout::status(detail) {
+        return super::badges::badge(super::helm::tone_of(severity), word);
+    }
     let kind_view = Arc::clone(&view.frame.kind_view);
     // The rows around the scroll of the list beside the drawer first: the row of the
     // drawer is usually the selected one, on screen.
@@ -531,9 +534,7 @@ fn generic_badge(view: &View, detail: &DetailView, summary: &ResourceSummary) ->
     if let Some(release) = &summary.release {
         return super::helm::badge(release, summary.severity);
     }
-    let own = super::argo_rollout::status(detail)
-        .or_else(|| super::application_set::status(detail, summary));
-    if let Some((severity, word)) = own {
+    if let Some((severity, word)) = super::application_set::status(detail, summary) {
         return super::badges::badge(super::helm::tone_of(severity), word);
     }
     let ready = summary
@@ -1712,8 +1713,9 @@ fn related(view: &View, kind_name: &str, namespace: Option<&str>, name: &str) ->
 /// owner (and the Deployment above a ReplicaSet when the index holds it), the Secrets
 /// and ConfigMaps it references with the ExternalSecret that writes such a Secret, its
 /// ServiceAccount and its Node; for an ExternalSecret its store, its Secret and the Pods
-/// that use that Secret; for a kind of the generic browser its relations; for any other
-/// kind its owner. The second value counts the objects left out.
+/// that use that Secret; for a store the ExternalSecrets that read from it; for a kind of the
+/// generic browser its relations; for any other kind its owner. The second value counts the
+/// objects left out.
 pub fn related_lines(view: &View, detail: &DetailView) -> (Vec<RelatedLine>, u64) {
     let namespace = detail.key.namespace.as_deref();
     let mut lines = Vec::new();
@@ -1795,9 +1797,18 @@ pub fn related_lines(view: &View, detail: &DetailView) -> (Vec<RelatedLine>, u64
                 });
             }
         }
-        _ => {
+        summary => {
             if let Some(owner) = owner {
                 lines.push(related(view, &owner.kind, namespace, &owner.name));
+            }
+            if let DetailSummary::Store(store) = summary {
+                lines.extend(
+                    store
+                        .readers
+                        .iter()
+                        .map(|reader| reader_line(reader, namespace)),
+                );
+                more += u64::from(store.reader_count).saturating_sub(store.readers.len() as u64);
             }
         }
     }
@@ -1806,6 +1817,20 @@ pub fn related_lines(view: &View, detail: &DetailView) -> (Vec<RelatedLine>, u64
         lines.truncate(RELATED_SHOWN);
     }
     (lines, more)
+}
+
+/// The line of the ExternalSecret `reader` of a store, which is in `namespace`.
+fn reader_line(reader: &ObjectKey, namespace: Option<&str>) -> RelatedLine {
+    let name = match reader.namespace.as_deref() {
+        Some(other) if Some(other) != namespace => format!("{other}/{}", reader.name),
+        _ => reader.name.clone(),
+    };
+    RelatedLine {
+        kind: reader.kind.as_str().to_string(),
+        name: display_safe(&name).into_owned(),
+        key: Some(reader.clone()),
+        relation: None,
+    }
 }
 
 /// The Deployment above the ReplicaSet `replica_set` of a Pod, when the index of what
@@ -2126,6 +2151,14 @@ fn properties_part(view: &View, detail: &DetailView) -> Element {
         .into_iter()
         .chain(super::application_set::properties(view, detail));
     list.extend(own.map(|(label, value, mono)| Field { label, value, mono }));
+    if let DetailSummary::Resource(summary) = &detail.summary
+        && super::kinds::has_own_page(summary)
+    {
+        list.push(Field::mono(
+            catalog.text(kind_keys::SUMMARY_API_VERSION),
+            display_safe(&summary.api_version).into_owned(),
+        ));
+    }
     let metadata = &detail.metadata;
     if let Some(at) = metadata.deleting_at {
         list.push(Field::plain(

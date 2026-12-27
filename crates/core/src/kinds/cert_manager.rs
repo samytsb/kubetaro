@@ -30,7 +30,7 @@ use serde_json::Value;
 
 use super::workloads::format_time;
 use super::{KindEnricher, KindRef, RowCells, StatusColumn, field, text_at, value_at};
-use crate::model::text::RawMessage;
+use crate::model::text::clean_message;
 
 pub use kd_api::resources::cert_manager::{
     ACME_GROUP, CERTIFICATE_REQUESTS, CERTIFICATES, CHALLENGES, ChainRead, GROUP, IssuanceChain,
@@ -234,7 +234,7 @@ fn certificate_fields(object: &Value) -> Vec<SummaryField> {
         fields::READY_MESSAGE,
         ready
             .and_then(|ready| text_at(ready, &["message"]))
-            .map(str::to_string),
+            .map(clean_message),
     );
     // `Issuing` is there while an issuance runs, or waits to be retried after a failure.
     let issuing = condition(object, "Issuing")
@@ -242,10 +242,10 @@ fn certificate_fields(object: &Value) -> Vec<SummaryField> {
     push(
         fields::ISSUING,
         issuing.and_then(|issuing| {
-            let message = text_at(issuing, &["message"])?;
+            let message = clean_message(text_at(issuing, &["message"])?);
             Some(match text_at(issuing, &["reason"]) {
                 Some(reason) if !reason.is_empty() => format!("{reason} : {message}"),
-                _ => message.to_string(),
+                _ => message,
             })
         }),
     );
@@ -330,7 +330,7 @@ fn issuer_fields(object: &Value) -> Vec<SummaryField> {
         fields::READY_MESSAGE,
         condition(object, "Ready")
             .and_then(|ready| text_at(ready, &["message"]))
-            .map(str::to_string),
+            .map(clean_message),
     );
     let types = [
         ("acme", "ACME"),
@@ -371,7 +371,7 @@ pub struct ChainRows<'a> {
 /// CertificateRequest (newest `creationTimestamp`; `-10` before `-9` on a tie), the
 /// newest Order that request owns, and the Challenges of that Order (worst first, at
 /// most [`MAX_CHALLENGES`]). Links are owner uids; states and texts are the printer
-/// columns of the CRDs, the messages sanitized again ([`RawMessage`]).
+/// columns of the CRDs, the messages cleaned ([`clean_message`]).
 pub fn issuance_chain(
     certificate: &str,
     requests: &ChainRows<'_>,
@@ -458,11 +458,11 @@ fn cell_text(row: &GenericRow, columns: &[ColumnDef], name: &str) -> Option<Stri
     }
 }
 
-/// A message cell, sanitized again (PEM blocks, tokens, controls, length).
+/// A message cell, cleaned ([`clean_message`]).
 fn cell_message(row: &GenericRow, columns: &[ColumnDef], name: &str) -> Option<String> {
     let text = cell_text(row, columns, name)?;
-    let message = RawMessage::sanitized(&text);
-    let message = message.as_str().trim();
+    let message = clean_message(&text);
+    let message = message.trim();
     (!message.is_empty()).then(|| message.to_string())
 }
 
@@ -512,6 +512,24 @@ mod tests {
             certificate_severity(Some("True"), left(5), None),
             Severity::Healthy
         );
+    }
+
+    #[test]
+    fn its_messages_lose_their_tokens_and_the_secrets_of_their_addresses() {
+        let raw = "Post \"https://bot:witness@acme.example.com/x?a=1\": Bearer kd-witness-token";
+        let clean = "Post \"https://acme.example.com/x?…\": Bearer [redacted]";
+        let object = json!({"status": {"conditions": [
+            {"type": "Ready", "status": "False", "message": raw},
+            {"type": "Issuing", "status": "True", "reason": "Failed", "message": raw},
+        ]}});
+        let certificate = certificate_fields(&object);
+        assert_eq!(values(&certificate, fields::READY_MESSAGE), [clean]);
+        assert_eq!(
+            values(&certificate, fields::ISSUING),
+            [format!("Failed : {clean}")]
+        );
+        let issuer = issuer_fields(&object);
+        assert_eq!(values(&issuer, fields::READY_MESSAGE), [clean]);
     }
 
     #[test]

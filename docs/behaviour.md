@@ -1609,14 +1609,17 @@ a Pod have the same rows;
 "Ressources à regarder" and "Dernières versions" of an Application (G7);
 "Conditions" (the type, a status dot, the reason, the time; the message of a
 condition in its bad state under it, "[redacted]" in place of what looks like a token, as in
-the message of an event; none for a kind that has no conditions, a
-ConfigMap, a Secret, a ServiceAccount…); "Versions" for a Deployment (below); "Derniers événements" (the 3 newest, "Tous (n)"
+the message of an event; a condition that only says where the object is, not how it goes, has no
+tone and its message in its tooltip: `Paused` and `Active` of KEDA, `Unused` of a claim,
+`Suspended` of a Job, `Issuing` of a Certificate, `ScalingLimited` of an autoscaler; no section
+for a kind that has no conditions, a ConfigMap, a Secret, a ServiceAccount…); "Versions" for a Deployment (below); "Derniers événements" (the 3 newest, "Tous (n)"
 opens the Events tab; the count column as wide as its widest count in the language
 shown; a message on one line, whole in its tooltip). The Events tab draws every event
 in the same rows, each message whole, wrapped. The key fields of a generic kind leave out what the detail shows elsewhere (its
 kind, in the line of facts; the sync and health of an Application in the
 line of facts; a condition in the Conditions section; the ports of a Service in its
-Ports section) and set prose (a message) in the
+Ports section; the API version of a Rollout or of an ApplicationSet, which have no other key
+field, in "Propriétés") and set prose (a message) in the
 UI font, names, versions and dates in mono. Then (on the right in two columns): "Liés", "Propriétés" (the fields
 shown nowhere else: the creation is in the meta line, its date in its tooltip; no
 section when none is left), "Labels" (mono chips) and the annotations, each only when
@@ -1659,11 +1662,13 @@ They come from what the detail already holds: for a Pod its owner (and the Deplo
 above a ReplicaSet when the index of what the host holds has it), the Secrets and
 ConfigMaps it references (env, envFrom, volumes, image pull secrets) with the
 ExternalSecret that writes such a Secret, its ServiceAccount and its Node; for an
-ExternalSecret its store, the Secret it writes and the Pods that use that Secret; for a
-generic kind its owners, children and the relations of its group (how each is
+ExternalSecret its store, the Secret it writes and the Pods that use that Secret; for a store
+the ExternalSecrets that read from it, by their main store or by the one of an entry (`ns/name`
+for a ClusterSecretStore); for a generic kind its owners, children and the relations of its group (how each is
 related, "Propriétaire", "Enfant" or the label of its group, in the tooltip of its
-kind); for any other its owner. When two API groups have a kind of the same name, the link
-opens the one the reference names (its `apiVersion`). A state comes from the chain the app holds (its node label and tone), else from
+kind), a Rollout the workload its `workloadRef` names and the Services of its strategy (its
+ReplicaSets and their Pods are in "Versions"); for any other its owner. When two API groups
+have a kind of the same name, the link opens the one the reference names (its `apiVersion`). A state comes from the chain the app holds (its node label and tone), else from
 the index of the host (memory only, kept up to date while the drawer is open). The kind column is as wide as the longest kind shown (a kind name is never
 cut below 140 px); the names fit the column the layout uses (330 px in two columns, else
 the width of the page), counted in the letters of the font they are drawn in, so that a cut
@@ -2080,7 +2085,9 @@ minutes after, in the namespace of the object, with the Applications that deploy
 has no namespace. The row of the failure is the current one. The token "Autour de api en échec à
 14:04" stands in the filter row in place of the namespace and the period, and there are no tabs;
 its cross, Escape, "Voir tout ce qui a changé" or the entry of the sidebar shows the whole page
-again, and ⌘[ goes back to the problem or the object. The namespaces picked for the lists do not change. When nothing is
+again, and ⌘[ goes back to the problem or the object. An Application or a Certificate that is well
+in its detail has no such link, even while the last reading of the problems, some minutes old,
+still has it. The namespaces picked for the lists do not change. When nothing is
 found, the page says it with the two times, and with what it did not see between them.
 
 **J6. What is kept.** The changes go to the journal of the cluster, on this computer, for 7 days,
@@ -3452,7 +3459,8 @@ or by its public address, counts as another one: only a Secret of Argo CD says t
 same, and the app does not read it.
 
 **G5. "Historique".** One row per entry of `status.history`, the newest first: number, revision
-(a commit is cut to 12 characters; "et 1 de plus" for several sources), when, who started it
+(a commit is cut to 12 characters, as everywhere in the app; "et 1 de plus" for several
+sources), when, who started it
 ("Automatique" when Argo CD did) and how long it took.
 - "en place" marks the last one, the one Argo CD deployed.
 - The version chosen is on the right, the one in place at first: its whole revision, its
@@ -3515,7 +3523,8 @@ Its Overview begins with one sentence, then what it means for the traffic; a hea
 neither.
 - *The sentence* says the step, how many there are, since when, and what ends the wait: a promotion,
   or the time when a pause ends by itself. It also says an analysis or an experiment that runs, the
-  Pods it waits for, `spec.paused`, a spec the controller refuses, a new version that did not come
+  Pods it waits for (of the new version, or its own when no version comes, as after a restart),
+  `spec.paused`, a spec the controller refuses, a new version that did not come
   in time. What the controller says comes under it, word for word, when it is degraded.
 - *An abort.* The controller goes back to the first step, so the step where it stopped comes from the
   analysis that failed. While the app does not know it, no step is said. "Réessayer…" and "Voir
@@ -3539,8 +3548,8 @@ manifest asks for: the 4 newest ones in the
 Overview, all of them (50 at most, then how many more) in the tab "Analyses". `j` `k`, the arrows, the
 page keys, Home and End choose one; its metrics are on the right, the ones that did not pass first.
 - A metric has its name, the kind of its provider, how its last 30 measurements ended (a tick, a
-  cross, a dash for neither yes nor no), how many failed and how many may, and what the controller
-  says.
+  cross, a dash for neither yes nor no), how many were made, the ones in error too, how many failed
+  and how many may, and what the controller says.
 - *The values measured, the arguments, the queries and the addresses are never shown*, logged or
   given to the assistant: they can hold a password. The foot of the tab says so. The YAML tab shows
   the object as the cluster holds it.
@@ -3594,13 +3603,17 @@ le message".
   the revision, how many elements a list has, and whether labels filter it. The parameters, the
   elements, the values and the Helm values of the template are never shown, logged or given to the
   assistant: they can hold a password. An address loses its user name and its password.
+- In every message of Argo CD, of Argo Rollouts and of cert-manager, and in the column "Message" of
+  the Events, an address loses its query too, and "[redacted]" is in place of what looks like a
+  token: the list, the detail and the sentence say the same.
 
 **G14. The Applications it made.** The tab "Applications" and the 5 first in the Overview: sync,
 health, message, the ones to look at first: each goes as in the list of Applications, and one that
 Argo CD cannot compare or judge comes before the healthy ones. A click or Enter opens the
 Application. They come from `status.resources` of the ApplicationSet: the app sends nothing for
-them. Argo CD writes it since its version 2.12: before, the app says so rather than "none". 1 000
-at most, then how many more; only the rows in view are drawn.
+them. Argo CD writes it since its version 2.12, and only when there is one: with no list, the app
+says "none", unless it holds an Application of this ApplicationSet; then it says that this version
+of Argo CD writes no list. 1 000 at most, then how many more; only the rows in view are drawn.
 
 **G15. A progressive sync.** The Applications are grouped by step, with the labels of each step and
 how many it takes at a time. One line says which step waits for which, and the names that are not
@@ -3909,10 +3922,10 @@ only the first ones are not folded:
 6. "Sans rapport" (X3).
 - The sentence at the top counts what has a fix, in the reports that were read, and in how many
   images.
-- An unfolded image lists the packages to update: the version there, the ones that settle it, what
-  each settles, and its worst vulnerability. The packages of the base image and those of the
-  application are apart, since they are not settled by the same people. It says when the system of
-  the image gets no fix any more.
+- An unfolded image lists the packages to update: the version there, the ones that settle it (the
+  highest first, 4 at most), what each settles, and its worst vulnerability. The packages of the
+  base image and those of the application are apart, since they are not settled by the same people.
+  It says when the system of the image gets no fix any more.
 - An image that several workloads run is one row. A report is about a ReplicaSet or a Job: the row
   names the Deployment, the Rollout or the CronJob it comes from.
 - The reports of what has no Pod any more, such as the ReplicaSets of old revisions, are left out,
@@ -3974,6 +3987,9 @@ other.
 - The checks of Trivy are under a fold: Trivy only observes, so they have no mode, no exception and
   no action, and the page says why. The rules of another engine that writes policy reports are under
   a fold of their own, for the same reason.
+- The reports of Kyverno stay for some minutes after the rule they are about is deleted. That rule
+  is nowhere on the page, and never under the fold of another engine. When the rules of Kyverno could
+  not be read, that fold has the ones its reports name.
 - Outside the page: the `ValidatingAdmissionPolicy` of Kubernetes, and the page says so.
 
 **X12. The order, and no score.** What blocks comes first, since it is what stops an update. The
@@ -3983,9 +3999,9 @@ percentage, no grade, no green and no red anywhere.
 - "No result" is never "respected". A rule nobody is known to break is respected only when a report,
   or the audit of Gatekeeper, says that it was checked. If not, the page gives the reason: it is
   only checked when an object arrives, the audit has not looked at it yet, no report speaks of it,
-  the cluster keeps no report, some reports are not read yet, they could not be read, its engine
-  says that it is not ready, its engine could not check everything, or its engine does not apply it
-  any more.
+  the reports only speak of objects that its engine left out, the cluster keeps no report, some
+  reports are not read yet, they could not be read, its engine says that it is not ready, its engine
+  could not check everything, or its engine does not apply it any more.
 - Kyverno 1.20 keeps the rules of `kyverno.io` and applies none of them. They are said "Plus
   appliquée", whatever their mode, with what to do about it.
 - A rule that changes, creates or deletes objects has nothing to respect: it is under a fold,
@@ -4000,12 +4016,23 @@ that break it with what the engine says, its exceptions, what it applies to, its
 not have the same mode, who manages it, and its YAML. An object opens its workload, on a click.
 - The objects that the engine could not check are in a part of their own, with its message: nothing
   is known of them, so they are in no count and in no list of who breaks the rule.
+- Its engine can also leave objects out: an exception covers them, or a condition of the rule passes
+  them over. The page says how many the reports it read name, next to what is respected, since they
+  may break the rule. It names the exception when the engine does and when it is one of this rule,
+  and says when its date is past: the reports of Kyverno can go on with it, while Kyverno refuses
+  what arrives.
+- A workload that breaks a rule of Gatekeeper several times has one row with all the reasons. The
+  title of the table counts these objects, those over its 100 rows too, and the sentence above
+  counts the violations (X12).
 - The page has no word of CEL or of Rego: they are in the YAML.
 - What an engine says goes through the care of every message of the cluster (R1, X2). The credential
   of a registry that a rule names is a name, never its content.
 - The conditions of a rule of Kyverno that must hold together (`match.all`) are never said to cover
   more than they do: the page gives their kinds and their namespaces, and says that other conditions
-  narrow them. An exception written that way is said by its YAML.
+  narrow them. An exception written that way is said by its YAML, with its name: several can read the
+  same, and "Retirer…" deletes one.
+- A rule for the namespaces that have some labels says that they are picked by their labels, never
+  that it looks at all of them.
 - Kyverno takes exceptions only when it was started for it (`--enablePolicyException`), and
   sometimes in one namespace only (`--exceptionNamespace`). An exception it does not take is said to
   do nothing.
@@ -4038,7 +4065,8 @@ through the simple popup (L8), one rule at a time.
   do not respect it today. It says that what runs keeps running, and that these ones are refused at
   their next change, or when their Pods are made again. A rule of Kyverno may let what breaks it
   already be changed (`allowExistingViolations`): the popup says so, and that the Pods made again are
-  refused all the same. When nobody knows who breaks the rule, it says that, and why.
+  refused all the same. When nobody knows who breaks the rule, it says that, and why. It says how
+  many objects its engine left out, as the page does (X13).
 - The namespaces with a mode of their own keep it, and the popup names them.
 - A rule with several parts of different modes is said "Bloque en partie", and the change gives them
   all the same one.
@@ -4067,6 +4095,8 @@ namespaces: the app adds one to `spec.match.excludedNamespaces` of the rule, and
 **X18. A new rule.** "Nouvelle règle…" has five models, written by us, for each family the cluster
 serves: no privileged container, known registries, CPU and memory asked for, a mandatory label, a
 fixed image tag. Nothing is downloaded. Each one starts in "observe": creating it refuses nothing.
+- When the cluster serves both families of Kyverno, the form has the two by the name of their group,
+  `policies.kyverno.io` first: Kyverno 1.20 does not apply the other one.
 - A model opens in the editor of "Créer depuis un YAML…" (L8), to be read and changed first. An
   empty YAML is there too.
 - With Gatekeeper a rule is two objects. The template opens first; once it is in the cluster, the

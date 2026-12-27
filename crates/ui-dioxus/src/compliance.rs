@@ -25,7 +25,7 @@ use kd_api::compliance::{
 };
 use kd_api::detail::DetailTab;
 use kd_api::resources::{KindList, ResourceId};
-use kd_api::scans::{RuleObject, RuleOutcome, RuleScan, RuleSource};
+use kd_api::scans::{RuleObject, RuleOutcome, RuleScan, RuleSource, ScanTools};
 use kd_api::view::TableId;
 use kd_api::{Command, Kind, ObjectKey, UnixMillis};
 use kd_catalog::Catalog;
@@ -583,6 +583,7 @@ impl<'a> Reader<'a> {
             PolicyUnknown::NeverAudited => keys::UNKNOWN_NEVER_AUDITED,
             PolicyUnknown::NotChecked => keys::UNKNOWN_NOT_CHECKED,
             PolicyUnknown::NoReport => keys::UNKNOWN_NO_REPORT,
+            PolicyUnknown::Skipped => keys::UNKNOWN_SKIPPED,
             PolicyUnknown::NotAllRead => keys::UNKNOWN_NOT_ALL_READ,
             PolicyUnknown::ListCut => keys::UNKNOWN_LIST_CUT,
             PolicyUnknown::NoReports => keys::UNKNOWN_NO_REPORTS,
@@ -949,6 +950,18 @@ impl<'a> Reader<'a> {
             .counted(scan_keys::MORE_OBJECTS, amount(count), &[])
     }
 
+    /// What the rows of a rule leave out: the objects over their limit, or what the audit did
+    /// not list.
+    pub(crate) fn without_a_row(&self, rule: &PolicyRule) -> Option<String> {
+        let objects = match rule.finding {
+            PolicyFinding::Violations { cut: true, .. } => return Some(self.text(keys::FACT_CUT)),
+            PolicyFinding::Violations { objects, .. } => objects,
+            finding => finding.count(),
+        };
+        let more = (objects as usize).saturating_sub(rule.objects.len());
+        (more > 0).then(|| self.more_objects(more))
+    }
+
     // ------------------------------------------------------------ who breaks them
 
     fn who_lede(&self) -> String {
@@ -1301,13 +1314,14 @@ pub fn open_rule(ui: &mut UiState, id: &str, key: ObjectKey) -> Vec<Effect> {
     crate::drawer::open_object(ui, None, key, DetailTab::Overview)
 }
 
-/// Opens an object the row `id` names: a workload on what the rules say of it. ⌘[ comes back.
+/// Opens an object the row `id` names: a workload on what the rules say of it, where a tool
+/// writes it. ⌘[ comes back.
 pub fn open_object(ui: &mut UiState, id: &str, key: ObjectKey, kinds: &KindList) -> Vec<Effect> {
     if ui.detail.is_none() {
         ui.compliance.selected = Some(id.to_string());
     }
     let list = crate::palette::list_screen(&key, kinds);
-    let tab = if DetailTab::has_scans(key.kind) {
+    let tab = if DetailTab::has_scans(key.kind) && ScanTools::of(kinds).any() {
         DetailTab::Scans
     } else {
         DetailTab::Overview

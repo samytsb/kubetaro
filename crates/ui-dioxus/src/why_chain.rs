@@ -1971,7 +1971,12 @@ pub fn argo_chain(
     }) {
         argo_state_sentence(catalog, &app_statuses)
     } else {
-        catalog.text(why_keys::ARGO_APP_UNKNOWN)
+        let known = |status: &str| !matches!(status, "" | "Unknown");
+        catalog.text(match (known(&sync), known(&health)) {
+            (false, true) => why_keys::ARGO_APP_SYNC_UNKNOWN,
+            (true, false) => why_keys::ARGO_APP_HEALTH_UNKNOWN,
+            _ => why_keys::ARGO_APP_UNKNOWN,
+        })
     };
     let mut app = WhyNode {
         id: APP_ID,
@@ -2540,7 +2545,15 @@ fn argo_facts(catalog: &Catalog, lines: &[SummaryField], now: UnixMillis) -> Opt
         (argo_fields::AUTO_SYNC, false),
     ]
     .into_iter()
-    .filter_map(|(label, mono)| one(label).map(|value| (catalog.text(label), safe(&value), mono)))
+    .filter_map(|(label, mono)| {
+        let value = one(label)?;
+        let value = if label == argo_fields::AUTO_SYNC {
+            crate::argo::auto_sync(catalog, &value)
+        } else {
+            value
+        };
+        Some((catalog.text(label), safe(&value), mono))
+    })
     .collect();
     if let Some(phase) = one(argo_fields::OPERATION) {
         // The Sync node carries the message of a sync that failed or runs; the row
@@ -4404,6 +4417,25 @@ mod tests {
         );
     }
 
+    /// The core writes a code; what Argo CD may do stays as Argo CD calls it.
+    #[test]
+    fn how_an_application_syncs_is_in_the_language_of_the_app() {
+        use kd_api::resources::argo::fields as names;
+        let says = |locale, value: &str| {
+            let catalog = catalog().with_locale(locale);
+            let fields = [field(names::AUTO_SYNC, value)];
+            let facts = argo_facts(&catalog, &fields, fixture::NOW).expect("a fact");
+            facts.rows[0].1.clone()
+        };
+        assert_eq!(says(Locale::Fr, "manual"), "manuelle");
+        assert_eq!(says(Locale::En, "manual"), "manual");
+        assert_eq!(says(Locale::Fr, "automated"), "automatique");
+        assert_eq!(
+            says(Locale::Fr, "automated (prune, selfHeal)"),
+            "automatique (prune, selfHeal)"
+        );
+    }
+
     #[test]
     fn every_condition_of_an_application_is_drawn_and_copied() {
         use kd_api::resources::argo::fields as names;
@@ -4431,6 +4463,15 @@ mod tests {
             "Argo CD ne connaît pas sa synchro ni sa santé"
         );
         assert!(why.markdown().contains(message), "{}", why.markdown());
+        // One of them is known: only the other one is not.
+        for (sync, health, says) in [
+            ("Unknown", "Healthy", "Argo CD ne connaît pas sa synchro"),
+            ("Synced", "Unknown", "Argo CD ne connaît pas sa santé"),
+        ] {
+            let fields = [field(names::SYNC, sync), field(names::HEALTH, health)];
+            let why = argo(&fields, false);
+            assert_eq!(why.nodes().last().expect("the app").sentence, says);
+        }
         // A warning condition on a synced and healthy Application: not quiet, it needs
         // attention.
         let fields = vec![

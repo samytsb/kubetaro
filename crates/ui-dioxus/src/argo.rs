@@ -8,6 +8,8 @@
 
 use kd_api::resources::argo::columns;
 use kd_api::resources::{CellValue, KindView};
+use kd_catalog::Catalog;
+use kd_catalog::kinds::argo::keys;
 
 use crate::table::StatusTone;
 
@@ -40,6 +42,16 @@ pub fn stats(kind_view: &KindView) -> ArgoStats {
         stats.degraded += u32::from(matches!(health.as_str(), "Degraded" | "Missing"));
     }
     stats
+}
+
+/// How an Application syncs, from the code of the core (`manual`, `automated (prune)`): its
+/// options stay as Argo CD names them.
+pub fn auto_sync(catalog: &Catalog, code: &str) -> String {
+    match code.strip_prefix("automated") {
+        Some(options) => format!("{}{options}", catalog.text(keys::AUTO_SYNC_ON)),
+        None if code == "manual" => catalog.text(keys::AUTO_SYNC_MANUAL),
+        None => code.to_string(),
+    }
 }
 
 /// The tone of a cell of the `Sync Status` or `Health Status` column; `None` for any

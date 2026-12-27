@@ -6,7 +6,7 @@
 use dioxus::prelude::*;
 use kd_api::compliance::{
     ComplianceReport, ComplianceTools, ExceptionFor, ExceptionPlace, PolicyFamily, PolicyFinding,
-    PolicyMode, PolicyOrder, PolicyRule, PolicyTool, PolicyUnknown,
+    PolicyMode, PolicyOrder, PolicyRule, PolicySkipped, PolicyTool, PolicyUnknown,
 };
 use kd_api::scans::RuleOutcome;
 use kd_catalog::{Catalog, Locale};
@@ -18,6 +18,7 @@ use kd_ui_dioxus::fixture::compliance::{
     reading_report, report, rule_fixture, rule_ui,
 };
 use kd_ui_dioxus::fixture::fleet::dump_page_at;
+use kd_ui_dioxus::page::APP_CSS;
 use kd_ui_dioxus::protected::fixture::popup_open;
 use kd_ui_dioxus::source::{Fixture, Source};
 use kd_ui_dioxus::state::{Screen, UiState, WindowSize};
@@ -340,6 +341,59 @@ fn a_rule_opened_says_who_breaks_it_and_who_is_excepted() {
     no_score(&html);
 }
 
+/// The button is over the end of the row, out of a cell without any width: the cells of these
+/// tables hide what goes out of them.
+#[test]
+fn the_button_of_a_row_is_not_cut_to_nothing() {
+    let cell = cut(APP_CSS, "\n.ov-main .rul-t .act {", "}");
+    assert!(cell.contains("width: 0"), "{cell}");
+    assert!(cell.contains("overflow: visible"), "{cell}");
+}
+
+/// What the reports left out may break the rule: it is said on its page, and before it blocks.
+#[test]
+fn what_an_engine_left_out_is_said_beside_what_it_respects() {
+    let mut own = report();
+    let of = |rule: &&mut PolicyRule| rule.key.name == REQUESTS;
+    let rule = own.rules.iter_mut().find(of).expect("the rule");
+    rule.objects = Vec::new();
+    rule.finding = PolicyFinding::Respected { at: None };
+    let left = |objects: u32, exception: Option<&str>, ended: bool| PolicySkipped {
+        objects,
+        exception: exception.map(str::to_string),
+        ended,
+    };
+    rule.skipped = vec![
+        left(1, Some("security/of-march"), true),
+        left(2, Some("security/tests"), false),
+        left(3, None, false),
+    ];
+    let said = [
+        "Dans les rapports lus, 1 objet n'a pas été vérifié : l'exception security/of-march l'a \
+         laissé de côté, alors que sa date est passée.",
+        "Dans les rapports lus, 2 objets n'ont pas été vérifiés : l'exception security/tests les \
+         a laissés de côté.",
+        "Dans les rapports lus, 3 objets n'ont pas été vérifiés : son moteur les a laissés de \
+         côté.",
+    ];
+    let make = || rule_fixture(own.clone(), OLD, REQUESTS);
+    let html = both_lights("compliance-rule-skipped", make, &rule_ui(OLD, REQUESTS));
+    let first = "Tout ce qu'elle a vérifié la respecte.";
+    let page = [&[first], said.as_slice()].concat();
+    in_order(&text(drawer(&html)), &page);
+
+    let mode = PolicyMode::Block;
+    let html = popup_of(
+        &own,
+        "compliance-block-skipped",
+        PolicyOrder::SetMode { mode },
+        true,
+    );
+    let first = "Rien de ce qu'elle a vérifié ne l'enfreint aujourd'hui.";
+    let popup = [&[first], said.as_slice()].concat();
+    in_order(&text(dialog(&html)), &popup);
+}
+
 /// The menu of the modes says what each one does, and which one it has.
 #[test]
 fn the_menu_has_the_modes_the_rule_can_take() {
@@ -353,7 +407,10 @@ fn the_menu_has_the_modes_the_rule_can_take() {
 
 /// The popup of an order, over the rule.
 fn popup(dump: &str, order: PolicyOrder, read: bool) -> String {
-    let report = report();
+    popup_of(&report(), dump, order, read)
+}
+
+fn popup_of(report: &ComplianceReport, dump: &str, order: PolicyOrder, read: bool) -> String {
     let rule = report
         .rules
         .iter()
@@ -393,6 +450,7 @@ fn a_rule_that_will_refuse_names_what_it_would_refuse() {
             "8 objets",
             "cache-redis",
             "debug-tools",
+            "Ce qui tourne continue de tourner",
             "policies",
             "Annuler",
             "Bloquer",
@@ -484,18 +542,20 @@ fn an_exception_is_asked_for_with_its_reason() {
 /// A new rule starts from a model that observes, and its YAML opens first (X18).
 #[test]
 fn a_new_rule_starts_from_a_model() {
-    let show = |dump: &str, tool: PolicyTool| {
+    let show = |dump: &str, family: PolicyFamily| {
         let mut ui = compliance_ui();
-        ui.protected.policy = Some(Box::new(PolicyDialog::New(NewRule { tool, model: 0 })));
+        ui.protected.policy = Some(Box::new(PolicyDialog::New(NewRule { family, model: 0 })));
         page(dump, &report(), &ui)
     };
-    let html = show("compliance-new", PolicyTool::Kyverno);
+    let html = show("compliance-new", PolicyFamily::Kyverno);
     let said = text(dialog(&html));
+    // Each family of Kyverno the cluster serves has its models.
     in_order(
         &said,
         &[
             "Nouvelle règle",
-            "Kyverno",
+            "policies.kyverno.io",
+            "kyverno.io",
             "Gatekeeper",
             "observe",
             "Ouvrir le YAML",
@@ -503,7 +563,7 @@ fn a_new_rule_starts_from_a_model() {
     );
     let gatekeeper = text(dialog(&show(
         "compliance-new-gatekeeper",
-        PolicyTool::Gatekeeper,
+        PolicyFamily::Gatekeeper,
     )));
     assert_ne!(said, gatekeeper, "its template comes first");
 }

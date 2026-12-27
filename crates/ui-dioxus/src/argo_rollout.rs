@@ -323,7 +323,8 @@ pub fn said(
                     params.extend([("step", step.as_str()), ("count", count.as_str())]);
                     catalog.text_with(keys::SAY_PODS_STEP, &params)
                 }
-                None => catalog.text_with(keys::SAY_PODS, &params),
+                None if depth.in_progress => catalog.text_with(keys::SAY_PODS, &params),
+                None => catalog.text_with(keys::SAY_PODS_SAME, &params),
             }
         }
         Why::Aborted { by_analysis } => {

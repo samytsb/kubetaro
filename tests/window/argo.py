@@ -295,7 +295,7 @@ def applications(window, cluster):
         pair(window, "Projet", f"^{PROJECT}$")
         pair(window, "Source", re.escape(f"{REPO} · tests/kind/argo/one @ {COMMIT}"))
         pair(window, "Destination", f"/ {HOME}$")
-        pair(window, "Synchronisation automatique", "^manual$")
+        pair(window, "Synchronisation automatique", "^manuelle$")
         # G7: the first resources to look at, and no version before the first sync.
         window.see("Ressources à regarder", "settings", "Toutes (1)")
         assert "Dernières versions" not in window.said()
@@ -442,7 +442,7 @@ def applications(window, cluster):
         wait_deployed(cluster, "settings", "two")
         cluster.wait("no version 6", lambda: 6 in versions(cluster, SHOP))
         window.open_object("Applications", SHOP)
-        pair(window, "Synchronisation automatique", "^automated$")
+        pair(window, "Synchronisation automatique", "^automatique$")
         window.tab("Historique")
         in_place(window, 6)
         assert "Automatique" in version(window, 6), version(window, 6)

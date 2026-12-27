@@ -439,6 +439,10 @@ fn a_message_loses_the_secrets_of_its_addresses() {
         Some("https://bot:s3cr?…"),
         "what is not an address is cut, never guessed"
     );
+    assert_eq!(
+        said("https://bot:witness@host/x refused Bearer kd-witness-token").as_deref(),
+        Some("https://host/x refused Bearer [redacted]")
+    );
     assert_eq!(said("  "), None);
 }
 
@@ -519,6 +523,27 @@ fn an_analysis_has_its_metrics_the_failed_ones_first_and_no_value() {
     assert_eq!(run.metrics[0].message.as_deref(), Some("dial tcp: refused"));
     let all = serde_json::to_string(&run).expect("JSON");
     assert!(!all.contains("s3cret"), "{all}");
+}
+
+/// Argo Rollouts counts the measurements in error apart.
+#[test]
+fn the_measurements_in_error_are_counted_too() {
+    let mut run = analysis();
+    run["status"]["metricResults"] = json!([
+        {"name": "success-rate", "phase": "Error", "error": 1, "consecutiveError": 1,
+            "measurements": [{"phase": "Error", "message": "dial tcp: refused"}]},
+        {"name": "latency", "phase": "Failed", "count": 1, "failed": 1,
+            "measurements": [{"phase": "Failed"}]},
+    ]);
+    let rollout = canary();
+    let run = runs::analysis_run(&run, &rollout, &Place::of(&rollout)).expect("a run");
+    let counts = |name: &str| {
+        let mut metrics = run.metrics.iter();
+        let metric = metrics.find(|metric| metric.name == name).expect("it");
+        (metric.count, metric.failed)
+    };
+    assert_eq!(counts("success-rate"), (1, 0));
+    assert_eq!(counts("latency"), (1, 1));
 }
 
 #[test]

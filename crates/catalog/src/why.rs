@@ -71,6 +71,10 @@ pub mod keys {
     pub const ARGO_EDGE_REPORTS: &str = "why.argo.edge_reports";
     /// "Argo CD doesn't know its sync or health": an Application `Unknown`.
     pub const ARGO_APP_UNKNOWN: &str = "why.argo.app_unknown";
+    /// "Argo CD doesn't know its sync": its health is known.
+    pub const ARGO_APP_SYNC_UNKNOWN: &str = "why.argo.app_sync_unknown";
+    /// "Argo CD doesn't know its health": its sync is known.
+    pub const ARGO_APP_HEALTH_UNKNOWN: &str = "why.argo.app_health_unknown";
     /// "{name} is synced and healthy": the title of the copy of a quiet "Why?".
     pub const ARGO_FINE_HEADING: &str = "why.argo.fine_heading";
     /// "The last sync failed · {time}": the last sync, when it ended.
@@ -174,6 +178,8 @@ pub const ALL_KEYS: &[&str] = &[
     keys::ARGO_CONDITION,
     keys::ARGO_EDGE_REPORTS,
     keys::ARGO_APP_UNKNOWN,
+    keys::ARGO_APP_SYNC_UNKNOWN,
+    keys::ARGO_APP_HEALTH_UNKNOWN,
     keys::ARGO_FINE_HEADING,
     keys::ARGO_SYNC_FAILED_AT,
     keys::ARGO_SYNC_RUNNING,
