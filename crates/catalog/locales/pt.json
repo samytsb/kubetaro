@@ -1458,6 +1458,9 @@
     "Desativado enquanto a identidade {user} não for confirmada",
     "Desativado enquanto a identidade não for confirmada"
   ],
+  "code.protected.invalid_target.action": [
+    "O app não consegue enviar esta solicitação: use o kubectl"
+  ],
   "code.protected.invalid_target.message": [
     "Ação impossível em {kind} {name}",
     "Ação impossível neste objeto"

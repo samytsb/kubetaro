@@ -1458,6 +1458,9 @@
     "Disabled until identity {user} is confirmed",
     "Disabled until the identity is confirmed"
   ],
+  "code.protected.invalid_target.action": [
+    "The app can't send this request: use kubectl instead"
+  ],
   "code.protected.invalid_target.message": [
     "Can't run this action on {kind} {name}",
     "Can't run this action on this object"

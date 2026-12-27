@@ -506,7 +506,8 @@ The host resolves the kind and the uid of the object before the popup opens: an 
 whose uid the app does not hold yet is refused with a toast ("L'app ne connaît pas encore
 l'UID de … : rien n'a été envoyé", then "Ouvrez son détail, puis réessayez"; the button
 stays enabled), and an object whose name the request cannot carry (a `system:…`
-ClusterRole) is refused before the popup too; nothing is sent. The popup is the
+ClusterRole) is refused before the popup too, with a toast that says what can do it (kubectl);
+nothing is sent. The popup is the
 protected one of exec:
 "Supprimer Pod api-0", a recap (context, namespace for a namespaced object, the object,
 its UID in mono, the action, the identity), then a red box of what deleting it does, in

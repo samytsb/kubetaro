@@ -608,6 +608,26 @@ fn every_detail_key_has_a_well_formed_entry() {
     );
 }
 
+fn params_of(pairs: &[(&str, &str)]) -> Params {
+    pairs
+        .iter()
+        .map(|(name, value)| (name.to_string(), value.to_string()))
+        .collect()
+}
+
+#[test]
+fn an_action_the_app_cannot_send_names_what_can_in_every_language() {
+    let target = params_of(&[("kind", "ClusterRole"), ("name", "team:odd")]);
+    for locale in Locale::ALL {
+        let catalog = Catalog::french_utc().with_locale(locale);
+        let action = catalog.action(Code::ProtectedInvalidTarget, &target, NOW);
+        assert!(
+            action.is_some_and(|action| action.contains("kubectl")),
+            "{locale}"
+        );
+    }
+}
+
 #[test]
 fn log_states_and_errors_read_as_the_plan() {
     use kd_api::detail::LogState;
