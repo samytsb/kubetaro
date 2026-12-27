@@ -435,7 +435,7 @@ fn body(view: &View) -> Element {
         Some((_, WhyState::Empty(text))) => state_line(&text),
         Some((_, WhyState::Waiting { heading, line })) => rsx! {
             div { class: "why-scroll",
-                h2 { class: "why-title", {headline(&heading)} }
+                {title(&heading)}
                 {state_line(&line)}
             }
         },
@@ -461,8 +461,10 @@ fn state_line(text: &str) -> Element {
     }
 }
 
-/// A sentence with its names in mono.
-fn headline(segments: &[TextSegment]) -> Element {
+/// The title: a sentence with its names in mono. Its pieces may be on two lines, and WebKit drops
+/// the space where a line ends: the name of the title is the whole sentence.
+fn title(segments: &[TextSegment]) -> Element {
+    let sentence: String = segments.iter().map(|part| part.text.as_str()).collect();
     let parts: Vec<Element> = segments
         .iter()
         .enumerate()
@@ -480,7 +482,7 @@ fn headline(segments: &[TextSegment]) -> Element {
         })
         .collect();
     rsx! {
-        {parts.into_iter()}
+        h2 { class: "why-title", "aria-label": "{sentence}", {parts.into_iter()} }
     }
 }
 
@@ -730,7 +732,7 @@ fn header(view: &View, chain: &WhyChain) -> Element {
                 }
             }
             if chain.quiet.is_none() {
-                h2 { class: "why-title", {headline(&head.headline)} }
+                {title(&head.headline)}
             }
             if kv {
                 dl { class: "why-kv",
