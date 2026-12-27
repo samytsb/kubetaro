@@ -135,7 +135,14 @@ pub fn resource_detail_view(
                 )
             };
             let mut relations = owner_chain(object, key, context);
-            relations.extend(children_of(object, context));
+            let children = children_of(object, context);
+            let made_one = children.iter().any(|child| {
+                child
+                    .key
+                    .as_ref()
+                    .is_some_and(|key| is_application(key.kind))
+            });
+            relations.extend(children);
             relations.extend(extra);
             let summary = ResourceSummary {
                 kind_name: kind.name.clone(),
@@ -163,6 +170,7 @@ pub fn resource_detail_view(
                 application_set: is_application_set(key.kind).then(|| {
                     Box::new(crate::application_set::depth(
                         object,
+                        made_one,
                         &|group, kind, ns, name| context.served_key(group, kind, ns, name),
                     ))
                 }),

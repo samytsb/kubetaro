@@ -561,6 +561,78 @@ fn the_messages_of_a_detail_lose_their_tokens() {
     }
 }
 
+fn argo_kind(plural: &'static str, name: &'static str) -> kd_api::ResourceKind {
+    resource_kind(
+        &KindRef::namespaced("argoproj.io", "v1alpha1", plural, name),
+        kd_api::resources::KindCategory::Custom,
+    )
+}
+
+/// The summary of `object`, a `kind` named `shop/web`, while the app holds `rows`.
+fn summary_with(
+    kind: &kd_api::ResourceKind,
+    object: &serde_json::Value,
+    rows: &[kd_api::resources::GenericRow],
+) -> kd_api::resources::ResourceSummary {
+    let service = KindRef::namespaced("", "v1", "services", "Service");
+    let kinds = KindList {
+        kinds: vec![
+            deployments(),
+            resource_kind(&service, kd_api::resources::KindCategory::Network),
+            argo_kind("applications", "Application"),
+            argo_kind("applicationsets", "ApplicationSet"),
+            argo_kind("rollouts", "Rollout"),
+        ],
+        ..KindList::default()
+    };
+    let state = State::default();
+    let context = RelationContext {
+        state: &state,
+        pods: &PodIndex::from_state(&state),
+        kinds: &kinds,
+        rows,
+    };
+    let view = resource_detail_view(
+        kind,
+        &kd_api::ObjectKey::namespaced(kind.kind, "shop", "web"),
+        ObjectState::Found(object),
+        Vec::new(),
+        &context,
+        0,
+    );
+    let kd_api::detail::DetailSummary::Resource(summary) = view.summary else {
+        panic!("a summary");
+    };
+    summary
+}
+
+/// The Applications the app holds tell an Argo CD that lists none.
+#[test]
+fn an_application_set_without_a_list_is_read_with_the_applications_the_app_holds() {
+    let kind = argo_kind("applicationsets", "ApplicationSet");
+    let set = serde_json::json!({
+        "metadata": {"name": "web", "namespace": "shop", "uid": "u-set"},
+        "status": {"conditions": [{"type": "ResourcesUpToDate", "status": "True"}]},
+    });
+    let page = r#"{
+      "kind": "Table", "apiVersion": "meta.k8s.io/v1", "metadata": {"resourceVersion": "7"},
+      "columnDefinitions": [{"name": "Name", "type": "string", "format": "name", "priority": 0}],
+      "rows": [{"cells": ["web-prod"], "object": {"kind": "Application", "metadata": {
+        "name": "web-prod", "namespace": "shop", "ownerReferences": [{"kind": "ApplicationSet",
+          "name": "web", "uid": "u-set", "controller": true}]}}}]
+    }"#;
+    let page = parse_table(page.as_bytes()).expect("table");
+    let mut converter = TableConverter::new(argo_kind("applications", "Application"));
+    converter.set_columns(page.columns.clone().expect("columns"));
+    let rows = converter.rows(&page);
+    let listed = |rows: &[kd_api::resources::GenericRow]| {
+        let summary = summary_with(&kind, &set, rows);
+        summary.application_set.expect("a set").listed
+    };
+    assert!(listed(&[]));
+    assert!(!listed(&rows));
+}
+
 /// The names of RBAC hold `:` and capitals: they are read as they are. A name that would make
 /// the request another one is not sent.
 #[tokio::test]

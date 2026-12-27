@@ -9,7 +9,12 @@ const AT: &str = "2026-12-25T09:30:00Z";
 const START: i64 = 1_798_191_000_000;
 
 fn read(set: &Value) -> ApplicationSetDepth {
-    depth(set, &|group, kind, namespace, name| {
+    read_holding(set, false)
+}
+
+/// `made`: the app holds an Application that belongs to `set`.
+fn read_holding(set: &Value, made: bool) -> ApplicationSetDepth {
+    depth(set, made, &|group, kind, namespace, name| {
         assert_eq!((group, kind), (GROUP, "Application"));
         Some(ObjectKey::namespaced(
             Kind::Resource(ResourceId::of(GROUP, "applications")),
@@ -102,6 +107,20 @@ fn no_error_and_no_application_is_said() {
     assert_eq!(empty.count(), 0);
     let unseen = read(&set(json!({})));
     assert_eq!(unseen.why, Some(SetWhy::NotSeen));
+}
+
+/// Argo CD writes no list at all when a set made nothing: only an Application of the set tells
+/// that this Argo CD writes none.
+#[test]
+fn a_set_without_a_list_made_nothing_unless_the_app_holds_one_of_its_applications() {
+    let failed = failing("ApplicationGenerationFromParamsError", "no");
+    for conditions in [fine(), failed] {
+        let set = set(json!({"conditions": conditions}));
+        assert!(read(&set).listed, "{conditions}");
+        assert!(!read_holding(&set, true).listed, "{conditions}");
+    }
+    let old = read_holding(&set(json!({"conditions": fine()})), true);
+    assert_eq!(old.why, None, "it made one: it is not empty");
 }
 
 #[test]
