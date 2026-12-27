@@ -4124,7 +4124,8 @@ not have the same mode, who manages it, and its YAML. An object opens its worklo
   the page shows them and opens none.
 
 **X14. "Qui les enfreint".** The same rules, by namespace and by workload: who has to fix what. For
-each one, the rules that block come first. A Pod or a ReplicaSet is said by its workload, once. The
+each one, the rules that block come first. A Pod or a ReplicaSet is said by its workload, once, also
+when it is gone since the audit that names it: its name then says which workload made it. The
 page says "objets", since a rule can be about a ConfigMap or a Node. What has no namespace is under a
 title of its own.
 

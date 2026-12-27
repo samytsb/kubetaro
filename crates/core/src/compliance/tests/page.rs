@@ -794,6 +794,56 @@ fn audited(name: &str, total: u32, violations: Value) -> Value {
     )
 }
 
+/// A restart gives a workload other Pods, which the audit has not seen: those it names are
+/// still of that workload.
+#[tokio::test(start_paused = true)]
+async fn a_pod_that_is_gone_since_the_audit_is_said_by_its_workload() {
+    let team = audited(
+        "team",
+        6,
+        json!([
+            violation("Deployment", "shop", "api"),
+            violation("Pod", "shop", "api-7dd6f5f79b-bktgb"),
+            violation("ReplicaSet", "shop", "api-7dd6f5f79b"),
+            violation("Pod", "shop", "api-gateway-7dd6f5f79b-bktgb"),
+            violation("Pod", "billing", "api-7dd6f5f79b-bktgb"),
+            violation("Pod", "shop", "gone-1"),
+        ]),
+    );
+    let server = server(vec![
+        (
+            "/apis/templates.gatekeeper.sh/v1/constrainttemplates".to_string(),
+            list_of(&[template()]),
+        ),
+        (format!("{CONSTRAINTS}/k8srequiredlabels"), list_of(&[team])),
+        (
+            DEPLOYMENTS.to_string(),
+            list_of(&[gatekeeper_deployment("audit-controller", 1)]),
+        ),
+    ]);
+    let kinds = PolicyKinds::of(&served(false, true));
+    let found = read_definitions(&server, &kinds, &[]).await;
+    let report = plain(&found, Listed::NotServed, &[]);
+    let mut objects: Vec<_> = (report.rules[0].objects.iter())
+        .map(|own| {
+            let namespace = own.namespace.as_deref().unwrap_or_default();
+            (namespace, own.kind.as_str(), own.name.as_str())
+        })
+        .collect();
+    objects.sort_unstable();
+    assert_eq!(
+        objects,
+        [
+            ("billing", "Pod", "api-7dd6f5f79b-bktgb"),
+            ("shop", "Deployment", "api"),
+            ("shop", "Deployment", "api-gateway"),
+            ("shop", "Pod", "gone-1"),
+        ]
+    );
+    let debtors = report.debtors.iter().filter(|own| own.name == "api");
+    assert_eq!(debtors.count(), 1);
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_audit_counts_more_violations_than_it_lists() {
     let mut never = constraint("never", "dryrun");

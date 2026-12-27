@@ -330,6 +330,11 @@ impl Board {
         self.runs.top(namespace, kind, name)
     }
 
+    /// The workloads of `namespace` that have a Pod, some more than once.
+    pub(crate) fn workloads(&self, namespace: &str) -> impl Iterator<Item = &Named> {
+        self.runs.workloads(namespace)
+    }
+
     /// What the whole reports say of what runs.
     pub(crate) fn found<'a>(&'a self, wholes: &'a Wholes) -> impl Iterator<Item = Found<'a>> + 'a {
         self.rules
