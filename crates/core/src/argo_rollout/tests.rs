@@ -377,6 +377,7 @@ fn a_rollout_that_is_done_or_at_its_first_version_has_one_version() {
     );
     let read_done = read(&done);
     assert!(!read_done.in_progress && read_done.why.is_none());
+    // The router says the traffic, whatever the number of Pods is.
     assert_eq!((read_done.wanted, read_done.actual), (Some(100), Some(100)));
     let [only] = read_done.versions.as_slice() else {
         panic!("{:?}", read_done.versions);
@@ -385,6 +386,36 @@ fn a_rollout_that_is_done_or_at_its_first_version_has_one_version() {
     let first = with(done, "/status/stableRS", json!(""));
     assert!(!read(&first).in_progress, "there is nothing to go back to");
     assert_eq!(read(&json!({"metadata": {"name": "api"}})).versions, []);
+}
+
+/// Without a router a weight is a share of the Pods: nothing is the share of none.
+#[test]
+fn a_rollout_without_a_pod_has_no_weight() {
+    let mut stable = canary();
+    (stable["spec"]["strategy"]["canary"])
+        .as_object_mut()
+        .expect("a canary")
+        .remove("trafficRouting");
+    stable["status"] = json!({
+        "observedGeneration": "13", "phase": "Healthy", "currentPodHash": NEW,
+        "stableRS": NEW, "currentStepIndex": 8,
+    });
+    let with_pods = |pods: u32| {
+        with(
+            with(stable.clone(), "/status/replicas", json!(pods)),
+            "/status/updatedReplicas",
+            json!(pods),
+        )
+    };
+    for none in [stable.clone(), with_pods(0)] {
+        let read = read(&none);
+        assert_eq!((read.wanted, read.actual), (Some(100), None));
+        assert!(read.versions.iter().all(|version| version.weight.is_none()));
+        assert_eq!(weight_cell(&none), Value::Null);
+    }
+    let some = with_pods(3);
+    assert_eq!(read(&some).actual, Some(100));
+    assert_eq!(weight_cell(&some), json!(100));
 }
 
 #[test]

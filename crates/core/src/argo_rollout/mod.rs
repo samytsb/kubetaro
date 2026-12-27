@@ -198,12 +198,15 @@ impl Place {
         let router = router(rollout);
         let actual = if !canary {
             None
-        } else if !in_progress {
-            Some(max_weight)
-        } else if router.is_some() {
+        } else if in_progress && router.is_some() {
             number(rollout, "/status/canary/weights/canary/weight")
-        } else {
+        } else if in_progress {
             share_of_pods(rollout)
+        } else if router.is_some() {
+            Some(max_weight)
+        } else {
+            // The share of the Pods, once there is one.
+            share_of_pods(rollout).map(|_| max_weight)
         };
         Self {
             canary,

@@ -3649,8 +3649,9 @@ neither.
   sideways. A canary without steps says that it replaces its Pods as a Deployment does.
 - *A weight is not always traffic.* With a traffic router it is the share of the requests, as the
   router was told. Without one it is the share of the Pods, and the app says "des Pods", never "du
-  trafic". The weight in place is the one of the status; when nothing says it, it is "—". A
-  `maxTrafficWeight` that is not 100 is shown in percent too.
+  trafic". The weight in place is the one of the status; when nothing says it, it is "—", and so it
+  is for a Rollout without a router that has no Pod. A `maxTrafficWeight` that is not 100 is shown
+  in percent too.
 - *A blue-green* has no steps and no weight to follow: "Preview" and "Active", and whether the new
   version has the traffic.
 - *"Versions"* has the new one, then the one to go back to: number, images, Pods and how many are
