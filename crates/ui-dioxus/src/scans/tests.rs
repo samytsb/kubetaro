@@ -61,6 +61,23 @@ fn image<'a>(page: &'a Page, name: &str) -> &'a ImageRow {
         .expect("the image")
 }
 
+/// Kyverno signs the reports of its second family with the kind of the rule: one tool has one
+/// name, as on "Conformité".
+#[test]
+fn a_tool_has_one_name() {
+    for (source, name) in [
+        ("kyverno", "Kyverno"),
+        ("Kyverno", "Kyverno"),
+        ("KyvernoValidatingPolicy", "Kyverno"),
+        ("KyvernoNamespacedValidatingPolicy", "Kyverno"),
+        ("ValidatingAdmissionPolicy", "ValidatingAdmissionPolicy"),
+        ("falco", "Falco"),
+    ] {
+        assert_eq!(tool(&RuleSource::Policy(source.to_string())), name);
+    }
+    assert_eq!(tool(&RuleSource::Trivy), "Trivy");
+}
+
 #[test]
 fn what_has_a_fix_comes_first_and_the_rest_is_folded_with_its_number() {
     let page = shown(&report(), &ScansUi::default());
