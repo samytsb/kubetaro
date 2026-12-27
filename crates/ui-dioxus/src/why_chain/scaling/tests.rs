@@ -720,8 +720,8 @@ fn a_low_metric_says_what_keeps_the_pods() {
         let (_, pace) = step_of(&scaling, Step::Pace);
         pace
     };
-    let window = down(DownNote::Window { seconds: 300 });
-    assert!(window.contains("5m"), "{window}");
+    let window = down(DownNote::Window { seconds: 3_600 });
+    assert!(window.contains("1h"), "{window}");
     assert_ne!(down(DownNote::Off), window);
 }
 

@@ -18,6 +18,7 @@ use kd_api::rows::Severity;
 use kd_api::{Command, Event, ObjectKey, UnixMillis};
 use kd_catalog::Catalog;
 use kd_catalog::argo_rollout::{self as words, keys};
+use kd_catalog::format::chosen_duration;
 
 use crate::actions::ObjectAction;
 use crate::keys::{Effect, FocusTarget, select_tab};
@@ -434,7 +435,7 @@ fn step_what(catalog: &Catalog, kind: &StepKind, whole: u32) -> String {
             seconds: Some(seconds),
         } => {
             let millis = i64::try_from(*seconds).unwrap_or(i64::MAX);
-            catalog.age(0, millis.saturating_mul(1_000))
+            chosen_duration(millis.saturating_mul(1_000))
         }
         StepKind::Pause { seconds: None } => catalog.text(keys::STEP_PAUSE_FOREVER),
         StepKind::Analysis { templates } => safe(&templates.join(", ")),

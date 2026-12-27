@@ -259,7 +259,7 @@ impl Drawn<'_> {
             ),
         )];
         if self.deletion.grace_seconds > 0 {
-            let grace = human_duration(i64::from(self.deletion.grace_seconds) * 1_000);
+            let grace = chosen_duration(i64::from(self.deletion.grace_seconds) * 1_000);
             let value = if self.now >= self.deletion.due_at {
                 let values = [("grace", &*grace), ("duration", &ago(self.deletion.due_at))];
                 catalog.text_with(words::GRACE_OVER, &values)

@@ -237,7 +237,9 @@ fn a_step_is_as_high_as_its_share_of_the_whole_weight() {
                 weight: 250,
             },
             RolloutStep {
-                kind: StepKind::Pause { seconds: Some(300) },
+                kind: StepKind::Pause {
+                    seconds: Some(3_600),
+                },
                 weight: 250,
             },
         ],
@@ -254,7 +256,7 @@ fn a_step_is_as_high_as_its_share_of_the_whole_weight() {
         .iter()
         .map(|stair| plain(&format!("{} {}", stair.name, stair.what)))
         .collect();
-    assert_eq!(words, ["Poids 25 %", "Pause 5m", "Terminé devient stable"]);
+    assert_eq!(words, ["Poids 25 %", "Pause 1h", "Terminé devient stable"]);
 }
 
 #[test]

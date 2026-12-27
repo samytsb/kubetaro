@@ -51,7 +51,7 @@ use kd_api::resources::argo::fields as argo_fields;
 use kd_api::resources::cert_manager::{ChainRead, IssuanceChain, fields as cert_fields};
 use kd_api::rows::Severity;
 use kd_api::{Kind, ObjectKey, UnixMillis};
-use kd_catalog::format::human_duration;
+use kd_catalog::format::{chosen_duration, human_duration};
 use kd_catalog::kinds::argo::keys as argo_keys;
 use kd_catalog::kinds::cert_manager::keys as cert_keys;
 use kd_catalog::why::keys as why_keys;
