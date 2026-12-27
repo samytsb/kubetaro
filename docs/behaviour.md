@@ -112,7 +112,9 @@ pane of the Issues screen draw one component (`ui::why`) from one model
   HH:MM", the absent and unreadable nodes, the reveal once per conclusion. A Pod that
   fails for a cause no rule knows sends to the message only when there is one (the one of
   its status when it was evicted, else the one of the kubelet); without one, its sentence
-  names the state ("le conteneur api s'est arrêté (OOMKilled, code 137)");
+  names the state ("le conteneur api s'est arrêté (OOMKilled, code 137)"). Its state is the
+  Status its list shows ("CrashLoopBackOff", "Error"), in red. A Pod that runs without being
+  ready is "Pas Ready", and only needs attention, as in "Problèmes" (I3);
 - an Argo CD Application, from its detail: the Application at the bottom (its sync and
   health, "n ressources gérées…"), above it each managed resource that is not synced or
   not healthy (3 at most, worst first, then a folded "+n autres ressources en écart"),

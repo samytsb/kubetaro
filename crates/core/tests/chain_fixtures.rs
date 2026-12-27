@@ -11,10 +11,11 @@ use std::path::Path;
 
 use kd_api::chain::{Certainty, ChainNode, NodeRole, StatusCount, TrackSeverity};
 use kd_api::codes::param;
+use kd_api::rows::Severity;
 use kd_api::{ChainDocument, Code, Kind, ObjectKey, Params};
 use kd_core::chain::compute_chain;
 use kd_core::decode_pod::decode_pod;
-use kd_core::model::{Interner, State, StateFixture};
+use kd_core::model::{Interner, State, StateFixture, display_status};
 use serde::{Deserialize, Serialize};
 
 /// The expected codes of a chain. Optional sections are compared only when present.
@@ -521,6 +522,11 @@ fn a_container_that_ended_names_its_reason_and_its_exit_code() {
     run_case("oom-killed");
 }
 
+#[test]
+fn a_pod_that_runs_without_being_ready_needs_attention_and_stays_the_cause() {
+    run_case("running-not-ready");
+}
+
 /// "See the kubelet message" is only said with one to see: without it, the state is named.
 #[test]
 fn a_cause_that_is_not_tracked_gives_a_message_or_names_the_state() {
@@ -536,6 +542,7 @@ fn a_cause_that_is_not_tracked_gives_a_message_or_names_the_state() {
         let pod = decode_pod(&json, &mut Interner::new()).expect("a Pod");
         let namespace = pod.meta.namespace.as_deref().expect("a namespace");
         let start = ObjectKey::namespaced(Kind::Pod, namespace, pod.meta.name.as_str());
+        let display = display_status(&pod);
         let mut state = State::default();
         state.pods.insert(start.clone(), pod);
         let document = compute_chain(&state, &start, 0);
@@ -547,6 +554,17 @@ fn a_cause_that_is_not_tracked_gives_a_message_or_names_the_state() {
                     node.params.contains_key(param::STATUS),
                     "{file}: {node:?}"
                 );
+                let failing = display.severity == Severity::Failing;
+                assert_eq!(
+                    document.tracks[0].severity == TrackSeverity::Error,
+                    failing,
+                    "{file}"
+                );
+                if node.reason == Code::ReasonPodFailing {
+                    let state = node.params.get(param::STATE);
+                    assert_eq!(state, Some(&display.status), "{file}");
+                }
+                assert!(node.reason != Code::ReasonPodNotReady || !failing, "{file}");
             }
         }
     }
@@ -577,6 +595,7 @@ fn every_fixture_pair_has_a_test() {
         "failed-mount-over",
         "evicted",
         "oom-killed",
+        "running-not-ready",
         "creation-policy-none",
         "creation-policy-none-healthy",
         "key-absent-without-evidence",

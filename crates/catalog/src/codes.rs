@@ -210,15 +210,17 @@ pub fn code_params(code: Code) -> ParamSpec {
         | Code::RuleConfigMapMissing
         | Code::RuleImagePullSecret
         | Code::RuleSecretUnmanaged => (&[], &[CONTAINER, KEY]),
-        // `status`, and the exit code of `container`, only when there is no message to read.
-        Code::RuleCauseUntracked => (&[], &[CONTAINER, KEY, STATUS, EXIT_CODE]),
+        // `status` only when there is no message to read.
+        Code::RuleCauseUntracked => (&[], &[CONTAINER, KEY, STATUS, STATE, REASON, EXIT_CODE]),
+        // `state` when it says more than the code; how `container` ended when it is known.
+        Code::ReasonPodNotReady => (&[], &[CONTAINER, KEY, STATE]),
+        Code::ReasonPodFailing => (&[], &[CONTAINER, KEY, STATE, REASON, EXIT_CODE]),
         Code::RuleExternalSecretFailing
         | Code::RuleStoreNotReady
         | Code::RuleStorePerEntryUntracked
         | Code::RuleNoAnomaly => (&[], &[KEY]),
         Code::RuleLinkForbidden => (&[], &[VERB, RESOURCE]),
         Code::ReasonStartingPoint
-        | Code::ReasonPodNotReady
         | Code::ReasonHealthy
         | Code::ReasonCreateContainerConfigError
         | Code::ReasonFailedMount
@@ -663,6 +665,8 @@ mod tests {
             param::TERMINAL,
             param::SHELL,
             param::STATUS,
+            param::STATE,
+            param::REASON,
             param::MESSAGE,
             param::PORT,
             param::SIGNAL,

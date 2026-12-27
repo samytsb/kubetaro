@@ -1585,7 +1585,17 @@
     "O objeto não pôde ser decodificado ({version})",
     "O objeto não pôde ser decodificado"
   ],
+  "code.reason.pod_failing.label": [
+    "{state}",
+    "com falha"
+  ],
+  "code.reason.pod_failing.message": [
+    "O contêiner {container} parou ({reason}, código {exit_code})",
+    "O estado do Pod é {state}",
+    "O Pod está falhando"
+  ],
   "code.reason.pod_not_ready.label": [
+    "{state}",
     "não Ready"
   ],
   "code.reason.pod_not_ready.message": [

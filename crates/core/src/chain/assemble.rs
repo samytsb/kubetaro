@@ -127,11 +127,12 @@ fn sorted_ids(keys: &[ObjectKey], ids: &BTreeMap<ObjectKey, NodeId>) -> Vec<Node
 }
 
 /// Errors before warnings, then by rule priority ([`kd_api::codes::RULE_PRIORITY`]),
-/// then by path, so that the order never depends on the order of the input.
+/// then by path, so that the order never depends on the order of the input. The state of the
+/// Pod itself goes with the errors: a warning about one of its Secrets does not explain it.
 fn sorted_findings(mut findings: Vec<Finding>) -> Vec<Finding> {
     findings.sort_by(|first, second| {
-        severity_rank(first.severity)
-            .cmp(&severity_rank(second.severity))
+        finding_rank(first)
+            .cmp(&finding_rank(second))
             .then_with(|| priority(first.rule).cmp(&priority(second.rule)))
             .then_with(|| first.path.cmp(&second.path))
             .then_with(|| first.blamed.cmp(&second.blamed))
@@ -146,9 +147,10 @@ fn sorted_findings(mut findings: Vec<Finding>) -> Vec<Finding> {
     findings
 }
 
-fn severity_rank(severity: TrackSeverity) -> u8 {
-    match severity {
+fn finding_rank(finding: &Finding) -> u8 {
+    match finding.severity {
         TrackSeverity::Error => 0,
+        TrackSeverity::Warning if finding.rule == Code::RuleCauseUntracked => 0,
         TrackSeverity::Warning => 1,
     }
 }

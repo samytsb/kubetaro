@@ -8,9 +8,9 @@ tracks:
 fixes: []
 nodes:
   - object: Pod payments/api-0
-    reason: reason.pod_not_ready
+    reason: reason.pod_failing
     rule: rule.cause_untracked
     role: start
-    params: {}
+    params: {state: ContainerStatusUnknown}
     raw_message: "The node was low on resource: memory."
     condition_reason: Evicted

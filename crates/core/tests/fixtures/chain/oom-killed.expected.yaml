@@ -8,8 +8,8 @@ tracks:
 fixes: []
 nodes:
   - object: Pod payments/api-0
-    reason: reason.pod_not_ready
+    reason: reason.pod_failing
     rule: rule.cause_untracked
     role: start
-    params: {container: api, status: OOMKilled, exit_code: "137"}
+    params: {container: api, state: OOMKilled, status: OOMKilled, reason: OOMKilled, exit_code: "137"}
     condition_reason: OOMKilled

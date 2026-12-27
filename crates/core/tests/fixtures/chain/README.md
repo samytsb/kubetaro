@@ -92,6 +92,7 @@ Evidence and freshness edge cases:
 | `failed-mount-over` | a `FailedMount` Event from before the first start of a container does not name the state of its Pod |
 | `evicted` | the message of the status of the Pod says why, not its container |
 | `oom-killed` | a container that ended without a message: its reason and its exit code name the state |
+| `running-not-ready` | a container that runs without being ready is a warning, and still the cause before a stale Secret |
 | `external-secrets-forbidden` | ExternalSecrets forbidden (403): the writer is inferred from the Secret ownerReference, the verdict is probable, the label is not live |
 | `absent-untracked-scope` | a Secret missing from an untracked scope shows "absent ?", never "absent (404)" |
 

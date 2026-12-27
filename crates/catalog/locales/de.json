@@ -1585,7 +1585,17 @@
     "Das Objekt konnte nicht dekodiert werden ({version})",
     "Das Objekt konnte nicht dekodiert werden"
   ],
+  "code.reason.pod_failing.label": [
+    "{state}",
+    "fehlerhaft"
+  ],
+  "code.reason.pod_failing.message": [
+    "Container {container} wurde beendet ({reason}, Code {exit_code})",
+    "Der Zustand des Pods ist {state}",
+    "Der Pod schlägt fehl"
+  ],
   "code.reason.pod_not_ready.label": [
+    "{state}",
     "nicht Ready"
   ],
   "code.reason.pod_not_ready.message": [

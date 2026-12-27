@@ -1585,7 +1585,17 @@
     "L'objet n'a pas pu être décodé ({version})",
     "L'objet n'a pas pu être décodé"
   ],
+  "code.reason.pod_failing.label": [
+    "{state}",
+    "en échec"
+  ],
+  "code.reason.pod_failing.message": [
+    "Le conteneur {container} s'est arrêté ({reason}, code {exit_code})",
+    "Le Pod est à l'état {state}",
+    "Le Pod est en échec"
+  ],
   "code.reason.pod_not_ready.label": [
+    "{state}",
     "pas Ready"
   ],
   "code.reason.pod_not_ready.message": [
