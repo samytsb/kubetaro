@@ -582,15 +582,18 @@ mod tests {
     fn tags_follow_the_certainty() {
         let document = fixture::s1_pod_chain();
         let cause = &document.nodes[0];
-        assert_eq!(node_tags(&document, cause), vec![NodeTag::RootCause]);
+        assert_eq!(node_tags(&document, cause, false), vec![NodeTag::RootCause]);
         let start = start_node(&document).unwrap();
-        assert_eq!(node_tags(&document, start), vec![NodeTag::StartingPoint]);
+        assert_eq!(
+            node_tags(&document, start, false),
+            vec![NodeTag::StartingPoint]
+        );
 
         let mut forbidden = cause.clone();
         forbidden.certainty = Certainty::Probable;
         forbidden.freshness = Freshness::Forbidden { at: 1 };
         assert_eq!(
-            node_tags(&document, &forbidden),
+            node_tags(&document, &forbidden, false),
             vec![NodeTag::ProbableLead]
         );
         assert_eq!(node_tone(&document, &forbidden), Tone::Probable);
@@ -602,7 +605,7 @@ mod tests {
         let items = main_items(&document, &BTreeSet::new());
         assert_eq!(items.len(), 1);
         let start = start_node(&document).unwrap();
-        assert!(!node_tags(&document, start).contains(&NodeTag::RootCause));
+        assert!(!node_tags(&document, start, false).contains(&NodeTag::RootCause));
     }
 
     #[test]

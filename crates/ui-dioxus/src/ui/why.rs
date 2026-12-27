@@ -214,6 +214,7 @@ pub fn model(view: &View) -> Option<(Surface, WhyState)> {
                 DocumentView {
                     expanded: &view.ui.chain.expanded_groups,
                     others_open: view.ui.chain.other_leads_open,
+                    stands_in: false,
                 },
                 context,
                 now,
@@ -1471,6 +1472,7 @@ pub(crate) fn document_copy_sources(view: &View, document: &ChainDocument) -> El
         DocumentView {
             expanded: &Default::default(),
             others_open: false,
+            stands_in: false,
         },
         view.frame.context_name(),
         view.frame.now,
@@ -1685,6 +1687,7 @@ fn issue_why(view: &View, issue: &kd_api::issues::Issue, resolved: bool) -> WhyS
             context,
         )
     };
+    let root = crate::issues::root_cause(issue);
     let mut chain = match issue.chain.as_deref() {
         Some(document) => document_chain(
             catalog,
@@ -1692,6 +1695,7 @@ fn issue_why(view: &View, issue: &kd_api::issues::Issue, resolved: bool) -> WhyS
             DocumentView {
                 expanded: &view.ui.issues.expanded_groups,
                 others_open: view.ui.issues.other_leads_open,
+                stands_in: root.key != document.start,
             },
             context,
             now,
@@ -1704,7 +1708,6 @@ fn issue_why(view: &View, issue: &kd_api::issues::Issue, resolved: bool) -> WhyS
         }
         None => node(),
     };
-    let root = crate::issues::root_cause(issue);
     if root.key.kind != Kind::Owner {
         chain.open = Some(crate::why_chain::OpenAction {
             label: crate::text::display_safe(&catalog.open_kind(&root.kind)).into_owned(),
@@ -1731,7 +1734,7 @@ pub(super) fn detail_copy(view: &View) -> Option<crate::incident::Chain> {
         let now = view.frame.now;
         return Some(crate::incident::Chain {
             outcome: catalog.outcome_text(document, now),
-            copy: catalog.chain_copy(document, view.frame.context_name(), now),
+            copy: catalog.chain_copy(document, false, view.frame.context_name(), now),
         });
     }
     copy_of(model(view)?.1)
@@ -1973,6 +1976,7 @@ mod tests {
             DocumentView {
                 expanded: &expanded.iter().copied().collect(),
                 others_open: false,
+                stands_in: false,
             },
             None,
             document.computed_at,
@@ -2385,6 +2389,7 @@ mod tests {
             DocumentView {
                 expanded: &Default::default(),
                 others_open: false,
+                stands_in: false,
             },
             None,
             document.computed_at,

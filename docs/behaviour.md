@@ -4549,7 +4549,9 @@ its title and the tests of Y7 come with it.
   track takes the severity of that track; (4) any other node takes the tone of its
   state. "Cause racine" marks a certain cause, in the tone of its node (red only when
   something fails, amber when it only needs attention), "piste probable" every probable
-  node, "point de départ" the start.
+  node, "point de départ" the start. A start that is its own cause has both tags, as on
+  every other "Why?"; not the Pod that stands for its workload in "Problèmes", whose head
+  names the workload (I5).
 - The point of a cause is filled only when the cause is red; a probable node has a
   dashed point. No node has a card or a border: the cause is told by its point, its
   tag and its raw box.

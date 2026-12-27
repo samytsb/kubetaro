@@ -102,15 +102,24 @@ pub fn node_tone(document: &ChainDocument, node: &ChainNode) -> Tone {
     }
 }
 
-/// The tags of a node, in drawing order.
-pub fn node_tags(document: &ChainDocument, node: &ChainNode) -> Vec<NodeTag> {
+/// The tags of a node, in drawing order. `stands_in`: the start is a Pod shown for its
+/// workload, and that workload is what is named as the cause.
+pub fn node_tags(document: &ChainDocument, node: &ChainNode, stands_in: bool) -> Vec<NodeTag> {
     let mut tags = Vec::new();
     let anomaly = matches!(
         document.outcome,
         ChainOutcome::Anomaly | ChainOutcome::StartDeleted { .. }
     );
     let probable = is_probable(node);
-    if anomaly && node.role == NodeRole::Cause && !probable {
+    let is_cause = match node.role {
+        NodeRole::Cause => true,
+        NodeRole::Start => {
+            let main = document.tracks.first();
+            !stands_in && main.is_some_and(|track| track.nodes.first() == Some(&node.id))
+        }
+        NodeRole::Link => false,
+    };
+    if anomaly && is_cause && !probable {
         tags.push(NodeTag::RootCause);
     }
     if probable {
@@ -205,12 +214,50 @@ mod tests {
         document
             .nodes
             .iter()
-            .map(|node| (node_tone(document, node), node_tags(document, node)))
+            .map(|node| (node_tone(document, node), node_tags(document, node, false)))
             .collect()
     }
 
     use NodeTag::{ProbableLead, RootCause, StartingPoint};
     use Tone::{Critical, Good, Probable, Warning};
+
+    #[test]
+    fn a_start_that_is_its_own_cause_has_both_tags() {
+        let alone = |reason, severity, certainty| {
+            let mut pod = node(0, Kind::Pod, NodeRole::Start, reason);
+            pod.rule = Some(Code::RuleCauseUntracked);
+            pod.certainty = certainty;
+            let mut own = track(Code::RuleCauseUntracked, severity, certainty);
+            own.nodes = vec![0];
+            document(vec![pod], vec![own])
+        };
+        let both = vec![RootCause, StartingPoint];
+        let failing = alone(
+            Code::ReasonPodFailing,
+            TrackSeverity::Error,
+            Certainty::Certain,
+        );
+        assert_eq!(look(&failing), vec![(Critical, both.clone())]);
+        assert_eq!(reason_tone(Code::ReasonPodFailing), Critical);
+        // The workload it stands for is the cause.
+        let pod = &failing.nodes[0];
+        assert_eq!(node_tags(&failing, pod, true), vec![StartingPoint]);
+        let waits = alone(
+            Code::ReasonPodNotReady,
+            TrackSeverity::Warning,
+            Certainty::Certain,
+        );
+        assert_eq!(look(&waits), vec![(Warning, both)]);
+        let lead = alone(
+            Code::ReasonPodFailing,
+            TrackSeverity::Error,
+            Certainty::Probable,
+        );
+        assert_eq!(
+            look(&lead),
+            vec![(Probable, vec![ProbableLead, StartingPoint])]
+        );
+    }
 
     #[test]
     fn s1_store_denied_is_red_from_the_store_to_the_pod() {
@@ -423,7 +470,7 @@ mod tests {
             Vec::new(),
         );
         document.outcome = ChainOutcome::NoAnomaly;
-        assert_eq!(node_tags(&document, &document.nodes[0]), vec![]);
+        assert_eq!(node_tags(&document, &document.nodes[0], false), vec![]);
         assert_eq!(reason_tone(Code::ReasonObjectUndecoded), Tone::Neutral);
         assert_eq!(reason_tone(Code::ReasonNotManagedByEso), Tone::Neutral);
     }

@@ -1135,6 +1135,34 @@ pub fn s1_pod_chain() -> ChainDocument {
     }
 }
 
+/// The chain of a Pod that is its own cause: `reason` with `params`, and nothing it reads is
+/// wrong.
+pub fn own_cause_chain(
+    reason: Code,
+    severity: TrackSeverity,
+    pairs: &[(&str, &str)],
+) -> ChainDocument {
+    let mut chain = s1_pod_chain();
+    chain.nodes.retain(|node| node.id == 3);
+    chain.nodes[0] = ChainNode {
+        reason,
+        rule: Some(Code::RuleCauseUntracked),
+        params: params(pairs),
+        raw_message: None,
+        condition_reason: None,
+        group: None,
+        ..chain.nodes[0].clone()
+    };
+    chain.edges.clear();
+    chain.groups.clear();
+    chain.fixes.clear();
+    chain.tracks.truncate(1);
+    chain.tracks[0].rule = Code::RuleCauseUntracked;
+    chain.tracks[0].severity = severity;
+    chain.tracks[0].nodes = vec![3];
+    chain
+}
+
 /// A healthy ExternalSecret: no anomaly in the tracked objects.
 pub fn healthy_external_secret_chain() -> ChainDocument {
     let key = ObjectKey::namespaced(Kind::ExternalSecret, "payments", "payments-secret-02");

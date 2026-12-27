@@ -829,6 +829,9 @@ pub struct DocumentView<'a> {
     pub expanded: &'a BTreeSet<u32>,
     /// "Autres pistes (n)" is unfolded.
     pub others_open: bool,
+    /// The start stands for the object that is said to be the cause (the Pod of a Deployment,
+    /// in the pane of the Issues screen): it is not tagged as one.
+    pub stands_in: bool,
 }
 
 /// The chain the core computed ([`ChainDocument`]). `context` is the context in use (the
@@ -931,7 +934,7 @@ pub fn document_chain(
         reveal_key: conclusion_key(document),
         json: true,
         nodes_open: true,
-        copy: catalog.chain_copy(document, context, now),
+        copy: catalog.chain_copy(document, view.stands_in, context, now),
     }
 }
 
@@ -952,7 +955,7 @@ fn document_node(
     } else {
         Place::Link
     };
-    let tags = node_tags(document, found)
+    let tags = node_tags(document, found, view.stands_in)
         .into_iter()
         .map(|tag| match tag {
             NodeTag::RootCause => root_tag(catalog, node_tone(document, found)),
@@ -3543,9 +3546,9 @@ fn cert_facts(catalog: &Catalog, lines: &[SummaryField]) -> Option<Facts> {
 mod tests {
     use std::collections::BTreeSet;
 
-    use kd_api::Kind;
     use kd_api::application::DeployedResource;
     use kd_api::resources::ResourceId;
+    use kd_api::{Code, Kind};
     use kd_catalog::{Catalog, Locale};
 
     use super::*;
@@ -3564,6 +3567,7 @@ mod tests {
             DocumentView {
                 expanded,
                 others_open,
+                stands_in: false,
             },
             Some("kind-s1"),
             chain.computed_at,
@@ -3718,6 +3722,7 @@ mod tests {
                     DocumentView {
                         expanded: &BTreeSet::from([0]),
                         others_open: true,
+                        stands_in: false,
                     },
                     Some("kind-s1"),
                     chain.computed_at,
@@ -3772,6 +3777,70 @@ mod tests {
         // Unfolded, the siblings are drawn: the start is "Départ".
         let open = document(&chain, &BTreeSet::from([0]), false);
         assert_eq!(open.nodes().last().unwrap().tags[0].text, "Départ");
+    }
+
+    /// What a Pod that is its own cause says: the gravity, its state, its tags, its words.
+    fn own_cause(chain: &ChainDocument) -> (Option<Gravity>, WhyNode, String) {
+        let why = document(chain, &BTreeSet::new(), false);
+        let node = why.cause().expect("the Pod").clone();
+        let said = format!("{} · {}", headline(&why), node.sentence);
+        (why.header.gravity, node, said)
+    }
+
+    #[test]
+    fn a_pod_that_fails_says_its_status_and_how_its_container_ended() {
+        let chain = fixture::own_cause_chain(
+            Code::ReasonPodFailing,
+            TrackSeverity::Error,
+            &[
+                ("container", "api"),
+                ("state", "CrashLoopBackOff"),
+                ("reason", "Error"),
+                ("exit_code", "3"),
+                ("status", "Error"),
+            ],
+        );
+        let (gravity, node, said) = own_cause(&chain);
+        assert_eq!(gravity, Some(Gravity::Critical));
+        assert_eq!(tones(&node), [("CrashLoopBackOff", Tone::Critical)]);
+        assert!(said.contains("api s'est arrêté (Error, code 3)"), "{said}");
+        // It is the cause and the start, as the head says.
+        let tags = |node: &WhyNode| -> Vec<(&str, String)> {
+            let tags = node.tags.iter();
+            tags.map(|tag| (tag.class, tag.text.clone())).collect()
+        };
+        assert_eq!(
+            tags(&node),
+            [("root", "Cause racine".into()), ("start", "Départ".into())]
+        );
+        // Not the one that stands for its Deployment, which the head names.
+        let stands_in = document_chain(
+            &catalog(),
+            &chain,
+            DocumentView {
+                expanded: &BTreeSet::new(),
+                others_open: false,
+                stands_in: true,
+            },
+            None,
+            chain.computed_at,
+        );
+        let node = stands_in.cause().expect("the Pod");
+        assert_eq!(tags(node), [("start", "Départ".into())]);
+        assert!(!stands_in.markdown().contains("Cause racine"));
+    }
+
+    #[test]
+    fn a_pod_that_runs_without_being_ready_needs_attention() {
+        let chain = fixture::own_cause_chain(
+            Code::ReasonPodNotReady,
+            TrackSeverity::Warning,
+            &[("container", "api"), ("status", "Running")],
+        );
+        let (gravity, node, _) = own_cause(&chain);
+        assert_eq!(gravity, Some(Gravity::Attention));
+        assert_eq!(tones(&node), [("Pas Ready", Tone::Warning)]);
+        assert_eq!(node.tags[0].class, "root warn");
     }
 
     #[test]

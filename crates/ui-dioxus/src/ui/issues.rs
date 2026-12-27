@@ -1111,6 +1111,18 @@ system:serviceaccount:checkout:eso-reader --context";
         let own = "<dt>Cause racine</dt><dd class=\"mono\">Deployment checkout/checkout-api</dd>";
         assert!(html.contains(own), "{html}");
         assert!(html.contains(">Ouvrir le Deployment<"));
+        let tags = |html: &str| {
+            let tag = |class: &str| html.contains(&format!("class=\"tag {class}\">"));
+            (tag("root"), tag("start"))
+        };
+        assert_eq!(tags(&html), (false, true), "one cause is named");
+        // Alone, the Pod is the cause.
+        let mut alone = fixture::lone_issue();
+        let own = fixture::workload_issue();
+        (alone.chain, alone.chain_cause) = (own.chain, own.chain_cause);
+        let html = shown(alone);
+        assert_eq!(tags(&html), (true, true), "{html}");
+        assert!(html.contains(">Ouvrir le Pod<"));
     }
 
     /// The filter row has the search field next to the namespace token; a search

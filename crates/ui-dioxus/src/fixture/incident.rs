@@ -71,7 +71,7 @@ pub fn subject(catalog: &Catalog, issue: &Issue, unreadable: Vec<IssueSource>) -
     let chain = match issue.chain.as_deref() {
         Some(document) => Chain {
             outcome: catalog.outcome_text(document, ESO_NOW),
-            copy: catalog.chain_copy(document, Some(FIXTURE_CONTEXT), ESO_NOW),
+            copy: catalog.chain_copy(document, false, Some(FIXTURE_CONTEXT), ESO_NOW),
         },
         None => {
             let headline = crate::issues::title(catalog, issue, ESO_NOW);

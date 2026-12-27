@@ -250,13 +250,15 @@ impl Catalog {
         context: Option<&str>,
         now: UnixMillis,
     ) -> String {
-        write_markdown(&self.chain_copy(document, context, now))
+        write_markdown(&self.chain_copy(document, false, context, now))
     }
 
-    /// The chain as [`write_markdown`] writes it ([`Catalog::chain_markdown`]).
+    /// The chain as [`write_markdown`] writes it ([`Catalog::chain_markdown`]); `stands_in` as
+    /// in [`node_tags`].
     pub fn chain_copy(
         &self,
         document: &ChainDocument,
+        stands_in: bool,
         context: Option<&str>,
         now: UnixMillis,
     ) -> CopyChain {
@@ -268,7 +270,7 @@ impl Catalog {
         CopyChain {
             heading: self.heading_copy(document),
             summary,
-            lines: self.main_track_copy(document, now),
+            lines: self.main_track_copy(document, stands_in, now),
             lists: self.other_leads_copy(document, now).into_iter().collect(),
         }
     }
@@ -354,11 +356,18 @@ impl Catalog {
     /// The main track, cause first: between two nodes the edge that links them and the
     /// sibling group of the lower one, as the panel draws them (groups folded). Without
     /// a track, the starting node alone.
-    fn main_track_copy(&self, document: &ChainDocument, now: UnixMillis) -> Vec<CopyLine> {
+    fn main_track_copy(
+        &self,
+        document: &ChainDocument,
+        stands_in: bool,
+        now: UnixMillis,
+    ) -> Vec<CopyLine> {
         let mut lines = Vec::new();
         let Some(track) = document.tracks.first() else {
             if let Some(start) = start_node(document) {
-                lines.push(CopyLine::Node(self.node_copy(document, start, now)));
+                lines.push(CopyLine::Node(
+                    self.node_copy(document, start, stands_in, now),
+                ));
             }
             return lines;
         };
@@ -380,7 +389,9 @@ impl Catalog {
                 let summary = self.sibling_summary(group, node.object.kind);
                 lines.push(CopyLine::Note(CopyText::text(summary)));
             }
-            lines.push(CopyLine::Node(self.node_copy(document, node, now)));
+            lines.push(CopyLine::Node(
+                self.node_copy(document, node, stands_in, now),
+            ));
             upper = Some(node);
         }
         lines
@@ -389,11 +400,17 @@ impl Catalog {
     /// One node: kind, `ns/name`, tags and freshness badge; the catalog sentence; the
     /// stable codes (reason, rule); the raw message box (condition reason or state,
     /// time, message).
-    fn node_copy(&self, document: &ChainDocument, node: &ChainNode, now: UnixMillis) -> CopyNode {
+    fn node_copy(
+        &self,
+        document: &ChainDocument,
+        node: &ChainNode,
+        stands_in: bool,
+        now: UnixMillis,
+    ) -> CopyNode {
         let mut header = CopyText::text(node_kind_name(node));
         header.push_text(" ");
         header.push_code(qualified_name(node));
-        for tag in node_tags(document, node) {
+        for tag in node_tags(document, node, stands_in) {
             header.push_text(" · ");
             header.push_text(self.text(tag_key(tag)));
         }
