@@ -920,7 +920,7 @@ fn a_cache_of_another_identity_is_hidden_and_said() {
     let banner = html.find("<section class=\"banner").expect("the banner");
     let screen = html.find("class=\"cols\"").expect("the screen");
     assert!(main < bar && bar < banner && banner < screen);
-    assert!(html.contains("Ce cache appartenait à une autre identité : masqué · données de bob"));
+    assert!(html.contains("Cache d'une autre identité masqué · données affichées : celles de bob"));
     let delete = html
         .split("<button")
         .find(|button| button.contains(">Supprimer ce cache<"))

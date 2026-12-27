@@ -196,7 +196,7 @@
    the identity too: a status is not cut. */
 .app:not(.rail) .conn:has(.state:only-child) { align-self: center; min-height: 0; }
 .conn .state:only-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
-.conn .identity { font-family: inherit; font-size: 11.5px; letter-spacing: normal; color: var(--text-3); }
+.conn .identity { font-size: 11.5px; color: var(--text-3); }
 .conn-act { display: flex; padding: 3px 0 1px; }
 .conn .dot, .live-state .dot, .chip-warn .dot { flex: none; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--good); }
 .conn .dot.offline, .live-state .dot.offline { background: var(--text-3); }

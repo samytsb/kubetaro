@@ -274,8 +274,8 @@ refusal. Once connected, the identity follows on the line under "Connecté": the
 confirmed user in mono (an AWS ARN shows its resource, `role/platform-oncall`, the
 whole ARN in the tooltip); "identité non confirmée", followed by "(SelfSubjectReview
 indisponible)" when the API does not serve `SelfSubjectReview`; or, for a cache that
-belonged to another identity, the whole sentence of L6 ("Ce cache appartenait à une
-autre identité : masqué · données de <user>"), in mono. A line too long for the foot
+belonged to another identity, the whole sentence of L6 ("Cache d'une autre identité
+masqué · données affichées : celles de <user>"), in mono. A line too long for the foot
 ends with an ellipsis and shows in full in its tooltip; "Annuler" never shrinks. In the
 folded sidebar the foot is the assistant icon, the mark of the state (the dot or the sync
 icon, the whole sentence and the identity in its tooltip), the language button and "⋯".
@@ -444,8 +444,8 @@ the page and the headline starts under it, O1):
    as open, and any opened file can be forgotten. When a launch source itself cannot be
    read, the file is listed as "Non lu" (P6) until that source is fixed. Or the
    interactive login of L5.
-3. The identity: a cache that belonged to another identity ("Ce cache appartenait à une
-   autre identité : masqué · données de <user>"; the host already hides it) with its
+3. The identity: a cache that belonged to another identity ("Cache d'une autre identité
+   masqué · données affichées : celles de <user>"; the host already hides it) with its
    action line and "Supprimer ce cache" (disabled); or, once connected only, "identité
    non confirmée".
 4. The last notice about the local store.

@@ -3263,7 +3263,7 @@
   "host_error.spawn_failed": "Die Engine konnte nicht starten",
   "host_error.stopped": "Die Engine ist gestoppt",
   "identity.confirmed": "{user}",
-  "identity.different": "Dieser Cache gehörte einer anderen Identität: ausgeblendet · Daten von {user}",
+  "identity.different": "Cache einer anderen Identität ausgeblendet · angezeigte Daten: die von {user}",
   "identity.unavailable": "Identität nicht bestätigt (SelfSubjectReview nicht verfügbar)",
   "identity.unconfirmed": "Identität nicht bestätigt",
   "incident.action": "Vorfallbericht…",
