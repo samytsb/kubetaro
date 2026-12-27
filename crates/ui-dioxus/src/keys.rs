@@ -1113,6 +1113,18 @@ pub fn focus_region(ui: &mut UiState, region: Region) -> Vec<Effect> {
     vec![Effect::Focus(FocusTarget::of_region(region))]
 }
 
+/// After a key that picks a tab, a saved view or a period: the rows have the keyboard (the
+/// detail in their place, or the pane of the problem it was in), so that no ring stays on the
+/// choice that was clicked before.
+pub fn focus_after_pick(ui: &mut UiState) -> Vec<Effect> {
+    let region = if ui.focus == Region::Chain && ui.pane_visible() {
+        Region::Chain
+    } else {
+        Region::Table
+    };
+    focus_region(ui, region)
+}
+
 /// [`focus_region`] from the keyboard: entering a chain (the issue pane, the Why tab of
 /// the drawer) also scrolls its keyboard cursor into view (rule R3) when it gets the
 /// focus.
@@ -1620,7 +1632,11 @@ fn table_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOutc
     }
     if let Some(index) = crate::lists::digit(input) {
         let views = crate::lists::views(ui.screen, cx.kind_views);
-        return KeyOutcome::handled(crate::lists::set_view_at(ui, table, &views, index));
+        let mut effects = crate::lists::set_view_at(ui, table, &views, index);
+        if index < views.len() {
+            effects.extend(focus_after_pick(ui));
+        }
+        return KeyOutcome::handled(effects);
     }
     // `w`: the "Why?" of the selected row, in the Why tab of its drawer (a Pod, an
     // ExternalSecret, a Service, an Ingress, an HTTPRoute).
@@ -2475,7 +2491,7 @@ fn detail_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyOut
             if let Some(range) = crate::usage_history::range_of(ui, input) {
                 crate::usage_history::set_range(ui, range);
             }
-            KeyOutcome::handled(Vec::new())
+            KeyOutcome::handled(focus_after_pick(ui))
         }
         // j/k go to the next and the previous row of the list the detail stands in the
         // place of; the arrows and the page keys scroll. On Issues, the dashboard or the

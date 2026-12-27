@@ -152,6 +152,8 @@ fn digits_show_the_saved_views_of_the_list() {
         }]
     );
     assert_eq!(ui.pods.view, ListView::Failing);
+    // The keyboard goes to the rows: no ring is left on the view that was clicked before.
+    assert!(outcome.effects.contains(&Effect::Focus(FocusTarget::Table)));
     press(&mut ui, &view, KeyInput::char("4"));
     assert_eq!(ui.pods.view, ListView::Restarting);
     // The same view again sends nothing; `1` is "All".

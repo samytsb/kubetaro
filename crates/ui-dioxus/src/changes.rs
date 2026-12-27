@@ -380,6 +380,7 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
     if let Some(tab) = tab_key(input) {
         if whole {
             set_tab(ui, tab);
+            return KeyOutcome::handled(crate::keys::focus_after_pick(ui));
         }
         return KeyOutcome::handled(Vec::new());
     }
@@ -387,6 +388,7 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
         if whole {
             let next = ui.changes.range.next();
             set_range(ui, next);
+            return KeyOutcome::handled(crate::keys::focus_after_pick(ui));
         }
         return KeyOutcome::handled(Vec::new());
     }

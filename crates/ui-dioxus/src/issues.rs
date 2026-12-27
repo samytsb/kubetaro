@@ -824,6 +824,7 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
     if let Some(tab) = tab_key(input) {
         if let Some(tab) = tab {
             set_tab(ui, tab, list);
+            return KeyOutcome::handled(crate::keys::focus_after_pick(ui));
         }
         return KeyOutcome::handled(Vec::new());
     }
@@ -957,9 +958,7 @@ pub fn pane_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
     if let Some(tab) = tab_key(input) {
         if let Some(tab) = tab {
             set_tab(ui, tab, cx.issues);
-            if !ui.pane_visible() {
-                return KeyOutcome::handled(focus_region(ui, Region::Table));
-            }
+            return KeyOutcome::handled(crate::keys::focus_after_pick(ui));
         }
         return KeyOutcome::handled(Vec::new());
     }

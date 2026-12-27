@@ -355,7 +355,7 @@ fn can_pin(mark: &Mark) -> bool {
 pub fn overview_key(ui: &mut UiState, input: &KeyInput) -> KeyOutcome {
     if let Some(range) = range_of(input) {
         set_range(ui, range);
-        return KeyOutcome::handled(Vec::new());
+        return KeyOutcome::handled(crate::keys::focus_after_pick(ui));
     }
     let arrow = |key: KeyName| input.is(&key);
     let order = ui.overview.board.order();
@@ -843,13 +843,19 @@ mod tests {
 
     #[test]
     fn the_range_switches_with_1_2_3_and_forgets_the_pinned_moment() {
+        use crate::keys::FocusTarget;
         let mut ui = overview_ui();
         assert_eq!(ui.overview.range, OverviewRange::Day, "24 h by default");
         ui.overview.cursor = Some(Stop::Lead);
         ui.overview.mark = Some(5);
         ui.marks.pin.moment = Some(5);
         ui.marks.pin.trouble = Some(PodTrouble::CrashLoop);
-        assert!(press(&mut ui, "1").handled);
+        // The keyboard goes back to the page: the ring is not left on the period that was
+        // clicked before.
+        assert_eq!(
+            press(&mut ui, "1").effects,
+            [Effect::Focus(FocusTarget::Table)]
+        );
         assert_eq!(ui.overview.range, OverviewRange::Hour);
         assert_eq!((ui.overview.mark, ui.marks.pin.moment), (None, None));
         assert!(ui.marks.pin.trouble.is_some(), "a status is of every range");

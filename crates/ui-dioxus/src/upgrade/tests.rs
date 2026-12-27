@@ -5,7 +5,7 @@ use crate::fixture::upgrade::{
     UPGRADE_NOW, answer, api, calm_report, findings, kinds, manifests_answer, object, refused,
     report, sure, upgrade_ui,
 };
-use crate::keys::handle_key;
+use crate::keys::{FocusTarget, handle_key};
 use crate::state::Region;
 
 fn press_in(ui: &mut UiState, report: &UpgradeReport, key: &KeyInput) -> KeyOutcome {
@@ -519,8 +519,10 @@ fn the_keys_move_unfold_and_open() {
 #[test]
 fn the_keys_change_the_tab_and_the_target_and_read_and_copy() {
     let mut ui = upgrade_ui();
-    press(&mut ui, KeyInput::char("4"));
+    let picked = press(&mut ui, KeyInput::char("4"));
     assert_eq!(ui.upgrade.tab, UpgradeTab::Drain);
+    // No ring is left on the tab that was clicked before.
+    assert_eq!(picked.effects, [Effect::Focus(FocusTarget::Table)]);
     press(&mut ui, KeyInput::char("6"));
     assert_eq!(ui.upgrade.tab, UpgradeTab::Drain, "five tabs");
     // The digits work from the sidebar too, as on the other pages.
