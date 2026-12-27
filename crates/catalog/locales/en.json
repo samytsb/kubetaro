@@ -5836,6 +5836,8 @@
   "why.argo.app.one": "{count} managed resource is not synced or not healthy",
   "why.argo.app.other": "{count} managed resources are not synced or not healthy",
   "why.argo.app_fine": "Every managed resource is synced and healthy",
+  "why.argo.app_health_unknown": "Argo CD doesn't know its health",
+  "why.argo.app_sync_unknown": "Argo CD doesn't know its sync",
   "why.argo.app_unknown": "Argo CD doesn't know its sync or health",
   "why.argo.comparison_error": "Argo CD can't compare the app with its source",
   "why.argo.condition": "Condition",

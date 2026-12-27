@@ -5836,6 +5836,8 @@
   "why.argo.app.one": "{count} ressource gérée n'est pas synchronisée ou pas saine",
   "why.argo.app.other": "{count} ressources gérées ne sont pas synchronisées ou pas saines",
   "why.argo.app_fine": "Toutes les ressources gérées sont synchronisées et saines",
+  "why.argo.app_health_unknown": "Argo CD ne connaît pas sa santé",
+  "why.argo.app_sync_unknown": "Argo CD ne connaît pas sa synchro",
   "why.argo.app_unknown": "Argo CD ne connaît pas sa synchro ni sa santé",
   "why.argo.comparison_error": "Argo CD ne peut pas comparer l'application à sa source",
   "why.argo.condition": "Condition",

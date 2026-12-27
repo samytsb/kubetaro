@@ -5836,6 +5836,8 @@
   "why.argo.app.one": "{count} recurso gestionado no está sincronizado o no está sano",
   "why.argo.app.other": "{count} recursos gestionados no están sincronizados o no están sanos",
   "why.argo.app_fine": "Todos los recursos gestionados están sincronizados y sanos",
+  "why.argo.app_health_unknown": "Argo CD no conoce su salud",
+  "why.argo.app_sync_unknown": "Argo CD no conoce su sincronización",
   "why.argo.app_unknown": "Argo CD no conoce su sincronización ni su salud",
   "why.argo.comparison_error": "Argo CD no puede comparar la aplicación con su origen",
   "why.argo.condition": "Condición",
