@@ -414,6 +414,10 @@ impl EngineLoop {
             self.engine.note_full_volumes(full);
         }
         self.engine.tick(now);
+        // A reading of metrics-server, or the Nodes and the Pods that complete the last one.
+        if self.engine.usage_revision() != self.last_usage_revision {
+            self.kinds.set_node_meters(self.engine.node_meters());
+        }
         self.store_check.tick(&mut self.engine, now);
         if now < self.log_pods_at || now >= self.log_pods_at + LOG_PODS_REFRESH_MS {
             self.sync_log_pods(now);
@@ -1352,10 +1356,7 @@ impl EngineLoop {
                 self.engine
                     .apply_application(&key, result.as_ref().map_err(|code| *code));
             }
-            EngineInput::Usage(reading) => {
-                self.engine.apply_usage_reading(&reading);
-                self.kinds.set_node_meters(self.engine.node_meters());
-            }
+            EngineInput::Usage(reading) => self.engine.apply_usage_reading(&reading),
         }
     }
 

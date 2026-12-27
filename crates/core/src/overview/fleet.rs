@@ -70,6 +70,18 @@ pub(crate) enum PodList {
     Complete,
 }
 
+/// How much is known of the CPU and memory of the Nodes ([`FleetTracker::rooms`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub(crate) enum RoomsKnown {
+    /// The Nodes are not read.
+    #[default]
+    Nothing,
+    /// What each offers.
+    Offers,
+    /// What its Pods ask for too: they are all known.
+    Whole,
+}
+
 /// The index of a Node in [`FleetTracker::nodes`].
 type NodeId = u32;
 
@@ -608,6 +620,17 @@ impl FleetTracker {
         self.nodes_are_read()
             && self.coverage == PodCoverage::All
             && self.pod_list == PodList::Complete
+    }
+
+    /// How much [`FleetTracker::rooms`] can say.
+    pub(crate) fn rooms_known(&self) -> RoomsKnown {
+        if self.knows_every_pod() {
+            RoomsKnown::Whole
+        } else if self.nodes_are_read() {
+            RoomsKnown::Offers
+        } else {
+            RoomsKnown::Nothing
+        }
     }
 
     /// The CPU and memory of every Node read: what it offers, and what its Pods ask for

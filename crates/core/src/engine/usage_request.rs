@@ -38,8 +38,8 @@ impl Engine {
         self.show_usage();
     }
 
-    /// The list of the Pods is complete: what each asks for and its limit are in the Pod, and
-    /// do not wait for the next reading.
+    /// The list of the Pods is complete, or more is known of the Nodes: what a Pod asks for and
+    /// what a Node offers do not wait for the next reading.
     pub(super) fn recount_usage(&mut self) {
         if self.usage.tracker.recount(&self.state) {
             self.show_usage();
