@@ -4006,6 +4006,7 @@
   "overview.duration_hours": "{hours} h",
   "overview.duration_hours_minutes": "{hours} h {minutes} min",
   "overview.duration_minutes": "{count} min",
+  "overview.duration_under_minute": "less than a minute",
   "overview.eso.untracked": "No ExternalSecrets tracked on this cluster",
   "overview.events.count": "×{count}",
   "overview.events.empty": "No recent warnings",

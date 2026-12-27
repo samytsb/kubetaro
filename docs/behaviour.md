@@ -2184,7 +2184,7 @@ wrong, and since when. From top to bottom:
   "Pourquoi ?" does. Its row is then in sight in the list, whatever the scroll the list was left
   at and the groups that were folded. With more than five, "Voir les 40 problèmes" opens the Issues screen.
   When nothing is open, it lists what ended in the period of the chart, the newest first, from
-  the history the app keeps: from when to when, how many Pods. A click on one pins that moment
+  the history the app keeps: from when to when, how many Pods, for how long ("moins d'une minute", never "0 min"). A click on one pins that moment
   (O5).
 - Under them: the Nodes in their cabinets (O2); "Hors Running par namespace" (six rows; with
   more namespaces, five and "n autres", which opens the table; a namespace whose last Pod is gone

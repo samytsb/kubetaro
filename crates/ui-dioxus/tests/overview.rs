@@ -760,6 +760,27 @@ fn a_calm_cluster_says_so_and_shows_what_runs() {
     }
 }
 
+/// A problem that ended in its first minute did not last "0 min".
+#[test]
+fn an_ended_problem_shorter_than_a_minute_says_so() {
+    let mut fixture = page_of(fleet::calm(40), Vec::new(), OverviewRange::Hour);
+    let series = fixture.data.overview_series.as_deref_mut();
+    let series = series.expect("the history");
+    series.bucket_ms = 20_000;
+    for (index, bucket) in series.buckets.iter_mut().enumerate() {
+        if let Some(pods) = bucket.pods.as_mut() {
+            (pods.pending, pods.crash_loop_back_off) = (0, 0);
+            (pods.image_pull_back_off, pods.failed) = (0, u32::from(index == 30));
+        }
+    }
+    let mut ui = overview_ui();
+    ui.overview.range = OverviewRange::Hour;
+    let html = render("ended-at-once", fixture, ui);
+    let list = between(&html, "<ol class=\"ended\">", "</ol>");
+    assert_eq!(count(list, "<li "), 1, "{list}");
+    assert!(list.contains("<b>moins d&#39;une minute</b>"), "{list}");
+}
+
 /// An issue without a start has its rank and its words, but no place on the time axis: no
 /// fibre is drawn to a moment nobody knows.
 #[test]

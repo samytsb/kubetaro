@@ -61,6 +61,8 @@ pub mod keys {
     pub const HISTORY_FILLING: &str = "overview.history_filling";
     /// "L'historique démarre : première minute en cours".
     pub const HISTORY_STARTING: &str = "overview.history_starting";
+    /// "moins d'une minute".
+    pub const DURATION_UNDER_MINUTE: &str = "overview.duration_under_minute";
     /// "{count} min".
     pub const DURATION_MINUTES: &str = "overview.duration_minutes";
     /// "{hours} h".
@@ -111,6 +113,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::PERIOD,
     keys::HISTORY_FILLING,
     keys::HISTORY_STARTING,
+    keys::DURATION_UNDER_MINUTE,
     keys::DURATION_MINUTES,
     keys::DURATION_HOURS,
     keys::DURATION_HOURS_MINUTES,
