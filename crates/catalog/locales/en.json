@@ -130,7 +130,7 @@
   "application_set.waits": "Step {next} waits for step {step}.",
   "application_set.waits_why": "Not Healthy yet: {names}.",
   "approval.approve": "Approve and connect",
-  "approval.body": "{plugin} will run to connect to {context}",
+  "approval.body": "{plugin} will run to connect to {context}.",
   "approval.kubeconfig": "Defined in: {path}",
   "approval.note": "You'll be asked again if the command, its arguments, its environment or the kubeconfig changes.",
   "approval.program": "Program: {program}",

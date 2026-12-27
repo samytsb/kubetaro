@@ -361,7 +361,7 @@ pub mod keys {
     // ---- live connection ----
     /// "Lancer le plugin d'authentification ?": title of the exec approval dialog.
     pub const APPROVAL_TITLE: &str = "approval.title";
-    /// "{plugin} va s'exécuter pour se connecter à {context}".
+    /// "{plugin} va s'exécuter pour se connecter à {context}.".
     pub const APPROVAL_BODY: &str = "approval.body";
     /// "Programme : {program}".
     pub const APPROVAL_PROGRAM: &str = "approval.program";

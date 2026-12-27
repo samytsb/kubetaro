@@ -130,7 +130,7 @@
   "application_set.waits": "Schritt {next} wartet auf Schritt {step}.",
   "application_set.waits_why": "Noch nicht Healthy: {names}.",
   "approval.approve": "Genehmigen und verbinden",
-  "approval.body": "{plugin} wird ausgeführt, um sich mit {context} zu verbinden",
+  "approval.body": "{plugin} wird ausgeführt, um sich mit {context} zu verbinden.",
   "approval.kubeconfig": "Definiert in: {path}",
   "approval.note": "Die Genehmigung wird erneut angefragt, wenn sich der Befehl, seine Argumente, seine Umgebung oder die kubeconfig ändern.",
   "approval.program": "Programm: {program}",

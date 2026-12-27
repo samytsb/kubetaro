@@ -336,7 +336,7 @@ fn the_approval_names_its_cluster_and_is_asked_once() {
         &text(&html[at..]),
         &[
             "Lancer le plugin d'authentification ?",
-            "gke-gcloud-auth-plugin va s'exécuter pour se connecter à gke-analytics",
+            "gke-gcloud-auth-plugin va s'exécuter pour se connecter à gke-analytics.",
             "Programme : /opt/homebrew/bin/gke-gcloud-auth-plugin",
             "1 autre cluster attend son tour pour se connecter.",
             "Passer ce cluster",
