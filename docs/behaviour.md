@@ -1330,7 +1330,7 @@ filter text, row by row (`TableSnapshot::view_counts`): no request, no walk of t
 at each publish. A view without row keeps its tab ("0") and the list says "Rien dans
 « En attente »". `1` to `4` show the n-th view (not in a text field; a list with fewer
 views takes the key and does nothing). A key that picks a view, a tab of a page, a period,
-the version of an upgrade or the level of a log gives the keyboard to the rows: no ring stays on the choice that was clicked before. A figure of the dashboard lands on its view: the
+the version of an upgrade, the ready question of "Droits d'accès" or the level of a log gives the keyboard to the rows: no ring stays on the choice that was clicked before. A figure of the dashboard lands on its view: the
 failing Pods on "En échec", the failing ExternalSecrets on "En échec", the restarts on
 "Redémarrés" sorted by restarts.
 

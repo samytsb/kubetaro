@@ -2131,11 +2131,12 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
         return KeyOutcome::handled(open_menu(ui, field));
     }
     if input.is_char("n") {
-        if ui.access.tab == AccessTab::Who {
-            let next = ui.access.asked.next();
-            ask(ui, next);
+        if ui.access.tab != AccessTab::Who {
+            return KeyOutcome::handled(Vec::new());
         }
-        return KeyOutcome::handled(Vec::new());
+        let next = ui.access.asked.next();
+        ask(ui, next);
+        return KeyOutcome::handled(crate::keys::focus_after_pick(ui));
     }
     if input.is_char("r") {
         return KeyOutcome::handled(refresh());
