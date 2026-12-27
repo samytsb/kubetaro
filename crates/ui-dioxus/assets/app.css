@@ -1215,9 +1215,11 @@ p.warns { color: var(--warning-text); }
 .icon-btn:disabled { color: var(--text-3); opacity: 0.5; cursor: default; }
 
 /* ---- generic browser: generic table, kind banner, relations ---- */
-/* As high as its sentences: they wrap beside the icon. */
-.kind-banner { gap: 2px var(--space-2); flex-wrap: wrap; height: auto; min-height: 34px; padding: 7px var(--space-3) 7px 34px; }
-.kind-banner > .icon { position: absolute; left: var(--space-3); top: 10px; }
+/* As high as its sentences: they wrap beside the icon. Each is as high as a button, so that the
+   icon stays level with the first one, with a button beside it or not. */
+.kind-banner { gap: 0 var(--space-2); flex-wrap: wrap; height: auto; min-height: 36px; padding: 4px var(--space-3) 4px 34px; }
+.kind-banner > span:not(.can-i) { padding: 5px 0; }
+.kind-banner > .icon { position: absolute; left: var(--space-3); top: 11px; }
 .kind-banner .btn { margin-left: auto; }
 .kind-banner code + .btn { margin-left: 0; }
 /* A command and its button go to the next line together. */
