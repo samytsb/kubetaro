@@ -961,6 +961,8 @@ button:disabled { cursor: default; }
    the state at the right in its tone; under the name when both do not fit */
 /* The first name stands as near its title as in the other parts. */
 .rels { display: flex; flex-direction: column; margin-top: -5px; }
+/* Under a sentence there is no title whose space it takes back. */
+.muted + .rels { margin-top: 6px; }
 .rel { display: flex; align-items: center; gap: 10px; height: 30px; min-width: 0; font-size: 12.5px; font-stretch: 89%; }
 .rel .kd { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); }
 .rel .rlink, .rel .rname { flex: 0 0 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 540; }
