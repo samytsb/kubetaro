@@ -429,6 +429,26 @@ fn the_title_of_a_table_counts_its_rows_not_the_violations() {
     assert_eq!((requests.total, requests.more), (8, None));
 }
 
+/// An audit can list more objects than the page has rows.
+#[test]
+fn the_objects_an_audit_lists_are_counted_without_a_row_too() {
+    let mut rule = named(&report(), "allowed-registries").clone();
+    rule.finding = PolicyFinding::Violations {
+        total: 150,
+        listed: 150,
+        objects: 142,
+        cut: false,
+        at: Some(COMPLIANCE_NOW),
+    };
+    let more = Some("Et 140 autres objets.".to_string());
+    let shown = card(&rule);
+    assert_eq!((shown.total, &shown.more), (142, &more));
+    let now = block_text(Some(&rule), true)
+        .breaking
+        .expect("who breaks it");
+    assert_eq!(now.more, more);
+}
+
 /// Each one has a button that deletes it.
 #[test]
 fn two_exceptions_that_only_their_yaml_says_are_told_by_their_names() {

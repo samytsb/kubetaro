@@ -360,6 +360,8 @@ pub enum PolicyFinding {
         total: u32,
         /// How many of them the constraint lists.
         listed: u32,
+        /// How many objects the listed ones are about: more than the rule holds, maybe.
+        objects: u32,
         /// The constraint lists fewer than it counts.
         cut: bool,
         /// When the audit ran.

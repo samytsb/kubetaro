@@ -819,6 +819,7 @@ async fn the_audit_counts_more_violations_than_it_lists() {
     let violations = PolicyFinding::Violations {
         total: 134,
         listed: 5,
+        objects: 4,
         cut: true,
         at: audit,
     };
@@ -859,6 +860,7 @@ async fn the_audit_counts_more_violations_than_it_lists() {
     let one = PolicyFinding::Violations {
         total: 1,
         listed: 1,
+        objects: 1,
         cut: true,
         at: audit,
     };
@@ -866,6 +868,30 @@ async fn the_audit_counts_more_violations_than_it_lists() {
     let none = plain(&found, Listed::NotServed, &["other".to_string()]);
     let cut = PolicyFinding::Unknown(PolicyUnknown::ListCut);
     assert_eq!(finding(&none, "team"), cut, "not listed is not respected");
+}
+
+/// The limit of the audit can be raised far over the rows of the page.
+#[test]
+fn the_objects_of_an_audit_are_all_counted() {
+    let violations: Vec<Value> = (0..130)
+        .map(|at| violation("Deployment", "shop", &format!("api-{at}")))
+        .collect();
+    let found = Definitions {
+        rules: vec![read(&audited("team", 130, json!(violations)))],
+        ..Definitions::default()
+    };
+    let report = plain(&found, Listed::NotServed, &[]);
+    assert_eq!(report.rules[0].objects.len(), 100);
+    assert_eq!(
+        report.rules[0].finding,
+        PolicyFinding::Violations {
+            total: 130,
+            listed: 130,
+            objects: 130,
+            cut: false,
+            at: Some(at("2026-12-26T11:59:00Z")),
+        }
+    );
 }
 
 #[test]

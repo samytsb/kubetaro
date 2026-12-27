@@ -950,6 +950,18 @@ impl<'a> Reader<'a> {
             .counted(scan_keys::MORE_OBJECTS, amount(count), &[])
     }
 
+    /// What the rows of a rule leave out: the objects over their limit, or what the audit did
+    /// not list.
+    pub(crate) fn without_a_row(&self, rule: &PolicyRule) -> Option<String> {
+        let objects = match rule.finding {
+            PolicyFinding::Violations { cut: true, .. } => return Some(self.text(keys::FACT_CUT)),
+            PolicyFinding::Violations { objects, .. } => objects,
+            finding => finding.count(),
+        };
+        let more = (objects as usize).saturating_sub(rule.objects.len());
+        (more > 0).then(|| self.more_objects(more))
+    }
+
     // ------------------------------------------------------------ who breaks them
 
     fn who_lede(&self) -> String {

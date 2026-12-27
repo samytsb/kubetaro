@@ -503,19 +503,10 @@ impl Reader<'_> {
             let namespace = object.namespace.as_deref().unwrap_or_default();
             (safe(&object.name), safe(&object.kind), safe(namespace))
         };
-        let more = match rule.finding {
-            PolicyFinding::Objects { total, .. } => {
-                let more = (total as usize).saturating_sub(rule.objects.len());
-                (more > 0).then(|| self.more_objects(more))
-            }
-            // The numbers count something else than the objects listed.
-            _ => matches!(rule.finding, PolicyFinding::Violations { cut: true, .. })
-                .then(|| self.text(keys::FACT_CUT)),
-        };
         Breaking {
             title,
             objects: rule.objects.iter().map(row).collect(),
-            more,
+            more: self.without_a_row(rule),
             skipped,
         }
     }

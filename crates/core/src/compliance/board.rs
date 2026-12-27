@@ -244,7 +244,7 @@ impl ComplianceBoard<'_> {
                 .into_iter()
                 .partition(|(_, seen)| seen.outcome == RuleOutcome::Error);
             let finding = match rule.family {
-                PolicyFamily::Gatekeeper => self.audited(rule, listed),
+                PolicyFamily::Gatekeeper => self.audited(rule, listed, number(own.len())),
                 _ if own.is_empty() && !failed.is_empty() => {
                     PolicyFinding::Unknown(PolicyUnknown::NotChecked)
                 }
@@ -403,8 +403,8 @@ impl ComplianceBoard<'_> {
         listed
     }
 
-    /// Who breaks a rule of Gatekeeper.
-    fn audited(&self, rule: &Definition, here: usize) -> PolicyFinding {
+    /// Who breaks a rule of Gatekeeper: `here` violations, of `objects`.
+    fn audited(&self, rule: &Definition, here: usize, objects: u32) -> PolicyFinding {
         let unknown = PolicyFinding::Unknown;
         let Some(audit) = &rule.audit else {
             return unknown(PolicyUnknown::NeverAudited);
@@ -425,6 +425,7 @@ impl ComplianceBoard<'_> {
             return PolicyFinding::Violations {
                 total: audit.total,
                 listed,
+                objects,
                 cut,
                 at,
             };
@@ -435,6 +436,7 @@ impl ComplianceBoard<'_> {
             (here, cut) => PolicyFinding::Violations {
                 total: number(here),
                 listed: number(here),
+                objects,
                 cut,
                 at,
             },

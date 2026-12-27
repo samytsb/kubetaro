@@ -148,16 +148,9 @@ impl Reader<'_> {
             })
             .collect();
         // Violations and objects are not the same number: an object can have several.
-        let listed = rule.objects.len();
-        let (total, more) = match rule.finding {
-            PolicyFinding::Violations { cut, .. } => {
-                (amount(listed), cut.then(|| self.text(keys::FACT_CUT)))
-            }
-            finding => {
-                let more = (finding.count() as usize).saturating_sub(listed);
-                let more = (more > 0).then(|| self.more_objects(more));
-                (finding.count(), more)
-            }
+        let total = match rule.finding {
+            PolicyFinding::Violations { objects, .. } => objects,
+            finding => finding.count(),
         };
         Card {
             mode: self.mode(rule),
@@ -172,7 +165,7 @@ impl Reader<'_> {
             breakers,
             unchecked,
             total,
-            more,
+            more: self.without_a_row(rule),
             parts: self.parts(rule),
             overrides: self.overrides(&rule.overrides),
             exceptions: checks(rule).then(|| {
