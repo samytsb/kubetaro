@@ -636,9 +636,16 @@ mod tests {
             ),
             (
                 "vault",
-                "https://reader:wit,ne?ss@vault.invalid",
+                "https://reader:wit,ne'ss@vault.invalid",
                 "https://vault.invalid",
             ),
+            // A password with a `?`, or a query with an `@`: nothing says which.
+            (
+                "vault",
+                "https://reader:wit?ness@vault.invalid",
+                "https://…",
+            ),
+            ("acme", "https://acme.invalid?key=wit@ness", "https://…"),
         ] {
             let issuer = json!({"spec": {kind: {"server": server}}});
             let lines = issuer_fields(&issuer);

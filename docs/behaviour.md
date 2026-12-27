@@ -3694,8 +3694,9 @@ le message".
   change, a container that cannot start, what an autoscaler says), an address loses its user name,
   its password and its query, and "[redacted]" is in place of what looks like a token: the list, the
   detail and the sentence say the same. So do the addresses written in an object that a page shows:
-  the repositories and the cluster of an Application, the server of an Issuer. Only the YAML tab has
-  them whole.
+  the repositories and the cluster of an Application, the server of an Issuer. When
+  nothing says whether a `?` is of the password or starts the query, the address is "https://…".
+  Only the YAML tab has them whole.
 
 **G14. The Applications it made.** The tab "Applications" and the 5 first in the Overview: sync,
 health, message, the ones to look at first: each goes as in the list of Applications, and one that

@@ -74,8 +74,19 @@ pub(crate) fn clean_address(address: &str) -> String {
         return clean_message(address);
     };
     let host_end = rest.find('/').unwrap_or(rest.len());
-    let from = rest[..host_end].rfind('@').map_or(0, |at| at + 1);
-    clean_message(&format!("{scheme}://{}", &rest[from..]))
+    match host_start(&rest[..host_end]) {
+        Some(from) => clean_message(&format!("{scheme}://{}", &rest[from..])),
+        None => clean_message(&format!("{scheme}://…")),
+    }
+}
+
+/// Where the host starts, after the account. `None` when a `?` stands before an `@`: it is of
+/// the password or it starts the query, and neither side is safe to show.
+fn host_start(authority: &str) -> Option<usize> {
+    let Some(at) = authority.rfind('@') else {
+        return Some(0);
+    };
+    (!authority[..at].contains('?')).then_some(at + 1)
 }
 
 /// The addresses without their user name, their password and their query. Most messages have no
@@ -90,18 +101,23 @@ fn with_plain_addresses(text: &str) -> Cow<'_, str> {
         let after = at + 3;
         safe.push_str(&rest[..after]);
         rest = &rest[after..];
+        // A password may hold what ends an address in a sentence: `,`, `'` and `)`.
+        let host_end = rest
+            .find(|c: char| c.is_whitespace() || matches!(c, '/' | '"' | '`' | '>'))
+            .unwrap_or(rest.len());
+        let host = host_start(&rest[..host_end]);
+        let from = host.or_else(|| rest[..host_end].rfind('@')).unwrap_or(0);
+        rest = &rest[from..];
         let end = rest
             .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '`' | ')' | '>' | ','))
             .unwrap_or(rest.len());
-        let address = &rest[..end];
-        let host_end = address.find(['/', '?']).unwrap_or(address.len());
-        let from = address[..host_end].rfind('@').map_or(0, |at| at + 1);
-        match address.find('?') {
-            Some(query) => {
-                safe.push_str(&address[from.min(query)..query]);
+        match (host, rest[..end].split_once('?')) {
+            (None, _) => safe.push('…'),
+            (_, Some((address, _))) => {
+                safe.push_str(address);
                 safe.push_str("?…");
             }
-            None => safe.push_str(&address[from..]),
+            (_, None) => safe.push_str(&rest[..end]),
         }
         rest = &rest[end..];
     }
@@ -373,6 +389,15 @@ mod tests {
             (
                 "https://kd-witness@one.test, https://two.test/@scope/x and three@four.test",
                 "https://one.test, https://two.test/@scope/x and three@four.test",
+            ),
+            // What a password may hold without being escaped.
+            (
+                "clone https://bot:kd-,wit'ne)ss@one.test/x: 403",
+                "clone https://one.test/x: 403",
+            ),
+            (
+                "clone https://bot:kd?witness@one.test/x: 403",
+                "clone https://… 403",
             ),
             // A control character hides no address.
             (
