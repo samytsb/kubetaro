@@ -64,13 +64,13 @@ pub(crate) fn pod_chain(
     let mut draft = ChainDraft::new(start);
     draft.cross_object(start);
     draft.cross(Kind::Event, start.namespace.as_deref());
-    draft.add_node(pod_node(state, start, pod));
-    add_owner_and_siblings(&mut draft, state, start, pod);
+    draft.add_node(pod_node(state, start, pod, now));
+    add_owner_and_siblings(&mut draft, state, start, pod, now);
 
     let context = PodContext {
         state,
         start,
-        facts: pod_facts(state, start, pod),
+        facts: pod_facts(state, start, pod, now),
         evidence: PodEvidence::collect(state, start, pod),
         now,
     };

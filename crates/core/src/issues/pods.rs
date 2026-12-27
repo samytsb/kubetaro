@@ -94,7 +94,7 @@ fn rank(reason: IssueReason) -> u8 {
 
 /// Whether a container restarted after a run that ended in error less than
 /// [`CRASH_LOOP_WINDOW_MS`] ago.
-fn is_crash_looping(status: &ContainerStatus, now: UnixMillis) -> bool {
+pub(crate) fn is_crash_looping(status: &ContainerStatus, now: UnixMillis) -> bool {
     status.restart_count > 0
         && status.last_terminated.as_ref().is_some_and(|last| {
             let error = last.exit_code != 0 || last.reason.as_deref() == Some("OOMKilled");

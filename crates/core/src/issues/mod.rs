@@ -34,7 +34,7 @@ mod sources;
 mod tracker;
 mod volumes;
 
-pub(crate) use pods::deployment_of;
+pub(crate) use pods::{deployment_of, is_crash_looping};
 
 use std::collections::BTreeMap;
 
