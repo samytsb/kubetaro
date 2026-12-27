@@ -263,7 +263,7 @@ fn the_other_kinds_have_their_own_summary() {
     let key = store.key.clone();
     let html = render(detail_fixture(store), detail_ui(key, DetailTab::Overview));
     assert!(html.contains(">Provider<") && html.contains(">vault<"));
-    assert!(html.contains("Ready · non"));
+    assert!(html.contains(">Pas prêt<") && !html.contains("Ready · "));
     assert!(!html.contains(">Pourquoi"));
     // The ExternalSecrets that read from it, 12 at most.
     assert!(html.contains("title=\"Ouvrir ExternalSecret db-credentials\""));
@@ -312,6 +312,39 @@ fn generic_page(plural: &str, group: &str, name: &str, fields: &[(&str, &str)]) 
         ..KindList::default()
     });
     render(fixture, detail_ui(key, DetailTab::Overview))
+}
+
+/// The list of the kind `id`, open, with the row of `key` alone.
+fn table_of(id: ResourceId, columns: &[&str], key: &ObjectKey, cells: &[&str]) -> KindView {
+    let column = |name: &&str| ColumnDef {
+        name: (*name).to_string(),
+        column_type: ColumnType::String,
+        format: String::new(),
+        priority: 0,
+    };
+    let mut table = KindView::closed();
+    table.kind = Some(id);
+    table.columns = columns.iter().map(column).collect();
+    table.primary_columns = columns.len();
+    table.table.rows.push_back_mut(GenericRow {
+        key: key.clone(),
+        uid: None,
+        resource_version: None,
+        cells: (cells.iter())
+            .map(|text| CellValue::Text((*text).to_string()))
+            .collect(),
+        primary_cells: u16::try_from(cells.len()).expect("a few cells"),
+        created_at: None,
+        deleting_at: None,
+        severity: Severity::Unknown,
+        marks: Default::default(),
+        labels: Vec::new(),
+        owners: Vec::new(),
+        volume: None,
+        meters: Default::default(),
+        deleted: false,
+    });
+    table
 }
 
 fn generic_kind(group: &str, plural: &str, name: &str) -> ResourceKind {
@@ -432,6 +465,38 @@ fn a_node_says_its_cpu_and_its_memory_as_the_charts_do() {
     assert!(html.contains(">15 Gi / 15,6 Gi</dd>"), "{html}");
     // What the app cannot read stays as the cluster writes it.
     assert!(page("4 / 4", "lots / 16Gi").contains(">lots / 16Gi</dd>"));
+}
+
+/// The badge of an object that is not ready is the same whether its list was opened or not.
+#[test]
+fn an_object_that_is_not_ready_has_one_word_for_it() {
+    let id = ResourceId::of("keda.sh", "scaledobjects");
+    let key = ObjectKey::namespaced(Kind::Resource(id), "payments", "queue");
+    let mut detail = fixture::resource_detail(key.clone(), Vec::new(), None);
+    if let DetailSummary::Resource(summary) = &mut detail.summary {
+        summary.kind_name = "ScaledObject".to_string();
+        summary.severity = Severity::Failing;
+        summary.conditions = vec![ConditionView {
+            condition_type: "Ready".to_string(),
+            status: ConditionState::False,
+            reason: None,
+            message: None,
+            last_transition_at: None,
+        }];
+    }
+    let table = table_of(id, &["Name", "Ready"], &key, &["queue", "False"]);
+    for table in [KindView::closed(), table] {
+        let mut fixture = detail_fixture(detail.clone());
+        fixture.kinds = Arc::new(KindList {
+            kinds: vec![generic_kind("keda.sh", "scaledobjects", "ScaledObject")],
+            ..KindList::default()
+        });
+        let is_listed = table.kind.is_some();
+        fixture.kind_view = Arc::new(table);
+        let html = render(fixture, detail_ui(key.clone(), DetailTab::Overview));
+        assert!(html.contains(">Pas prêt<"), "listed {is_listed}: {html}");
+        assert!(!html.contains(">Ready · "), "listed {is_listed}");
+    }
 }
 
 /// The link of a name in a message names the kind of the object, as the links of "Liés" do.
@@ -1871,36 +1936,13 @@ fn the_facts_of_a_secret_are_one_list() {
         category: KindCategory::Config,
         ..generic_kind("", "secrets", "Secret")
     };
-    let column = |name: &str| ColumnDef {
-        name: name.to_string(),
-        column_type: ColumnType::String,
-        format: String::new(),
-        priority: 0,
-    };
-    let mut table = KindView::closed();
-    table.kind = Some(secrets.id);
-    table.columns = ["Name", "Type", "Data"].into_iter().map(column).collect();
-    table.primary_columns = 3;
-    table.table.rows.push_back_mut(GenericRow {
-        key: key.clone(),
-        uid: None,
-        resource_version: None,
-        cells: ["login", "Opaque", "2"]
-            .into_iter()
-            .map(|text| CellValue::Text(text.to_string()))
-            .collect(),
-        primary_cells: 3,
-        created_at: None,
-        deleting_at: None,
-        severity: Severity::Unknown,
-        marks: Default::default(),
-        labels: Vec::new(),
-        owners: Vec::new(),
-        volume: None,
-        meters: Default::default(),
-        deleted: false,
-    });
-    fixture.kind_view = Arc::new(table);
+    let columns = ["Name", "Type", "Data"];
+    fixture.kind_view = Arc::new(table_of(
+        secrets.id,
+        &columns,
+        &key,
+        &["login", "Opaque", "2"],
+    ));
     fixture.kinds = Arc::new(KindList {
         kinds: vec![secrets],
         ..KindList::default()
