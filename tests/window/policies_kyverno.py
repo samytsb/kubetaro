@@ -166,6 +166,13 @@ def in_reports(cluster, policy):
     return any(one["policy"] == policy for report in found for one in report.get("results") or [])
 
 
+def left_out(cluster, policy, exception):
+    """The Deployments that the reports of Kyverno leave out of `policy` for this exception."""
+    found = json.loads(cluster.kubectl("-n", NAMESPACE, "get", REPORTS, "-o", "json"))["items"]
+    return {report["scope"]["name"] for report in found for one in report.get("results") or []
+            if (one["policy"], one["result"]) == (policy, "skip") and exception in json.dumps(one)}
+
+
 # --- the window -------------------------------------------------------------------------------
 
 
@@ -889,17 +896,24 @@ def play(window, cluster):
         finally:
             cluster.kubectl("-n", NAMESPACE, "delete", EXCEPTIONS, whole, "--ignore-not-found")
 
-    with window.step("an exception without a condition covers everything its rule is about (X13)"):
-        name = "kd-win-everything"
-        try:
-            apply(cluster, written(name, WARN))
+    everything = "kd-win-everything"
+    try:
+        with window.step("an exception without a condition covers everything its rule is about (X13)"):
+            workloads = ("bare", "excused", "named")
+            apply(cluster, written(everything, WARN))
+            # Kyverno looks again at a workload that changes, and writes it in its reports.
+            cluster.kubectl("-n", NAMESPACE, "annotate", "deployment", *workloads, "kd-win.test/again=yes")
+            cluster.wait("the reports do not leave out what the exception covers",
+                         lambda: left_out(cluster, WARN, everything) == set(workloads), 240)
             rules(window)
             reread(window, "the rule is not there any more", lambda: rule(window, WARN), 60)
             open_rule(window, WARN)
-            window.see("Tout ce qu'elle vise", "Personne n'a écrit pourquoi.", f"{NAMESPACE}/{name}", timeout=60)
-            window.shot("an exception that covers everything")
-        finally:
-            cluster.kubectl("-n", NAMESPACE, "delete", EXCEPTIONS, name, "--ignore-not-found")
+            window.see("Tout ce qu'elle vise", "Personne n'a écrit pourquoi.", f"{NAMESPACE}/{everything}",
+                       "On ne sait pas qui l'enfreint : les rapports ne parlent que d'objets laissés de côté.",
+                       f"3 objets n'ont pas été vérifiés : l'exception {NAMESPACE}/{everything} les a laissés de côté.",
+                       timeout=60)
+    finally:
+        cluster.kubectl("-n", NAMESPACE, "delete", EXCEPTIONS, everything, "--ignore-not-found")
 
     with window.step("two exceptions of one name: the page names the one that kept a workload out, and its date (X13)"):
         name, elsewhere = "kd-win-late", f"{NAMESPACE}-other"
