@@ -587,7 +587,8 @@ impl TableConverter {
             .iter()
             .map(|index| {
                 let mut column = source[*index].clone();
-                if own_date && column.name.eq_ignore_ascii_case(CREATED_AT) {
+                let is_date = own_date && column.name.eq_ignore_ascii_case(CREATED_AT);
+                if is_date || is_age(&column) {
                     column.name = "Age".to_string();
                 }
                 if is_age(&column) || is_since(&self.kind, &column) {

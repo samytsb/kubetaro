@@ -172,7 +172,12 @@ fn a_crd_has_an_age_and_a_custom_kind_keeps_its_column() {
     );
     let backups = kind("example.com", "backups", "Backup");
     let columns = ["Name", "State", "Created At"];
-    assert_eq!(names(backups, &columns), columns);
+    assert_eq!(names(backups.clone(), &columns), columns);
+    // Some CRDs write it in capitals.
+    assert_eq!(
+        names(backups, &["Name", "AGE", "Status", "Ready"]),
+        ["Name", "Age", "Status", "Ready"]
+    );
 }
 
 #[test]

@@ -4632,7 +4632,8 @@ its title and the tests of Y7 come with it.
   default sort, the arrow sits on the state column ("Statut ↓" for Pods, "État ↓" for
   ExternalSecrets). An old ReplicaSet, at zero by design, is as healthy as one that works.
 - The age of an object is in the column "Age" of every list, also where the server gives a
-  "Created At" (the Roles, the ClusterRoles, the CRDs). A list says how long ago something was
+  "Created At" (the Roles, the ClusterRoles, the CRDs) or an "AGE" (the stores of External
+  Secrets). A list says how long ago something was
   as it says an age, and it goes on by itself: "Last Seen" of the Events, "Last Schedule" of the
   CronJobs. The "Created At" of a custom kind with other columns keeps its name: it can be another
   date.
