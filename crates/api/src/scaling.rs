@@ -267,6 +267,18 @@ pub struct ScalingBlock {
     pub said: Option<Said>,
 }
 
+impl ScalingBlock {
+    /// Whether it is proven, or was when the list of Pods was last read: what comes from that
+    /// list alone is a lead only because the list is old, and is as bad as it was (rule A8).
+    pub fn was_proven(&self) -> bool {
+        let of_the_list = matches!(
+            self.what,
+            BlockKind::NoRoom { .. } | BlockKind::WaitsForPod { .. }
+        );
+        self.certain || of_the_list
+    }
+}
+
 /// What blocks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]

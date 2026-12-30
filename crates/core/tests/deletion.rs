@@ -781,6 +781,10 @@ async fn a_controller_that_runs_or_cannot_be_seen_is_not_blamed() {
         .map(|hop| hop.seen.clone());
     assert_eq!(seen, Some(ControllerSeen::Unknown));
     assert!(!deletion.fails());
+    // Offline, what its list said last stays.
+    let old = Freshness::PossiblyStale { last_proof: 1 };
+    let deletion = why(&server, &checkout(), &state_with(&[controller(false)], old)).await;
+    assert!(deletion.fails(), "{:?}", deletion.blocks);
 }
 
 #[tokio::test]

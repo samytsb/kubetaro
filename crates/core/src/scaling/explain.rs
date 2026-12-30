@@ -177,7 +177,7 @@ pub fn explain(
     let mut blocks = found.blocks;
     // What is proven before a lead; what is broken, then what is limited, then what somebody
     // chose; the sort is stable, and the blocks were found in the order of the road.
-    blocks.sort_by_key(|block| (!block.certain, block.gravity));
+    blocks.sort_by_key(|block| (!block.was_proven(), block.gravity));
     let is_driven = facts.keda.is_some() || facts.autoscaler.is_some();
     // Pods are missing, and why can be in what was not read: a list, or a part of one.
     let is_open = (facts.target.as_ref())

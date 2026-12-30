@@ -3092,9 +3092,10 @@ of one Gateway of several is "À surveiller", since requests still come in by an
 
 The first one is the cause, in this order: what stops every request, then what bothers it.
 The others are in "Autres pistes". What rests on a list of Pods that is not live is a "Cause
-probable", unless the EndpointSlices, which were just read, prove it. Nothing records since when
-a Service is in that state: no time is given, and "Ce qui a changé juste avant" (J5) is not
-offered.
+probable", as serious as with a live one, with the same red dot, unless the EndpointSlices, which
+were just read, prove it.
+Nothing records since when a Service is in that state: no time is given, and "Ce qui a changé
+juste avant" (J5) is not offered.
 
 **W4. Leads, and what is normal.** A lead alone is never a cause: the way is drawn whole, its
 headline says that nothing blocks, and the lead is in "Autres pistes": a port number that no
@@ -3205,10 +3206,10 @@ ExternalSecret, a store or a Secret that the app watches itself, the change that
 it went, that another one took its name, or that nobody deletes it any more. Whatever the kind,
 that change drops what was read at once, with the actions it offered, and the object is read
 again without waiting for the 30 s. Leaving the detail stops everything; offline, nothing is read and
-what was read stays, with "lu à HH:MM" (L3). Only names, kinds, dates, finalizers and conditions are kept: a Secret
-and a ConfigMap are read in metadata form. A step that is refused (403) names the missing right
-and its `kubectl auth can-i` command, as in W6, hides nothing else and is not asked again while the
-detail stays open.
+what was read stays, with "lu à HH:MM" (L3), the controller that does not answer too. Only names,
+kinds, dates, finalizers and conditions are kept: a Secret and a ConfigMap are read in metadata
+form. A step that is refused (403) names the missing right and its `kubectl auth can-i` command, as
+in W6, hides nothing else and is not asked again while the detail stays open.
 
 **B7. Taking a finalizer away.** "Copier la commande" copies the `kubectl patch` of that one
 finalizer, with its context: it is never run, and `kubectl` refuses it when the list changed.
@@ -3326,7 +3327,9 @@ limits written in [network.md](network.md) and no new watch; the Pods are those 
 Pod is asked about only once it waits for room. The road is read again when its Pods or one of its
 objects change, after a confirmed action, and every 30 s while an autoscaler drives the workload
 or something blocks, never twice in 3 s. Leaving the detail stops everything; offline, nothing
-is read and what was read stays, with "lu à HH:MM" (L3). A list the cluster holds more of than its limit has its line, when
+is read and what was read stays, with "lu à HH:MM" (L3): what rests on the Pods is then a "Cause
+probable", and keeps the gravity, the place and the red dot it had. A list the cluster holds more
+of than its limit has its line, when
 what was looked for is not in what was read: "Seuls les 500 premiers ReplicaSets ont été lus : la
 raison est peut-être dans un autre." Of the lists about new Nodes, it then says that whether
 something adds one could not be read, unless what was read says it. A step that is refused (403) names the missing right and its
@@ -4614,11 +4617,12 @@ its title and the tests of Y7 come with it.
   403, "absent ?") is probable, with a dashed ring; (2) a cause takes the worse of its
   own state and the severity of the track it heads; (3) a node carrying the rule of a
   track takes the severity of that track; (4) any other node takes the tone of its
-  state. "Cause racine" marks a certain cause, in the tone of its node (red only when
-  something fails, amber when it only needs attention), "piste probable" every probable
-  node, "point de départ" the start. A start that is its own cause has both tags, as on
-  every other "Why?"; not the Pod that stands for its workload in "Problèmes", whose head
-  names the workload (I5).
+  state. A cause that is only probable because it was read a while ago (offline, a list that is not
+  live) is as serious as when it was read: the head keeps "Critique". "Cause racine" marks
+  a certain cause, in the tone of its node (red only when something fails, amber when it
+  only needs attention), "piste probable" every probable node, "point de départ" the
+  start. A start that is its own cause has both tags, as on every other "Why?"; not the
+  Pod that stands for its workload in "Problèmes", whose head names the workload (I5).
 - The point of a cause is filled only when the cause is red; a probable node has a
   dashed point. No node has a card or a border: the cause is told by its point, its
   tag and its raw box.

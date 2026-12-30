@@ -3,7 +3,7 @@ use kd_api::reach::{BreakGravity, BreakKind};
 use super::*;
 use crate::fixture::NOW;
 use crate::fixture::reach::{
-    deployment, found, from_ingress, hop, ingress_hop, manual, not_ready, refused, service,
+    dated, deployment, found, from_ingress, hop, ingress_hop, manual, not_ready, refused, service,
     stopped, to_service, without_pods, wrong_label,
 };
 
@@ -492,17 +492,24 @@ fn notes_len(chain: &WhyChain) -> usize {
 fn a_list_of_pods_that_is_late_makes_a_probable_cause() {
     let mut late = without_pods("web");
     late.pods.live = false;
-    let doubt = found(
-        BreakKind::NoPodSelected,
-        BreakGravity::Critical,
-        false,
-        Some(0),
-    );
-    let chain = draw(to_service(late, vec![doubt]));
+    let proven = |what| found(what, BreakGravity::Critical, true, Some(0));
+    let doubt = dated(proven(BreakKind::NoPodSelected));
+    let chain = draw(to_service(late.clone(), vec![doubt.clone()]));
     assert!(chain.header.probable);
-    assert_eq!(chain.header.gravity, Some(Gravity::Attention));
-    assert_eq!(cause(&chain).tags[0].class, "prob");
+    // Less sure, and as serious as when it was read (A8).
+    assert_eq!(chain.header.gravity, Some(Gravity::Critical));
+    let lead = cause(&chain);
+    assert_eq!((lead.tone, lead.tags[0].class), (Tone::Probable, "prob"));
     assert!(notes(&chain)[0].starts_with("La liste des Pods"));
+    // Behind another cause, it is as serious too.
+    let first = proven(BreakKind::TargetPortUnknown {
+        port: 80,
+        target: "http".to_string(),
+    });
+    let chain = draw(to_service(late.clone(), vec![first, doubt]));
+    let others = chain.others.expect("the other lead");
+    assert_eq!(others.rows[0].severity, "crit");
+    assert!(others.rows[0].probable.is_some());
     let mut unknown = hop("web");
     unknown.pods = Default::default();
     let chain = draw(to_service(unknown, Vec::new()));

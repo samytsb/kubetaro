@@ -229,8 +229,18 @@ pub fn found(
         what,
         gravity,
         certain,
+        dated: false,
         service,
         gateway: None,
+    }
+}
+
+/// `found`, a lead only because the list of Pods is old.
+pub fn dated(found: ReachBreak) -> ReachBreak {
+    ReachBreak {
+        certain: false,
+        dated: true,
+        ..found
     }
 }
 

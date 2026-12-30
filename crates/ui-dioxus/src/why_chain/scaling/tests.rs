@@ -349,6 +349,26 @@ fn no_room_is_a_failure_when_no_pod_is_ready() {
     assert_eq!(own.header.gravity, attention);
 }
 
+/// What an old list of Pods says is less sure, and as serious as when it was read (A8).
+#[test]
+fn no_room_keeps_its_gravity_when_the_list_of_pods_gets_old() {
+    let old = |ready| {
+        let mut scaling = no_room();
+        scaling.target.as_mut().expect("the workload").ready = ready;
+        scaling.blocks[0].certain = false;
+        let data = Some(crate::fixture::scaling::data(scaling.clone()));
+        let fails = crate::scaling::fails(&data, &scaling.start);
+        let chain = draw(scaling.clone());
+        let cause = chain.cause().expect("the cause");
+        assert!(chain.header.probable);
+        assert_eq!((cause.tone, cause.tags[0].class), (Tone::Probable, "prob"));
+        let mark = step_of(&scaling, Step::Room).0;
+        (chain.header.gravity, mark, fails)
+    };
+    assert_eq!(old(0), (Some(Gravity::Critical), Mark::Broken, true));
+    assert_eq!(old(1), (Some(Gravity::Attention), Mark::Held, false));
+}
+
 /// The number of Pods of a cause is not what is wrong with it when they are all ready.
 #[test]
 fn a_count_that_is_whole_is_never_red() {

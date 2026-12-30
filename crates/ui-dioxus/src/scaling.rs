@@ -49,7 +49,7 @@ pub fn state_of<'d>(data: &'d Option<ScalingData>, object: &ObjectKey) -> &'d Sc
 /// Y1). A limit that was asked for, a pause or a lead does not count (rule A3).
 pub fn stops(data: &Option<ScalingData>, object: &ObjectKey) -> bool {
     let cause = read_of(data, object).and_then(Scaling::cause);
-    cause.is_some_and(|cause| cause.certain && cause.gravity == BlockGravity::Broken)
+    cause.is_some_and(|cause| cause.was_proven() && cause.gravity == BlockGravity::Broken)
 }
 
 /// Whether what stops it is a failure ([`is_failure`]): the red dot of its Why tab.
@@ -60,13 +60,13 @@ pub fn fails(data: &Option<ScalingData>, object: &ObjectKey) -> bool {
     })
 }
 
-/// Whether `block`, on the road `scaling`, is broken and proven. Pods that wait for room on the
-/// Nodes only need attention while others of their workload are ready, as in "Problèmes" (rule
-/// A5).
+/// Whether `block`, on the road `scaling`, is broken and proven, or was when it was read. Pods
+/// that wait for room on the Nodes only need attention while others of their workload are ready,
+/// as in "Problèmes" (rule A5).
 pub fn is_failure(scaling: &Scaling, block: &ScalingBlock) -> bool {
     let has_none =
         (scaling.target.as_ref()).is_some_and(|target| target.wanted > 0 && target.ready == 0);
-    block.certain
+    block.was_proven()
         && block.gravity == BlockGravity::Broken
         && (has_none || !matches!(block.what, BlockKind::NoRoom { .. }))
 }
@@ -102,6 +102,10 @@ mod tests {
         let full = fixture::no_room();
         let data = show(full.clone());
         assert!(!fails(&data, &full.start) && stops(&data, &full.start));
+        // The same while its Pods are only known by an old list.
+        let mut old = full;
+        old.blocks[0].certain = false;
+        assert!(stops(&show(old.clone()), &old.start));
         let fine = fixture::enough();
         assert!(!fails(&show(fine.clone()), &fine.start));
     }
