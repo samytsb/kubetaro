@@ -107,28 +107,28 @@ pub enum TransportError {
         /// Short English reason.
         reason: String,
     },
-    /// The connection closed while the body was read (`watch.error`).
+    /// The connection closed while the body was read (`read.failed`).
     #[error("connection closed while reading the response body")]
     BodyInterrupted,
-    /// [`BodyStream::collect_limited`] went over its limit (`watch.error`).
+    /// [`BodyStream::collect_limited`] went over its limit (`read.failed`).
     #[error("response body larger than {limit} bytes")]
     BodyTooLarge {
         /// The limit in bytes.
         limit: usize,
     },
-    /// [`BodyStream::next_line`] found a line over its limit (`watch.error`).
+    /// [`BodyStream::next_line`] found a line over its limit (`read.failed`).
     #[error("streamed line longer than {limit} bytes")]
     LineTooLong {
         /// The limit in bytes.
         limit: usize,
     },
-    /// The request could not be sent as built (bad URI, bad header) (`watch.error`).
+    /// The request could not be sent as built (bad URI, bad header) (`read.failed`).
     #[error("invalid request: {reason}")]
     InvalidRequest {
         /// Short English reason.
         reason: String,
     },
-    /// The request was dropped because the context closed (`watch.error`).
+    /// The request was dropped because the context closed (`read.failed`).
     #[error("request cancelled")]
     Cancelled,
     /// Credentials could not be obtained (the code of the [`AuthError`]).
@@ -156,6 +156,15 @@ impl TransportError {
             | TransportError::Credentials(_) => false,
         }
     }
+
+    /// The code of a change that this failure kept from being sent: `failed`, the one of the
+    /// change, where [`HasCode::code`] only knows of a read.
+    pub fn code_of_change(&self, failed: Code) -> Code {
+        match self.code() {
+            Code::ReadFailed => failed,
+            code => code,
+        }
+    }
 }
 
 impl HasCode for TransportError {
@@ -170,7 +179,7 @@ impl HasCode for TransportError {
             | TransportError::BodyTooLarge { .. }
             | TransportError::LineTooLong { .. }
             | TransportError::InvalidRequest { .. }
-            | TransportError::Cancelled => Code::WatchError,
+            | TransportError::Cancelled => Code::ReadFailed,
             TransportError::Credentials(error) => error.code(),
         }
     }
@@ -194,8 +203,8 @@ impl HasCode for TransportError {
 /// (an absence is data: "absent (404) · vérifié HH:MM").
 ///
 /// 401 gives `auth.unauthorized`, 403 `rbac.forbidden`, 410 `watch.relist` (relist),
-/// 429 `watch.throttled` (see [`retry_after`]), anything else `watch.error`. Callers that
-/// expect a specific status (406 for `as=Table`) check it first.
+/// 429 `watch.throttled` (see [`retry_after`]), anything else `read.failed` (a watch says
+/// [`asked_again`]). Callers that expect a specific status (406 for `as=Table`) check it first.
 pub fn code_for_status(status: StatusCode) -> Option<Code> {
     match status.as_u16() {
         200..=299 | 404 => None,
@@ -203,7 +212,16 @@ pub fn code_for_status(status: StatusCode) -> Option<Code> {
         403 => Some(Code::RbacForbidden),
         410 => Some(Code::WatchRelist),
         429 => Some(Code::WatchThrottled),
-        _ => Some(Code::WatchError),
+        _ => Some(Code::ReadFailed),
+    }
+}
+
+/// `code`, of a watch or of a list that the app asks again by itself: `watch.error` says so,
+/// `read.failed` is of what is read once.
+pub fn asked_again(code: Code) -> Code {
+    match code {
+        Code::ReadFailed => Code::WatchError,
+        code => code,
     }
 }
 
@@ -379,7 +397,7 @@ mod tests {
         );
         assert_eq!(
             code_for_status(StatusCode::SERVICE_UNAVAILABLE),
-            Some(Code::WatchError)
+            Some(Code::ReadFailed)
         );
     }
 

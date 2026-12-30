@@ -827,12 +827,13 @@ pub enum LogState {
     Cut {
         /// Time of the last line received before the cut.
         at: Option<UnixMillis>,
-        /// What cut it (`watch.unreachable`, `watch.error`).
+        /// What cut it (`watch.unreachable`, `read.failed`).
         code: Code,
     },
     /// The logs cannot be read: 403 (`rbac.forbidden` with the verb `get` and the
     /// resource `pods/log`), no previous container (`logs.no_previous_container`),
-    /// no connection (`detail.offline`), the Pod is gone (`detail.not_found`).
+    /// no connection (`detail.offline`), the Pod is gone (`detail.not_found`), or another
+    /// answer (`read.failed`, with its HTTP status and the sentence of the cluster).
     Failed {
         /// The code.
         code: Code,

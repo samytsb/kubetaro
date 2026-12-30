@@ -322,7 +322,7 @@ async fn get_metadata_unbounded(
         .and(resource.collection_path(namespace).ok())
         .and_then(|collection| request::get_metadata(&collection, name).ok());
     let Some(built) = built else {
-        return GetOutcome::Failed(get_failure(Code::WatchError, None));
+        return GetOutcome::Failed(get_failure(Code::ReadFailed, None));
     };
     let response = match transport.send(built).await {
         Ok(response) => response,
@@ -336,7 +336,7 @@ async fn get_metadata_unbounded(
             return GetOutcome::Failed(metadata_refused(Some(status.as_u16())));
         }
         _ if !status.is_success() => {
-            let code = code_for_status(status).unwrap_or(Code::WatchError);
+            let code = code_for_status(status).unwrap_or(Code::ReadFailed);
             let now = jiff::Timestamp::now().as_millisecond();
             let mut failure = get_failure(code, Some(status.as_u16()));
             failure.retry_in = retry_after(response.headers(), now).map(backoff::clamp_retry_after);
@@ -358,14 +358,14 @@ async fn get_metadata_unbounded(
         Err(error) => return GetOutcome::Failed(get_failure(error.code(), None)),
     };
     let Ok(head) = object::ObjectHead::parse(&body) else {
-        return GetOutcome::Failed(get_failure(Code::WatchError, None));
+        return GetOutcome::Failed(get_failure(Code::ReadFailed, None));
     };
     if !media::is_metadata_object_kind(head.kind()) {
         return GetOutcome::Failed(metadata_refused(None));
     }
     match serde_json::from_slice(&body) {
         Ok(raw) => GetOutcome::Found(RawObject::new(raw)),
-        Err(_) => GetOutcome::Failed(get_failure(Code::WatchError, None)),
+        Err(_) => GetOutcome::Failed(get_failure(Code::ReadFailed, None)),
     }
 }
 
@@ -374,7 +374,7 @@ async fn get_metadata_unbounded(
 ///
 /// It checks the `Content-Type` (plain `application/json`, without `as=`) before
 /// reading the body, and the `kind` of the body (the kind of `resource`) before
-/// returning it; a mismatch is a `watch.error` failure. A body over `max_bytes` is
+/// returning it; a mismatch is a `read.failed` failure. A body over `max_bytes` is
 /// [`GetOutcome::Failed`] with `detail.too_large`. Same deadline as [`get_metadata`].
 pub async fn get_object(
     transport: &dyn ApiTransport,
@@ -408,7 +408,7 @@ async fn get_object_unbounded(
         .and(resource.collection_path(namespace).ok())
         .and_then(|collection| request::get_object(&collection, name).ok());
     let Some(built) = built else {
-        return GetOutcome::Failed(get_failure(Code::WatchError, None));
+        return GetOutcome::Failed(get_failure(Code::ReadFailed, None));
     };
     let response = match transport.send(built).await {
         Ok(response) => response,
@@ -419,7 +419,7 @@ async fn get_object_unbounded(
         StatusCode::NOT_FOUND => return GetOutcome::Absent,
         StatusCode::FORBIDDEN => return GetOutcome::Forbidden,
         _ if !status.is_success() => {
-            let code = code_for_status(status).unwrap_or(Code::WatchError);
+            let code = code_for_status(status).unwrap_or(Code::ReadFailed);
             return GetOutcome::Failed(get_failure(code, Some(status.as_u16())));
         }
         _ => {}
@@ -431,7 +431,7 @@ async fn get_object_unbounded(
         .unwrap_or_default()
         .to_string();
     if !media::full_media_type_ok(&content_type) {
-        return GetOutcome::Failed(get_failure(Code::WatchError, None));
+        return GetOutcome::Failed(get_failure(Code::ReadFailed, None));
     }
     let body = match response.into_body().collect_limited(max_bytes).await {
         Ok(body) => body,
@@ -441,7 +441,7 @@ async fn get_object_unbounded(
         Err(error) => return GetOutcome::Failed(get_failure(error.code(), None)),
     };
     let Ok(head) = object::ObjectHead::parse(&body) else {
-        return GetOutcome::Failed(get_failure(Code::WatchError, None));
+        return GetOutcome::Failed(get_failure(Code::ReadFailed, None));
     };
     // A kind of the generic browser has no engine name: any kind but a Secret or a
     // list is accepted (a Secret is never read in full).
@@ -452,11 +452,11 @@ async fn get_object_unbounded(
         kind => head.kind() == Some(kind.as_str()),
     };
     if !kind_matches {
-        return GetOutcome::Failed(get_failure(Code::WatchError, None));
+        return GetOutcome::Failed(get_failure(Code::ReadFailed, None));
     }
     match serde_json::from_slice(&body) {
         Ok(raw) => GetOutcome::Found(RawObject::new(raw)),
-        Err(_) => GetOutcome::Failed(get_failure(Code::WatchError, None)),
+        Err(_) => GetOutcome::Failed(get_failure(Code::ReadFailed, None)),
     }
 }
 

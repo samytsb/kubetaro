@@ -197,7 +197,7 @@ fn a_refused_step_says_the_right_with_its_namespace() {
         forbidden("externalsecrets.external-secrets.io"),
         forbidden("apiservices.apiregistration.k8s.io"),
         ChainRead::Failed {
-            code: Code::WatchError,
+            code: Code::ReadFailed,
         },
     ];
     let before = way(&draw(namespace_left()));

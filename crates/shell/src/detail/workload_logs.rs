@@ -169,7 +169,7 @@ impl PodReads {
             }
             PodsNow::Unknown => {
                 if self.pods.is_none() && is_due(Some(since), now, UNKNOWN_PODS_MS) {
-                    self.stop = Some(Stop::Failed(Code::WatchError, Params::new()));
+                    self.stop = Some(Stop::Failed(Code::ReadFailed, Params::new()));
                 }
                 return Vec::new();
             }
@@ -870,6 +870,12 @@ mod tests {
         unknown.sync(PodsNow::Unknown, RUN, 0, &mut || 1);
         assert_eq!(unknown.state(None), LogState::Connecting);
         unknown.sync(PodsNow::Unknown, RUN, UNKNOWN_PODS_MS, &mut || 1);
-        assert!(matches!(unknown.state(None), LogState::Failed { .. }));
+        assert!(matches!(
+            unknown.state(None),
+            LogState::Failed {
+                code: Code::ReadFailed,
+                ..
+            }
+        ));
     }
 }

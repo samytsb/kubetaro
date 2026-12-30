@@ -284,7 +284,7 @@ pub(crate) async fn send_change(
             Err(error) if error.may_have_reached_server() => {
                 return Err(refused(Code::WriteNoAnswer));
             }
-            Err(error) => return Err(refused(error.code())),
+            Err(error) => return Err(refused(error.code_of_change(Code::WriteFailed))),
         };
         let status = response.status();
         if status.is_success() {

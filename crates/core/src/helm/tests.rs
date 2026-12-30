@@ -310,10 +310,26 @@ async fn a_full_answer_is_refused_by_the_detail() {
         FakeResponse::json(200, &body.to_string()),
     );
     let key = release_key("shop", "web");
-    assert_eq!(
+    assert!(matches!(
         fetch_object(&server, &release_kind(), &key).await,
-        ObjectOutcome::Failed(Code::WatchMetadataUnsupported)
+        ObjectOutcome::Failed(Code::WatchMetadataUnsupported, _)
+    ));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_history_the_server_fails_to_give_was_not_read() {
+    let server = FakeApiServer::new();
+    server.always(
+        RouteMatch::get("/api/v1/namespaces/shop/secrets"),
+        FakeResponse::kube_status(500, "InternalError", "etcd is gone"),
     );
+    let key = release_key("shop", "web");
+    let outcome = fetch_object(&server, &release_kind(), &key).await;
+    let ObjectOutcome::Failed(code, params) = outcome else {
+        panic!("a failure: {outcome:?}");
+    };
+    assert_eq!(code, Code::ReadFailed);
+    assert_eq!(params.get("name").map(String::as_str), Some("web"));
 }
 
 #[tokio::test(start_paused = true)]

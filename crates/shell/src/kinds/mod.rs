@@ -928,7 +928,7 @@ impl KindHost {
                     return;
                 }
                 detail.reading = false;
-                detail.cut = matches!(outcome, ObjectOutcome::Failed(code) if is_cut(code));
+                detail.cut = matches!(outcome, ObjectOutcome::Failed(code, _) if is_cut(code));
                 match outcome {
                     ObjectOutcome::Found(object) => {
                         (detail.object, detail.gone) = (Some(Ok(object)), false);
@@ -948,7 +948,7 @@ impl KindHost {
                     // A refused or failed read keeps what was shown: the table row on a
                     // first read, the last object read on a later one.
                     ObjectOutcome::Forbidden(_) => {}
-                    ObjectOutcome::Failed(code) => {
+                    ObjectOutcome::Failed(code, _) => {
                         detail.events_read = EventsRead::Failed { code };
                     }
                 }
@@ -2061,8 +2061,8 @@ mod tests {
         for (events_now, why, shown) in [
             (
                 Vec::new(),
-                Some(Code::WatchError),
-                (0, failed(Code::WatchError)),
+                Some(Code::ReadFailed),
+                (0, failed(Code::ReadFailed)),
             ),
             (vec![event], None, (1, EventsRead::Done)),
             (
@@ -2278,7 +2278,8 @@ mod tests {
             kinds.tick(now, &engine, &channels);
             fetch_request(&kinds.take_actions()).is_some()
         };
-        answers(&mut kinds, ObjectOutcome::Failed(Code::WatchUnreachable));
+        let failed = |code| ObjectOutcome::Failed(code, kd_api::Params::new());
+        answers(&mut kinds, failed(Code::WatchUnreachable));
         let mut now = NOW + 60_000;
         assert!(!asks(&mut kinds, now), "nothing says that it is back");
         kinds.read_cut_again();
@@ -2289,7 +2290,7 @@ mod tests {
         kinds.read_cut_again();
         assert!(!asks(&mut kinds, now), "once");
         // What the cluster refuses is not asked again.
-        answers(&mut kinds, ObjectOutcome::Failed(Code::WatchError));
+        answers(&mut kinds, failed(Code::ReadFailed));
         kinds.read_cut_again();
         assert!(!asks(&mut kinds, now + 60_000));
     }

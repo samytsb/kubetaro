@@ -421,7 +421,7 @@ fn latest_is(
         ObjectOutcome::Found(object) => kd_core::helm::summary_of(&object),
         ObjectOutcome::Absent => return Err(ChangeProblem::Changed),
         ObjectOutcome::Forbidden(params) => return Err(unread((Code::RbacForbidden, params))),
-        ObjectOutcome::Failed(code) => return Err(unread((code, Params::new()))),
+        ObjectOutcome::Failed(code, params) => return Err(unread((code, params))),
     };
     let release = release.ok_or(ChangeProblem::BadAnswer)?;
     let latest = release.history.first().ok_or(ChangeProblem::Changed)?;

@@ -85,7 +85,7 @@ use serde_json::{Value, json};
 
 use crate::delete::{MAX_STATUS_BODY_BYTES, path_part};
 use crate::edit::{refusal_status, status_answer};
-use crate::live::{ApiTransport, HasCode, ResourceSpec, code_for_status, params_of};
+use crate::live::{ApiTransport, ResourceSpec, code_for_status, params_of};
 
 /// The whole request has this deadline (`*.no_answer` after it).
 pub const WORKLOAD_DEADLINE: Duration = Duration::from_secs(30);
@@ -305,7 +305,7 @@ async fn send_unbounded(
             let code = if error.may_have_reached_server() {
                 no_answer
             } else {
-                error.code()
+                error.code_of_change(other)
             };
             return failed(code, request, None, Params::new(), Vec::new());
         }

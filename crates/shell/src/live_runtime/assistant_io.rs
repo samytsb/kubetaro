@@ -856,7 +856,7 @@ impl Question<'_> {
                 code: Code::RbacForbidden,
                 params,
             }),
-            Ok(ObjectOutcome::Failed(code)) => Err(Refusal::new(
+            Ok(ObjectOutcome::Failed(code, _)) => Err(Refusal::new(
                 format!("the read failed ({}).", code.as_str()),
                 code,
             )),

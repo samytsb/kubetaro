@@ -158,8 +158,9 @@ pub enum CodeFamily {
     /// `trigger.*`: the answer to the trigger of one CronJob (the read of the CronJob,
     /// then the one POST of its Job).
     Trigger,
-    /// `read.*`: a reading that was refused or that failed: the versions of a workload, or
-    /// the object a confirmed action reads before it changes it.
+    /// `read.*`: what is read once was refused or failed: a log, the YAML or the Events of an
+    /// object, the versions of a workload, or the object a confirmed action reads before it
+    /// changes it.
     Read,
     /// `write.*`: the answer to a refresh, a sync, a resync, a renewal or a rollback (one
     /// family for all of them: the parameters name the kind and the object).
@@ -297,7 +298,8 @@ pub enum Code {
     /// The API server throttles the app (429).
     #[serde(rename = "watch.throttled")]
     WatchThrottled,
-    /// A watch failed for another reason.
+    /// A watch, or a list that the app asks again by itself, failed for another reason. What is
+    /// read once says `read.failed`.
     #[serde(rename = "watch.error")]
     WatchError,
     /// A wall-clock jump or a system wake-up was detected.
@@ -803,7 +805,7 @@ pub enum Code {
     #[serde(rename = "read.forbidden")]
     ReadForbidden,
     /// The API server answered the reading with another status, or with something that is
-    /// not the object: nothing was changed.
+    /// not the object: nothing was changed, and nothing asks again by itself.
     #[serde(rename = "read.failed")]
     ReadFailed,
 

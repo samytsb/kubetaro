@@ -369,7 +369,7 @@ async fn create_job(
             let code = if error.may_have_reached_server() {
                 Code::TriggerNoAnswer
             } else {
-                error.code()
+                error.code_of_change(Code::TriggerFailed)
             };
             return failed(code, request, None, Params::new(), Vec::new(), step);
         }

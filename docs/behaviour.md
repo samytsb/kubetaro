@@ -305,6 +305,12 @@ reading that the network cuts leaves the answer on the screen, with its time, an
 by itself, every 30 s, three times at most. When it is cut each time while the app is still
 connected, what could be read of a page takes the place of what was there, with what misses. What
 the cluster refuses (403) is said.
+A failure without a code of its own is one of two. `watch.error`, "La surveillance des objets … a
+échoué" and "Nouvelle tentative automatique", is only for a watch, or for a list that the app asks
+for again by itself. `read.failed`, "Échec de la lecture" with the object and the HTTP status when
+they are known, is for what is read once (a YAML, a log, the Events of an object, the history of a
+release, a step of a "Pourquoi ?"): it promises no new try, and "Réessayer" or "Relire", where the
+page has one, asks again. A change that could not be sent has the code of its action.
 One watch that is lost, slow or refused (403) does not make the app offline. It is connected again
 by itself at the first object, list or stream that comes, never because a watch starts or stops
 (another namespace picked, a Pod opened).
@@ -1709,7 +1715,7 @@ whole seconds, so within one second the name of the event decides, which ends wi
 was made at. Until they are read, it shows the ones the app already
 knows (the warnings, and the events of an ExternalSecret). A read that failed keeps the ones known
 and says so over them: "Impossible de lire les Events : accès refusé" for a refusal, "Impossible de
-lire les Events (watch.error)" for anything else. "Aucun événement" is said only once they were read;
+lire les Events (read.failed)" for anything else. "Aucun événement" is said only once they were read;
 before, "Les événements n'ont pas encore été lus". The key fields of a generic kind leave out what the detail shows elsewhere (its
 kind, in the line of facts; the sync and health of an Application in the
 line of facts; a condition in the Conditions section; the ports of a Service in its

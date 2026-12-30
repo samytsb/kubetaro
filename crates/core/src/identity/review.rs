@@ -188,7 +188,7 @@ pub async fn server_version(transport: &dyn ApiTransport) -> Result<ServerVersio
     let request = get_json("/version")?;
     match exchange(transport, request).await? {
         Reply::NotFound => Err(IdentityError::Status {
-            code: kd_api::Code::WatchError,
+            code: kd_api::Code::ReadFailed,
             http_status: 404,
         }),
         Reply::Body(body) => {

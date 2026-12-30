@@ -65,7 +65,7 @@ async fn list(transport: &dyn ApiTransport, path: &str) -> Result<BTreeSet<Strin
     let request = http::Request::get(format!("{path}?{SELECTOR}"))
         .header(header::ACCEPT, METADATA_MEDIA_TYPE)
         .body(Vec::new())
-        .map_err(|_| ListError::Failed(Code::WatchError))?;
+        .map_err(|_| ListError::Failed(Code::ReadFailed))?;
     let response = transport
         .send(request)
         .await
@@ -74,7 +74,7 @@ async fn list(transport: &dyn ApiTransport, path: &str) -> Result<BTreeSet<Strin
         200 => {}
         403 => return Err(ListError::Forbidden),
         406 | 415 => return Err(ListError::Failed(Code::WatchMetadataUnsupported)),
-        _ => return Err(ListError::Failed(Code::WatchError)),
+        _ => return Err(ListError::Failed(Code::ReadFailed)),
     }
     let content_type = response
         .headers()
@@ -107,7 +107,7 @@ fn versions_of(content_type: &str, body: &[u8]) -> Result<BTreeSet<String>, Code
         #[serde(default)]
         items: Vec<Item>,
     }
-    let list: List = serde_json::from_slice(body).map_err(|_| Code::WatchError)?;
+    let list: List = serde_json::from_slice(body).map_err(|_| Code::ReadFailed)?;
     check_metadata_response(content_type, list.kind.as_deref())?;
     Ok(list
         .items
@@ -286,5 +286,13 @@ mod tests {
                 code: Code::WatchMetadataUnsupported
             }
         );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_list_that_fails_was_not_read() {
+        let server = FakeApiServer::new();
+        server.always(RouteMatch::get(CLUSTER_PATH), FakeResponse::status(500));
+        let code = Code::ReadFailed;
+        assert_eq!(read_eso_release(&server).await, EsoRelease::Failed { code });
     }
 }

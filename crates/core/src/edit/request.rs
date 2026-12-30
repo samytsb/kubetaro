@@ -39,7 +39,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::delete::{MAX_MESSAGE_CHARS, MAX_STATUS_BODY_BYTES, path_part};
-use crate::live::{ApiTransport, HasCode, ResourceSpec, code_for_status, params_of};
+use crate::live::{ApiTransport, ResourceSpec, code_for_status, params_of};
 use crate::model::text::clean_message;
 
 /// The whole request has this deadline.
@@ -192,7 +192,7 @@ async fn send_unbounded(transport: &dyn ApiTransport, request: &EditRequest) -> 
             let code = if !request.dry_run && error.may_have_reached_server() {
                 Code::EditNoAnswer
             } else {
-                error.code()
+                error.code_of_change(Code::EditFailed)
             };
             return failed(code, request, None, Params::new(), Vec::new());
         }

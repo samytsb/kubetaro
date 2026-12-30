@@ -49,7 +49,9 @@ use super::table::{
 };
 use crate::decode_meta::{METADATA_MEDIA_TYPE, METADATA_OBJECT_MEDIA_TYPE, decode_event_list};
 use crate::detail::event_view;
-use crate::live::{ApiRequest, ApiTransport, HasCode, ResourceSpec, code_for_status, params_of};
+use crate::live::{
+    ApiRequest, ApiTransport, HasCode, ResourceSpec, asked_again, code_for_status, params_of,
+};
 use crate::model::wire::split_list;
 use crate::model::{EventCompact, Interner};
 use crate::watch::backoff::Backoff;
@@ -166,7 +168,7 @@ pub async fn run_table<F>(
     let namespace = namespace.filter(|_| kind.namespaced);
     let Ok(collection) = spec.collection_path(namespace.as_deref()) else {
         sink(KindFeed::Status(KindStatus::Failed {
-            code: Code::WatchError,
+            code: Code::ReadFailed,
         }));
         return;
     };
@@ -184,6 +186,7 @@ pub async fn run_table<F>(
                 continue;
             }
             Listed::Failed(code) => {
+                let code = asked_again(code);
                 sink(KindFeed::Status(KindStatus::Failed { code }));
                 wait_or_refresh(backoff, &refresh).await;
                 backoff = (backoff * 2).min(MAX_BACKOFF);
@@ -243,6 +246,7 @@ pub async fn run_table<F>(
                             break;
                         }
                         Watched::Failed(code) => {
+                            let code = asked_again(code);
                             sink(KindFeed::Status(KindStatus::Failed { code }));
                             resume.failed = true;
                         }
@@ -564,7 +568,7 @@ enum Failure {
 impl Failure {
     fn code(&self) -> Code {
         match self {
-            Failure::Status(status) => code_for_status(*status).unwrap_or(Code::WatchError),
+            Failure::Status(status) => code_for_status(*status).unwrap_or(Code::ReadFailed),
             Failure::Code(code) => *code,
         }
     }
@@ -603,8 +607,8 @@ pub enum ObjectOutcome {
     Absent,
     /// 403, with the `rbac.forbidden` parameters.
     Forbidden(Params),
-    /// Another failure.
-    Failed(Code),
+    /// Another failure, with its parameters: the object, and the status of the answer.
+    Failed(Code, Params),
 }
 
 /// GETs one object for the detail: a Secret with a metadata-only GET,
@@ -617,9 +621,18 @@ pub async fn fetch_object(
     if crate::helm::is_releases(kind) {
         return crate::helm::fetch_release(transport, key).await;
     }
+    let failed = |code: Code, status: Option<u16>| {
+        let params = params_of([
+            (param::KIND, Some(kind.name.clone())),
+            (param::NAMESPACE, key.namespace.clone()),
+            (param::NAME, Some(key.name.clone())),
+            (param::STATUS, status.map(|status| status.to_string())),
+        ]);
+        ObjectOutcome::Failed(code, params)
+    };
     if crate::kinds::tells_secrets_found(&kind.group, &kind.plural) {
         // The app does not list the kind: nothing asks for one, and nothing gets it.
-        return ObjectOutcome::Failed(Code::WatchError);
+        return failed(Code::ReadFailed, None);
     }
     let spec = resource_spec(kind);
     let namespace = key.namespace.as_deref().filter(|_| kind.namespaced);
@@ -636,7 +649,7 @@ pub async fn fetch_object(
                 sanitize_object(&mut object, metadata_only);
                 ObjectOutcome::Found(object)
             }
-            Err(_) => ObjectOutcome::Failed(Code::WatchError),
+            Err(_) => failed(Code::ReadFailed, None),
         },
         GetOutcome::Absent => ObjectOutcome::Absent,
         GetOutcome::Forbidden => ObjectOutcome::Forbidden(params_of([
@@ -644,7 +657,7 @@ pub async fn fetch_object(
             (param::RESOURCE, Some(kind.plural.clone())),
             (param::NAMESPACE, key.namespace.clone()),
         ])),
-        GetOutcome::Failed(failure) => ObjectOutcome::Failed(failure.code),
+        GetOutcome::Failed(failure) => failed(failure.code, failure.http_status),
     }
 }
 
@@ -705,7 +718,7 @@ async fn list_events(
     let mut read = ObjectEvents::default();
     let spec = ResourceSpec::events();
     let Ok(collection) = spec.collection_path(namespace) else {
-        read.failed = Some(Code::WatchError);
+        read.failed = Some(Code::ReadFailed);
         return read;
     };
     let mut params = ListParams {
@@ -754,12 +767,12 @@ async fn events_page(
 ) -> Result<(Vec<EventCompact>, Option<String>), Code> {
     let mut request = Request::new(collection)
         .list(params)
-        .map_err(|_| Code::WatchError)?;
-    finish(&mut request, "application/json", "Metadata", &[]).map_err(|_| Code::WatchError)?;
+        .map_err(|_| Code::ReadFailed)?;
+    finish(&mut request, "application/json", "Metadata", &[]).map_err(|_| Code::ReadFailed)?;
     let body = exchange(transport, request)
         .await
         .map_err(|failure| failure.code())?;
-    events_of(&body).ok_or(Code::WatchError)
+    events_of(&body).ok_or(Code::ReadFailed)
 }
 
 /// The Events of one page of an `EventList`, and the token of the next one.

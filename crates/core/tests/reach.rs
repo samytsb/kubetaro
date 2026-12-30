@@ -7,7 +7,7 @@ use kd_api::freshness::Freshness;
 use kd_api::reach::{Backing, BreakGravity, BreakKind, Reach, ingresses, services};
 use kd_api::resources::cert_manager::ChainRead;
 use kd_api::rows::Severity;
-use kd_api::{Kind, ObjectKey, Scope};
+use kd_api::{Code, Kind, ObjectKey, Scope};
 use kd_core::decode_pod::decode_pod;
 use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 use kd_core::model::{Interner, State};
@@ -324,6 +324,14 @@ async fn an_object_that_is_gone_or_refused_says_so() {
         ReadOutcome::Unread(ChainRead::Forbidden {
             verb: "get".to_string(),
             resource: "services".to_string(),
+        })
+    );
+    let down = FakeResponse::kube_status(500, "InternalError", "etcd is gone");
+    let server = cluster(vec![(SERVICE, down)]);
+    assert_eq!(
+        read(&server, &start, &refusals).await,
+        ReadOutcome::Unread(ChainRead::Failed {
+            code: Code::ReadFailed,
         })
     );
 }

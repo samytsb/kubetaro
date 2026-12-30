@@ -53,8 +53,8 @@ use std::pin::Pin;
 use kd_api::{Code, Params};
 
 pub use self::api::{
-    ApiRequest, ApiResponse, ApiTransport, BodyStream, TransportError, code_for_status,
-    date_header, retry_after,
+    ApiRequest, ApiResponse, ApiTransport, BodyStream, TransportError, asked_again,
+    code_for_status, date_header, retry_after,
 };
 pub use self::auth_spec::{
     AuthMethod, AuthSpec, BearerSource, ClientCertificateSource, ExecEnvVar, ExecInteractiveMode,

@@ -667,7 +667,7 @@ async fn a_page_of_the_events_that_fails_is_told() {
     let read = read_events(&server, "u-web", Some("shop")).await;
     assert_eq!(
         (read.events.len(), read.failed),
-        (3, Some(Code::WatchError))
+        (3, Some(Code::ReadFailed))
     );
     let held = fetch_events(&server, &pod_in("shop"), "u-web").await;
     assert_eq!(held.expect("those read").len(), 3);
@@ -965,10 +965,10 @@ async fn an_object_whose_name_holds_a_colon_is_read() {
         "é",
         &long,
     ] {
-        assert_eq!(
-            fetch_object(&server, &roles, &key(name)).await,
-            ObjectOutcome::Failed(Code::WatchError),
-            "{name}"
+        let outcome = fetch_object(&server, &roles, &key(name)).await;
+        assert!(
+            matches!(outcome, ObjectOutcome::Failed(Code::ReadFailed, _)),
+            "{name}: {outcome:?}"
         );
     }
     assert_eq!(server.requests().len(), sent, "nothing else is sent");

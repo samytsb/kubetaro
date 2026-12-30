@@ -188,7 +188,7 @@ async fn a_refused_rules_review_is_coded() {
     assert_eq!(
         missing,
         IdentityError::Status {
-            code: Code::WatchError,
+            code: Code::ReadFailed,
             http_status: 404
         }
     );

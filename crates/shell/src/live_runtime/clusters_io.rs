@@ -210,7 +210,7 @@ impl Runner {
             let read = runner.read_one(&second, &name, access, answers);
             // A row never stays on "reading".
             let read = AssertUnwindSafe(read).catch_unwind().await;
-            let read = read.unwrap_or_else(|_| Err(failure_code(Code::WatchError)));
+            let read = read.unwrap_or_else(|_| Err(failure_code(Code::ReadFailed)));
             runner.end(&name, number, read);
         });
         task.run = Some(Run {
@@ -258,7 +258,7 @@ impl Runner {
         answers: UnboundedReceiver<String>,
     ) -> Result<Read, ConnectionFailure> {
         let waits = |sign_in| self.say(name, ClusterStep::Waiting { sign_in });
-        let closed = |_| failure_code(Code::WatchError);
+        let closed = |_| failure_code(Code::ReadFailed);
         let (mut sign_in, mut slot) = (None, None);
         if access.plugin.is_some() {
             waits(true);

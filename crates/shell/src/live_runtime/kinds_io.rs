@@ -14,7 +14,7 @@ use std::sync::Arc;
 use crossbeam_channel::Sender;
 use kd_api::codes::param;
 use kd_api::resources::ResourceKind;
-use kd_api::{Code, Kind, ObjectKey, Params};
+use kd_api::{Code, Kind, ObjectKey};
 use kd_core::helm::{ContentOutcome, read_content};
 use kd_core::live::{ApiTransport, params_of};
 use kd_core::overview::ServedCrds;
@@ -246,8 +246,12 @@ async fn fetch_yaml(
                 base: Some(base),
             },
             None => YamlOutcome::Failed {
-                code: Code::WatchError,
-                params: Params::new(),
+                code: Code::ReadFailed,
+                params: params_of([
+                    (param::KIND, Some(kind.name.clone())),
+                    (param::NAMESPACE, key.namespace.clone()),
+                    (param::NAME, Some(key.name.clone())),
+                ]),
             },
         },
         ObjectOutcome::Absent => YamlOutcome::Failed {
@@ -261,10 +265,7 @@ async fn fetch_yaml(
             code: Code::RbacForbidden,
             params,
         },
-        ObjectOutcome::Failed(code) => YamlOutcome::Failed {
-            code,
-            params: Params::new(),
-        },
+        ObjectOutcome::Failed(code, params) => YamlOutcome::Failed { code, params },
     }
 }
 

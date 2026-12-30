@@ -546,6 +546,26 @@ async fn a_list_that_is_refused_is_named_and_not_asked_again() {
     assert_eq!(deletion.unread.len(), 1, "said again without asking");
 }
 
+/// Neither a watch nor the list of a table.
+#[tokio::test]
+async fn an_object_or_a_list_the_server_fails_to_give_was_not_read() {
+    let down = || FakeResponse::kube_status(500, "InternalError", "etcd is gone");
+    let failed = ChainRead::Failed {
+        code: Code::ReadFailed,
+    };
+    let cluster = server(vec![(NAMESPACE, down())]);
+    assert_eq!(
+        outcome(&cluster, &shop(), &Refusals::default()).await,
+        ReadOutcome::Unread(failed.clone())
+    );
+    let message = "Some resources are remaining: secrets. has 4 resource instances";
+    let cluster = server(vec![
+        (NAMESPACE, ok(&namespace(&remaining(message)))),
+        ("/api/v1/namespaces/shop/secrets", down()),
+    ]);
+    assert_eq!(why(&cluster, &shop(), &state(&[])).await.unread, [failed]);
+}
+
 // ------------------------------------------------------------------ the definition
 
 #[tokio::test]

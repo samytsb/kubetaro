@@ -90,7 +90,8 @@ use crate::decode_meta::METADATA_MEDIA_TYPE;
 use crate::kinds::StatusColumn;
 use crate::kinds::cert_manager::CERTIFICATE_STATUS_COLUMNS;
 use crate::live::{
-    ApiRequest, ApiResponse, ApiTransport, HasCode, TransportError, code_for_status, retry_after,
+    ApiRequest, ApiResponse, ApiTransport, HasCode, TransportError, asked_again, code_for_status,
+    retry_after,
 };
 use crate::model::quantity::{cpu_milli, memory_mib};
 use crate::model::text::clean_message;
@@ -867,11 +868,11 @@ pub async fn run_probes<F>(
             let at = now_millis();
             wait = backoff.wait_after(&run, gap, pacing.every);
             schedule.note(probe, form, &run.result, at);
-            sink(ProbeOutcome {
-                probe,
-                at,
-                result: run.result,
-            });
+            let result = match run.result {
+                ProbeResult::Failed(code) => ProbeResult::Failed(asked_again(code)),
+                result => result,
+            };
+            sink(ProbeOutcome { probe, at, result });
         }
         tokio::time::sleep(wait).await;
     }
@@ -2099,6 +2100,23 @@ mod tests {
                 .iter()
                 .all(|outcome| outcome.result == ProbeResult::Failed(Code::WatchThrottled))
         );
+    }
+
+    /// The loop asks again by itself, a reading made once does not.
+    #[tokio::test(start_paused = true)]
+    async fn a_list_that_fails_says_whether_it_is_asked_again() {
+        let server = FakeApiServer::new();
+        for probe in Probe::ALL {
+            let broken = FakeResponse::kube_status(500, "InternalError", "etcd is gone");
+            server.always(RouteMatch::get(probe.collection()), broken);
+        }
+        let outcomes = run_for(&server, ProbePacing::default(), Duration::from_secs(9)).await;
+        assert_eq!(
+            outcomes.first().map(|outcome| &outcome.result),
+            Some(&ProbeResult::Failed(Code::WatchError))
+        );
+        let once = read_once(&server, &ListScheduler::new(6), Probe::Nodes).await;
+        assert_eq!(once, ProbeResult::Failed(Code::ReadFailed));
     }
 
     #[tokio::test(start_paused = true)]
