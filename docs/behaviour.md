@@ -3594,8 +3594,8 @@ health and message.
 **G3. A health that is not known is never shown as healthy.** Since version 3.0, Argo CD does not
 write the health of each resource by default (`status.resourceHealthSource: appTree`). A line
 then says so, and the column "Santé" becomes "État": what the app itself already read of the
-object (the index of the palette, K2), which also counts for "À regarder" and the order. "—"
-means not known. What an older Argo CD left in these fields is ignored. The app asks for
+object (the index of the palette, K2), in the word of its own page (D5), which also counts for
+"À regarder" and the order. "—" means not known. What an older Argo CD left in these fields is ignored. The app asks for
 nothing to fill the column.
 
 **G4. Another cluster.** When the destination is not the cluster the Application is read from,
