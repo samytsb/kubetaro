@@ -934,6 +934,12 @@ pub struct Cause {
     pub place: f64,
 }
 
+/// Whether an issue that started at `start` is on a chart that begins at `from`. One that started
+/// after the last reading of the history, up to a minute old, is at its right edge: now.
+pub fn on_chart(from: UnixMillis, start: UnixMillis) -> bool {
+    start > from
+}
+
 /// The step of two numbers: the width of a disc. They are smaller in a small window, where the
 /// end of the chart is near.
 const CAUSE_STEP: f64 = 20.0;
@@ -945,7 +951,7 @@ const CAUSE_STEP: f64 = 20.0;
 pub fn causes(plot: &Plot, starts: &[(usize, UnixMillis)]) -> Vec<Cause> {
     let mut list: Vec<Cause> = starts
         .iter()
-        .filter(|(_, at)| *at > plot.from && *at <= plot.to)
+        .filter(|(_, at)| on_chart(plot.from, *at))
         .map(|(index, at)| {
             let x = plot.x(*at);
             Cause {
@@ -1442,6 +1448,21 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The history is read each minute, a problem is found at any second.
+    #[test]
+    fn a_problem_found_since_the_last_reading_is_at_the_end_of_the_chart() {
+        let plot = Plot::of(&deck(), &day(&[Some(5); 24]), 4, true);
+        let starts = [
+            (0, NOW + 30_000),
+            (1, NOW - 10 * MINUTE),
+            (2, plot.from - MINUTE),
+        ];
+        let placed = causes(&plot, &starts);
+        assert_eq!(placed.len(), 2, "{placed:?}");
+        let main = placed.iter().find(|cause| cause.index == 0);
+        assert_eq!(main.expect("the first").x, plot.x1);
     }
 
     #[test]
