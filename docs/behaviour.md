@@ -3210,10 +3210,11 @@ ExternalSecret, a store or a Secret that the app watches itself, the change that
 it went, that another one took its name, or that nobody deletes it any more. Whatever the kind,
 that change drops what was read at once, with the actions it offered, and the object is read
 again without waiting for the 30 s. Leaving the detail stops everything; offline, nothing is read and
-what was read stays, with "lu à HH:MM" (L3), the controller that does not answer too. Only names,
-kinds, dates, finalizers and conditions are kept: a Secret and a ConfigMap are read in metadata
-form. A step that is refused (403) names the missing right and its `kubectl auth can-i` command, as
-in W6, hides nothing else and is not asked again while the detail stays open.
+what was read stays, with "lu à HH:MM" (L3), the controller that does not answer too; the Pods that
+keep the object are then a "Cause probable", in the same place. Only names, kinds, dates, finalizers
+and conditions are kept: a Secret and a ConfigMap are read in metadata form. A step that is refused
+(403) names the missing right and its `kubectl auth can-i` command, as in W6, hides nothing else and
+is not asked again while the detail stays open.
 
 **B7. Taking a finalizer away.** "Copier la commande" copies the `kubectl patch` of that one
 finalizer, with its context: it is never run, and `kubectl` refuses it when the list changed.
