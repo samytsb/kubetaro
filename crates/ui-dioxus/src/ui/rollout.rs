@@ -121,8 +121,7 @@ fn row(
         catalog.text(words::NO_PODS)
     } else {
         let ready = catalog.count(u64::from(version.ready));
-        let pods = catalog.count(u64::from(version.pods));
-        catalog.text_with(words::PODS, &[("ready", &ready), ("pods", &pods)])
+        catalog.text_count(words::PODS, u64::from(version.pods), &[("ready", &ready)])
     };
     let age = catalog.age(version.created_at, view.frame.now);
     let when = catalog.date_time(version.created_at, view.frame.now);

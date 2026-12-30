@@ -31,7 +31,7 @@ pub mod keys {
     pub const IMAGES: &str = "rollout.images";
     /// "current": the version the Deployment runs.
     pub const CURRENT: &str = "rollout.current";
-    /// "{ready}/{pods} Pods": the Pods of a version.
+    /// "{ready}/{count} Pods" (counted): the Pods of a version.
     pub const PODS: &str = "rollout.pods";
     /// "no Pods".
     pub const NO_PODS: &str = "rollout.no_pods";

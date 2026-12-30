@@ -860,9 +860,23 @@ pub(crate) fn zone_name(page: &Page<'_>, zone: u16) -> String {
     }
 }
 
-/// The word for the Pods, as the sidebar has it.
+/// The word for the Pods, as the sidebar has it: a name, for a column or a bar.
 pub(crate) fn pods_word(catalog: &Catalog) -> String {
     catalog.text(ui_keys::NAV_PODS)
+}
+
+/// "1 Pod", "16 Pods", or "16/110 Pods" among `places`: the word agrees with the number it
+/// follows.
+pub(crate) fn pods_text(catalog: &Catalog, pods: u32, places: Option<u16>) -> String {
+    let count = |count: u32| catalog.text_count(ui_keys::TABLE_POD_COUNT, u64::from(count), &[]);
+    match places {
+        Some(places) => format!(
+            "{}/{}",
+            catalog.count(u64::from(pods)),
+            count(places.into())
+        ),
+        None => count(pods),
+    }
 }
 
 /// Whether the axis of `series` counts in days.

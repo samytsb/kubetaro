@@ -1306,6 +1306,68 @@ fn an_account_that_sees_a_part_is_told_so() {
     );
 }
 
+/// The word agrees with the number wherever the page writes a number of Pods: the sentence, the
+/// cell of a Node, its tooltip, and what a screen reader hears. After the places of a Node it
+/// is theirs.
+#[test]
+fn one_pod_is_not_written_in_the_plural() {
+    let page = |pods: u16, places: Option<u16>, coverage: PodCoverage| {
+        let mut fleet = emptied(fleet::calm(1), 1);
+        fleet.coverage = coverage;
+        fleet.counts = PodCounts {
+            running: u32::from(pods),
+            ..PodCounts::default()
+        };
+        fleet.namespaces[0].total = u32::from(pods);
+        for node in fleet.seats.iter_mut().flatten() {
+            let node = Arc::make_mut(node);
+            (node.pods, node.allocatable.pods) = (pods, places);
+        }
+        page_of(fleet, Vec::new(), OverviewRange::Day)
+    };
+    let heard = |stop: Stop| {
+        let mut ui = overview_ui();
+        ui.focus = Region::Table;
+        ui.overview.cursor = Some(stop);
+        ui.overview.mark = Some(0);
+        ui.marks.point = Mark {
+            seat: Some(0),
+            ..Mark::default()
+        };
+        ui
+    };
+    for (pods, words) in [(1, "1 Pod"), (2, "2 Pods")] {
+        let some = page(pods, None, PodCoverage::Namespaces(1));
+        let html = render(&format!("pods-{pods}"), some, heard(Stop::Cabinets));
+        let cause = text_of(between(&html, "class=\"hero-cause", "</p>"));
+        let sentence = format!("{words} dans 1 namespace visible, aucun en échec.");
+        assert!(cause.ends_with(&sentence), "{cause}");
+        let cell = between(&html, "class=\"node\"", "</g>");
+        assert!(cell.contains(&format!(">{words}<")), "{cell}");
+        let tip = between(&html, "class=\"deck-tip", "</div>");
+        assert!(tip.contains(&format!(">{words}<")), "{tip}");
+        let said = between(&html, "class=\"said\"", "</p>");
+        assert!(
+            said.contains(&format!("{NBSP}: {words}, 0 en échec")),
+            "{said}"
+        );
+        assert!(!html.contains("1 Pods"), "nowhere");
+
+        let all = page(pods, Some(110), PodCoverage::All);
+        let html = render(&format!("pods-all-{pods}"), all, heard(Stop::Namespaces));
+        let cause = text_of(between(&html, "class=\"hero-cause", "</p>"));
+        assert!(
+            cause.ends_with(&format!("{words}, aucun en échec.")),
+            "{cause}"
+        );
+        let cell = between(&html, "class=\"node\"", "</g>");
+        assert!(cell.contains(&format!(">{pods}/110 Pods<")), "{cell}");
+        let said = between(&html, "class=\"said\"", "</p>");
+        assert!(said.ends_with(&format!(", {words}")), "{said}");
+        assert!(!html.contains("1 Pods"), "nowhere");
+    }
+}
+
 #[test]
 fn a_refused_reading_quotes_the_context_of_its_check() {
     let mut fixture = broken(40);

@@ -37,12 +37,13 @@ pub mod keys {
 
     /// "Checked at {time}": over the title when all is well.
     pub const CALM_AT: &str = "room.calm_at";
-    /// "{pods} Pods on {nodes} Nodes, none failing.": under the title when all is well.
+    /// "{pods} on {nodes} Nodes, none failing.": under the title when all is well. `pods` is a
+    /// text of `table.pod_count`, here and below.
     pub const CALM_SUB: &str = "room.calm_sub";
-    /// "{pods} Pods, none failing.": the same, when the Nodes are not readable.
+    /// "{pods}, none failing.": the same, when the Nodes are not readable.
     pub const CALM_SUB_PODS: &str = "room.calm_sub_pods";
-    /// "{pods} Pods in {count} visible namespaces, none failing." (counted): the same, when
-    /// the account reads some namespaces only.
+    /// "{pods} in {count} visible namespaces, none failing." (counted): the same, when the
+    /// account reads some namespaces only.
     pub const CALM_SUB_SEEN: &str = "room.calm_sub_seen";
     /// "All is well": no open issue and no failing Pod.
     pub const CALM_TITLE: &str = "room.calm_title";
@@ -252,9 +253,10 @@ pub mod keys {
     pub const PINNED: &str = "room.pinned";
     /// "{time}: {count} not Running": the mark of the lead chart, read out.
     pub const SAY_MOMENT: &str = "room.say_moment";
-    /// "{name}: {pods} Pods, {failing} failing": a Node pointed at, read out.
+    /// "{name}: {pods}, {failing} failing": a Node pointed at, read out.
     pub const SAY_NODE: &str = "room.say_node";
-    /// "{name}: {nodes} Nodes, {failing} failing Pods": a cabinet pointed at, read out.
+    /// "{name}: {nodes}, {failing}": a cabinet pointed at, read out, with the texts of
+    /// [`NODE_COUNT`] and of [`FAILING_PODS`].
     pub const SAY_ZONE: &str = "room.say_zone";
 
     // The shortcuts sheet.
