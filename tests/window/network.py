@@ -13,7 +13,8 @@ from window import clipboard, flat, says
 HERE, FAR = "kd-win-network", "kd-win-network-far"
 TALK = "Qui peut parler à qui"
 # What a page only says once everything that the problems are read from has answered (O1, I2).
-WELL = ("Tout va bien", "Tout le reste va bien", "Rien ne requiert votre attention pour l'instant",
+REST = "Tout le reste va bien"
+WELL = ("Tout va bien", REST, "Rien ne requiert votre attention pour l'instant",
         re.compile(r"\b0 problème"))
 
 
@@ -141,17 +142,19 @@ def says_not(window, *texts):
     assert not found, f"the page says {found}: {said}"
 
 
-def not_well(window):
-    """The page does not say that all is well. Gives what it says."""
+def not_well(window, problem=None):
+    """The page does not say that all is well. Gives whether it names `problem`: under it, "Problèmes" may
+    say that the rest is well."""
     said = window.said()
-    early = [text for text in WELL if says(said, text)]
+    named = problem is not None and says(said, problem)
+    early = [text for text in WELL if says(said, text) and not (named and text == REST)]
     assert not early, f"the page says {early} before everything is read: {said}"
-    return said
+    return named
 
 
 def never_well(window, problem, timeout=60):
     """Reads the page again and again until it names `problem`: before that it never says that all is well."""
-    window.wait_for(f"the page does not name {problem!r}", lambda: says(not_well(window), problem), timeout)
+    window.wait_for(f"the page does not name {problem!r}", lambda: not_well(window, problem), timeout)
 
 
 def opened(window, name):
