@@ -183,6 +183,13 @@ pub struct ChainTrack {
     pub severity: TrackSeverity,
     /// Certainty of the whole track (the weakest certainty of its cause).
     pub certainty: Certainty,
+    /// The track is probable only because what proves it was read a while ago (a list that is
+    /// not live): it was certain then, and is as serious.
+    ///
+    /// Added after the first release of schema version 1: missing in old documents and left out
+    /// when `false`, so old consumers keep reading new documents.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dated: bool,
     /// Nodes, cause first, starting point last.
     pub nodes: Vec<NodeId>,
 }
@@ -293,6 +300,7 @@ mod tests {
                 rule: Code::RuleSecretMissing,
                 severity: TrackSeverity::Error,
                 certainty: Certainty::Certain,
+                dated: false,
                 nodes: vec![0, 1],
             }],
             groups: Vec::new(),

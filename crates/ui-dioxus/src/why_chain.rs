@@ -1061,10 +1061,9 @@ fn document_header(
         };
     };
     // What was read a while ago is less sure, not less serious.
-    let is_old = cause.freshness.dated_at().is_some();
     let gravity = track.map(|track| match (track.severity, track.certainty) {
         (TrackSeverity::Error, Certainty::Certain) => Gravity::Critical,
-        (TrackSeverity::Error, Certainty::Probable) if is_old => Gravity::Critical,
+        (TrackSeverity::Error, Certainty::Probable) if track.dated => Gravity::Critical,
         _ => Gravity::Attention,
     });
     // Under the cause: the other nodes of the main track and the hidden siblings of
@@ -3915,10 +3914,16 @@ mod tests {
         assert_eq!(why.header.gravity, Some(Gravity::Attention));
 
         // Less sure because it was read a while ago: as serious as when it was read.
-        chain.nodes[0].freshness = Freshness::PossiblyStale { last_proof: 1 };
+        chain.tracks[0].dated = true;
         let why = document(&chain, &BTreeSet::new(), false);
         assert!(why.header.probable);
         assert_eq!(why.header.gravity, Some(Gravity::Critical));
+
+        // An old cause that something else already made uncertain does not get worse.
+        chain.tracks[0].dated = false;
+        chain.nodes[0].freshness = Freshness::PossiblyStale { last_proof: 1 };
+        let why = document(&chain, &BTreeSet::new(), false);
+        assert_eq!(why.header.gravity, Some(Gravity::Attention));
 
         let healthy = fixture::healthy_external_secret_chain();
         let why = document(&healthy, &BTreeSet::new(), false);

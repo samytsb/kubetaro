@@ -18,7 +18,7 @@
 
 use std::collections::BTreeSet;
 
-use kd_api::chain::{Certainty, TrackSeverity};
+use kd_api::chain::TrackSeverity;
 use kd_api::codes::param;
 use kd_api::{Code, Freshness, Kind, ObjectKey, Params, UnixMillis};
 
@@ -27,10 +27,10 @@ use crate::model::{ConfigMapMeta, KeyNames, Pod, SecretMeta, State};
 use super::draft::{ChainDraft, EdgeDraft, Finding, FixDraft, NodeDraft, fix, params};
 use super::eso_branch::{
     EsoBranch, add_branch_findings, add_eso_branch, check_can_i_fix, forbidden_finding,
-    forbidden_writers, has_unmanaged_target, object_params, scope_certainty, writers_of,
+    forbidden_writers, has_unmanaged_target, object_params, object_sureness, writers_of,
 };
 use super::evidence::PodEvidence;
-use super::lookup::{Presence, certainty_of, lookup, node_freshness, weakest};
+use super::lookup::{Presence, Sureness, lookup, node_freshness, sureness_of};
 use super::pod_node::{PodFacts, add_owner_and_siblings, pod_facts, pod_node};
 use super::references::{Reference, pod_references};
 
@@ -174,7 +174,7 @@ fn add_secret_target(
         target,
         references,
         &presence,
-        certainty_of(&freshness),
+        sureness_of(&freshness),
     ));
 
     let unmanaged = writers.branches.is_empty()
@@ -185,10 +185,7 @@ fn add_secret_target(
         findings.push(Finding {
             rule: Code::RuleSecretUnmanaged,
             severity: TrackSeverity::Warning,
-            certainty: weakest(
-                certainty_of(&freshness),
-                external_secret_certainty(state, target),
-            ),
+            sureness: sureness_of(&freshness).max(external_secret_sureness(state, target)),
             blamed: target.clone(),
             params: Params::new(),
             path: context.downstream(target),
@@ -353,10 +350,10 @@ fn external_secret_scope_key(target: &ObjectKey) -> ObjectKey {
     }
 }
 
-/// Certain when the ExternalSecrets of the namespace of `target` are read live: every
-/// verdict on a Secret depends on them, even when none writes it.
-fn external_secret_certainty(state: &State, target: &ObjectKey) -> Certainty {
-    scope_certainty(state, &external_secret_scope_key(target))
+/// How sure the ExternalSecrets of the namespace of `target` are: every verdict on a Secret
+/// depends on them, even when none writes it.
+fn external_secret_sureness(state: &State, target: &ObjectKey) -> Sureness {
+    object_sureness(state, &external_secret_scope_key(target))
 }
 
 /// The rules that say the Secret (or a key of it) is missing.
@@ -397,10 +394,7 @@ fn secret_missing(
     Finding {
         rule: Code::RuleSecretMissing,
         severity: TrackSeverity::Error,
-        certainty: weakest(
-            certainty_of(freshness),
-            external_secret_certainty(context.state, target),
-        ),
+        sureness: sureness_of(freshness).max(external_secret_sureness(context.state, target)),
         blamed: target.clone(),
         params: Params::new(),
         path: path_through(context, writers.upstream(branch), target),
@@ -412,10 +406,8 @@ fn secret_stale(context: &PodContext<'_>, target: &ObjectKey, failing: &EsoBranc
     Finding {
         rule: Code::RuleSecretStale,
         severity: TrackSeverity::Warning,
-        certainty: weakest(
-            scope_certainty(context.state, target),
-            scope_certainty(context.state, &failing.key),
-        ),
+        sureness: object_sureness(context.state, target)
+            .max(object_sureness(context.state, &failing.key)),
         blamed: target.clone(),
         params: Params::new(),
         path: path_through(context, failing.upstream(), target),
@@ -433,16 +425,14 @@ fn missing_key_findings(
     writers: &SecretWriters<'_>,
 ) -> Vec<Finding> {
     let mut findings = Vec::new();
-    let certainty = weakest(
-        scope_certainty(context.state, target),
-        external_secret_certainty(context.state, target),
-    );
+    let sureness =
+        object_sureness(context.state, target).max(external_secret_sureness(context.state, target));
     for (reference, key) in missing_keys(&secret.keys, context, required) {
         let (rule, branch) = classify_missing_key(&writers.branches, key);
         findings.push(Finding {
             rule,
             severity: TrackSeverity::Error,
-            certainty,
+            sureness,
             blamed: target.clone(),
             params: key_params(reference, key),
             path: path_through(context, writers.upstream(branch), target),
@@ -563,7 +553,7 @@ fn image_pull_finding(
     target: &ObjectKey,
     references: &[Reference],
     presence: &Presence<'_, SecretMeta>,
-    certainty: Certainty,
+    sureness: Sureness,
 ) -> Option<Finding> {
     let reference = references
         .iter()
@@ -589,7 +579,7 @@ fn image_pull_finding(
     Some(Finding {
         rule: Code::RuleImagePullSecret,
         severity,
-        certainty,
+        sureness,
         blamed: target.clone(),
         params: Params::new(),
         path: context.downstream(target),
@@ -631,7 +621,7 @@ fn add_config_map_target(
                 findings.push(Finding {
                     rule: Code::RuleConfigMapMissing,
                     severity: TrackSeverity::Error,
-                    certainty: certainty_of(&freshness),
+                    sureness: sureness_of(&freshness),
                     blamed: target.clone(),
                     params: Params::new(),
                     path: context.downstream(target),
@@ -676,7 +666,7 @@ fn missing_config_map_keys(
         findings.push(Finding {
             rule: Code::RuleConfigMapKeyMissing,
             severity: TrackSeverity::Error,
-            certainty: scope_certainty(context.state, target),
+            sureness: object_sureness(context.state, target),
             blamed: target.clone(),
             params: key_params(reference, key),
             path: context.downstream(target),
@@ -707,7 +697,7 @@ fn cause_untracked(context: &PodContext<'_>) -> Finding {
         } else {
             TrackSeverity::Warning
         },
-        certainty: scope_certainty(context.state, context.start),
+        sureness: object_sureness(context.state, context.start),
         blamed: context.start.clone(),
         params: finding_params,
         path: vec![context.start.clone()],

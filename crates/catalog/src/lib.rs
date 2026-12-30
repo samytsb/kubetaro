@@ -1528,6 +1528,7 @@ mod tests {
                 rule: Code::RuleSecretStale,
                 severity,
                 certainty: Certainty::Certain,
+                dated: false,
                 nodes: vec![0, 1],
             }],
             groups: Vec::new(),

@@ -913,6 +913,7 @@ mod tests {
                     rule: Code::RuleKeyMissingSyncFailed,
                     severity: TrackSeverity::Error,
                     certainty: Certainty::Certain,
+                    dated: false,
                     nodes: vec![0, 1, 2, 3],
                 },
                 ChainTrack {
@@ -920,6 +921,7 @@ mod tests {
                     rule: Code::RuleImagePullSecret,
                     severity: TrackSeverity::Warning,
                     certainty: Certainty::Certain,
+                    dated: false,
                     nodes: vec![6, 3],
                 },
             ],

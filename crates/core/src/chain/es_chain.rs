@@ -1,7 +1,7 @@
 //! The chain of an ExternalSecret, started from the ESO table: its store, the
 //! ExternalSecret itself, and the Secret it writes.
 
-use kd_api::chain::{Certainty, TrackSeverity};
+use kd_api::chain::TrackSeverity;
 use kd_api::rows::EsoSyncState;
 use kd_api::{Code, Kind, ObjectKey, Params, UnixMillis};
 
@@ -10,9 +10,9 @@ use crate::model::{ExternalSecret, State, sync_state};
 
 use super::draft::{ChainDraft, EdgeDraft, Finding, NodeDraft, fix};
 use super::eso_branch::{
-    EsoBranch, add_branch_findings, add_eso_branch, object_params, scope_certainty,
+    EsoBranch, add_branch_findings, add_eso_branch, object_params, object_sureness,
 };
-use super::lookup::{Presence, is_certain, lookup, node_freshness};
+use super::lookup::{Presence, Sureness, is_certain, lookup, node_freshness};
 
 /// Builds the chain of the ExternalSecret `start`.
 ///
@@ -39,7 +39,7 @@ pub(crate) fn external_secret_chain(
         draft.add_finding(Finding {
             rule: Code::RuleExternalSecretFailing,
             severity: TrackSeverity::Error,
-            certainty: scope_certainty(state, start),
+            sureness: object_sureness(state, start),
             blamed: start.clone(),
             params: Params::new(),
             path: branch.upstream(),
@@ -49,7 +49,7 @@ pub(crate) fn external_secret_chain(
         draft.add_finding(Finding {
             rule: Code::RuleExternalSecretFailing,
             severity: TrackSeverity::Warning,
-            certainty: Certainty::Probable,
+            sureness: Sureness::Probable,
             blamed: start.clone(),
             params: Params::new(),
             path: branch.upstream(),
@@ -116,7 +116,7 @@ fn written_secret_missing(
     Finding {
         rule: Code::RuleSecretMissing,
         severity: TrackSeverity::Warning,
-        certainty: scope_certainty(state, &branch.key),
+        sureness: object_sureness(state, &branch.key),
         blamed: secret_key.clone(),
         params: Params::new(),
         path: vec![secret_key.clone(), branch.key.clone()],

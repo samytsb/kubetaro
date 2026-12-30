@@ -165,29 +165,36 @@ pub(crate) fn is_certain(freshness: &Freshness) -> bool {
     )
 }
 
-/// The certainty of data with this freshness.
-pub(crate) fn certainty_of(freshness: &Freshness) -> Certainty {
+/// How sure a verdict is, the surest first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Sureness {
+    /// What it rests on proves it.
+    Certain,
+    /// What it rests on proved it when it was read, a while ago.
+    Dated,
+    /// Nothing ever proved it.
+    Probable,
+}
+
+impl Sureness {
+    /// What the document says of it: only a proof that still holds is certain.
+    pub fn certainty(self) -> Certainty {
+        match self {
+            Sureness::Certain => Certainty::Certain,
+            Sureness::Dated | Sureness::Probable => Certainty::Probable,
+        }
+    }
+}
+
+/// How sure data with this freshness is.
+pub(crate) fn sureness_of(freshness: &Freshness) -> Sureness {
     if is_certain(freshness) {
-        Certainty::Certain
+        Sureness::Certain
+    } else if freshness.dated_at().is_some() {
+        Sureness::Dated
     } else {
-        Certainty::Probable
+        Sureness::Probable
     }
-}
-
-/// The weaker of two certainties.
-pub(crate) fn weakest(first: Certainty, second: Certainty) -> Certainty {
-    if first == Certainty::Certain && second == Certainty::Certain {
-        Certainty::Certain
-    } else {
-        Certainty::Probable
-    }
-}
-
-/// Whether the source scope of `kind` in `namespace` proves what it shows (used for
-/// the certainty of a rule verdict).
-pub(crate) fn scope_is_certain(state: &State, kind: Kind, namespace: Option<&str>) -> bool {
-    let scope_freshness = state.freshness_for(kind, namespace);
-    is_certain(&present_freshness(scope_freshness))
 }
 
 #[cfg(test)]
