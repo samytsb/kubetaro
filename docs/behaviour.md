@@ -1969,7 +1969,8 @@ picked, it says "Rien dans le namespace web", without a check. Before the first 
 the Pods not read yet): four skeleton rows, and nothing says that the rest is well (I1). A source refused with a 403 (a watch or a
 reading): one quiet line under the list ("Impossible de lire les Applications Argo CD :
 accès refusé"); its issues are missing. Refused Events are said the same way in "Événements
-récents", which never says then that there is no recent warning.
+récents", which never says then that there is no recent warning; until the Events are read, it says
+"Lecture en cours…".
 
 **I3. Where the issues come from.** The host computes the list from what it already
 holds, and from one small question to the Prometheus of the context when one is picked

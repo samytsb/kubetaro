@@ -632,7 +632,8 @@ fn target_available(view: &View, target: &Target) -> bool {
 
 /// "Recent events": the latest Warning Events (at most six); a click opens the object
 /// of an event (its Events tab, as the dashboard does); "All events" opens the Events
-/// list. An account that may not read them is told so, never that there is none.
+/// list. An account that may not read them is told so, never that there is none; nor is there
+/// none before they were read.
 fn events(view: &View) -> Element {
     let catalog = view.catalog();
     let title = catalog.text(ov_keys::EVENTS_TITLE);
@@ -643,8 +644,7 @@ fn events(view: &View) -> Element {
         .as_deref()
         .map(|summary| &summary.warnings);
     let latest: &[OverviewWarning] = warnings.map_or(&[], |warnings| &warnings.latest);
-    let refused =
-        warnings.is_some_and(|warnings| matches!(warnings.freshness, Freshness::Forbidden { .. }));
+    let freshness = warnings.map_or(&Freshness::Untracked, |warnings| &warnings.freshness);
     // The events of the namespaces picked for every list (a Node event has none).
     let namespace = &view.ui.namespace;
     let rows: Vec<Element> = latest
@@ -654,12 +654,10 @@ fn events(view: &View) -> Element {
         .enumerate()
         .map(|(index, warning)| event_row(view, index, warning))
         .collect();
-    let empty = rows.is_empty().then(|| {
-        if refused {
-            crate::issues::events_refused(catalog)
-        } else {
-            catalog.text(ov_keys::EVENTS_EMPTY)
-        }
+    let empty = rows.is_empty().then(|| match freshness {
+        Freshness::Forbidden { .. } => crate::issues::events_refused(catalog),
+        Freshness::Untracked => catalog.text(ov_keys::READING_PENDING),
+        _ => catalog.text(ov_keys::EVENTS_EMPTY),
     });
     let events_served = view
         .frame
@@ -1038,6 +1036,22 @@ mod tests {
         let refused = with(kd_api::Freshness::Forbidden { at: 0 });
         assert!(!refused.contains(none));
         assert!(refused.contains(">Impossible de lire les Events\u{a0}: accès refusé<"));
+    }
+
+    /// Nor is what was not read yet, before the first answer of the host and after it.
+    #[test]
+    fn unread_events_are_not_called_none() {
+        let mut waits = read_view();
+        let summary = waits.data.overview_summary.as_mut().expect("a summary");
+        summary.warnings.freshness = kd_api::Freshness::Untracked;
+        summary.warnings.latest.clear();
+        let mut silent = read_view();
+        silent.data.overview_summary = None;
+        for fixture in [waits, silent] {
+            let html = page(fixture, fixture::issues_ui());
+            assert!(!html.contains(">Aucun avertissement récent<"));
+            assert!(html.contains("<p class=\"pmuted\">Lecture en cours…</p>"));
+        }
     }
 
     /// The host sends the latest of each namespace: those of the one picked show, behind six
