@@ -110,8 +110,12 @@ pub fn cancel(view: &View) {
 }
 
 /// "Démarrer": sends the two ports; the dialog waits for the host's answer (it closes
-/// once the forward started, or shows why it was refused).
-fn start(view: &View) {
+/// once the forward started, or shows why it was refused). Nothing offline
+/// ([`super::next_step`]).
+pub(super) fn start(view: &View) {
+    if crate::protected::offline(&view.frame).is_some() {
+        return;
+    }
     let Some(request) = view.host_data.peek().port_forward.dialog.clone() else {
         return;
     };
@@ -245,11 +249,8 @@ pub fn dialog(view: &View) -> Element {
         .as_ref()
         .filter(|_| !fields.sent)
         .map(|(code, params)| super::protected::reason_text(view, *code, params));
-    // Disabled while a port is missing or invalid. While it waits for the host it stays
-    // focusable (aria-disabled): a disabled button would drop the focus to the page,
-    // where no key reaches the window. `start_command` refuses a second send.
+    // Ready once both ports are valid. `start_command` refuses a second send.
     let ready = ports_to_start(&request, &fields).is_some();
-    let waiting = fields.sent.then_some("true");
     let remote_value = fields.remote.clone();
     let local_value = fields.local.clone();
     let remote_view = view.clone();
@@ -257,7 +258,6 @@ pub fn dialog(view: &View) -> Element {
     let local_view = view.clone();
     let local_request = request.clone();
     let cancel_view = view.clone();
-    let start_view = view.clone();
     let handles = view.handles;
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
@@ -371,14 +371,7 @@ pub fn dialog(view: &View) -> Element {
                     onclick: move |_| cancel(&cancel_view),
                     "{cancel_label}"
                 }
-                button {
-                    class: "btn primary",
-                    r#type: "button",
-                    disabled: !ready,
-                    "aria-disabled": waiting,
-                    onclick: move |_| start(&start_view),
-                    "{start_label}"
-                }
+                {super::next_step(view, &start_label, ready, fields.sent, start)}
             }
         }
     }
@@ -715,6 +708,8 @@ fn panel(view: &View, row: &Row) -> Element {
     let open_label = catalog.text(keys::PORT_FORWARD_OPEN);
     let stop_label = catalog.text(keys::PORT_FORWARD_STOP);
     let restart_label = catalog.text(keys::PORT_FORWARD_RESTART);
+    let offline = super::offline_reason(view);
+    let dimmed = offline.is_some();
     let remove_label = catalog.text(keys::PORT_FORWARD_REMOVE);
     let copied = super::banner::copied_text(view, &element_id, &row.url);
     let active = forward.state == ForwardState::Active;
@@ -783,11 +778,15 @@ fn panel(view: &View, row: &Row) -> Element {
                         r#type: "button",
                         onmounted: move |event| remember_button(handles, 1, event.data()),
                         onkeydown: move |event| tab_in_row(handles, &event, 1, count),
+                        title: offline,
+                        "aria-disabled": if dimmed { "true" },
                         onclick: move |_| {
-                            list_action(
-                                &restart_view,
-                                crate::port_forward::request(&object, Some(remote), Some(local)),
-                            )
+                            if !dimmed {
+                                list_action(
+                                    &restart_view,
+                                    crate::port_forward::request(&object, Some(remote), Some(local)),
+                                );
+                            }
                         },
                         {icons::forward(14)}
                         "{restart_label}"

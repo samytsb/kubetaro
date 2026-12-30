@@ -340,8 +340,12 @@ pub(super) fn leave(view: &View, escape: bool) {
 /// scale to the replicas typed (or says why it cannot run), and the dialog closes. The
 /// focus goes back to the region it was in, as on "Annuler": the field that had it is
 /// gone, and a refusal is a toast with no popup to take it. Nothing while the field is
-/// not a number from 0 to the maximum. The dialog of a group asks for the group.
+/// not a number from 0 to the maximum, and nothing offline ([`super::next_step`]). The dialog
+/// of a group asks for the group.
 pub fn submit_scale(view: &View) {
+    if crate::protected::offline(&view.frame).is_some() {
+        return;
+    }
     let group = view.state.peek().protected.group.scale.clone();
     if let Some(dialog) = group {
         let list = super::row_menu::nav_table(&view.frame, dialog.table);
@@ -1239,7 +1243,7 @@ fn write_notes(view: &View, action: &ProtectedAction, write: &WriteFacts) -> Ele
 /// The dialog of "Mettre à l'échelle…": the workload, its replicas now when the app
 /// holds them, one number field (prefilled with them, focused), the bounds, then
 /// "Annuler" and "Continuer…" (disabled while the field is not a number from 0 to the
-/// maximum). Enter continues, Escape closes. "Continuer…" only asks the host for the
+/// maximum, dimmed offline). Enter continues, Escape closes. "Continuer…" only asks the host for the
 /// popup "3 → 5": nothing is sent to the cluster before its button.
 fn scale_dialog(view: &View, dialog: &ScaleDialog) -> Element {
     let catalog = view.catalog();
@@ -1279,7 +1283,6 @@ fn scale_dialog(view: &View, dialog: &ScaleDialog) -> Element {
     let continue_label = catalog.text(keys::SCALE_CONTINUE);
     let ready = dialog.replicas().is_some();
     let cancel_view = view.clone();
-    let submit_view = view.clone();
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
@@ -1315,13 +1318,7 @@ fn scale_dialog(view: &View, dialog: &ScaleDialog) -> Element {
                     onclick: move |_| cancel(&cancel_view),
                     "{cancel_label}"
                 }
-                button {
-                    class: "btn primary",
-                    r#type: "button",
-                    disabled: !ready,
-                    onclick: move |_| submit_scale(&submit_view),
-                    "{continue_label}"
-                }
+                {super::next_step(view, &continue_label, ready, false, submit_scale)}
             }
         }
     }

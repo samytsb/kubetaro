@@ -1063,17 +1063,26 @@ fn draw_exceptions(view: &View, rule: &PolicyRule, exceptions: &[ExceptionRow]) 
         };
     }
     let remove = catalog.text(keys::EXC_REMOVE);
+    let offline = super::offline_reason(view);
+    let dimmed = offline.is_some();
     let no_reason = catalog.text(keys::EXC_NO_REASON);
     let rows = exceptions.iter().enumerate().map(|(index, own)| {
         let button = own.remove.as_ref().map(|removal| {
             let click_view = view.clone();
             let (rule, removal): (ObjectKey, Removal) = (rule.key.clone(), removal.clone());
             let label = remove.clone();
+            let title = offline.clone();
             rsx! {
                 button {
                     class: "rul-lnk",
                     r#type: "button",
-                    onclick: move |_| orders::remove(&click_view, &rule, &removal),
+                    title,
+                    "aria-disabled": if dimmed { "true" },
+                    onclick: move |_| {
+                        if !dimmed {
+                            orders::remove(&click_view, &rule, &removal);
+                        }
+                    },
                     "{label}"
                 }
             }

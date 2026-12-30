@@ -382,7 +382,7 @@ button:disabled { cursor: default; }
   padding: 0; border: 0; border-radius: var(--r-radius-row); background: transparent; color: var(--text-3); cursor: pointer;
   transition: background-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
 }
-.icon-btn:hover:not(:disabled) { background: var(--hover-wash); color: var(--text); }
+.icon-btn:hover:not(:disabled, [aria-disabled="true"]) { background: var(--hover-wash); color: var(--text); }
 .icon-btn .chev { display: flex; color: inherit; transition: transform var(--dur-panel) var(--ease-out); }
 
 /* ---------- The small line of a stat (src/ui/charts.rs), in a tone ---------- */
@@ -1214,7 +1214,7 @@ p.warns { color: var(--warning-text); }
 .newlines:hover { background: color-mix(in srgb, var(--btn-bg) 88%, var(--btn-text)); }
 .newlines .icon { color: inherit; }
 .app .newlines .kbd { color: inherit; background: color-mix(in srgb, var(--btn-text) 20%, transparent); }
-.icon-btn:disabled { color: var(--text-3); opacity: 0.5; cursor: default; }
+.icon-btn:disabled, .icon-btn[aria-disabled="true"] { color: var(--text-3); opacity: 0.5; cursor: default; }
 
 /* ---- generic browser: generic table, kind banner ---- */
 /* As high as its sentences: they wrap beside the icon. Each is as high as a button, so that the

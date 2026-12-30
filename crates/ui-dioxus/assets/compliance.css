@@ -64,7 +64,8 @@
 .rul-exc .q { color: var(--text-3); }
 .rul-exc .off { font-weight: 540; color: var(--warning-text); }
 .rul-lnk { flex: none; margin-left: auto; padding: 0; border: 0; border-radius: var(--r-radius-tag); background: none; font: inherit; font-size: 12.5px; color: var(--text-2); text-decoration: underline 1px color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; cursor: pointer; }
-.rul-lnk:hover { color: var(--text); text-decoration-color: currentColor; }
+.rul-lnk:hover:not([aria-disabled="true"]) { color: var(--text); text-decoration-color: currentColor; }
+.rul-lnk[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 .ometa .rul-mode { display: inline-flex; font-weight: 540; color: var(--text); }
 .ometa .rul-mode.off { color: var(--warning-text); }
 .ometa .rul-mode.bare { padding-left: 0; }
@@ -80,6 +81,7 @@
 .rul-pmode small { display: block; font-size: 12.5px; line-height: 17px; color: var(--text-3); text-wrap: pretty; }
 .rul-pmode i { flex: none; font-style: normal; font-size: 12px; line-height: 18px; color: var(--text-3); }
 .pmenu-item.rul-pmode:disabled b { color: var(--text-2); }
+.pmenu-item.rul-pmode[aria-disabled="true"] b { color: var(--text-3); }
 /* The popup of an order, the form of an exception and of a new rule. */
 .dialog.protected-confirm.rul-pop, .dialog.protected-confirm:has(.rul-effect) { width: 560px; top: 9%; max-height: calc(88% - var(--space-6)); overflow-y: auto; overscroll-behavior: contain; }
 .rul-now { flex: none; display: flex; flex-direction: column; border-radius: var(--r-radius-control); background: var(--well); overflow: hidden; }

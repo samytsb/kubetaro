@@ -259,7 +259,6 @@ pub(super) fn scale_dialog(view: &View, dialog: &GroupScale) -> Element {
         }
     });
     let cancel_view = view.clone();
-    let submit_view = view.clone();
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
@@ -282,13 +281,7 @@ pub(super) fn scale_dialog(view: &View, dialog: &GroupScale) -> Element {
                     onclick: move |_| cancel(&cancel_view),
                     "{cancel_label}"
                 }
-                button {
-                    class: "btn primary",
-                    r#type: "button",
-                    disabled: !ready,
-                    onclick: move |_| submit_scale(&submit_view),
-                    "{continue_label}"
-                }
+                {super::next_step(view, &continue_label, ready, false, submit_scale)}
             }
         }
     }

@@ -59,7 +59,7 @@
 .fl-grid > .fl-get { padding: 0 8px; }
 .fl-get > .icon-btn { opacity: 0; transition: opacity var(--dur-hover) var(--ease-out); }
 .row:hover > .fl-get > .icon-btn, .row.sel > .fl-get > .icon-btn, .fl-get > .icon-btn:focus-visible { opacity: 1; }
-.row:hover > .fl-get > .icon-btn:disabled, .row.sel > .fl-get > .icon-btn:disabled { opacity: 0.4; }
+.row:hover > .fl-get > .icon-btn:is(:disabled, [aria-disabled="true"]), .row.sel > .fl-get > .icon-btn:is(:disabled, [aria-disabled="true"]) { opacity: 0.4; }
 
 /* Nothing to list yet, or why not: one sentence. */
 .fl-state {

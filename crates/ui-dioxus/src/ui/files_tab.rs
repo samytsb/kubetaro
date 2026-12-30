@@ -282,7 +282,7 @@ fn path(view: &View, files: &FilesUi) -> Element {
     }
 }
 
-/// "Download the folder" and "Send a file…"; disabled, each says why.
+/// "Download the folder" and "Send a file…"; disabled, or dimmed offline, each says why.
 fn tools(view: &View, state: &DetailUi, folder: &Folder) -> Element {
     let catalog = view.catalog();
     let busy = copy_runs(view).then(|| catalog.text(keys::BUSY));
@@ -304,20 +304,29 @@ fn tools(view: &View, state: &DetailUi, folder: &Folder) -> Element {
     let send_view = view.clone();
     let pod = state.key.clone();
     let container = state.files.container.clone().unwrap_or_default();
-    let get_title = get_why.clone().unwrap_or_else(|| get_label.clone());
-    let send_title = send_why.clone().unwrap_or_else(|| send_label.clone());
+    let offline = super::offline_reason(view);
+    let dimmed = offline.is_some();
+    let title = |why: &Option<String>, label: &str| {
+        let why = why.clone().or_else(|| offline.clone());
+        why.unwrap_or_else(|| label.to_string())
+    };
+    let get_title = title(&get_why, &get_label);
+    let send_title = title(&send_why, &send_label);
     rsx! {
         button {
             class: "tog",
             r#type: "button",
             title: "{get_title}",
+            "aria-disabled": if dimmed { "true" },
             disabled: get_why.is_some(),
             onclick: move |_| {
-                get_view
-                    .update(|ui| {
-                        tab::get_folder(ui);
-                        focus_region(ui, Region::Detail)
-                    })
+                if !dimmed {
+                    get_view
+                        .update(|ui| {
+                            tab::get_folder(ui);
+                            focus_region(ui, Region::Detail)
+                        });
+                }
             },
             {icons::download(14)}
             span { class: "t", "{get_label}" }
@@ -326,8 +335,13 @@ fn tools(view: &View, state: &DetailUi, folder: &Folder) -> Element {
             class: "tog",
             r#type: "button",
             title: "{send_title}",
+            "aria-disabled": if dimmed { "true" },
             disabled: send_why.is_some(),
-            onclick: move |_| choose_file(&send_view, pod.clone(), container.clone()),
+            onclick: move |_| {
+                if !dimmed {
+                    choose_file(&send_view, pod.clone(), container.clone());
+                }
+            },
             {icons::upload(14)}
             span { class: "t", "{send_label}" }
         }
@@ -484,13 +498,15 @@ fn rows(view: &View, files: &FilesUi, folder: &Folder) -> Element {
     let blocked = pod_gone(view)
         .or_else(|| no_downloads(view))
         .or_else(|| copy_runs(view).then(|| catalog.text(keys::BUSY)));
+    let offline = super::offline_reason(view);
+    let stops = (blocked.as_deref(), offline.as_deref());
     let list: Vec<Element> = folder
         .entries
         .iter()
         .enumerate()
         .skip(window.start)
         .take(window.len)
-        .map(|(index, entry)| row(view, files, folder, index, entry, blocked.as_deref()))
+        .map(|(index, entry)| row(view, files, folder, index, entry, stops))
         .collect();
     let (above, below) = (window.top_spacer(), window.bottom_spacer());
     let count = folder.entries.len() + 1;
@@ -552,14 +568,15 @@ fn rows(view: &View, files: &FilesUi, folder: &Folder) -> Element {
     }
 }
 
-/// One entry of the folder.
+/// One entry of the folder. Its button is `disabled` for the reason `blocked`, and dimmed for
+/// `offline`.
 fn row(
     view: &View,
     files: &FilesUi,
     folder: &Folder,
     index: usize,
     entry: &FileEntry,
-    blocked: Option<&str>,
+    (blocked, offline): (Option<&str>, Option<&str>),
 ) -> Element {
     let catalog = view.catalog();
     let name = shown_name(&entry.name);
@@ -593,7 +610,8 @@ fn row(
         .map(|why| no_copy_text(view, why))
         .or_else(|| blocked.map(str::to_string));
     let get = catalog.text_with(keys::GET, &[("name", &name)]);
-    let get_title = why.clone().unwrap_or_else(|| get.clone());
+    let get_title = why.as_deref().or(offline).unwrap_or(&get).to_string();
+    let dimmed = offline.is_some();
     // What the row itself cannot do is said over its name too: a link to nothing, a name the
     // cluster cannot be asked for.
     let title = match copy {
@@ -648,14 +666,17 @@ fn row(
                     r#type: "button",
                     title: "{get_title}",
                     "aria-label": "{get}",
+                    "aria-disabled": if dimmed { "true" },
                     disabled: why.is_some(),
                     onclick: move |event| {
                         event.stop_propagation();
-                        get_view
-                            .update(move |ui| {
-                                tab::get_row(ui, index);
-                                focus_region(ui, Region::Detail)
-                            })
+                        if !dimmed {
+                            get_view
+                                .update(move |ui| {
+                                    tab::get_row(ui, index);
+                                    focus_region(ui, Region::Detail)
+                                });
+                        }
                     },
                     {icons::download(14)}
                 }

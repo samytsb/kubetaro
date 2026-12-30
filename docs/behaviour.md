@@ -518,7 +518,13 @@ and its lock (L3); its tooltip reads
 scale, restart, rollback, upgrade, cordon, suspend, trigger, drain, refresh, sync, resync, renew, create, shell and a file sent all ask first). "Afficher les valeurs" of a Secret (D4) is a read, not a
 protected action: it asks for no confirmation. What reads a page or a list again ("Actualiser" and its key
 `r`, "Rafraîchir") is a read too; offline it is dimmed with the reason of the actions, and its key
-says it in a toast.
+says it in a toast. So is every button that asks the cluster for the next step of an action:
+"Continuer…" of the replicas of an object or of a group and of the form of a policy or of an
+exception, the modes of a rule, "Exception…" and "Retirer…", "Démarrer" and "Relancer…" of a
+port-forward, "Télécharger" (with ⌘S) and "Envoyer un fichier…" of the Files tab. A button dimmed
+this way keeps the focus, a click or Enter does nothing, and a form keeps what was typed.
+"Réessayer" of a reading that failed and "Relire" of "Tous mes clusters" are never dimmed: they are
+how to try again.
 
 *Delete.* Every kind the app lists can be deleted (Pods, ESO kinds, Secrets, ConfigMaps,
 Events, every generic kind, cluster-scoped kinds and Namespaces); the owners of the chain
