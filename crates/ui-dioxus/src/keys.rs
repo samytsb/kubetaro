@@ -376,6 +376,8 @@ pub enum Effect {
     ReloadYaml(ObjectKey),
     /// Read the folder of the Files tab again; offline, say why not: what it shows stays.
     ReadFolder,
+    /// Copy the row of the keyboard of the Files tab to this computer; offline, say why not.
+    CopyFile,
     /// "Copier la chaîne": copy the chain shown in this form, then say so next to the
     /// buttons.
     CopyChain(CopyFormat),
@@ -818,9 +820,9 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
         && ui.focus == Region::Detail
         && !in_text_field(ui)
         && !shortcuts_locked(ui, cx)
-        && crate::pod_files::get_current(ui)
+        && crate::pod_files::shows_folder(ui)
     {
-        return KeyOutcome::handled(Vec::new());
+        return KeyOutcome::handled(vec![Effect::CopyFile]);
     }
     // ⇧F10 or the context-menu key: the menu of the selected row (on the Issues screen,
     // of the cause of the issue highlighted), as "⋮" and a right-click open it.

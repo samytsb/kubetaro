@@ -13,7 +13,7 @@ use dioxus::prelude::*;
 use kd_api::connection::IdentityStatus;
 use kd_api::fleet::{FleetSnapshot, NodeSource, NodesUnread, PodCoverage, PodTrouble};
 use kd_api::issues::{Issue, IssueReason};
-use kd_api::overview::{OverviewBucket, PodCounts, Reading};
+use kd_api::overview::{NodeCounts, OverviewBucket, OverviewSummary, PodCounts, Reading};
 use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind};
 use kd_api::{Freshness, Kind, OverviewRange};
 use kd_catalog::Catalog;
@@ -1306,6 +1306,176 @@ fn an_account_that_sees_a_part_is_told_so() {
     );
 }
 
+/// The word agrees with the number wherever the page writes a number of Pods: the sentence, the
+/// cell of a Node, its tooltip, and what a screen reader hears. After the places of a Node it
+/// is theirs.
+#[test]
+fn one_pod_is_not_written_in_the_plural() {
+    let page = |pods: u16, places: Option<u16>, coverage: PodCoverage| {
+        let mut fleet = emptied(fleet::calm(1), 1);
+        fleet.coverage = coverage;
+        fleet.counts = PodCounts {
+            running: u32::from(pods),
+            ..PodCounts::default()
+        };
+        fleet.namespaces[0].total = u32::from(pods);
+        for node in fleet.seats.iter_mut().flatten() {
+            let node = Arc::make_mut(node);
+            (node.pods, node.allocatable.pods) = (pods, places);
+        }
+        page_of(fleet, Vec::new(), OverviewRange::Day)
+    };
+    let heard = |stop: Stop| {
+        let mut ui = overview_ui();
+        ui.focus = Region::Table;
+        ui.overview.cursor = Some(stop);
+        ui.overview.mark = Some(0);
+        ui.marks.point = Mark {
+            seat: Some(0),
+            ..Mark::default()
+        };
+        ui
+    };
+    for (pods, words) in [(1, "1 Pod"), (2, "2 Pods")] {
+        let some = page(pods, None, PodCoverage::Namespaces(1));
+        let html = render(&format!("pods-{pods}"), some, heard(Stop::Cabinets));
+        let cause = text_of(between(&html, "class=\"hero-cause", "</p>"));
+        let sentence = format!("{words} dans 1 namespace visible, aucun en échec.");
+        assert!(cause.ends_with(&sentence), "{cause}");
+        let cell = between(&html, "class=\"node\"", "</g>");
+        assert!(cell.contains(&format!(">{words}<")), "{cell}");
+        let tip = between(&html, "class=\"deck-tip", "</div>");
+        assert!(tip.contains(&format!(">{words}<")), "{tip}");
+        let said = between(&html, "class=\"said\"", "</p>");
+        assert!(
+            said.contains(&format!("{NBSP}: {words}, 0 en échec")),
+            "{said}"
+        );
+        assert!(!html.contains("1 Pods"), "nowhere");
+
+        let all = page(pods, Some(110), PodCoverage::All);
+        let html = render(&format!("pods-all-{pods}"), all, heard(Stop::Namespaces));
+        let cause = text_of(between(&html, "class=\"hero-cause", "</p>"));
+        assert!(
+            cause.ends_with(&format!("{words}, aucun en échec.")),
+            "{cause}"
+        );
+        let cell = between(&html, "class=\"node\"", "</g>");
+        assert!(cell.contains(&format!(">{pods}/110 Pods<")), "{cell}");
+        let said = between(&html, "class=\"said\"", "</p>");
+        assert!(said.ends_with(&format!(", {words}")), "{said}");
+        assert!(!html.contains("1 Pods"), "nowhere");
+    }
+}
+
+/// The text of the lane of the Nodes.
+fn nodes_lane(html: &str) -> String {
+    let lead = between(html, "id=\"stop-lead\"", "id=\"stop-problems\"");
+    let lanes = lead.split("class=\"lead-lane").skip(1);
+    let texts = lanes.map(|lane| text_of(between(lane, ">", "</button>")));
+    texts.last().expect("a lane")
+}
+
+/// What the last period of the open table says of the Nodes.
+fn nodes_cell(html: &str) -> String {
+    let table = between(html, "class=\"deck-table-rows", "</table>");
+    let (head, body) = table.split_once("<tbody>").expect("the rows");
+    let column = head
+        .split("</th>")
+        .position(|name| text_of(name).ends_with("Nodes non prêts ou isolés"))
+        .expect("the column of the Nodes");
+    // The first cell of a row is a `th`.
+    let row = between(body, "</th>", "</tr>");
+    let cell = row.split("</td>").nth(column - 1).expect("a cell");
+    text_of(cell)
+}
+
+/// The app was just opened again: the period under way has no count of the Nodes yet, and the
+/// lane has the one of now, as the last line and as the table. Without one, and in a past
+/// period that has none, it has its name alone: never a zero nobody counted.
+#[test]
+fn a_period_without_a_count_of_the_nodes_does_not_say_zero() {
+    let page = |nodes: Reading<NodeCounts>| {
+        let mut fixture = page_of(fleet::calm(2), Vec::new(), OverviewRange::Hour);
+        let series = fixture.data.overview_series.as_mut().expect("a history");
+        for bucket in series.buckets.iter_mut().rev().take(2) {
+            *bucket = OverviewBucket {
+                start: bucket.start,
+                ..OverviewBucket::default()
+            };
+        }
+        let past = &mut series.buckets[10];
+        (past.nodes_total, past.nodes_ready) = (None, None);
+        let past = past.start;
+        let summary = fixture.data.overview_summary.as_mut().expect("a summary");
+        summary.kinds.nodes = nodes;
+        (fixture, past)
+    };
+    let ready = |not_ready: u32| Reading::Ready {
+        value: NodeCounts {
+            ready: 2 - not_ready,
+            not_ready,
+            ..NodeCounts::default()
+        },
+        at: fixture::NOW,
+        truncated: false,
+    };
+    let mut ui = overview_ui();
+    ui.overview.range = OverviewRange::Hour;
+    let html = render("nodes-now", page(ready(1)).0, ui.clone());
+    assert_eq!(
+        nodes_lane(&html).trim_start_matches('>'),
+        "1 Node indisponible"
+    );
+    let (waits, past) = page(Reading::Pending);
+    let html = render("nodes-unread", waits, ui.clone());
+    let name = "Nodes non prêts ou isolés";
+    assert_eq!(nodes_lane(&html).trim_start_matches('>'), name);
+    let mut table = ui.clone();
+    table.marks.table = Some(Stop::Lead);
+    let html = render("nodes-now-table", page(ready(1)).0, table.clone());
+    assert_eq!(nodes_cell(&html), "1");
+    let html = render("nodes-unread-table", page(Reading::Pending).0, table);
+    assert_eq!(nodes_cell(&html), "–");
+    ui.marks.pin = Mark {
+        moment: Some(past),
+        ..Mark::default()
+    };
+    let html = render("nodes-past", page(ready(1)).0, ui);
+    assert_eq!(nodes_lane(&html).trim_start_matches('>'), name);
+}
+
+/// "Tout va bien" is said of what was read: not before every source of the problems answered.
+#[test]
+fn all_is_well_once_every_source_of_the_problems_has_answered() {
+    type Change = fn(&mut OverviewSummary);
+    let page = |name: &str, change: Change| {
+        let mut fixture = page_of(fleet::calm(40), Vec::new(), OverviewRange::Day);
+        change(fixture.data.overview_summary.as_mut().expect("a summary"));
+        text_of(&render(name, fixture, overview_ui()))
+    };
+    let calm = ["Tout va bien", "Vérifié à", "0 problème"];
+    let text = page("answered", |_| {});
+    for words in calm {
+        assert!(text.contains(words), "{words}: {text}");
+    }
+    let waits: [(&str, Change); 2] = [
+        ("waits-deployments", |own| {
+            own.kinds.deployments = Reading::Pending;
+        }),
+        ("waits-claims", |own| {
+            own.kinds.persistent_volume_claims = Reading::Pending;
+        }),
+    ];
+    for (name, change) in waits {
+        let text = page(name, change);
+        for words in calm {
+            assert!(!text.contains(words), "{name}, {words}: {text}");
+        }
+        assert!(text.contains("Lecture du cluster…"), "{name}: {text}");
+    }
+}
+
 #[test]
 fn a_refused_reading_quotes_the_context_of_its_check() {
     let mut fixture = broken(40);
@@ -1365,14 +1535,18 @@ fn an_offline_start_shows_the_cache_and_old_readings() {
     calm.source = NodeSource::SeenByPods {
         why: NodesUnread::Offline,
     };
-    let html = render(
-        "offline-calm",
-        page_of(calm, Vec::new(), OverviewRange::Day),
-        overview_ui(),
-    );
-    assert!(html.contains(">Tout va bien<"));
-    assert!(html.contains("class=\"hero-kept\">cache 07:12<"));
-    assert!(!html.contains("Vérifié à"), "{}", text_of(&html));
+    // Nothing is being read: what was not read before does not come.
+    for (name, unread) in [("offline-calm", false), ("offline-unread", true)] {
+        let mut fixture = page_of(calm.clone(), Vec::new(), OverviewRange::Day);
+        if unread {
+            let summary = fixture.data.overview_summary.as_mut().expect("a summary");
+            summary.kinds.deployments = Reading::Pending;
+        }
+        let html = render(name, fixture, overview_ui());
+        assert!(html.contains(">Tout va bien<"), "{name}");
+        assert!(html.contains("class=\"hero-kept\">cache 07:12<"));
+        assert!(!html.contains("Vérifié à"), "{}", text_of(&html));
+    }
 }
 
 #[test]

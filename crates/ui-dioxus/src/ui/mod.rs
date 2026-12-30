@@ -1294,12 +1294,15 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
                     view,
                 );
             }
-            Effect::ReadFolder => {
+            Effect::ReadFolder | Effect::CopyFile => {
                 if let Some((code, params)) = crate::protected::offline(&view.frame) {
                     protected::show_reason(view, code, params);
                 } else {
                     let mut state = view.state;
-                    state.with_mut(crate::pod_files::read_again);
+                    state.with_mut(match effect {
+                        Effect::CopyFile => crate::pod_files::get_current,
+                        _ => crate::pod_files::read_again,
+                    });
                 }
             }
             Effect::CopyChain(format) => why::copy_chain(view, format),
@@ -1751,7 +1754,28 @@ fn reload_button(
     }
 }
 
-/// Why nothing is read again ([`crate::protected::offline`]), as text.
+/// The button of a form that asks the host for the next step of an action: `disabled` until the
+/// form is complete (`ready`). While the host has not answered (`sent`), and offline with the
+/// reason, it is dimmed and never `disabled`, so that it keeps the focus. `press` then does
+/// nothing: Enter in a field calls it too.
+fn next_step(view: &View, label: &str, ready: bool, sent: bool, press: fn(&View)) -> Element {
+    let offline = offline_reason(view);
+    let dimmed = sent || offline.is_some();
+    let click_view = view.clone();
+    rsx! {
+        button {
+            class: "btn primary",
+            r#type: "button",
+            title: offline,
+            disabled: !ready,
+            "aria-disabled": if dimmed { "true" },
+            onclick: move |_| press(&click_view),
+            "{label}"
+        }
+    }
+}
+
+/// Why nothing can be asked of the cluster ([`crate::protected::offline`]), as text.
 fn offline_reason(view: &View) -> Option<String> {
     let (code, params) = crate::protected::offline(&view.frame)?;
     Some(protected::reason_text(view, code, &params))
@@ -3255,7 +3279,7 @@ mod tests {
     use dioxus::html::geometry::PixelsRect;
     use dioxus::html::geometry::euclid::{Point2D, Size2D};
     use dioxus::html::{MountedResult, RenderedElementBacking};
-    use kd_api::{Code, Command};
+    use kd_api::{Code, Command, ObjectKey};
 
     use super::*;
 
@@ -3564,7 +3588,7 @@ mod tests {
                 catalog: Catalog::french_utc(),
                 preferences: None,
                 initial,
-                downloads: None,
+                downloads: Some(std::path::PathBuf::from("/Users/kd/Downloads")),
             };
             let mut dom = VirtualDom::new(App).with_root_context(app.clone());
             dom.rebuild_in_place();
@@ -3661,6 +3685,221 @@ mod tests {
                 assert!(key_down(view, &KeyInput::char("r")));
             });
             assert_eq!(files.folder() == shown, offline, "what was read stays");
+            assert_eq!(said, offline.then_some(Code::ProtectedOffline));
+        }
+    }
+
+    /// The tag of the last button of `html` that says `label`.
+    fn button_of<'a>(html: &'a str, label: &str) -> &'a str {
+        let at = html
+            .rfind(&format!("{label}<"))
+            .or_else(|| html.rfind(&format!("aria-label=\"{label}\"")))
+            .unwrap_or_else(|| panic!("no {label}"));
+        let start = html[..at].rfind("<button").expect("its tag");
+        &html[start..start + html[start..].find('>').expect("its end")]
+    }
+
+    /// Asserts that `tag` is dimmed offline, with the reason, and that it keeps the focus.
+    fn dimmed_offline(tag: &str, offline: bool) {
+        assert_eq!(tag.contains("aria-disabled=\"true\""), offline, "{tag}");
+        assert_eq!(tag.contains("title=\"Hors ligne"), offline, "{tag}");
+        assert!(!tag.contains(" disabled"), "{tag}");
+    }
+
+    /// The form of an exception, complete, over its rule.
+    fn exception_form() -> (crate::source::Fixture, UiState) {
+        use crate::compliance::order::{ExceptDialog, PolicyDialog};
+        use crate::fixture::compliance::{REQUESTS, report, rule_fixture, rule_ui};
+        let old = kd_api::compliance::PolicyFamily::KyvernoOld;
+        let report = report();
+        let of = |rule: &&kd_api::compliance::PolicyRule| rule.key.name == REQUESTS;
+        let mut form = ExceptDialog::new(report.rules.iter().find(of).expect("the rule"), None);
+        form.namespace = "checkout".to_string();
+        form.reason = "Until March".to_string();
+        let mut ui = rule_ui(old, REQUESTS);
+        ui.protected.policy = Some(Box::new(PolicyDialog::Except(Box::new(form))));
+        (rule_fixture(report, old, REQUESTS), ui)
+    }
+
+    /// The dialog of a port-forward, its ports filled.
+    fn forward_dialog() -> (crate::source::Fixture, UiState) {
+        use kd_api::port_forward::{ForwardKind, ForwardRequest};
+        let request = ForwardRequest {
+            request: 1,
+            context: "prod".to_string(),
+            identity: "sam".to_string(),
+            object: ObjectKey::namespaced(kd_api::Kind::Pod, "payments", "api-0"),
+            kind: ForwardKind::Pod,
+            ports: Vec::new(),
+            remote_port: Some(80),
+            local_port: None,
+            free_local: 8080,
+        };
+        let mut ui = UiState::default();
+        ui.port_forward.fields = Some(crate::port_forward::fields_for(&request));
+        let mut fixture = crate::fixture::screen_two();
+        fixture.data.port_forward.dialog = Some(Box::new(request));
+        (fixture, ui)
+    }
+
+    /// Offline no step of an action is sent: the button of its form says why, Enter does
+    /// nothing, and what was typed is there when the network is back.
+    #[test]
+    fn offline_the_next_step_of_an_action_waits_and_keeps_what_was_typed() {
+        type Step = (
+            &'static str,
+            fn() -> (crate::source::Fixture, UiState),
+            fn(&View),
+            fn(&UiState) -> bool,
+        );
+        let steps: [Step; 4] = [
+            (
+                "Continuer…",
+                || {
+                    let (fixture, mut ui) = crate::fixture::group::deployments();
+                    ui.protected.scale = Some(crate::protected::ScaleDialog {
+                        object: ObjectKey::namespaced(kd_api::Kind::Pod, "payments", "api"),
+                        value: "5".to_string(),
+                        current: Some(3),
+                        typed: true,
+                    });
+                    (fixture, ui)
+                },
+                protected::submit_scale,
+                |ui| ui.protected.scale.is_some(),
+            ),
+            (
+                "Continuer…",
+                || {
+                    let (fixture, mut ui) = crate::fixture::group::deployments();
+                    ui.protected.group.scale = Some(crate::group::GroupScale {
+                        table: TableId::Resources,
+                        value: "5".to_string(),
+                    });
+                    (fixture, ui)
+                },
+                protected::submit_scale,
+                |ui| ui.protected.group.scale.is_some(),
+            ),
+            (
+                "Continuer…",
+                exception_form,
+                compliance_orders::submit,
+                |ui| ui.protected.policy.is_some(),
+            ),
+            ("Démarrer", forward_dialog, port_forward::start, |ui| {
+                let fields = ui.port_forward.fields.as_ref();
+                !fields.expect("the ports").sent
+            }),
+        ];
+        for offline in [false, true] {
+            for (label, page, submit, waits) in steps {
+                let (mut fixture, ui) = page();
+                fixture.status.connection = crate::fixture::healthy_connection();
+                fixture.status.connection.unreachable = offline;
+                let mut window = Window::open(fixture, ui);
+                let html = dioxus_ssr::render(&window.dom);
+                dimmed_offline(button_of(&html, label), offline);
+                let mut kept = false;
+                let (sent, _) = window.act(|view| {
+                    submit(view);
+                    kept = waits(&view.state.peek());
+                });
+                assert_eq!(sent.is_empty(), offline, "{label}: {sent:?}");
+                assert_eq!(kept, offline, "{label}");
+            }
+        }
+    }
+
+    /// The first step of an action says why too, wherever its button is.
+    #[test]
+    fn offline_the_first_step_of_an_action_says_why() {
+        use kd_api::port_forward::{ForwardKind, ForwardState, PortForward};
+        type Step = (&'static str, fn() -> (crate::source::Fixture, UiState));
+        let steps: [Step; 4] = [
+            ("Relancer…", || {
+                let mut fixture = crate::fixture::screen_two();
+                fixture.status.forwards = vec![PortForward {
+                    id: 1,
+                    object: ObjectKey::namespaced(kd_api::Kind::Pod, "payments", "api-0"),
+                    kind: ForwardKind::Pod,
+                    local_port: 9090,
+                    remote_port: 9090,
+                    state: ForwardState::Failed {
+                        code: Code::PortForwardLostConnection,
+                        params: kd_api::Params::new(),
+                        stderr: Vec::new(),
+                        retried_for: None,
+                    },
+                }];
+                let mut ui = UiState::default();
+                ui.show_screen(Screen::PortForwards);
+                ui.port_forward.open = Some(1);
+                (fixture, ui)
+            }),
+            ("Bloquer…", || {
+                let (fixture, mut ui) = exception_form();
+                ui.protected.policy = None;
+                ui.detail.as_mut().expect("the rule").mode_menu = true;
+                (fixture, ui)
+            }),
+            ("Exception…", || {
+                let (fixture, mut ui) = exception_form();
+                ui.protected.policy = None;
+                (fixture, ui)
+            }),
+            ("Retirer…", || {
+                let (fixture, mut ui) = exception_form();
+                ui.protected.policy = None;
+                (fixture, ui)
+            }),
+        ];
+        for offline in [false, true] {
+            for (label, page) in steps {
+                let (mut fixture, ui) = page();
+                fixture.status.connection = crate::fixture::healthy_connection();
+                fixture.status.connection.unreachable = offline;
+                let window = Window::open(fixture, ui);
+                let html = dioxus_ssr::render(&window.dom);
+                dimmed_offline(button_of(&html, label), offline);
+            }
+        }
+    }
+
+    /// Offline nothing is copied: the buttons of the Files tab say why, and so does ⌘S.
+    #[test]
+    fn offline_no_file_is_copied_and_the_buttons_say_why() {
+        for offline in [false, true] {
+            let mut fixture = crate::protected::fixture::live_fixture(crate::fixture::pod_detail());
+            fixture.status.connection.unreachable = offline;
+            let ui = crate::pod_files::tests::reading("/srv");
+            let shown = ui
+                .detail
+                .as_ref()
+                .and_then(|detail| detail.files.shown.clone());
+            let files = fixture.files.clone();
+            files.draw_folder(shown.expect("a folder"));
+            let mut window = Window::open(fixture, ui);
+            let html = dioxus_ssr::render(&window.dom);
+            for label in [
+                "Télécharger le dossier",
+                "Envoyer un fichier…",
+                "Télécharger app.log",
+            ] {
+                dimmed_offline(button_of(&html, label), offline);
+            }
+            let (_, said) = window.act(|view| {
+                view.update(|ui| {
+                    ui.detail.as_mut().expect("a detail").files.cursor = 2;
+                    Vec::new()
+                });
+                let save = KeyInput {
+                    command: true,
+                    ..KeyInput::char("s")
+                };
+                assert!(key_down(view, &save));
+            });
+            assert_eq!(files.copy().is_some(), !offline);
             assert_eq!(said, offline.then_some(Code::ProtectedOffline));
         }
     }

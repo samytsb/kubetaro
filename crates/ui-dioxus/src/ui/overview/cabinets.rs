@@ -16,7 +16,8 @@ use kd_catalog::room::keys;
 
 use super::super::View;
 use super::page::{
-    Page, counted, go, leave, node_state, of_seat, opens, pods_word, point, unavailable, zone_name,
+    Page, counted, go, leave, node_state, of_seat, opens, pods_text, pods_word, point, unavailable,
+    zone_name,
 };
 use super::table::Table;
 use super::{cell, keep};
@@ -542,11 +543,6 @@ fn names(page: &Page<'_>, fleet: &FleetSnapshot, front: &Front, looks: &[Look]) 
         Some(if words == Words::Two {
             let letters = ((width - 17.0) / (0.53 * (font + 1.0))).max(6.0) as usize;
             let name = middle_truncate(&whole, letters);
-            let word = if width >= 150.0 && !pods.is_empty() {
-                format!(" {}", pods_word(catalog))
-            } else {
-                String::new()
-            };
             let state = if look.down {
                 down.clone()
             } else if failing > 0 {
@@ -561,7 +557,11 @@ fn names(page: &Page<'_>, fleet: &FleetSnapshot, front: &Front, looks: &[Look]) 
             };
             // The places give way before the two texts touch: they are in the tip.
             let taken = |pods: &str| small_width(pods, font) + small_width(&state, font) + 6.0;
-            let mut places = format!("{pods}{places}{word}");
+            let mut places = if width >= 150.0 && !page.unread {
+                pods_text(catalog, node.pods.into(), node.allocatable.pods)
+            } else {
+                format!("{pods}{places}")
+            };
             if !state.is_empty() && taken(&places) > right - left {
                 places = pods;
             }
@@ -709,15 +709,18 @@ fn zone_words(page: &Page<'_>, index: usize, count: u32) -> (String, String) {
 fn say_zone(page: &Page<'_>, fleet: &FleetSnapshot, index: usize) -> String {
     let catalog = page.catalog();
     let nodes = fleet.zones.get(index).map_or(0, |zone| zone.nodes);
+    let nodes = catalog.text_count(keys::NODE_COUNT, u64::from(nodes), &[]);
     if page.unread {
-        let nodes = catalog.text_count(keys::NODE_COUNT, u64::from(nodes), &[]);
         return format!("{}, {nodes}", zone_name(page, index as u16));
     }
     let failing = page.tally.zones.get(index).copied().unwrap_or(0);
     let values = [
         ("name", zone_name(page, index as u16)),
-        ("nodes", catalog.count(u64::from(nodes))),
-        ("failing", catalog.count(u64::from(failing))),
+        ("nodes", nodes),
+        (
+            "failing",
+            catalog.text_count(keys::FAILING_PODS, u64::from(failing), &[]),
+        ),
     ];
     catalog.text_with(
         keys::SAY_ZONE,
@@ -816,11 +819,7 @@ fn node_lines(page: &Page<'_>, seat: Seat) -> Vec<String> {
     if page.unread {
         return lines;
     }
-    let mut pods = catalog.count(u64::from(node.pods));
-    if let Some(places) = node.allocatable.pods {
-        pods.push_str(&format!("/{}", catalog.count(u64::from(places))));
-    }
-    let mut text = format!("{pods} {}", pods_word(catalog));
+    let mut text = pods_text(catalog, node.pods.into(), node.allocatable.pods);
     if node.failing > 0 {
         text.push_str(", ");
         text.push_str(&catalog.text_count(ZONE_FAILING, u64::from(node.failing), &[]));
@@ -848,7 +847,7 @@ pub(super) fn entries(page: &Page<'_>) -> (Vec<Entry>, usize) {
         }
         let values = [
             ("name", display_safe(&node.name).into_owned()),
-            ("pods", catalog.count(u64::from(node.pods))),
+            ("pods", pods_text(catalog, node.pods.into(), None)),
             ("failing", catalog.count(u64::from(failing))),
         ];
         let values = values

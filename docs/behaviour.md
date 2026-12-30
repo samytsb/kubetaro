@@ -518,7 +518,13 @@ and its lock (L3); its tooltip reads
 scale, restart, rollback, upgrade, cordon, suspend, trigger, drain, refresh, sync, resync, renew, create, shell and a file sent all ask first). "Afficher les valeurs" of a Secret (D4) is a read, not a
 protected action: it asks for no confirmation. What reads a page or a list again ("Actualiser" and its key
 `r`, "Rafraîchir") is a read too; offline it is dimmed with the reason of the actions, and its key
-says it in a toast.
+says it in a toast. So is every button that asks the cluster for the next step of an action:
+"Continuer…" of the replicas of an object or of a group and of the form of a policy or of an
+exception, the modes of a rule, "Exception…" and "Retirer…", "Démarrer" and "Relancer…" of a
+port-forward, "Télécharger" (with ⌘S) and "Envoyer un fichier…" of the Files tab. A button dimmed
+this way keeps the focus, a click or Enter does nothing, and a form keeps what was typed.
+"Réessayer" of a reading that failed and "Relire" of "Tous mes clusters" are never dimmed: they are
+how to try again.
 
 *Delete.* Every kind the app lists can be deleted (Pods, ESO kinds, Secrets, ConfigMaps,
 Events, every generic kind, cluster-scoped kinds and Namespaces); the owners of the chain
@@ -2280,15 +2286,17 @@ not counted: they would all fall in the minute the app is back. The failing coun
 one of the sidebar and of the list.
 
 What the page says when it has no answer: "Lecture du cluster…" until the first Pods are
-read, and "Lecture en cours…" at a chart whose reading has not answered; "Tout va bien",
-"Vérifié à HH:MM" and the totals when no issue is open and no Pod fails, with "Voir les
-Pods" and "Voir les Events" as its buttons; the number of failing Pods as the title, and no
-cause, while Pods fail that no issue names yet, and "Problèmes" says so in one sentence; the last cached state with its time when the
-host is offline (the pill says "Hors ligne · cache local"); at a figure whose reading was
-refused, the refusal and its `kubectl auth can-i` command with "Copier la commande". A
-chart whose data the app does not have is not drawn, and the others close up: never an
-empty meter. With no context open, or a host that never answered, the page is the one of
-P2 or the waiting sentence, without the picture of the header.
+read and, while no Pod fails and no issue is open, until the Events and the kinds the issues
+are read from have answered too (what the cache kept does not wait); "Lecture en cours…" at a
+chart whose reading has not answered; "Tout va bien", "Vérifié à HH:MM" and the totals once
+all have answered, when no issue is open and no Pod fails, with "Voir les Pods" and "Voir les
+Events" as its buttons; the number of failing Pods as the title, and no cause, while Pods
+fail that no issue names yet, and "Problèmes" says so in one sentence; the last cached state
+with its time when the host is offline (the pill says "Hors ligne · cache local"); at a
+figure whose reading was refused, the refusal and its `kubectl auth can-i` command with
+"Copier la commande". A chart whose data the app does not have is not drawn, and the others
+close up: never an empty meter. With no context open, or a host that never answered, the page
+is the one of P2 or the waiting sentence, without the picture of the header.
 
 "Tout va bien" is said of what was read, never of what could not be. An account that reads some
 namespaces only reads "1 426 Pods dans 3 namespaces visibles, aucun en échec." under it, and a

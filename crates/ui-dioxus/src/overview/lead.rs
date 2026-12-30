@@ -939,8 +939,9 @@ pub struct Cause {
 const CAUSE_STEP: f64 = 20.0;
 
 /// Places the numbers of the issues on their rail, from their starts (rank, instant). The
-/// first issue keeps its exact place, and the others are pushed away from it, as long as they
-/// all stay in the chart: the list of the problems is beside it, with the same numbers.
+/// first issue keeps its exact place, which its line goes to, and the others are pushed away
+/// from it. They all stay in the chart, as the list of the problems is beside it with the same
+/// numbers: those that have no room left on one side of the first stand on its other side.
 pub fn causes(plot: &Plot, starts: &[(usize, UnixMillis)]) -> Vec<Cause> {
     let mut list: Vec<Cause> = starts
         .iter()
@@ -962,7 +963,18 @@ pub fn causes(plot: &Plot, starts: &[(usize, UnixMillis)]) -> Vec<Cause> {
     let Some(last) = list.len().checked_sub(1) else {
         return list;
     };
-    let main = list.iter().position(|cause| cause.index == 0).unwrap_or(0);
+    let (low, high) = (plot.x0 + 9.0, plot.width - CAUSE_STEP / 2.0);
+    let main = match list.iter().position(|cause| cause.index == 0) {
+        Some(main) => {
+            let first = list.remove(main);
+            let room = |width: f64| (width / plot.step) as usize;
+            let (before, after) = (room(first.place - low), room(high - first.place));
+            let main = main.min(before).max(last.saturating_sub(after));
+            list.insert(main, first);
+            main
+        }
+        None => 0,
+    };
     let push_right = |list: &mut [Cause], from: usize| {
         for next in from + 1..list.len() {
             list[next].place = list[next].place.max(list[next - 1].place + plot.step);
@@ -975,7 +987,6 @@ pub fn causes(plot: &Plot, starts: &[(usize, UnixMillis)]) -> Vec<Cause> {
     };
     push_right(&mut list, main);
     push_left(&mut list, main);
-    let (low, high) = (plot.x0 + 9.0, plot.width - CAUSE_STEP / 2.0);
     if list[last].place > high {
         list[last].place = high;
         push_left(&mut list, last);
@@ -1398,6 +1409,37 @@ mod tests {
             }
             for pair in placed.windows(2) {
                 assert!(pair[1].place - pair[0].place >= plot.step - 0.01);
+            }
+        }
+    }
+
+    /// The line of the first issue is where it started: its number stands on it, wherever that
+    /// is, and those that have no room left beside it go to its other side.
+    #[test]
+    fn at_an_end_of_the_chart_the_number_of_the_first_issue_stays_on_its_line() {
+        let series = day(&[Some(5); 24]);
+        let window = WindowSize {
+            width: 1100.0,
+            height: 700.0,
+        };
+        for deck in [deck(), Deck::of(window, 216.0)] {
+            let plot = Plot::of(&deck, &series, 4, true);
+            let (first, last) = (plot.from + 45 * MINUTE, NOW - 2 * MINUTE);
+            for start in [first, last] {
+                let starts = [0, 1, 2, 3, 4].map(|index| (index, start + index as i64 * 10_000));
+                let earlier = starts.map(|(index, at)| (index, at - index as i64 * 20_000));
+                for starts in [starts, earlier] {
+                    let placed = causes(&plot, &starts);
+                    assert_eq!(placed.len(), 5);
+                    let main = placed.iter().find(|cause| cause.index == 0).expect("first");
+                    assert!((main.place - main.x).abs() < 0.01, "{placed:?}");
+                    for pair in placed.windows(2) {
+                        assert!(pair[1].place - pair[0].place >= plot.step - 0.01);
+                    }
+                    for cause in &placed {
+                        assert!(cause.place >= plot.x0 && cause.place + 10.0 <= plot.width);
+                    }
+                }
             }
         }
     }

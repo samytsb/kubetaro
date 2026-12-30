@@ -167,9 +167,9 @@
    those of the current row. */
 .row.checked { background: var(--r-row-checked); }
 .row.checked:hover, .row.sel.checked { background: var(--r-row-checked-2); }
-/* Checked rows that follow each other are one block. */
+/* Checked rows that follow each other are one block; `joined` has another one under it. */
 .row.checked:not(.sel) + .row.checked:not(.sel) { border-top-left-radius: 0; border-top-right-radius: 0; }
-.row.checked:not(.sel):has(+ .row.checked:not(.sel)) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.row.checked.joined { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 /* Tertiary text is never drawn on a tinted row. */
 .row.checked .st.done { color: var(--text-2); }
 

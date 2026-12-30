@@ -496,6 +496,14 @@ pub fn table<T: TableKind>(view: &View) -> Element {
     // The row of the open menu, among the rows drawn.
     let menu_key = view.ui.row_menu.as_ref().map(|menu| &menu.key);
     let mut menu_index = None;
+    let in_block = |index: usize| {
+        checking
+            && snapshot.rows.get(index).is_some_and(|row| {
+                checked.contains(row.key())
+                    && !T::is_deleted(row)
+                    && selected.as_ref() != Some(row.key())
+            })
+    };
     let stale = StaleScopes::from_sections(&snapshot.sections);
     let now = Instant::now();
     let mut wash = view.wash.borrow_mut();
@@ -511,6 +519,7 @@ pub fn table<T: TableKind>(view: &View) -> Element {
             let marks = RowMarks {
                 selected: selected.as_ref() == Some(row.key()),
                 checked: checking && checked.contains(row.key()),
+                joined: in_block(index) && in_block(index + 1),
                 stale: stale.contains(row.key().namespace.as_deref()),
                 washed: snapshot.highlight_changes
                     && wash.observe(row.key(), T::status_of(row), now),
@@ -697,6 +706,8 @@ fn fit<T: TableKind>(
 struct RowMarks {
     selected: bool,
     checked: bool,
+    /// Checked, as the row under it: they are one block.
+    joined: bool,
     stale: bool,
     washed: bool,
 }
@@ -723,6 +734,9 @@ fn row_element<T: TableKind>(
     let deleted = T::is_deleted(row);
     if marks.checked && !deleted {
         class.push_str(" checked");
+    }
+    if marks.joined {
+        class.push_str(" joined");
     }
     if marks.stale {
         class.push_str(" stale");

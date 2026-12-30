@@ -13,11 +13,11 @@
 use dioxus::prelude::*;
 use kd_api::codes::param;
 use kd_api::connection::ConnectionState;
-use kd_api::detail::DetailTab;
+use kd_api::detail::{DetailSummary, DetailTab};
 use kd_api::protected::{ProtectedAction, WriteNote};
 use kd_api::resources::{
-    CellValue, ColumnDef, ColumnType, GenericRow, KindCategory, KindList, KindView, ResourceId,
-    ResourceKind, SummaryField,
+    CellValue, ColumnDef, ColumnType, GenericRow, KindCategory, KindList, KindView, RelatedObject,
+    RelationKind, ResourceId, ResourceKind, SummaryField,
 };
 use kd_api::rows::Severity;
 use kd_api::view::TableId;
@@ -104,7 +104,10 @@ fn fixture_of(key: ObjectKey, fields: Vec<SummaryField>, column: &str, cell: Cel
     let mut fixture = live_fixture(resource_detail(key.clone(), fields, None));
     fixture.kinds = std::sync::Arc::new(KindList {
         kinds: vec![
-            kind(ResourceId::of("", "nodes"), "Node", "", "nodes", false),
+            ResourceKind {
+                category: KindCategory::Cluster,
+                ..kind(ResourceId::of("", "nodes"), "Node", "", "nodes", false)
+            },
             kind(
                 ResourceId::of("batch", "cronjobs"),
                 "CronJob",
@@ -249,6 +252,39 @@ fn a_node_offers_the_cordon_or_the_uncordon_that_applies_then_the_drain() {
     )));
     let tag = button_tag(&html, "Drainer…");
     assert!(!tag.contains("disabled"), "{tag}");
+}
+
+/// The Pods to look at first are links, as in "Liés" beside them (D5): the keyboard reaches them.
+#[test]
+fn the_pods_to_look_at_first_are_links() {
+    let mut fixture = node_fixture(false);
+    let detail = fixture.data.detail.as_mut().expect("the detail");
+    let DetailSummary::Resource(summary) = &mut detail.summary else {
+        panic!("a resource");
+    };
+    let pod = |label: &str, name: &str, known: bool| RelatedObject {
+        relation: RelationKind::Child,
+        label: Some(label.to_string()),
+        kind_name: "Pod".to_string(),
+        namespace: Some("kd-it-app".to_string()),
+        name: name.to_string(),
+        key: known.then(|| ObjectKey::namespaced(Kind::Pod, "kd-it-app", name)),
+    };
+    summary.relations = vec![
+        pod("kinds.relation.node_pod_failing", "api-s1", true),
+        pod("kinds.relation.node_pod_warning", "api-s2", false),
+    ];
+    let html = render(fixture, ui_of(node()));
+    let part = &html[html.find("node-pods").expect("the Pods of the Node")..];
+    let part = &part[..part.find("</section>").expect("its end")];
+    let at = part.find(">kd-it-app/api-s1<").expect("the Pod");
+    let tag = &part[part[..at].rfind('<').expect("its tag")..at];
+    assert!(tag.starts_with("<a class=\"rlink\""), "{tag}");
+    assert!(tag.contains("title=\"Ouvrir Pod kd-it-app/api-s1"), "{tag}");
+    assert!(part.contains(">Pod en échec<"), "{part}");
+    let at = part.find(">kd-it-app/api-s2<").expect("the other");
+    let tag = &part[part[..at].rfind('<').expect("its tag")..at];
+    assert!(tag.starts_with("<span class=\"rname\""), "{tag}");
 }
 
 #[test]

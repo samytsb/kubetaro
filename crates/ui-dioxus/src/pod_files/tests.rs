@@ -273,7 +273,7 @@ fn a_copy_is_asked_for_by_name_and_only_when_it_can_be() {
     // ⌘S: the row of the keyboard, asked of the host once the folder is there.
     let mut ui = reading("/srv");
     move_to(&mut ui.detail.as_mut().expect("a detail").files, 2);
-    assert!(get_current(&mut ui));
+    get_current(&mut ui);
     let host = PodFiles::default();
     host.draw_folder(read("/srv", folder()));
     let downloads = PathBuf::from("/Users/kd/Downloads");
@@ -290,7 +290,7 @@ fn a_copy_is_asked_for_by_name_and_only_when_it_can_be() {
     assert!(files_of(&ui).get.is_none());
     // The Pod is gone: neither the row nor the folder.
     ui.detail.as_mut().expect("a detail").gone = true;
-    assert!(get_current(&mut ui));
+    get_current(&mut ui);
     get_folder(&mut ui);
     assert!(files_of(&ui).get.is_none());
     ui.detail.as_mut().expect("a detail").gone = false;

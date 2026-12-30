@@ -183,8 +183,8 @@
 .pmenu-item .icon { color: var(--text-3); }
 .pmenu-item .kbd { margin-left: auto; }
 .pmenu-exec { display: block; }
-.pmenu-item:disabled { color: var(--text-3); cursor: default; }
-.pmenu-item:disabled:hover { background: transparent; }
+.pmenu-item:disabled, .pmenu-item[aria-disabled="true"] { color: var(--text-3); cursor: default; }
+.pmenu-item:disabled:hover, .pmenu-item[aria-disabled="true"]:hover { background: transparent; }
 /* "Supprimer…", last of the menu of a row, after a separator (lists.css). */
 .pmenu-sep { height: var(--border); margin: var(--space-1) var(--space-2); background: var(--line); }
 .pmenu-item.danger, .pmenu-item.danger .icon { color: var(--critical-text); }

@@ -956,12 +956,9 @@ fn group_row(catalog: &Catalog, group: &NodeGroup) -> SideRow {
         group.limits.iter().collect()
     };
     let state = if limits.is_empty() {
-        let nodes = group.nodes.map(|nodes| catalog.count(u64::from(nodes)));
-        let maximum = (group.maximum).map(|maximum| catalog.count(u64::from(maximum)));
-        nodes.zip(maximum).map(|(nodes, maximum)| {
-            words_of(words::GROUP_NODES)
-                .with("nodes", nodes)
-                .with("maximum", maximum)
+        group.nodes.zip(group.maximum).map(|(nodes, maximum)| {
+            counted(words::GROUP_NODES, nodes)
+                .with("maximum", catalog.count(u64::from(maximum)))
                 .text(catalog)
         })
     } else {

@@ -368,6 +368,7 @@ fn each_row_has_its_box_and_a_checked_row_is_not_the_current_one() {
     let checked = row("opensearch-data-2");
     assert!(checked.contains(" checked"));
     assert!(!checked.contains(" sel"), "checked, not current");
+    assert!(!checked.contains(" joined"), "no checked row under it");
     // A row whose object is gone keeps the place, without a box.
     let (mut fixture, ui) = five_pods();
     let mut view = (*fixture.pods).clone();
@@ -382,6 +383,42 @@ fn each_row_has_its_box_and_a_checked_row_is_not_the_current_one() {
     // Nothing checked: no bar, no room for it.
     let html = render("group-none", (pods(&[], 0), pods_ui()));
     assert!(!html.contains("selbar") && !html.contains("table checking"));
+}
+
+/// Checked rows that follow each other are one block: each but the last says that another one is
+/// under it. The current row is never in the block.
+#[test]
+fn checked_rows_that_follow_each_other_are_one_block() {
+    let joined = |html: &str| html.matches("checked joined").count();
+    let (fixture, _) = five_pods();
+    let rows: Vec<ObjectKey> = fixture
+        .pods
+        .rows
+        .iter()
+        .map(|row| row.key.clone())
+        .collect();
+    let current = rows
+        .iter()
+        .position(|key| key.name == SELECTED_POD)
+        .expect("the current row");
+    let around = &rows[current + 1..current + 4];
+    assert_eq!(
+        joined(&render("group-block", (pods(around, 0), pods_ui()))),
+        2
+    );
+    let with_current = &rows[current..current + 3];
+    assert_eq!(
+        joined(&render(
+            "group-block-current",
+            (pods(with_current, 0), pods_ui())
+        )),
+        1,
+        "two rows under the current one"
+    );
+    let html = render("group-block-kind", deployments());
+    let table = &html[html.find("class=\"table checking\"").expect("the list")..];
+    assert_eq!(table.matches("aria-checked=\"true\"").count(), 3);
+    assert_eq!(joined(&html), 2);
 }
 
 /// The bar counts, says how many are hidden, and has the actions of the kind in order.

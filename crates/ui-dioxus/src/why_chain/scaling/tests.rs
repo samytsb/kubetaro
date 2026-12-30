@@ -869,6 +869,21 @@ fn a_full_pool_that_says_no_limit_has_no_empty_words() {
     assert_eq!(rows.last().map(String::as_str), Some("NodePool | default"));
 }
 
+/// The word follows the number of the Nodes of a group.
+#[test]
+fn a_group_counts_its_nodes() {
+    let row_at = |nodes| {
+        let mut scaling = no_room();
+        let room = scaling.room.as_mut().expect("the room");
+        let mut group = full_pool("workers", Vec::new());
+        (group.key, group.nodes, group.maximum) = (None, Some(nodes), Some(5));
+        room.groups = vec![group];
+        sections(&scaling).pop().expect("the row of the group")
+    };
+    assert_eq!(row_at(1), "Groupe | workers | 1 Node sur 5");
+    assert_eq!(row_at(5), "Groupe | workers | 5 Nodes sur 5");
+}
+
 /// Two leads on two kinds of objects: the names of the start are never the ones of another
 /// namespace.
 #[test]

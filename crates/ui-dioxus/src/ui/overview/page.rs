@@ -77,19 +77,6 @@ impl Lane {
             Lane::Nodes => keys::LANE_NODES,
         }
     }
-
-    /// Its count in one period, in words: "1 440 redémarrages". The syncs say what failed
-    /// when something did.
-    pub fn says(self, catalog: &Catalog, bucket: &OverviewBucket) -> (u32, String) {
-        let (count, key) = match self {
-            Lane::Restarts => (bucket.restarts, keys::RESTARTS),
-            Lane::Warnings => (bucket.warnings, keys::WARNINGS),
-            Lane::Syncs if bucket.syncs_failed > 0 => (bucket.syncs_failed, keys::FAILED_SYNCS),
-            Lane::Syncs => (bucket.syncs_succeeded, keys::SYNCS),
-            Lane::Nodes => (unavailable(bucket).unwrap_or(0), keys::UNAVAILABLE_NODES),
-        };
-        (count, catalog.text_count(key, u64::from(count), &[]))
-    }
 }
 
 /// The Nodes of a period that are not ready or cordoned.
@@ -419,11 +406,50 @@ impl<'a> Page<'a> {
         }
         match self.now {
             Some(now) if now.failing() > 0 => Story::Failing(now.failing()),
-            // The list of the issues comes with the Pods: until then nothing says that all
-            // is well.
-            Some(_) if self.view.data.issues.is_some() => Story::Calm,
+            Some(_) if self.answered() => Story::Calm,
             _ => Story::Waiting,
         }
+    }
+
+    /// Every source of the problems has answered: until then nothing says that all is well.
+    /// What is kept from before is not being read, and has its own time.
+    pub fn answered(&self) -> bool {
+        let issues = self.view.data.issues.as_deref();
+        let kept = |summary: &OverviewSummary| summary.pods.freshness.dated_at().is_some();
+        !crate::issues::unanswered(issues, self.summary)
+            || issues.is_some() && self.summary.is_some_and(kept)
+    }
+
+    /// What `lane` counts in `bucket`, in words: "1 440 redémarrages". The syncs say what failed
+    /// when something did. `None`: nothing was counted there.
+    pub fn lane_says(&self, lane: Lane, bucket: &OverviewBucket) -> Option<(u32, String)> {
+        if bucket.covered == 0 && !self.is_under_way(bucket) {
+            return None;
+        }
+        let (count, key) = match lane {
+            Lane::Restarts => (bucket.restarts, keys::RESTARTS),
+            Lane::Warnings => (bucket.warnings, keys::WARNINGS),
+            Lane::Syncs if bucket.syncs_failed > 0 => (bucket.syncs_failed, keys::FAILED_SYNCS),
+            Lane::Syncs => (bucket.syncs_succeeded, keys::SYNCS),
+            Lane::Nodes => (self.unavailable_nodes(bucket)?, keys::UNAVAILABLE_NODES),
+        };
+        let text = self.catalog().text_count(key, u64::from(count), &[]);
+        Some((count, text))
+    }
+
+    /// [`unavailable`]; the period under way may have no count yet: its end is now.
+    pub fn unavailable_nodes(&self, bucket: &OverviewBucket) -> Option<u32> {
+        let now = || {
+            let nodes = self.summary?.kinds.nodes.value()?;
+            self.is_under_way(bucket)
+                .then(|| nodes.total() - nodes.ready)
+        };
+        unavailable(bucket).or_else(now)
+    }
+
+    fn is_under_way(&self, bucket: &OverviewBucket) -> bool {
+        let last = self.series.and_then(|series| series.buckets.last());
+        last.is_some_and(|last| last.start == bucket.start)
     }
 
     /// Every Node is drawn as a cell.
@@ -860,9 +886,23 @@ pub(crate) fn zone_name(page: &Page<'_>, zone: u16) -> String {
     }
 }
 
-/// The word for the Pods, as the sidebar has it.
+/// The word for the Pods, as the sidebar has it: a name, for a column or a bar.
 pub(crate) fn pods_word(catalog: &Catalog) -> String {
     catalog.text(ui_keys::NAV_PODS)
+}
+
+/// "1 Pod", "16 Pods", or "16/110 Pods" among `places`: the word agrees with the number it
+/// follows.
+pub(crate) fn pods_text(catalog: &Catalog, pods: u32, places: Option<u16>) -> String {
+    let count = |count: u32| catalog.text_count(ui_keys::TABLE_POD_COUNT, u64::from(count), &[]);
+    match places {
+        Some(places) => format!(
+            "{}/{}",
+            catalog.count(u64::from(pods)),
+            count(places.into())
+        ),
+        None => count(pods),
+    }
 }
 
 /// Whether the axis of `series` counts in days.

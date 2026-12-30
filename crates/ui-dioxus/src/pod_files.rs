@@ -554,16 +554,16 @@ pub fn key(ui: &mut UiState, input: &KeyInput) -> KeyOutcome {
     KeyOutcome::handled(move_to(files, to))
 }
 
+/// The Files tab shows the rows of a folder: ⌘S is for the one of the keyboard.
+pub fn shows_folder(ui: &mut UiState) -> bool {
+    files(ui).is_some_and(|files| files.folder().is_some())
+}
+
 /// ⌘S: copies the row of the keyboard to this computer.
-pub fn get_current(ui: &mut UiState) -> bool {
-    let Some(cursor) = files(ui)
-        .filter(|files| files.folder().is_some())
-        .map(|files| files.cursor)
-    else {
-        return false;
-    };
-    get_row(ui, cursor);
-    true
+pub fn get_current(ui: &mut UiState) {
+    if let Some(cursor) = files(ui).map(|files| files.cursor) {
+        get_row(ui, cursor);
+    }
 }
 
 /// The copy that runs, for a question that would stop it. `None` when none runs.

@@ -14,7 +14,7 @@ use kd_api::view::ListView;
 use kd_catalog::room::keys;
 
 use super::check;
-use super::page::{Page, Story, clock, lasted, opens, say_period};
+use super::page::{Page, Story, clock, lasted, opens, pods_text, say_period};
 use crate::overview::deck::WindowClass;
 use crate::overview::marks::Mark;
 use crate::overview::{Entry, Past, Stop, Target, kinds};
@@ -287,7 +287,7 @@ fn totals(page: &Page<'_>) -> String {
         return catalog.text(keys::NO_NODES);
     }
     // The count of the top bar and of the list: with the Pods that ended.
-    let pods = catalog.count(u64::from(page.now.map_or(0, |now| now.total())));
+    let pods = pods_text(catalog, page.now.map_or(0, |now| now.total()), None);
     if let Some(PodCoverage::Namespaces(some)) = page.fleet.map(|fleet| fleet.coverage) {
         // All is well in what this account reads, and the sentence says so.
         return catalog.text_count(keys::CALM_SUB_SEEN, u64::from(some), &[("pods", &pods)]);

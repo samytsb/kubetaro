@@ -106,7 +106,8 @@ button:disabled { cursor: default; }
   position: relative; height: var(--row-h); margin: 0 6px; border-radius: var(--r-radius-row); color: var(--text-2); cursor: pointer;
   font-size: 12.5px; font-weight: 440; font-stretch: 89%; font-variant-numeric: tabular-nums;
 }
-.row::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.row::after { position: absolute; left: 10px; right: 10px; top: calc(-1 * var(--border)); height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.row + .row::after { content: ""; }
 .row:hover { background: var(--hover-wash); }
 .cell { height: 100%; display: flex; align-items: center; padding: 0 10px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cell.z { color: var(--text-3); }
@@ -198,13 +199,15 @@ button:disabled { cursor: default; }
 .es-history .h.off { background: repeating-linear-gradient(135deg, var(--line-strong) 0 1.5px, transparent 1.5px 4px); }
 .es-history .h.pre { background: color-mix(in srgb, var(--text) 3%, transparent); }
 .cell > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A letter can be drawn a little wider than its text: the last one keeps its edge. */
+.cell > span:not(.use-bar) { margin-right: -2px; padding-right: 2px; }
 .cell.num { justify-content: flex-end; font-variant-numeric: tabular-nums; }
 /* The name opens the detail: a link on hover. */
 .cell.id .open { cursor: pointer; }
 .cell.id .open:hover { box-shadow: 0 1px 0 currentColor; }
 .cell.ready.partial { color: var(--text); }
 .row.sel { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
-.row.sel::after, .row:has(+ .row.sel)::after { display: none; }
+.row.sel::after, .row.sel + .row::after { display: none; }
 /* Possibly stale data: the only desaturated data. The check of a row keeps its color. */
 .row.stale { color: var(--text-3); }
 .row.stale > .cell { filter: saturate(0); }
@@ -382,7 +385,7 @@ button:disabled { cursor: default; }
   padding: 0; border: 0; border-radius: var(--r-radius-row); background: transparent; color: var(--text-3); cursor: pointer;
   transition: background-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
 }
-.icon-btn:hover:not(:disabled) { background: var(--hover-wash); color: var(--text); }
+.icon-btn:hover:not(:disabled, [aria-disabled="true"]) { background: var(--hover-wash); color: var(--text); }
 .icon-btn .chev { display: flex; color: inherit; transition: transform var(--dur-panel) var(--ease-out); }
 
 /* ---------- The small line of a stat (src/ui/charts.rs), in a tone ---------- */
@@ -692,7 +695,9 @@ button:disabled { cursor: default; }
 }
 .banner.critical { background: var(--critical-wash); }
 .banner.warning { background: var(--warning-wash); }
-.banner-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+/* One line stands level with its buttons. Never by `align-items`: a banner higher than its room
+   scrolls, and its first lines would be over the top. */
+.banner-body { flex: 1; min-width: 0; margin-block: auto; display: flex; flex-direction: column; gap: 3px; }
 .banner p { margin: 0; }
 .banner-title { font-size: 13.5px; font-weight: 560; letter-spacing: -0.003em; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
 /* The hexagon of the status, before the words, which stay on one edge. */
@@ -995,7 +1000,8 @@ p.warns { color: var(--warning-text); }
 .rules { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
 .rules th { padding: var(--space-1) var(--space-2); border-bottom: var(--border) solid var(--line); text-align: left; font-weight: var(--fw-medium); color: var(--text-3); }
 .rules td { padding: var(--space-1) var(--space-2); border-bottom: var(--border) solid var(--line); vertical-align: top; overflow-wrap: anywhere; font-family: var(--mono); color: var(--text); }
-.rules td.opens { cursor: pointer; text-decoration: underline; }
+.rules .rlink { color: var(--text); text-decoration: underline 1px color-mix(in srgb, var(--text) 32%, transparent); text-underline-offset: 3px; }
+.rules .rlink:hover { text-decoration-color: currentColor; }
 
 /* Labels: mono chips */
 .lbls { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1214,9 +1220,9 @@ p.warns { color: var(--warning-text); }
 .newlines:hover { background: color-mix(in srgb, var(--btn-bg) 88%, var(--btn-text)); }
 .newlines .icon { color: inherit; }
 .app .newlines .kbd { color: inherit; background: color-mix(in srgb, var(--btn-text) 20%, transparent); }
-.icon-btn:disabled { color: var(--text-3); opacity: 0.5; cursor: default; }
+.icon-btn:disabled, .icon-btn[aria-disabled="true"] { color: var(--text-3); opacity: 0.5; cursor: default; }
 
-/* ---- generic browser: generic table, kind banner, relations ---- */
+/* ---- generic browser: generic table, kind banner ---- */
 /* As high as its sentences: they wrap beside the icon. Each is as high as a button, so that the
    icon stays level with the first one, with a button beside it or not. */
 .kind-banner { gap: 0 var(--space-2); flex-wrap: wrap; height: auto; min-height: 36px; padding: 4px var(--space-3) 4px 34px; }
@@ -1229,15 +1235,7 @@ p.warns { color: var(--warning-text); }
 .can-i code { min-width: 0; font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
 /* A line that holds one, and the note that it was copied. */
 .check-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-2); }
-.relations { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.relation {
-  display: flex; align-items: center; gap: var(--space-2); padding: 6px var(--space-2); border-radius: var(--r-radius-row); color: var(--text-2);
-  transition: background-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
-}
-.relation.link { cursor: pointer; }
-.relation.link:hover { background: var(--hover-wash); color: var(--text); }
 .node-pod-counts { display: flex; flex-wrap: wrap; gap: 4px var(--space-4); margin: 0 0 var(--space-3); }
-.relation .rel-kind { flex: none; width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--text-3); }
 
 /* The page of the port-forwards ("Network" → "Redirections de port"): one row per
    forward of the host (sign, URL, object and remote port, state word), its stop or

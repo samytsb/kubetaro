@@ -984,7 +984,6 @@ fn lane_names(page: &Page<'_>, plot: &Plot, series: &OverviewSeries) -> Element 
     } else {
         period_title(page.view, bucket, series.bucket_ms)
     };
-    let closed = bucket.covered == 0 && !under_way;
     let at = page.marked(Stop::Lead);
     let offset = page.points.len() + PENDING;
     let width = plot.x0 - 10.0;
@@ -997,18 +996,28 @@ fn lane_names(page: &Page<'_>, plot: &Plot, series: &OverviewSeries) -> Element 
         .zip(&plot.lanes)
         .enumerate()
         .map(|(index, (lane, row))| {
-            let (count, text) = lane.says(catalog, bucket);
+            let said = page.lane_says(*lane, bucket);
             let top = row.middle() - height / 2.0;
             let mut class = String::from("lead-lane f-micro");
             if at == Some(offset + index) {
                 class.push_str(" on");
             }
-            // The number is larger than the words. Too long for one line, they are set closer.
-            let number = catalog.count(u64::from(count));
-            let larger = small_width(&number, 14.5) * 1.06 - small_width(&number, font) + 2.0;
-            if small_width(&text, font) + larger > width {
-                class.push_str(" tight");
-            }
+            let words = match said {
+                Some((count, text)) => {
+                    // The number is larger than the words. Too long for one line, they are set
+                    // closer.
+                    let number = catalog.count(u64::from(count));
+                    let larger =
+                        small_width(&number, 14.5) * 1.06 - small_width(&number, font) + 2.0;
+                    if small_width(&text, font) + larger > width {
+                        class.push_str(" tight");
+                    }
+                    counted(&text, &number)
+                }
+                None => rsx! {
+                    {catalog.text(lane.name())}
+                },
+            };
             rsx! {
                 button {
                     key: "{lane.name()}",
@@ -1018,11 +1027,7 @@ fn lane_names(page: &Page<'_>, plot: &Plot, series: &OverviewSeries) -> Element 
                     width: "{width}px",
                     height: "{height}px",
                     onclick: opens(page.view, lane.target()),
-                    if closed {
-                        span { {catalog.text(lane.name())} }
-                    } else {
-                        span { {counted(&text, &catalog.count(u64::from(count)))} }
-                    }
+                    span { {words} }
                 }
             }
         });
@@ -1258,10 +1263,14 @@ pub(super) fn shelf(page: &Page<'_>) -> Option<Shelf> {
             }),
     );
     let bucket = page.period()?;
-    entries.extend(page.lanes.iter().map(|lane| Entry {
-        mark: Mark::default(),
-        target: Some(lane.target()),
-        say: lane.says(catalog, bucket).1,
+    entries.extend(page.lanes.iter().map(|lane| {
+        Entry {
+            mark: Mark::default(),
+            target: Some(lane.target()),
+            say: page
+                .lane_says(*lane, bucket)
+                .map_or_else(|| catalog.text(lane.name()), |(_, text)| text),
+        }
     }));
     Some(Shelf {
         stop: Stop::Lead,
@@ -1315,7 +1324,7 @@ pub(super) fn table(page: &Page<'_>) -> Option<super::table::Table> {
                     Lane::Restarts => Some(bucket.restarts),
                     Lane::Warnings => Some(bucket.warnings),
                     Lane::Syncs => Some(bucket.syncs_succeeded),
-                    Lane::Nodes => unavailable(bucket),
+                    Lane::Nodes => page.unavailable_nodes(bucket),
                 }));
                 if *lane == Lane::Syncs {
                     row.push(figure(Some(bucket.syncs_failed)));

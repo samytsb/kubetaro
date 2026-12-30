@@ -62,18 +62,25 @@ pub(super) fn new_button(view: &View) -> Element {
     }
 }
 
-/// "Exception…", at the end of a row: the form, for that object.
+/// "Exception…", at the end of a row: the form, for that object. Dimmed offline, as the
+/// button of the detail.
 pub(super) fn except_button(view: &View, key: &ObjectKey, target: &ExceptionFor) -> Element {
     let label = view.catalog().text(keys::ROW_EXCEPT);
+    let offline = super::offline_reason(view);
+    let dimmed = offline.is_some();
     let click_view = view.clone();
     let (key, target) = (key.clone(), target.clone());
     rsx! {
         button {
             class: guarded_class(view, "btn small"),
             r#type: "button",
+            title: offline,
+            "aria-disabled": if dimmed { "true" },
             onclick: move |event| {
                 event.stop_propagation();
-                except(&click_view, &key, Some(target.clone()));
+                if !dimmed {
+                    except(&click_view, &key, Some(target.clone()));
+                }
             },
             "{label}"
         }
@@ -140,11 +147,13 @@ pub(super) fn remove(view: &View, rule: &ObjectKey, removal: &Removal) {
 // ---------------------------------------------------------------- the menu of the modes
 
 /// The modes a rule can take, each with what it does; a click asks the host for its popup.
+/// Those it can take are dimmed offline.
 pub(super) fn mode_menu(view: &View, key: &ObjectKey) -> Element {
     let Some(own) = rule(view, key) else {
         return rsx! {};
     };
     let label = view.catalog().text(keys::ACTION_MODE);
+    let offline = super::offline_reason(view);
     let items = mode_items(view.catalog(), own)
         .into_iter()
         .enumerate()
@@ -155,6 +164,8 @@ pub(super) fn mode_menu(view: &View, key: &ObjectKey) -> Element {
                 PolicyMode::Observe => icons::eye(14),
             };
             let now = item.now.is_some();
+            let offline = offline.clone().filter(|_| !now);
+            let dimmed = offline.is_some();
             let click_view = view.clone();
             let key = key.clone();
             let mode = item.mode;
@@ -165,9 +176,14 @@ pub(super) fn mode_menu(view: &View, key: &ObjectKey) -> Element {
                     r#type: "button",
                     role: "menuitemradio",
                     "aria-checked": if now { "true" } else { "false" },
+                    title: offline,
+                    "aria-disabled": if dimmed { "true" },
                     disabled: now,
                     onclick: move |event| {
                         event.stop_propagation();
+                        if dimmed {
+                            return;
+                        }
                         let command = ask(key.clone(), PolicyOrder::SetMode { mode });
                         send(&click_view.app.source, &click_view.frame, command);
                         click_view
@@ -289,7 +305,6 @@ fn except_dialog(view: &View, form: &ExceptDialog) -> Element {
     let focused = form.from.is_some() || !form.namespace.is_empty();
     let type_view = view.clone();
     let enter_view = view.clone();
-    let submit_view = view.clone();
     let cancel_view = view.clone();
     let handles = view.handles;
     rsx! {
@@ -343,13 +358,7 @@ fn except_dialog(view: &View, form: &ExceptDialog) -> Element {
                     onclick: move |_| cancel(&cancel_view),
                     "{cancel_label}"
                 }
-                button {
-                    class: "btn primary",
-                    r#type: "button",
-                    disabled: !ready,
-                    onclick: move |_| submit(&submit_view),
-                    "{continue_label}"
-                }
+                {super::next_step(view, &continue_label, ready, false, submit)}
             }
         }
     }
@@ -454,8 +463,12 @@ fn target_fields(view: &View, form: &ExceptDialog) -> Element {
     }
 }
 
-/// "Continue…": the host is asked for the popup, and the form closes.
-fn submit(view: &View) {
+/// "Continue…": the host is asked for the popup, and the form closes. Offline it stays
+/// ([`super::next_step`]).
+pub(super) fn submit(view: &View) {
+    if crate::protected::offline(&view.frame).is_some() {
+        return;
+    }
     let mut next = view.state.peek().protected.clone();
     let Some(command) = submit_except(&mut next) else {
         return;
