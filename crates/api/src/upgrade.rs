@@ -349,8 +349,20 @@ pub enum GapWhy {
     TooMuch,
     /// Not read to its end in time.
     Timeout,
+    /// The network: the server was out of reach, or the connection was lost.
+    Unreachable,
     /// Another reason.
     Failed,
+}
+
+impl GapWhy {
+    /// Whether the same read can give something at another moment.
+    pub fn may_pass(self) -> bool {
+        match self {
+            GapWhy::Forbidden | GapWhy::TooMuch => false,
+            GapWhy::Timeout | GapWhy::Unreachable | GapWhy::Failed => true,
+        }
+    }
 }
 
 /// Something that was not checked.

@@ -1587,7 +1587,7 @@ impl Words<'_> {
                         GapWhy::Forbidden => keys::WHY_NO_RIGHT,
                         GapWhy::TooMuch => keys::WHY_TOO_MUCH,
                         GapWhy::Timeout => keys::WHY_TIMEOUT,
-                        GapWhy::Failed => keys::WHY_FAILED,
+                        GapWhy::Unreachable | GapWhy::Failed => keys::WHY_FAILED,
                     };
                     self.with(key, &[("place", &place)])
                 }

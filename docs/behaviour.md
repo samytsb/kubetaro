@@ -3860,9 +3860,9 @@ Service. The ones reached by a URL are outside of the cluster, and the page says
 tell whether they answer.
 
 **U9. What the page did not read, and what it does not check.**
-- Each check is on its own. A refusal, a list past the limits or a late answer takes its check
-  out, and the page says which one, why, and the `kubectl auth can-i` command to copy; the others
-  stay. A tab only names what is missing from it.
+- Each check is on its own. A refusal, a list past the limits, a late answer or a lost network
+  takes its check out, and the page says which one, why, and the `kubectl auth can-i` command to
+  copy; the others stay. A tab only names what is missing from it.
 - The Pods, the budgets, the workloads and the webhooks are read for the whole cluster: a drain
   does not stop at a namespace. An account limited to some namespaces has these checks refused.
 - The end of the page always says what is not covered: Argo CD, External Secrets, cert-manager and

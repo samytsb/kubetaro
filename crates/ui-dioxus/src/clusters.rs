@@ -790,13 +790,13 @@ fn part_names(parts: impl Iterator<Item = ClusterPart>) -> String {
 
 /// What is missing in a reading, and why.
 fn gaps(catalog: &Catalog, user: Option<&str>, reading: &ClusterReading) -> String {
-    let of = |why: GapWhy| {
-        let own = reading.gaps.iter().filter(move |gap| gap.why == why);
+    let of = |whys: &[GapWhy]| {
+        let own = reading.gaps.iter().filter(|gap| whys.contains(&gap.why));
         let names = part_names(own.map(|gap| gap.part));
         (!names.is_empty()).then_some(names)
     };
     let mut parts = Vec::new();
-    if let Some(names) = of(GapWhy::Forbidden) {
+    if let Some(names) = of(&[GapWhy::Forbidden]) {
         parts.push(match user {
             Some(user) => {
                 let user = display_safe(user);
@@ -814,12 +814,12 @@ fn gaps(catalog: &Catalog, user: Option<&str>, reading: &ClusterReading) -> Stri
         let values = [("namespaces", namespaces.as_str()), ("parts", &names)];
         parts.push(catalog.text_with(keys::GAP_WITHIN, &values));
     }
-    for (why, key) in [
-        (GapWhy::Timeout, keys::GAP_TIMEOUT),
-        (GapWhy::TooMuch, keys::GAP_TOO_MUCH),
-        (GapWhy::Failed, keys::GAP_FAILED),
+    for (whys, key) in [
+        (&[GapWhy::Timeout][..], keys::GAP_TIMEOUT),
+        (&[GapWhy::TooMuch], keys::GAP_TOO_MUCH),
+        (&[GapWhy::Failed, GapWhy::Unreachable], keys::GAP_FAILED),
     ] {
-        if let Some(names) = of(why) {
+        if let Some(names) = of(whys) {
             parts.push(catalog.text_with(key, &[("parts", &names)]));
         }
     }

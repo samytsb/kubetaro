@@ -247,7 +247,7 @@ fn a_counter_cut_by_the_network_says_that_it_was_not_read() {
     assert_eq!(host.tick(false), None);
     let report = told(&mut host).expect("told");
     assert_eq!((report.reading, report.read_at), (false, Some(NOW)));
-    assert_eq!(report.gaps, [refused(GapWhy::Failed)]);
+    assert_eq!(report.gaps, [refused(GapWhy::Unreachable)]);
     assert!(!report.answer.expect("it stays").apis.reading_calls);
 
     assert_eq!(host.tick(true), Some(UpgradeTask::Read { id: 2 }));

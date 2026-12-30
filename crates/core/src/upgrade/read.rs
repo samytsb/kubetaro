@@ -255,12 +255,7 @@ async fn get(
         .header(header::ACCEPT, HeaderValue::from_static(accept))
         .body(Vec::new())
         .map_err(|_| GapWhy::Failed)?;
-    let below = |error| match error {
-        TransportError::Timeout { .. } => GapWhy::Timeout,
-        TransportError::BodyTooLarge { .. } => GapWhy::TooMuch,
-        _ => GapWhy::Failed,
-    };
-    let response = transport.send(request).await.map_err(below)?;
+    let response = transport.send(request).await.map_err(why_of)?;
     if let Some(why) = why_of_status(response.status()) {
         return Err(why);
     }
@@ -276,7 +271,20 @@ async fn get(
         .into_body()
         .collect_limited(limit)
         .await
-        .map_err(below)
+        .map_err(why_of)
+}
+
+/// Why no answer came, or not to its end.
+pub(super) fn why_of(error: TransportError) -> GapWhy {
+    match error {
+        TransportError::Timeout { .. } => GapWhy::Timeout,
+        TransportError::BodyTooLarge { .. } | TransportError::LineTooLong { .. } => GapWhy::TooMuch,
+        TransportError::Unreachable { .. }
+        | TransportError::ConnectionLost { .. }
+        | TransportError::Proxy { .. }
+        | TransportError::BodyInterrupted => GapWhy::Unreachable,
+        _ => GapWhy::Failed,
+    }
 }
 
 /// Why an answer says nothing. `None`: it does.
