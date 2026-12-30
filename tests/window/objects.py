@@ -1006,6 +1006,41 @@ def without_a_network(window, cluster):
             second.wait_for("the foot still says it", lambda: not unreachable(), timeout=60)
             second.gone("watches périmées", timeout=60)
 
+        with second.step("the network goes while a folder is on the page: it stays, and is not read again (F2)"):
+            connected_again(second, relay)
+            only_namespace(second, NAMESPACE)
+            pod = cluster.kubectl("-n", NAMESPACE, "get", "pods", "-l", "app=web",
+                                  "-o", "jsonpath={.items[0].metadata.name}")
+            second.open_object("Pods", pod, "Fichiers")
+            second.row("etc")
+            assert dimmed(second, "Relire le dossier") == "", "dimmed while connected"
+            relay.cut()
+            second.wait_for("the folder can be read again without a network",
+                            lambda: reason in dimmed(second, "Relire le dossier"), timeout=90)
+            before = second.said().count(reason)
+            second.key("r")
+            second.wait_for("the key `r` says nothing", lambda: second.said().count(reason) > before)
+            second.row("etc")
+
+        with second.step("the network goes while a draft waits to be read again: the draft stays (L8)"):
+            connected_again(second, relay)
+            second.open_object("ConfigMaps", "shared")
+            second.key("ctrl+e")
+            edit_line(second, "main: blue", "main: green")
+            cluster.kubectl("-n", NAMESPACE, "patch", "configmap", "shared", "--type=merge",
+                            "-p", '{"data": {"other": "theirs again"}}')
+            second.click("Vérifier…", role="push button")
+            second.see("a changé depuis sa lecture")
+            assert dimmed(second, "Recharger") == "", "dimmed while connected"
+            relay.cut()
+            second.wait_for("the draft can be dropped for nothing",
+                            lambda: reason in dimmed(second, "Recharger"), timeout=90)
+            second.click("Recharger", role="push button")
+            assert "main: green" in field(second, "YAML").value, "the draft is lost"
+            second.shot("a draft without a network")
+            second.click("Annuler", role="push button")
+            no_editor(second)
+
 
 # --- the Pod that does not end ---------------------------------------------------------------------
 
