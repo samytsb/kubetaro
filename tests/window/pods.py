@@ -1072,6 +1072,7 @@ def play_forwards(window, cluster):
         window.go("Redirections de port")
         window.click(beside(window, f"Active : {SERVICE}", "Arrêter"))
         window.wait_for("it still answers", lambda: answer(LOCAL) is None)
+        aside()
         window.click(beside(window, f"Stopped : {SERVICE}", "Retirer"))
         window.see("Utilisées récemment")
         window.wait_for("its line stays", lambda: window.find(f"Stopped : {SERVICE}") is None)
