@@ -121,8 +121,10 @@ fn an_open_detail_follows_its_object_until_it_is_gone() {
     send(&host, Command::OpenKind { kind: kind() });
     shown(&host, &mut seen, |detail| deployed(detail) == 2);
     assert_eq!(server.requests_to(ONE).len(), 2, "one read for one change");
-    shown(&host, &mut seen, |detail| {
-        detail.presence == DetailPresence::NotFound
+    let gone = shown(&host, &mut seen, |detail| {
+        detail.presence != DetailPresence::Present
     });
+    assert!(matches!(gone.presence, DetailPresence::Deleted { .. }));
+    assert_eq!(deployed(&gone), 2, "what was read stays");
     host.shutdown().expect("host stops");
 }

@@ -66,6 +66,7 @@ pub(crate) use self::overview_io::serve_overview_probes;
 mod compliance_io;
 mod create_io;
 pub(crate) mod create_target;
+mod cut;
 mod layout;
 pub(crate) mod login_kubeconfig;
 mod news;
@@ -188,6 +189,8 @@ pub(crate) enum Backend {
 
 /// What the I/O side sends to the engine thread, in order.
 pub(crate) enum EngineInput {
+    /// What the network left of the reading of a page.
+    Cut(Box<EngineInput>),
     /// One watch event, as an engine delta.
     Delta(Delta),
     /// The watch of this scope starts. Its first word may be long to come.

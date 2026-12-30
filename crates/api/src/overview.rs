@@ -350,6 +350,12 @@ pub struct CertificateState {
     pub renewal_at: Option<UnixMillis>,
 }
 
+/// Whether a Certificate is critical: nothing says that it is ready, or it expired. `ready` is
+/// the status of its `Ready` condition, `left` how long it is still valid.
+pub fn certificate_fails(ready: Option<&str>, left: Option<UnixMillis>) -> bool {
+    ready != Some("True") || left.is_some_and(|left| left <= 0)
+}
+
 /// cert-manager Certificates by state.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct CertificateCounts {

@@ -33,6 +33,7 @@ use kd_core::sizing::{
 
 use crate::detail::EventSink;
 use crate::kinds::KindHost;
+use crate::reach::is_cut;
 
 /// How long what was read answers the page.
 pub(crate) const FRESH_MS: DurationMillis = 60 * 60_000;
@@ -175,6 +176,8 @@ struct Open {
     /// The number of its reading; `None` until it starts.
     id: Option<u64>,
     read: Option<Result<Template, SizingUnreadable>>,
+    /// The network cut it: it is to be read again.
+    cut: bool,
 }
 
 /// The page and what it shows.
@@ -261,6 +264,7 @@ impl SizingHost {
                     key,
                     id: None,
                     read: None,
+                    cut: false,
                 });
                 self.changed = true;
                 None
@@ -328,9 +332,14 @@ impl SizingHost {
         (opening || reading).then_some(SizingTask::Cancel)
     }
 
-    /// Whether a pass is due over numbers that are on screen.
+    /// Whether a reading is due over what is on screen: numbers, or why there are none.
     pub(crate) fn holds(&self) -> bool {
-        let kept = self.kept.as_ref().filter(|_| self.due);
+        let is_told = self.failed.is_some() || self.has_numbers();
+        (self.due && is_told) || self.open.as_ref().is_some_and(|open| open.cut)
+    }
+
+    fn has_numbers(&self) -> bool {
+        let kept = self.kept.as_ref();
         kept.is_some_and(|kept| !kept.read_at.is_empty())
     }
 
@@ -392,6 +401,7 @@ impl SizingHost {
         self.waiting = waiting.len();
         let namespaces = next?;
         *budget -= 1;
+        self.failed.take_if(|failure| is_cut(failure.code));
         self.last_id += 1;
         self.reading = Some(Reading {
             id: self.last_id,
@@ -432,13 +442,15 @@ impl SizingHost {
         let open = self
             .open
             .as_mut()
-            .filter(|open| open.id.is_none() && open.read.is_none())?;
+            .filter(|open| open.id.is_none() && (open.read.is_none() || open.cut))?;
         let row = self.rows.iter().find(|row| row.key == open.key)?;
         if !connected || !row.changes() {
             return None;
         }
         self.last_id += 1;
         open.id = Some(self.last_id);
+        (open.read, open.cut) = (None, false);
+        self.changed = true;
         Some(SizingTask::Open {
             id: self.last_id,
             kind: row.kind,
@@ -510,15 +522,58 @@ impl SizingHost {
         self.due = !self.stopped;
     }
 
-    /// The session ended: what is in flight never answers. The next one reads again.
-    pub(crate) fn session_ended(&mut self) {
+    /// Takes a reading that the network cut: it says nothing of the cluster. What was read
+    /// before stays, and the page is to be read again. Returns whether it was waited for.
+    pub(crate) fn cut(&mut self, input: SizingInput, now: UnixMillis) -> bool {
+        match input {
+            SizingInput::Workload { id, .. } => {
+                let is_open = |open: &Open| open.id == Some(id);
+                if !self.open.as_ref().is_some_and(is_open) {
+                    return false;
+                }
+                self.apply(input, now);
+                if let Some(open) = &mut self.open {
+                    (open.id, open.cut) = (None, true);
+                }
+            }
+            SizingInput::Group { id, .. }
+                if self.reading.as_ref().is_none_or(|reading| reading.id != id) =>
+            {
+                return false;
+            }
+            // The numbers are there: the next group lists the autoscalers again.
+            SizingInput::Group { result: Ok(_), .. } => {
+                self.apply(input, now);
+                if let Some(kept) = &mut self.kept {
+                    kept.knows_scalers = false;
+                }
+            }
+            SizingInput::Group {
+                result: Err(failure),
+                ..
+            } => {
+                self.lose_group();
+                if !self.has_numbers() {
+                    self.failed = Some(failure);
+                }
+            }
+        }
+        true
+    }
+
+    /// The group in flight has no answer: it is read again.
+    fn lose_group(&mut self) {
         if self.reading.take().is_some() {
-            // The group is read again.
             self.budget += 1;
             self.picked_budget += 1;
             self.due = true;
             self.changed = true;
         }
+    }
+
+    /// The session ended: what is in flight never answers. The next one reads again.
+    pub(crate) fn session_ended(&mut self) {
+        self.lose_group();
         if let Some(open) = &mut self.open
             && open.read.is_none()
         {

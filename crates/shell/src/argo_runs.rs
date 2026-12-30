@@ -191,13 +191,13 @@ impl ArgoRunsHost {
         };
         open.reading = None;
         let refused = input.runs.refused.as_ref();
-        if open.read && refused.is_some_and(|refused| is_cut(refused.code)) {
+        let was_cut = refused.is_some_and(|refused| is_cut(refused.code));
+        open.again = (was_cut || input.runs.moves()).then(|| now.saturating_add(AGAIN_MS));
+        if open.read && was_cut {
             // It says nothing of the analyses: the ones on screen stay.
-            open.again = Some(now.saturating_add(AGAIN_MS));
             return;
         }
         open.read = true;
-        open.again = input.runs.moves().then(|| now.saturating_add(AGAIN_MS));
         self.outbox.push_back(updated(
             &open.key,
             RolloutRunsState::Read {
@@ -384,11 +384,13 @@ mod tests {
         // The cluster answered: it is said.
         assert_eq!(answers(3, Code::WriteForbidden), (1, false, false));
 
-        // Nothing was read: the page says why.
+        // Nothing was read: the page says why, and it is read again.
         let mut host = reading();
         let runs = failed(Code::WatchUnreachable);
         host.apply(ArgoRunsInput { id: 1, runs }, NOW);
         assert_eq!(sent(&mut host), 1);
+        assert!(!due(&host, "a", NOW + AGAIN_MS - 1));
+        assert!(due(&host, "a", NOW + AGAIN_MS));
     }
 
     #[test]

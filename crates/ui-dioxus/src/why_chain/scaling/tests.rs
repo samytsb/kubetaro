@@ -680,6 +680,7 @@ fn each_step_that_blocks_says_what_and_where() {
             "ServiceAccount shop/runner",
         ),
         (Step::Create, refusal(Refusal::Other), Broken, target),
+        (Step::Create, Stops::PausedFromStart, Choice, target),
         (
             Step::Create,
             Stops::WaitsForPod { pod },
@@ -723,6 +724,30 @@ fn each_step_that_blocks_says_what_and_where() {
         );
         assert!(titles.insert(title.clone()), "said twice: {title}");
     }
+}
+
+/// A paused workload still gets Pods of the version it has: one without a version gets none.
+#[test]
+fn a_workload_paused_from_the_start_never_says_that_it_gets_pods() {
+    let gets = "il reçoit quand même de nouveaux Pods";
+    let mut scaling = stopped(Step::Create, Stops::PausedFromStart, BlockGravity::Choice);
+    let hop = scaling.target.as_mut().expect("the workload");
+    (hop.paused, hop.wanted, hop.created, hop.ready) = (true, 2, 0, 0);
+    let chain = draw(scaling.clone());
+    assert_eq!(
+        title(&chain),
+        "checkout est en pause depuis sa création : aucun Pod n'est créé avant sa reprise"
+    );
+    assert_eq!(chain.header.gravity, Some(Gravity::Attention));
+    assert!(chain.notes.iter().all(|note| !note.text.contains(gets)));
+    assert_eq!(
+        step_of(&scaling, Step::Create).1,
+        "Création · 2 Pods manquent sur 2 · En pause depuis sa création"
+    );
+    let refusal = refused_by(&["require-owner"]);
+    scaling.blocks[0].what = Stops::CreationRefused { refusal };
+    let notes = draw(scaling).notes;
+    assert!(notes.iter().any(|note| note.text.contains(gets)));
 }
 
 /// A lead is never red, whatever it is about.

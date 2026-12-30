@@ -711,6 +711,7 @@ impl Engine {
     /// The freshness or the undecoded records of a scope changed: its table publishes
     /// new section headers, and the chain is recomputed if it crossed the scope.
     pub(super) fn note_scope_change(&mut self, scope: &Scope) {
+        self.state_revision += 1;
         self.issues.tracker.note_scope(scope);
         match scope.kind {
             Kind::Pod => {
@@ -731,6 +732,7 @@ impl Engine {
     /// An object changed: the chain is recomputed if it depends on it, the detail if it
     /// shows it.
     fn note_object_change(&mut self, key: &ObjectKey) {
+        self.state_revision += 1;
         self.issues.tracker.note_object(key);
         if let Some(chain) = self.chain.as_mut() {
             chain.note_object_change(key);

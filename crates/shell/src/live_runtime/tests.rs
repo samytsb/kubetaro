@@ -41,8 +41,10 @@ use kd_api::connection::{ConnectionEvent, ConnectionState, IdentityStatus};
 use kd_api::{Code, Command, ConnectionCommand, Event, Freshness, Kind, ObjectKey, ViewCell};
 use kd_catalog::Catalog;
 use kd_core::decode_meta::METADATA_MEDIA_TYPE;
+use kd_core::live::TransportError;
 use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 use serde_json::{Value, json};
+use tokio::sync::watch;
 
 use super::protected_tests::{CAPTURING, capture_turn, captured_logs};
 use super::{Backend, start};
@@ -1050,11 +1052,15 @@ fn a_half_open_watch_makes_its_scope_possibly_stale() {
     host.shutdown().expect("host stops");
 }
 
-fn unreachable() -> FakeResponse {
-    FakeResponse::fail(kd_core::live::TransportError::Unreachable {
+fn no_route() -> TransportError {
+    TransportError::Unreachable {
         server: "127.0.0.1:6443".to_string(),
         reason: "connection refused".to_string(),
-    })
+    }
+}
+
+fn unreachable() -> FakeResponse {
+    FakeResponse::fail(no_route())
 }
 
 /// Neither a list nor a watch of `path` reaches the server.
@@ -1064,18 +1070,25 @@ fn cut(server: &FakeApiServer, path: &str) {
     }
 }
 
+/// The watches of `path` that open from now on last until the channel says `true`.
+fn lasts_until(server: &FakeApiServer, path: &str, end: &watch::Receiver<bool>) {
+    let opened = FakeResponse::watch().then_fail_on(end.clone(), no_route());
+    server.always(RouteMatch::get(path).query("watch", "true"), opened);
+}
+
 #[test]
 fn a_cluster_that_no_watch_reaches_is_offline_until_one_does() {
     let fixture = Fixture::new();
     let pods = dataset_pods(3);
     let server = pods_cluster("dev", &pods);
-    let mut config = fixture.config(Some("token-context"));
-    config.tuning.watch_timeout_seconds = 1;
-    config.tuning.deadline_margin = Duration::from_millis(500);
-    let host = start_live(config, &server);
+    let (end_pods, pods_end) = watch::channel(false);
+    let (end_events, events_end) = watch::channel(false);
+    lasts_until(&server, "/api/v1/pods", &pods_end);
+    lasts_until(&server, "/api/v1/events", &events_end);
+    let host = start_live(fixture.config(Some("token-context")), &server);
     wait_live(&host, |status| status.object_count(Kind::Pod) == 3);
-    // Every watch ends after a second and starts again: that alone is no cut.
     cut(&server, "/api/v1/pods");
+    end_pods.send_replace(true);
     let lost = |status: &HostStatus| {
         status
             .errors
@@ -1096,6 +1109,7 @@ fn a_cluster_that_no_watch_reaches_is_offline_until_one_does() {
         );
     }
     cut(&server, "/api/v1/events");
+    end_events.send_replace(true);
     assert!(host.wait_for(STEP, |status| status.connection.unreachable));
     assert_eq!(host.connection().state, ConnectionState::Connected);
     assert_eq!(pod_names(&host), names(&pods), "the cache stays");

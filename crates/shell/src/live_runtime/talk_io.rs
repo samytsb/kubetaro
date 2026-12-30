@@ -11,6 +11,7 @@ use crossbeam_channel::Sender;
 use kd_core::talk::{read, read_pods};
 use tokio::task::AbortHandle;
 
+use super::cut::Line;
 use super::{ClusterSession, EngineInput};
 use crate::talk::{TalkInput, TalkTask};
 
@@ -33,16 +34,17 @@ impl TalkTasks {
             return;
         };
         let inputs = self.inputs.clone();
+        let line = Line::of(&session);
         let running = match task {
             TalkTask::Cancel => return,
             TalkTask::Read { id, wanted, others } => tokio::spawn(async move {
-                let facts = read(&*session.transport, &wanted, &others).await;
+                let facts = read(&line, &wanted, &others).await;
                 tracing::debug!("network policies read");
-                let _ = inputs.send(EngineInput::Talk(TalkInput { id, facts }));
+                let _ = inputs.send(line.tells(EngineInput::Talk(TalkInput { id, facts })));
             }),
             TalkTask::ReadPods { id, pods } => tokio::spawn(async move {
-                let facts = read_pods(&*session.transport, &pods).await;
-                let _ = inputs.send(EngineInput::Talk(TalkInput { id, facts }));
+                let facts = read_pods(&line, &pods).await;
+                let _ = inputs.send(line.tells(EngineInput::Talk(TalkInput { id, facts })));
             }),
         };
         self.read = Some(running.abort_handle());

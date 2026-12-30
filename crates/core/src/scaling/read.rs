@@ -18,6 +18,7 @@ use super::clean::{EVENT_TIMES, Hidden, time_of};
 use super::groups::{self, Claim};
 use super::keda::{self, KedaFacts};
 use super::says;
+use crate::argo_rollout::annotation;
 use crate::kinds::engine_kind;
 use crate::live::{ApiTransport, ResourceSpec};
 use crate::reach::{Reader, Refusals, Step, count, spec, text};
@@ -100,6 +101,8 @@ pub(super) struct TargetFacts {
     pub(super) unsaid: bool,
     /// A StatefulSet that creates its Pods one after another.
     pub(super) ordered: bool,
+    /// It was created with `spec.paused` and never started a version.
+    pub(super) never_started: bool,
 }
 
 /// The APIService of a metric.
@@ -903,9 +906,11 @@ impl Road<'_> {
         };
         let is_ordered = named.kind == "StatefulSet"
             && text(object, "/spec/podManagementPolicy").as_deref() != Some("Parallel");
+        let never_started =
+            hop.paused && hop.wanted > 0 && hop.created == 0 && had_no_version(&named.kind, object);
         let mut refusal = None;
         let failures = notes.failures();
-        if hop.wanted > hop.created {
+        if hop.wanted > hop.created && !never_started {
             refusal = refused_pod(object);
             let uid = text(object, "/metadata/uid").unwrap_or_default();
             if refusal.is_none() && !uid.is_empty() {
@@ -924,6 +929,7 @@ impl Road<'_> {
             refusal,
             unsaid: notes.failures() > failures,
             ordered: is_ordered,
+            never_started,
         }
     }
 
@@ -977,7 +983,19 @@ impl TargetFacts {
             refusal: None,
             unsaid: false,
             ordered: false,
+            never_started: false,
         }
+    }
+}
+
+/// Whether `object`, a workload of kind `kind`, never started a version. The first ReplicaSet of
+/// a Deployment is numbered in its annotation, and none is made while it is paused. The one of a
+/// Rollout may be made and numbered without a Pod: its status names a version that started.
+fn had_no_version(kind: &str, object: &Value) -> bool {
+    match kind {
+        "Deployment" => annotation(object, crate::rollout::REVISION).is_none(),
+        "Rollout" => text(object, "/status/stableRS").is_none_or(|hash| hash.is_empty()),
+        _ => false,
     }
 }
 

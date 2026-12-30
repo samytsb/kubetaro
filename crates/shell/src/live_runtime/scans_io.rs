@@ -14,6 +14,7 @@ use futures_util::{StreamExt, stream};
 use kd_core::scans::{ReportRef, gap, read_image, read_lists, read_workload};
 use tokio::task::AbortHandle;
 
+use super::cut::Line;
 use super::{ClusterSession, EngineInput};
 use crate::scans::{ScansInput, ScansTask, Whole};
 
@@ -28,8 +29,8 @@ pub(super) struct ScansTasks {
 }
 
 /// Reads the whole report of an image, and keeps what the page needs of it.
-async fn read_whole(session: &ClusterSession, at: ReportRef) -> (ReportRef, Whole) {
-    let report = read_image(&*session.transport, &at).await;
+async fn read_whole(line: &Line, at: ReportRef) -> (ReportRef, Whole) {
+    let report = read_image(line, &at).await;
     (at, report.map(|report| report.fixes()))
 }
 
@@ -54,6 +55,8 @@ impl ScansTasks {
         let Some(session) = session.cloned() else {
             return;
         };
+        let line = Line::of(&session);
+        let reads = line.clone();
         match task {
             ScansTask::Cancel | ScansTask::CancelWorkload => {}
             ScansTask::Lists {
@@ -61,8 +64,8 @@ impl ScansTasks {
                 kinds,
                 namespaces,
             } => {
-                let task = self.spawn(async move {
-                    let lists = read_lists(&*session.transport, &kinds, &namespaces).await;
+                let task = self.spawn(line, async move {
+                    let lists = read_lists(&reads, &kinds, &namespaces).await;
                     tracing::debug!(
                         images = lists.images.len(),
                         rules = lists.rules.len(),
@@ -83,9 +86,9 @@ impl ScansTasks {
                 self.page.push(task);
             }
             ScansTask::Wholes { id, reports } => {
-                let task = self.spawn(async move {
+                let task = self.spawn(line, async move {
                     let reports: Vec<(ReportRef, Whole)> = stream::iter(reports)
-                        .map(|at| read_whole(&session, at))
+                        .map(|at| read_whole(&reads, at))
                         .buffer_unordered(REPORTS_AT_ONCE)
                         .collect()
                         .await;
@@ -96,10 +99,9 @@ impl ScansTasks {
                 self.page.push(task);
             }
             ScansTask::Workload { id, kinds, subject } => {
-                let task = self.spawn(async move {
+                let task = self.spawn(line, async move {
                     let now = crate::clock::system_now();
-                    let (mut scans, missing) =
-                        read_workload(&*session.transport, &kinds, &subject, now).await;
+                    let (mut scans, missing) = read_workload(&reads, &kinds, &subject, now).await;
                     scans.gaps = missing
                         .iter()
                         .map(|missing| gap(missing, &session.context, session.user.as_deref()))
@@ -114,11 +116,16 @@ impl ScansTasks {
         }
     }
 
-    /// Reads one part and sends it.
-    fn spawn(&self, read: impl Future<Output = ScansInput> + Send + 'static) -> AbortHandle {
+    /// Reads one part over `line` and sends it.
+    fn spawn(
+        &self,
+        line: Line,
+        read: impl Future<Output = ScansInput> + Send + 'static,
+    ) -> AbortHandle {
         let inputs = self.inputs.clone();
         tokio::spawn(async move {
-            let _ = inputs.send(EngineInput::Scans(read.await));
+            let input = EngineInput::Scans(read.await);
+            let _ = inputs.send(line.tells(input));
         })
         .abort_handle()
     }

@@ -151,10 +151,10 @@ pane of the Issues screen draw one component (`ui::why`) from one model
   CertificateRequest "Failed to sign…"); with none of them, the Certificate when its
   issuance fails (its `Issuing` message in the box), when it is not ready, when it
   expires within 30 days or when its renewal time has passed (no box). The header says how
-  bad the Certificate is: "Critique" when it is not ready or expired (I3), also over a step
-  that only waits, in amber. The steps under a step cause are left out, except a step that
-  was not read or that is not fine and says why (and the steps between it and the cause):
-  they stay above it. When the
+  bad the Certificate is: "Critique" when it is not ready (its `Ready` unknown or absent too) or
+  expired (I3), also over a step that only waits, in amber. The steps under a step cause are
+  left out, except a step that was not read or that is not fine and says why (and the steps
+  between it and the cause): they stay above it. When the
   Certificate is its own cause it is the only node of the chain; the steps of its
   issuance under way (read or not, each with its state, its sentence and its message)
   are a second trace under it, "Émission en cours", with the `Issuing` line of a
@@ -299,9 +299,15 @@ offline too. What it holds stays on the screen, and the actions that need the
 cluster are off with their reason (L8). The open detail and the open page keep what they read, with
 its "lu à HH:MM", and a refresh waits for the network ("Actualiser" is dimmed with the reason,
 L8): they are read again once it is back. What
-nobody has read yet is asked for, so that the app says why it is empty. One watch that is lost, slow or refused (403) does not make
-the app offline. It is connected again by itself at the first object, list or stream that comes,
-never because a watch starts or stops (another namespace picked, a Pod opened).
+nobody has read yet is asked for, so that the app says why it is empty, and is read again once the
+network is back. It is the same before the app says "Hors ligne", which can take a minute: a
+reading that the network cuts leaves the answer on the screen, with its time, and is tried again
+by itself, every 30 s, three times at most. When it is cut each time while the app is still
+connected, what could be read of a page takes the place of what was there, with what misses. What
+the cluster refuses (403) is said.
+One watch that is lost, slow or refused (403) does not make the app offline. It is connected again
+by itself at the first object, list or stream that comes, never because a watch starts or stops
+(another namespace picked, a Pod opened).
 
 The top bar (called the main bar in the Triage documents and in the code) lies above the
 panel of every screen, without a ground of its own. On the left: the fold button of the
@@ -1741,9 +1747,10 @@ the detail of the Secret only, never in a list, a menu or the palette's list. Th
 
 **D5. Related objects.** One line per object: its kind, its name as a link that opens
 its detail (through the history, so ⌘[ comes back), its state at the right in its tone.
-They come from what the app already holds, and follow it while the detail is open: for a Pod its owner (and the Deployment
-above a ReplicaSet when the index of what the host holds has it), the Secrets and
-ConfigMaps it references (env, envFrom, volumes, image pull secrets) with the
+They come from what the app already holds, and follow it while the detail is open, as every number
+that is counted from it (the endpoints of a Service, the Pods of a Node), with no request: for a Pod
+its owner (and the Deployment above a ReplicaSet when the index of what the host holds has it), the
+Secrets and ConfigMaps it references (env, envFrom, volumes, image pull secrets) with the
 ExternalSecret that writes such a Secret, its ServiceAccount and its Node; for an
 ExternalSecret its store, the Secret it writes and the Pods that use that Secret; for a store
 the ExternalSecrets that read from it, by their main store or by the one of an entry (`ns/name`
@@ -1778,7 +1785,8 @@ both. "Pourquoi ?", the problems, the assistant and the
 incident report do not use them. The object of the
 generic browser open in the detail is read again when its row changes in the watch of its
 list (one GET and its Events, one at a time, every 2 s at most), so that every tab follows
-it; what was read stays shown meanwhile. Gone from the list, the detail says so. An object
+it; what was read stays shown meanwhile. Gone from the list, the detail says when, and keeps its
+last content, greyed, as the one of a Pod does. An object
 opens whatever its name holds that a path can carry (`system:node`), though its delete is
 refused (L8).
 "Afficher les valeurs" and the YAML tab of a Secret each send one GET of it in full
@@ -3263,7 +3271,9 @@ missing for a reason of their own.
 
 **A3. What blocks.** The first one is the cause, the others are in "Autres pistes" (R2): what is
 proven goes before a lead; then what is broken, what is a limit, and what somebody chose (a pause,
-a workload scaled to 0), both in amber and never red; among equals, the first one on the road. What an
+a workload scaled to 0), both in amber and never red; among equals, the first one on the road. A
+paused Deployment or Rollout still gets the Pods of the version it has, which a line says; one
+that was created in pause has started none, and its pause is what blocks. What an
 autoscaler, KEDA, the scheduler or Karpenter writes of itself is a proof, and its words are the
 raw message. A lead is a "Cause probable": one metric of several that is not read, another
 autoscaler on the same workload that no condition reports, an autoscaler that no controller
@@ -3661,8 +3671,9 @@ neither.
   sideways. A canary without steps says that it replaces its Pods as a Deployment does.
 - *A weight is not always traffic.* With a traffic router it is the share of the requests, as the
   router was told. Without one it is the share of the Pods, and the app says "des Pods", never "du
-  trafic". The weight in place is the one of the status; when nothing says it, it is "—". A
-  `maxTrafficWeight` that is not 100 is shown in percent too.
+  trafic". The weight in place is the one of the status; when nothing says it, it is "—", and so it
+  is for a Rollout without a router that has no Pod. A `maxTrafficWeight` that is not 100 is shown
+  in percent too.
 - *A blue-green* has no steps and no weight to follow: "Preview" and "Active", and whether the new
   version has the traffic.
 - *"Versions"* has the new one, then the one to go back to: number, images, Pods and how many are

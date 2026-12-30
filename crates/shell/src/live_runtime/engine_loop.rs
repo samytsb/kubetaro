@@ -20,10 +20,12 @@ use kd_api::{
 use kd_core::engine::{Engine, EngineChannels, EngineConfig};
 use kd_core::live::params_of;
 use kd_core::model::{Delta, DeltaOp};
+use kd_core::resources::ObjectOutcome;
 use kd_core::table::CommandOutcome;
 use kd_core::workload_pods;
 use tokio::sync::mpsc::UnboundedSender;
 
+use super::cut::{Cuts, Page};
 use super::eviction::PartitionClaim;
 use super::io::is_network_code;
 use super::store_check::StoreCheck;
@@ -52,7 +54,7 @@ use crate::protected::{
     DeleteResult, EditResult, ExecGate, Gate, ProtectedHost, ProtectedInput, ProtectedTask,
     is_protected_command, is_protected_stop_command,
 };
-use crate::reach::ReachHost;
+use crate::reach::{ReachHost, is_cut};
 use crate::rollout::RolloutHost;
 use crate::scaling::ScalingHost;
 use crate::scans::{ScansHost, is_scans_command};
@@ -153,6 +155,10 @@ pub(crate) struct EngineLoop {
     /// The session of the I/O thread runs. A renewal of the credentials (`Connecting`,
     /// `Interactive`) does not close it.
     session_open: bool,
+    /// Whether the cluster answered at the last step.
+    reached: bool,
+    /// The pages the network cut.
+    cuts: Cuts,
     /// Who the user is was decided once: the next engine is for somebody else.
     signed_in: bool,
     /// The running watches, with how many times in a row each one failed to reach the cluster.
@@ -289,6 +295,8 @@ impl EngineLoop {
             event_capacity: parts.event_capacity,
             connection,
             session_open: false,
+            reached: false,
+            cuts: Cuts::default(),
             signed_in: false,
             reaching: BTreeMap::new(),
             waiting: None,
@@ -429,6 +437,7 @@ impl EngineLoop {
         ));
         // Before the engine: its issue list is computed with them.
         let connected = self.reaches_cluster();
+        self.note_network(connected, now);
         if let Some(task) = self.volume_watch.tick(now, connected) {
             let _ = self.io.send(IoCommand::VolumeWatch(task));
         }
@@ -527,7 +536,7 @@ impl EngineLoop {
             pods: self.engine.pod_index(),
             context_namespace: self.context_namespace.as_deref(),
         };
-        let connected = self.may_read(self.access.holds());
+        let connected = self.page_may_read(Page::Access, self.access.holds(), now);
         if let Some(task) = self.access.tick(connected, sees) {
             let _ = self.io.send(IoCommand::Access(task));
         }
@@ -537,7 +546,7 @@ impl EngineLoop {
                 state: self.engine.state(),
                 kinds: &self.kinds,
             };
-            let connected = self.may_read(self.talk.holds(sees));
+            let connected = self.page_may_read(Page::Talk, self.talk.holds(sees), now);
             if let Some(task) = self.talk.tick(connected, sees, now) {
                 let _ = self.io.send(IoCommand::Talk(task));
             }
@@ -550,13 +559,13 @@ impl EngineLoop {
                 kinds: &self.kinds,
                 offered: self.engine.offered(),
             };
-            let connected = self.may_read(self.sizing.holds());
+            let connected = self.page_may_read(Page::Sizing, self.sizing.holds(), now);
             for task in self.sizing.tick(connected, sees, now) {
                 let _ = self.io.send(IoCommand::Sizing(task));
             }
         }
         let sizing_sent = self.sizing.flush(self.engine.generation(), &self.channels);
-        let connected = self.may_read(self.upgrade.holds());
+        let connected = self.page_may_read(Page::Upgrade, self.upgrade.holds(), now);
         if let Some(task) = self.upgrade.tick(connected) {
             let _ = self.io.send(IoCommand::Upgrade(task));
         }
@@ -567,7 +576,7 @@ impl EngineLoop {
                 holds_pods: self.engine.holds_pods(),
                 kinds: &self.kinds,
             };
-            let connected = self.may_read(self.scans.holds());
+            let connected = self.page_may_read(Page::Scans, self.scans.holds(), now);
             for task in self.scans.tick(connected, sees, now) {
                 let _ = self.io.send(IoCommand::Scans(task));
             }
@@ -579,7 +588,7 @@ impl EngineLoop {
                 holds_pods: self.engine.holds_pods(),
                 kinds: &self.kinds,
             };
-            let connected = self.may_read(self.compliance.holds());
+            let connected = self.page_may_read(Page::Compliance, self.compliance.holds(), now);
             for task in self.compliance.tick(connected, sees, now) {
                 let _ = self.io.send(IoCommand::Compliance(task));
             }
@@ -699,6 +708,7 @@ impl EngineLoop {
             return;
         }
         if is_access_command(&message.body) {
+            self.cuts.forget(Page::Access);
             let stale = message.generation.context_gen != self.engine.context_gen();
             if let Some(task) = self.access.handle(&message.body, stale, system_now()) {
                 let _ = self.io.send(IoCommand::Access(task));
@@ -706,6 +716,7 @@ impl EngineLoop {
             return;
         }
         if is_talk_command(&message.body) {
+            self.cuts.forget(Page::Talk);
             let stale = message.generation.context_gen != self.engine.context_gen();
             if let Some(task) = self.talk.handle(&message.body, stale, system_now()) {
                 let _ = self.io.send(IoCommand::Talk(task));
@@ -713,6 +724,7 @@ impl EngineLoop {
             return;
         }
         if is_sizing_command(&message.body) {
+            self.cuts.forget(Page::Sizing);
             let stale = message.generation.context_gen != self.engine.context_gen();
             if let Some(task) = self.sizing.handle(&message.body, stale, system_now()) {
                 let _ = self.io.send(IoCommand::Sizing(task));
@@ -720,6 +732,7 @@ impl EngineLoop {
             return;
         }
         if is_upgrade_command(&message.body) {
+            self.cuts.forget(Page::Upgrade);
             let stale = message.generation.context_gen != self.engine.context_gen();
             if let Some(task) = self.upgrade.handle(&message.body, stale, system_now()) {
                 let _ = self.io.send(IoCommand::Upgrade(task));
@@ -736,6 +749,7 @@ impl EngineLoop {
             return;
         }
         if is_scans_command(&message.body) {
+            self.cuts.forget(Page::Scans);
             let stale = message.generation.context_gen != self.engine.context_gen();
             if let Some(task) = self.scans.handle(&message.body, stale, system_now()) {
                 let _ = self.io.send(IoCommand::Scans(task));
@@ -743,6 +757,7 @@ impl EngineLoop {
             return;
         }
         if is_compliance_command(&message.body) {
+            self.cuts.forget(Page::Compliance);
             let stale = message.generation.context_gen != self.engine.context_gen();
             let task = self.compliance.handle(&message.body, stale, system_now());
             if let Some(task) = task {
@@ -1309,6 +1324,7 @@ impl EngineLoop {
     /// Applies one input of the I/O side.
     fn apply_input(&mut self, input: EngineInput, now: UnixMillis) {
         match input {
+            EngineInput::Cut(input) => self.apply_cut(*input, now),
             EngineInput::Delta(delta) => self.apply_delta(&delta, now),
             // One that starts again after a wake-up keeps its count until it says something.
             EngineInput::Watched(scope) => {
@@ -1342,6 +1358,13 @@ impl EngineLoop {
             }
             EngineInput::Kinds(input) => {
                 let mut namespaces = false;
+                if let crate::kinds::KindInput::Detail { outcome, .. } = &input {
+                    if matches!(outcome, ObjectOutcome::Failed(code) if is_cut(*code)) {
+                        self.cuts.note(Page::Object, now);
+                    } else {
+                        self.cuts.forget(Page::Object);
+                    }
+                }
                 if let crate::kinds::KindInput::Feed { feed, table, .. } = &input {
                     namespaces = self.kinds.is_namespace_table(table);
                     let tasks = self.secret_values.kind_feed(feed);
@@ -1415,6 +1438,7 @@ impl EngineLoop {
                         | ProtectedInput::Delete { .. }
                 ) {
                     self.compliance.acted();
+                    self.cuts.forget(Page::Compliance);
                 }
                 let answered = match &input {
                     ProtectedInput::Delete { id, result } => {
@@ -1550,6 +1574,58 @@ impl EngineLoop {
     /// there is nothing.
     fn may_read(&self, holds: bool) -> bool {
         self.session_open && (!self.connection.unreachable || !holds)
+    }
+
+    /// The same for `page`. After a reading that the network cut, it waits a moment too: the
+    /// watches do not say yet that the network is away.
+    fn page_may_read(&self, page: Page, holds: bool, now: UnixMillis) -> bool {
+        self.may_read(holds) && !(holds && self.cuts.holds_back(page, now))
+    }
+
+    /// Follows whether the cluster answers: once it does again, what the network cut is read.
+    fn note_network(&mut self, connected: bool, now: UnixMillis) {
+        let is_back = connected && !self.reached;
+        self.reached = connected;
+        if connected && (is_back || self.cuts.is_over(Page::Object, now)) {
+            self.kinds.read_cut_again();
+        }
+        if is_back {
+            self.cuts.clear();
+        }
+    }
+
+    /// Applies what the network left of the reading of a page.
+    fn apply_cut(&mut self, input: EngineInput, now: UnixMillis) {
+        let Some(page) = Page::of(&input) else {
+            return match input {
+                EngineInput::Rollout(input) => self.rollout.cut(input, now),
+                input => self.apply_input(input, now),
+            };
+        };
+        // The network is there, and it is cut each time: what could be read is told, with why
+        // the rest is not there.
+        if self.reaches_cluster() && self.cuts.gives_up(page, now) {
+            self.cuts.note(page, now);
+            return self.apply_input(input, now);
+        }
+        let waited = match input {
+            EngineInput::Access(input) => self.access.cut(input, now),
+            EngineInput::Talk(input) => {
+                let sees = crate::talk::Sees {
+                    state: self.engine.state(),
+                    kinds: &self.kinds,
+                };
+                self.talk.cut(input, sees)
+            }
+            EngineInput::Sizing(input) => self.sizing.cut(input, now),
+            EngineInput::Upgrade(input) => self.upgrade.cut(input, now),
+            EngineInput::Scans(input) => self.scans.cut(input, now),
+            EngineInput::Compliance(input) => self.compliance.cut(input, now),
+            _ => false,
+        };
+        if waited {
+            self.cuts.note(page, now);
+        }
     }
 
     /// Applies one watch delta and follows its list.
@@ -3305,6 +3381,90 @@ mod tests {
             watch_says(&mut engine_loop, Kind::Pod, DeltaOp::Heartbeat, None, now);
             events_of(&mut engine_loop, now);
             assert!(answer_page(&mut engine_loop, &mut io, now), "{opens:?}");
+        }
+    }
+
+    /// Between the loss of the network and the moment the watches tell, a reading fails.
+    #[test]
+    fn a_page_that_the_network_cuts_keeps_its_answer_and_reads_again() {
+        use crate::upgrade::{UpgradeInput, UpgradePart, UpgradeTask};
+
+        let asked = |io: &mut mpsc::UnboundedReceiver<IoCommand>| {
+            let mut asked = Vec::new();
+            while let Ok(command) = io.try_recv() {
+                if let IoCommand::Upgrade(UpgradeTask::Read { id }) = command {
+                    asked.push(id);
+                }
+            }
+            asked
+        };
+        let cut = |engine_loop: &mut EngineLoop, id: u64, now: UnixMillis| {
+            let part = UpgradePart::Cluster(Box::default(), Vec::new());
+            let input = EngineInput::Upgrade(UpgradeInput { id, part });
+            engine_loop.apply_input(EngineInput::Cut(Box::new(input)), now);
+        };
+        for was_read in [true, false] {
+            let (mut engine_loop, mut io) = connected_loop();
+            let mut now = system_now();
+            engine_loop.apply_input(signed_in("jane"), now);
+            let everywhere = Scope {
+                kind: Kind::Pod,
+                namespace: None,
+            };
+            engine_loop.apply_input(EngineInput::Watched(everywhere), now);
+            hold_pods(&mut engine_loop, 1, now);
+            let generation = engine_loop.engine.generation();
+            let opens = Command::AskUpgrade { target: None };
+            ui(&mut engine_loop, generation, opens);
+            events_of(&mut engine_loop, now);
+            let mut read_at = was_read.then_some(now);
+            if was_read {
+                assert!(answer_page(&mut engine_loop, &mut io, now));
+                ui(&mut engine_loop, generation, Command::RefreshUpgrade);
+                events_of(&mut engine_loop, now);
+            }
+            let mut ids = asked(&mut io);
+            // It tries a few times, then says what misses and leaves the cluster alone.
+            for tries_left in (0..4).rev() {
+                let [id] = ids.as_slice() else {
+                    panic!("{was_read}: {ids:?}");
+                };
+                now += 1_000;
+                cut(&mut engine_loop, *id, now);
+                let told = page_told(&events_of(&mut engine_loop, now));
+                // What a first reading could not say is on the page; it stays too.
+                let kept = *read_at.get_or_insert(now);
+                let shown = if tries_left == 0 { now } else { kept };
+                assert_eq!(told, Some((Some(shown), false)), "{was_read}: {tries_left}");
+                now += 20_000;
+                events_of(&mut engine_loop, now);
+                assert!(asked(&mut io).is_empty(), "{was_read}: too soon");
+                now += 10_000;
+                events_of(&mut engine_loop, now);
+                ids = asked(&mut io);
+            }
+            assert!(ids.is_empty(), "{was_read}: {ids:?}");
+            now += 3_600_000;
+            events_of(&mut engine_loop, now);
+            assert!(asked(&mut io).is_empty(), "{was_read}");
+            // The user asks: at once.
+            ui(&mut engine_loop, generation, Command::RefreshUpgrade);
+            events_of(&mut engine_loop, now);
+            let ids = asked(&mut io);
+            assert_eq!(ids.len(), 1, "{was_read}");
+            cut(&mut engine_loop, ids[0], now);
+            // The watches tell, then the network is back: at once too, and once.
+            for _ in 0..LOST_AFTER {
+                let lost = Some(Code::WatchUnreachable);
+                watch_says(&mut engine_loop, Kind::Pod, DeltaOp::WatchError, lost, now);
+            }
+            events_of(&mut engine_loop, now + 60_000);
+            assert!(asked(&mut io).is_empty(), "{was_read}: offline");
+            watch_says(&mut engine_loop, Kind::Pod, DeltaOp::Heartbeat, None, now);
+            events_of(&mut engine_loop, now);
+            assert_eq!(asked(&mut io).len(), 1, "{was_read}");
+            events_of(&mut engine_loop, now);
+            assert!(asked(&mut io).is_empty(), "{was_read}");
         }
     }
 

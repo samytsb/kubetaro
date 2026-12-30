@@ -148,6 +148,8 @@ struct Kept {
     namespaces: Vec<String>,
     lists: Box<Lists>,
     gaps: Vec<ScanGap>,
+    /// The network cut them.
+    cut: bool,
 }
 
 /// The workload of the open tab.
@@ -182,6 +184,8 @@ pub(crate) struct ScansHost {
     /// The whole reports to read, and those being read.
     queue: VecDeque<ReportRef>,
     reading_wholes: Option<(u64, Vec<ReportRef>)>,
+    /// Those the network cut: they are to be read again.
+    cut_wholes: Vec<ReportRef>,
     /// The image unfolded, whose report is not read yet, and its reading.
     unfolded: Option<String>,
     opening: Option<(u64, ReportRef)>,
@@ -275,7 +279,7 @@ impl ScansHost {
             return None;
         }
         let kept = self.kept.as_ref().filter(|_| self.covers(namespaces));
-        let answers = kept.is_some_and(|kept| !(opens && is_old(kept.at, now)));
+        let answers = kept.is_some_and(|kept| !kept.cut && !(opens && is_old(kept.at, now)));
         // What is being read is of the namespaces before.
         let task = self.stop();
         self.board = None;
@@ -314,6 +318,7 @@ impl ScansHost {
         self.due = false;
         self.place = false;
         self.queue.clear();
+        self.forget_cut();
         self.unfolded = None;
         let lists = self.reading.take().is_some();
         let wholes = self.reading_wholes.take().is_some();
@@ -321,11 +326,21 @@ impl ScansHost {
         (lists || wholes || opening).then_some(ScansTask::Cancel)
     }
 
+    /// Nothing says any more why the reports that the network cut are not there.
+    fn forget_cut(&mut self) -> Vec<ReportRef> {
+        for at in &self.cut_wholes {
+            self.wholes.images.remove(at);
+        }
+        std::mem::take(&mut self.cut_wholes)
+    }
+
     fn leave(&mut self) -> Option<ScansTask> {
         self.asked = None;
         self.outbox = None;
         self.changed = false;
         self.board = None;
+        // They answer nothing: the page reads again when it opens.
+        self.kept.take_if(|kept| kept.cut);
         self.stop()
     }
 
@@ -338,7 +353,7 @@ impl ScansHost {
 
     /// Whether a reading is due over what the page, or the tab, has on screen.
     pub(crate) fn holds(&self) -> bool {
-        self.page_holds() || self.tab_holds()
+        self.page_holds() || self.tab_holds() || !self.cut_wholes.is_empty()
     }
 
     fn page_holds(&self) -> bool {
@@ -360,6 +375,10 @@ impl ScansHost {
         now: UnixMillis,
     ) -> Vec<ScansTask> {
         let mut tasks = Vec::new();
+        if connected && !self.cut_wholes.is_empty() {
+            let again = self.forget_cut();
+            self.enqueue(again);
+        }
         let ready = connected && sees.knows_kinds() && sees.settled();
         let served = sees.kinds.kinds();
         // A tool may have been installed.
@@ -504,6 +523,7 @@ impl ScansHost {
                     namespaces: self.asked.clone().unwrap_or_default(),
                     lists,
                     gaps,
+                    cut: false,
                 });
             }
             ScansInput::Wholes { id, reports } => {
@@ -532,6 +552,52 @@ impl ScansHost {
             }
             ScansInput::Lists { .. } => {}
         }
+    }
+
+    /// Takes a reading that the network cut: it says nothing of the cluster. What was read
+    /// before stays, and the page is to be read again. Returns whether it was waited for.
+    pub(crate) fn cut(&mut self, input: ScansInput, now: UnixMillis) -> bool {
+        match &input {
+            ScansInput::Lists { id, .. } => {
+                if self.reading != Some(*id) {
+                    return false;
+                }
+                if (self.asked.as_ref()).is_some_and(|asked| self.covers(asked)) {
+                    self.reading = None;
+                    self.changed = true;
+                } else {
+                    self.apply(input, now);
+                    if let Some(kept) = &mut self.kept {
+                        kept.cut = true;
+                    }
+                }
+                self.due = true;
+            }
+            ScansInput::Wholes { id, reports } => {
+                let group = self.reading_wholes.as_ref().map(|(own, _)| *own);
+                let opening = self.opening.as_ref().map(|(own, _)| *own);
+                if ![group, opening].contains(&Some(*id)) {
+                    return false;
+                }
+                let cut: Vec<ReportRef> = cut_of(reports).collect();
+                self.apply(input, now);
+                self.cut_wholes.extend(cut);
+            }
+            ScansInput::Workload { id, .. } => {
+                let Some(open) = (self.open.as_mut()).filter(|open| open.reading == Some(*id))
+                else {
+                    return false;
+                };
+                open.due = true;
+                if open.scans.is_some() {
+                    open.reading = None;
+                    self.tab_changed = true;
+                } else {
+                    self.apply(input, now);
+                }
+            }
+        }
+        true
     }
 
     /// The session ended: what is in flight never answers. The next one reads again.
@@ -612,6 +678,15 @@ impl ScansHost {
         }
         sent
     }
+}
+
+/// The whole reports, of those of a reading that the network cut, that it kept from being read.
+pub(crate) fn cut_of<T>(
+    reports: &[(ReportRef, Result<T, GapWhy>)],
+) -> impl Iterator<Item = ReportRef> {
+    (reports.iter())
+        .filter(|(_, read)| matches!(read, Err(GapWhy::Failed | GapWhy::Timeout)))
+        .map(|(at, _)| at.clone())
 }
 
 /// Whether what was read at `at` must be read again.

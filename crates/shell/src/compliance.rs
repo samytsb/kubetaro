@@ -26,7 +26,7 @@ use kd_core::compliance::{ComplianceBoard, Definitions, Listed, PolicyKinds};
 use kd_core::scans::{Board, Lists, ReportKinds, ReportRef, RuleReport, Wholes};
 
 use crate::detail::EventSink;
-use crate::scans::{Sees, is_old};
+use crate::scans::{Sees, cut_of, is_old};
 
 /// The reports with broken rules read by themselves, and at each click; those of the policies
 /// and those of the checks of Trivy count apart.
@@ -127,6 +127,8 @@ struct Kept<T> {
     namespaces: Vec<String>,
     read: Box<T>,
     gaps: Vec<ComplianceGap>,
+    /// The network cut it.
+    cut: bool,
 }
 
 impl<T> Default for Side<T> {
@@ -197,8 +199,28 @@ impl<T> Side<T> {
             namespaces,
             read,
             gaps,
+            cut: false,
         });
         true
+    }
+
+    /// The network cut its reading: what was read before stays, and it is to be read again.
+    fn keep(&mut self) {
+        self.reading = None;
+        self.due = true;
+    }
+
+    /// The same, for what was read of a first reading.
+    fn note_cut(&mut self) {
+        if let Some(kept) = &mut self.kept {
+            kept.cut = true;
+        }
+        self.due = true;
+    }
+
+    /// The page closes: what was cut answers nothing when it opens again.
+    fn forget_cut(&mut self) {
+        self.kept.take_if(|kept| kept.cut);
     }
 }
 
@@ -224,6 +246,8 @@ pub(crate) struct ComplianceHost {
     /// The whole reports to read, and those being read.
     queue: VecDeque<ReportRef>,
     reading_wholes: Option<(u64, Vec<ReportRef>)>,
+    /// Those the network cut: they are to be read again.
+    cut_wholes: Vec<ReportRef>,
     /// The page must be told again.
     changed: bool,
     outbox: Option<Box<ComplianceReport>>,
@@ -272,6 +296,8 @@ impl ComplianceHost {
                 self.outbox = None;
                 self.changed = false;
                 self.board = None;
+                self.rules.forget_cut();
+                self.reports.forget_cut();
                 return self.stop();
             }
             _ => {}
@@ -321,7 +347,12 @@ impl ComplianceHost {
             board.rules_to_read(&self.wholes, BROKEN),
             board.clean_to_read(&self.wholes, CLEAN),
         ];
-        for at in next.concat() {
+        self.enqueue(next.concat());
+    }
+
+    /// Adds `more` to what is read, each report once.
+    fn enqueue(&mut self, more: Vec<ReportRef>) {
+        for at in more {
             let runs = self
                 .reading_wholes
                 .as_ref()
@@ -337,10 +368,19 @@ impl ComplianceHost {
     fn stop(&mut self) -> Option<ComplianceTask> {
         self.place = false;
         self.queue.clear();
+        self.forget_cut();
         let rules = self.rules.stop();
         let reports = self.reports.stop();
         let wholes = self.reading_wholes.take().is_some();
         (rules || reports || wholes).then_some(ComplianceTask::Cancel)
+    }
+
+    /// Nothing says any more why the reports that the network cut are not there.
+    fn forget_cut(&mut self) -> Vec<ReportRef> {
+        for at in &self.cut_wholes {
+            self.wholes.rules.remove(at);
+        }
+        std::mem::take(&mut self.cut_wholes)
     }
 
     fn next_id(&mut self) -> u64 {
@@ -350,7 +390,7 @@ impl ComplianceHost {
 
     /// Whether a reading is due over what is on screen.
     pub(crate) fn holds(&self) -> bool {
-        self.rules.holds() || self.reports.holds()
+        self.rules.holds() || self.reports.holds() || !self.cut_wholes.is_empty()
     }
 
     /// The readings to start now, when some are due and the host is `connected`. Then works out
@@ -365,6 +405,10 @@ impl ComplianceHost {
         let Some(asked) = self.asked.clone() else {
             return tasks;
         };
+        if connected && !self.cut_wholes.is_empty() {
+            let again = self.forget_cut();
+            self.enqueue(again);
+        }
         let known = connected && sees.knows_kinds();
         let ready = known && sees.settled();
         let served = sees.kinds.kinds();
@@ -455,6 +499,45 @@ impl ComplianceHost {
                 self.changed = true;
             }
         }
+    }
+
+    /// Takes a reading that the network cut: it says nothing of the cluster. What was read
+    /// before stays, and the page is to be read again. Returns whether it was waited for.
+    pub(crate) fn cut(&mut self, input: ComplianceInput, now: UnixMillis) -> bool {
+        match &input {
+            ComplianceInput::Rules { id, .. } => {
+                if self.rules.reading != Some(*id) {
+                    return false;
+                }
+                if self.rules.kept.is_some() {
+                    self.rules.keep();
+                } else {
+                    self.apply(input, now);
+                    self.rules.note_cut();
+                }
+            }
+            ComplianceInput::Reports { id, .. } => {
+                if self.reports.reading != Some(*id) {
+                    return false;
+                }
+                if self.reports.kept.is_some() {
+                    self.reports.keep();
+                } else {
+                    self.apply(input, now);
+                    self.reports.note_cut();
+                }
+            }
+            ComplianceInput::Wholes { id, reports } => {
+                if (self.reading_wholes.as_ref()).is_none_or(|(own, _)| own != id) {
+                    return false;
+                }
+                let cut: Vec<ReportRef> = cut_of(reports).collect();
+                self.apply(input, now);
+                self.cut_wholes.extend(cut);
+            }
+        }
+        self.changed = true;
+        true
     }
 
     /// The session ended: what is in flight never answers. The next one reads again.

@@ -203,3 +203,39 @@ fn offline_nothing_is_read_and_a_new_session_reads_again() {
         }]
     );
 }
+
+fn lost(id: u64) -> RolloutInput {
+    RolloutInput {
+        id,
+        result: Err((Code::WatchUnreachable, Params::new())),
+    }
+}
+
+#[test]
+fn versions_that_the_network_cuts_stay_and_are_read_again() {
+    let kinds = kinds();
+    let api = key("deployments", "api");
+    let mut host = RolloutHost::new();
+    host.navigated(Some(&api));
+    sent(&mut host);
+    // The first reading: it is said, and read again.
+    let id = read_id(host.tick(NOW, true, &kinds));
+    host.cut(lost(id), NOW);
+    assert!(matches!(
+        sent(&mut host).as_slice(),
+        [RolloutState::Failed { .. }]
+    ));
+    assert!(host.holds(), "it waits for the network");
+    assert_eq!(host.tick(NOW + READ_INTERVAL_MS, true, &kinds), None);
+    let mut now = NOW + AGAIN_MS;
+    let id = read_id(host.tick(now, true, &kinds));
+    answer(&mut host, id);
+    assert_eq!(sent(&mut host), [RolloutState::Read { history: history() }]);
+
+    host.kind_feed(&upsert("api"));
+    now += READ_INTERVAL_MS;
+    let id = read_id(host.tick(now, true, &kinds));
+    host.cut(lost(id), now);
+    assert_eq!(sent(&mut host), [], "the versions stay");
+    assert!(host.tick(now + AGAIN_MS, true, &kinds).is_some());
+}

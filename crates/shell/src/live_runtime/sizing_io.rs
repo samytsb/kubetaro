@@ -17,9 +17,11 @@ use kd_core::identity::CanICheck;
 use kd_core::sizing::{read_group, read_scalers, read_template};
 use tokio::task::AbortHandle;
 
+use super::cut::Line;
 use super::usage_history_io::refusal;
 use super::{ClusterSession, EngineInput};
 use crate::clock::system_now;
+use crate::reach::is_cut;
 use crate::sizing::{SizingInput, SizingTask};
 
 /// The readings in flight.
@@ -58,7 +60,7 @@ impl SizingTasks {
         let inputs = self.inputs.clone();
         let running = tokio::spawn(async move {
             if let Some(input) = run(task, &session).await {
-                let _ = inputs.send(EngineInput::Sizing(input));
+                let _ = inputs.send(input);
             }
         });
         *slot = Some(running.abort_handle());
@@ -81,7 +83,8 @@ impl Drop for SizingTasks {
     }
 }
 
-async fn run(task: SizingTask, session: &ClusterSession) -> Option<SizingInput> {
+async fn run(task: SizingTask, session: &ClusterSession) -> Option<EngineInput> {
+    let line = Line::of(session);
     match task {
         SizingTask::Read {
             id,
@@ -92,7 +95,7 @@ async fn run(task: SizingTask, session: &ClusterSession) -> Option<SizingInput> 
             let transport = &*session.transport;
             let listed = async {
                 match &scalers {
-                    Some(versions) => Some(read_scalers(transport, versions).await),
+                    Some(versions) => Some(read_scalers(&line, versions).await),
                     None => None,
                 }
             };
@@ -114,16 +117,26 @@ async fn run(task: SizingTask, session: &ClusterSession) -> Option<SizingInput> 
                     .map_or_else(|failure| failure.code.as_str(), |_| "ok"),
                 "usage of the workloads read"
             );
-            Some(SizingInput::Group {
+            let cut = (result.as_ref()).is_err_and(|failure| is_cut(failure.code));
+            if result.is_ok() {
+                line.note_answer();
+            }
+            let input = EngineInput::Sizing(SizingInput::Group {
                 id,
                 scalers,
                 result,
+            });
+            // The Prometheus may break off by itself: the code of its failure tells.
+            Some(if cut {
+                EngineInput::Cut(Box::new(input))
+            } else {
+                line.tells(input)
             })
         }
         SizingTask::Open { id, kind, key } => {
-            let result = read_template(&*session.transport, kind, &key).await;
+            let result = read_template(&line, kind, &key).await;
             tracing::debug!(read = result.is_ok(), "workload read for its requests");
-            Some(SizingInput::Workload { id, result })
+            Some(line.tells(EngineInput::Sizing(SizingInput::Workload { id, result })))
         }
         SizingTask::Cancel => None,
     }

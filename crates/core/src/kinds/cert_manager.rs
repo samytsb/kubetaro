@@ -20,6 +20,7 @@
 //! "Ressources personnalisées" with these hooks ([`super::enricher_for`]), and a
 //! cluster without cert-manager never lists them.
 
+use kd_api::overview::certificate_fails;
 use kd_api::resources::cert_manager::{ChallengeStep, OrderStep, RequestStep};
 use kd_api::resources::{
     CellValue, ColumnDef, ColumnType, GenericRow, KindCategory, ResourceKind, SummaryField,
@@ -171,25 +172,22 @@ pub fn ready_severity(ready: Option<&str>) -> Severity {
     }
 }
 
-/// The severity of a Certificate: not ready, expired or under 7 days fails; under 30
-/// days needs attention; ready is fine.
+/// The severity of a Certificate: one that fails ([`certificate_fails`]) or is under 7 days does;
+/// under 30 days needs attention; ready is fine.
 pub fn certificate_severity(
     ready: Option<&str>,
     expires: Option<kd_api::UnixMillis>,
     now: Option<kd_api::UnixMillis>,
 ) -> Severity {
-    if ready == Some("False") {
+    let left = expires.zip(now).map(|(expires, now)| expires - now);
+    if certificate_fails(ready, left) {
         return Severity::Failing;
     }
-    if let (Some(expires), Some(now)) = (expires, now) {
-        if expires - now < URGENT_MILLIS {
-            return Severity::Failing;
-        }
-        if expires - now < SOON_MILLIS {
-            return Severity::Warning;
-        }
+    match left {
+        Some(left) if left < URGENT_MILLIS => Severity::Failing,
+        Some(left) if left < SOON_MILLIS => Severity::Warning,
+        _ => Severity::Healthy,
     }
-    ready_severity(ready)
 }
 
 /// The severity of the `State` of an ACME order or challenge.
@@ -507,6 +505,13 @@ mod tests {
             certificate_severity(Some("False"), left(60), now),
             Severity::Failing
         );
+        // "Problèmes" counts it too: nothing says that it is ready.
+        for unknown in [Some("Unknown"), None] {
+            assert_eq!(
+                certificate_severity(unknown, left(60), now),
+                Severity::Failing
+            );
+        }
         // Without a time, the `Ready` state alone.
         assert_eq!(
             certificate_severity(Some("True"), left(5), None),
