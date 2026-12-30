@@ -35,10 +35,10 @@
 //!   previous terminated container is not found is `logs.no_previous_container`; a 400
 //!   whose message says the container is waiting to start is
 //!   [`LogOpen::WaitingToStart`] (the caller asks again later). A transport error, a
-//!   429 or a server error is [`LogOpen::Interrupted`]: the caller offers "Reprendre".
-//!   Any other 4xx is `read.failed` with its status and the `message` of its `Status`,
-//!   cleaned (what the kubelet says of a container it does not have). Nothing else of the
-//!   body leaves this module, and nothing of it is logged.
+//!   429 or a server error (a kubelet that does not answer) is [`LogOpen::Interrupted`]: the
+//!   caller offers "Reprendre". Any other 4xx is `read.failed` (what the kubelet says of a
+//!   container it does not have). Both have the status and the `message` of the `Status`,
+//!   cleaned. Nothing else of the body leaves this module, and nothing of it is logged.
 //! - **Lines** are read as they arrive, one batch per chunk. A line longer than
 //!   [`MAX_LOG_LINE_BYTES`] is cut (marked `truncated`) and the rest of it is skipped
 //!   without being kept: memory stays bounded whatever the server sends. The kubelet
@@ -187,6 +187,8 @@ pub enum LogOpen {
     Interrupted {
         /// The code.
         code: Code,
+        /// What the server answered, when it did: its status and its sentence.
+        params: Params,
     },
 }
 
@@ -200,7 +202,12 @@ pub async fn open_logs(transport: &dyn ApiTransport, request: &LogRequest) -> Lo
     };
     let response = match transport.send(built).await {
         Ok(response) => response,
-        Err(error) => return LogOpen::Interrupted { code: error.code() },
+        Err(error) => {
+            return LogOpen::Interrupted {
+                code: error.code(),
+                params: Params::new(),
+            };
+        }
     };
     let status = response.status();
     if status.is_success() {
@@ -220,19 +227,20 @@ pub async fn open_logs(transport: &dyn ApiTransport, request: &LogRequest) -> Lo
             code: Code::DetailNotFound,
             params: request.pod_params(),
         },
-        StatusCode::TOO_MANY_REQUESTS => LogOpen::Interrupted {
-            code: Code::WatchThrottled,
-        },
-        _ if status.is_server_error() => LogOpen::Interrupted {
-            code: Code::ReadFailed,
-        },
         _ => {
             let body = response.into_body().collect_limited(MAX_ERROR_BODY_BYTES);
             let body = body.await.unwrap_or_default();
-            if status == StatusCode::BAD_REQUEST {
-                classify_bad_request(&body, request)
-            } else {
-                refused(status, &body, request)
+            match status {
+                StatusCode::BAD_REQUEST => classify_bad_request(&body, request),
+                StatusCode::TOO_MANY_REQUESTS => LogOpen::Interrupted {
+                    code: Code::WatchThrottled,
+                    params: said(status, &body),
+                },
+                _ if status.is_server_error() => LogOpen::Interrupted {
+                    code: Code::ReadFailed,
+                    params: said(status, &body),
+                },
+                _ => refused(status, &body, request),
             }
         }
     }
@@ -247,8 +255,16 @@ fn error_message(body: &[u8]) -> String {
     display_safe(&message).into_owned()
 }
 
-/// A refusal that has no meaning of its own here. A body that is no `Status` is not said: it
-/// may hold anything, lines of the log too.
+/// The status of an answer and its sentence. A body that is no `Status` is not said: it may hold
+/// anything, lines of the log too.
+fn said(status: StatusCode, body: &[u8]) -> Params {
+    params_of([
+        (param::STATUS, Some(status.as_u16().to_string())),
+        (param::MESSAGE, status_message(body)),
+    ])
+}
+
+/// A refusal that has no meaning of its own here.
 fn refused(status: StatusCode, body: &[u8], request: &LogRequest) -> LogOpen {
     match code_for_status(status) {
         Some(code) if code != Code::ReadFailed => LogOpen::Failed {
@@ -257,10 +273,7 @@ fn refused(status: StatusCode, body: &[u8], request: &LogRequest) -> LogOpen {
         },
         _ => LogOpen::Failed {
             code: Code::ReadFailed,
-            params: params_of([
-                (param::STATUS, Some(status.as_u16().to_string())),
-                (param::MESSAGE, status_message(body)),
-            ]),
+            params: said(status, body),
         },
     }
 }

@@ -150,7 +150,10 @@ impl DetailTasks {
                 continue;
             }
             task.abort();
-            let update = StreamUpdate::Cut { code };
+            let update = StreamUpdate::Cut {
+                code,
+                params: Params::new(),
+            };
             let _ = self
                 .inputs
                 .send(EngineInput::Detail(DetailInput::Stream { stream, update }));
@@ -389,7 +392,11 @@ async fn run_stream(
                             }
                         }
                         Some(Err(error)) => {
-                            send(StreamUpdate::Cut { code: error.code() }).await;
+                            let cut = StreamUpdate::Cut {
+                                code: error.code(),
+                                params: Params::new(),
+                            };
+                            send(cut).await;
                             return;
                         }
                         None => {
@@ -415,8 +422,8 @@ async fn run_stream(
                 send(StreamUpdate::Failed { code, params }).await;
                 return;
             }
-            LogOpen::Interrupted { code } => {
-                send(StreamUpdate::Cut { code }).await;
+            LogOpen::Interrupted { code, params } => {
+                send(StreamUpdate::Cut { code, params }).await;
                 return;
             }
         }

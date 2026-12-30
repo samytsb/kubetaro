@@ -1829,8 +1829,9 @@ keeps at least 120 px with a count of four digits, "4 / 1 428", in every languag
 state: "Horodatage", "Retour à la ligne" and "Suivre" drawn as their icon, on a wash while
 they are on (their name in their tooltip and for assistive technologies), "En pause" (on while the
 stream is paused; a click pauses or resumes it), and the download. The state line under the toolbar shows only what needs
-words: connecting, not started yet, paused, cut ("Reprendre"), the current run ended
-("Reprendre"), a failure with its action and code (a refusal: the `kubectl auth can-i`
+words: connecting, not started yet, paused, cut ("Reprendre", with what the cluster said when it
+answered with an error, as for a kubelet it does not reach: "remote error: tls: internal error"), the
+current run ended ("Reprendre"), a failure with its action and code (a refusal: the `kubectl auth can-i`
 command that checks it, with "Copier la commande"; a log that the cluster does not give for
 another reason, as the one of a Pod its Node turned away: "Échec de la lecture (HTTP 400)", the
 sentence of the kubelet, `read.failed` and "Réessayer", dimmed offline with the reason), and the

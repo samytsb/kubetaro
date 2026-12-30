@@ -343,9 +343,48 @@ async fn no_previous_container_and_not_started_containers_are_told_apart() {
     assert!(matches!(
         open_logs(&server, &log_request(LogStart::Tail(1_000))).await,
         LogOpen::Interrupted {
-            code: Code::ReadFailed
+            code: Code::ReadFailed,
+            ..
         }
     ));
+}
+
+/// A kubelet that does not answer is said by the API server, in a 5xx: the sentence comes with
+/// its status. A body that is no `Status` may hold anything, and is not said.
+#[tokio::test(start_paused = true)]
+async fn a_log_that_the_cluster_fails_to_give_keeps_what_it_said() {
+    let unreachable = "Get \"https://192.0.2.7:10250/containerLogs/payments/api-0/app\": \
+        remote error: tls: internal error";
+    let page = FakeResponse::status(502)
+        .content_type("text/html")
+        .chunk("<html>witness</html>");
+    for (answer, code, status, said) in [
+        (
+            FakeResponse::kube_status(500, "InternalError", unreachable),
+            Code::ReadFailed,
+            "500",
+            Some(unreachable),
+        ),
+        (
+            FakeResponse::kube_status(429, "TooManyRequests", "too many requests"),
+            Code::WatchThrottled,
+            "429",
+            Some("too many requests"),
+        ),
+        (page, Code::ReadFailed, "502", None),
+    ] {
+        let server = FakeApiServer::new();
+        server.on(RouteMatch::get(LOG_PATH), answer);
+        let opened = open_logs(&server, &log_request(LogStart::Tail(1_000))).await;
+        let LogOpen::Interrupted { code: read, params } = opened else {
+            panic!("a cut: {opened:?}");
+        };
+        let of = |name: &str| params.get(name).map(String::as_str);
+        assert_eq!(
+            (read, of(param::STATUS), of(param::MESSAGE)),
+            (code, Some(status), said)
+        );
+    }
 }
 
 /// The kubelet has no such container (its Node turned the Pod away): nothing is asked again, so

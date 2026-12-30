@@ -1061,7 +1061,12 @@ fn state_line(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
                 .map(|action| display_safe(&action).into_owned()),
             Some(code.as_str()),
         ),
-        LogState::Cut { code, .. } => (None, Some(code.as_str())),
+        LogState::Cut { code, params, .. } => (
+            params
+                .get(param::MESSAGE)
+                .map(|said| display_safe(said).into_owned()),
+            Some(code.as_str()),
+        ),
         _ => (None, None),
     };
     // A previous run that ended has nothing more to read: no "Resume".

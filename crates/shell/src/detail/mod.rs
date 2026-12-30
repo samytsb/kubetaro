@@ -142,6 +142,8 @@ pub(crate) enum StreamUpdate {
     Cut {
         /// What cut it.
         code: Code,
+        /// What the cluster answered, when it did.
+        params: Params,
     },
     /// The logs cannot be read.
     Failed {
@@ -619,11 +621,12 @@ impl DetailHost {
                 session.stream = None;
                 LogState::Ended
             }
-            StreamUpdate::Cut { code } => {
+            StreamUpdate::Cut { code, params } => {
                 session.stream = None;
                 LogState::Cut {
                     at: session.last_at,
                     code,
+                    params,
                 }
             }
             StreamUpdate::Failed { code, params } => {
@@ -823,6 +826,7 @@ mod tests {
             stream: stream.stream,
             update: StreamUpdate::Cut {
                 code: Code::WatchUnreachable,
+                params: Params::new(),
             },
         });
         let events = sent(&mut host);
@@ -831,7 +835,8 @@ mod tests {
             Some(Event::LogState {
                 state: LogState::Cut {
                     at: Some(7_000),
-                    code: Code::WatchUnreachable
+                    code: Code::WatchUnreachable,
+                    ..
                 },
                 ..
             })

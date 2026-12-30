@@ -472,7 +472,8 @@ fn yaml_and_logs_of_the_live_host_follow_the_plan() {
         states(&first).last(),
         Some(LogState::Cut {
             at: Some(_),
-            code: Code::ReadFailed
+            code: Code::ReadFailed,
+            ..
         })
     ));
     send(&host, Command::ResumeLogs);

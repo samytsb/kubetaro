@@ -996,10 +996,11 @@ impl Question<'_> {
                 code,
                 params,
             }),
-            LogOpen::Interrupted { code } => Err(Refusal::new(
-                format!("the log read was interrupted ({}).", code.as_str()),
+            LogOpen::Interrupted { code, params } => Err(Refusal {
+                sentence: format!("the log read was interrupted ({}).", code.as_str()),
                 code,
-            )),
+                params,
+            }),
         };
         executed(result)
     }

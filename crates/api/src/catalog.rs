@@ -606,11 +606,13 @@ mod tests {
             LogState::Ended,
             LogState::Cut {
                 at: Some(1),
-                code: Code::WatchError,
+                code: Code::ReadFailed,
+                params: crate::Params::new(),
             },
             LogState::Cut {
                 at: None,
-                code: Code::WatchError,
+                code: Code::ReadFailed,
+                params: crate::Params::new(),
             },
             LogState::Failed {
                 code: Code::LogsNoPreviousContainer,

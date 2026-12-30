@@ -1110,6 +1110,29 @@ fn what_is_read_once_and_failed_says_so_and_offers_to_try_again() {
     }
 }
 
+/// What the API server says of a kubelet that does not answer is on the line of the cut.
+#[test]
+fn a_log_that_the_cluster_cut_says_its_sentence() {
+    let html = logs_page(
+        LogState::Cut {
+            at: None,
+            code: Code::ReadFailed,
+            params: params(&[
+                (param::STATUS, "500"),
+                (param::MESSAGE, "remote error: <tls> internal error"),
+            ]),
+        },
+        Vec::new(),
+        |_| {},
+    );
+    assert!(html.contains(">Flux coupé<"), "{html}");
+    let said = "class=\"selectable log-action\">remote error: &#60;tls&#62; internal error<";
+    assert!(html.contains(said), "{html}");
+    assert!(html.contains(">read.failed<"));
+    assert_eq!(count(&html, ">Reprendre<"), 1);
+    assert_eq!(count(&html, ">Réessayer<"), 0);
+}
+
 #[test]
 fn the_logs_toolbar_marks_init_and_sidecar_containers() {
     let html = logs_page(LogState::Streaming, log_lines(10), |_| {});
@@ -1205,6 +1228,7 @@ fn every_log_state_has_its_line() {
             LogState::Cut {
                 at: Some(fixture::NOW),
                 code: Code::WatchUnreachable,
+                params: Params::new(),
             },
             "Flux coupé à",
         ),
@@ -1246,6 +1270,7 @@ fn every_log_state_has_its_line() {
         LogState::Cut {
             at: None,
             code: Code::WatchUnreachable,
+            params: Params::new(),
         },
         Vec::new(),
         |_| {},

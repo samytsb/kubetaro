@@ -671,6 +671,7 @@ fn log_states_and_errors_read_as_the_plan() {
     let cut = LogState::Cut {
         at: Some(NOW - 60_000),
         code: Code::WatchUnreachable,
+        params: params(&[]),
     };
     assert_eq!(catalog.log_state(&cut, "app", NOW), "Flux coupé à 18:30");
     assert_eq!(catalog.text(kd_catalog::keys::LOGS_RESUME), "Reprendre");
