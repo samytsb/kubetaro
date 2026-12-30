@@ -577,11 +577,11 @@ fn warning(key: &ObjectKey, state: &State, kinds: &KindHost) -> Option<Said> {
             )
         });
     watched.or_else(|| {
+        // The newest first.
         kinds
             .detail_events(key)
             .iter()
-            .filter(|event| event.event_type == DetailEventType::Warning)
-            .max_by_key(|event| event.last_at.or(event.first_at))
+            .find(|event| event.event_type == DetailEventType::Warning)
             .map(|event| {
                 said(
                     event.reason.clone().unwrap_or_default(),

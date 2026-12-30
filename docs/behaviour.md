@@ -1704,8 +1704,8 @@ opens the Events tab; the count column as wide as its widest count in the langua
 shown; a message on one line, whole in its tooltip). The Events tab draws every event
 in the same rows, each message whole, wrapped, whatever the kind: those read when the detail
 opened (D6), and those a watch brought since. The newest is first in both; the kubelet writes
-whole seconds, so within one second the name of the event decides, which ends with the time it
-was made at. Until they are read, it shows the ones the app already
+whole seconds, so within one second the last one written comes first, also when it had already
+happened before. Until they are read, it shows the ones the app already
 knows (the warnings, and the events of an ExternalSecret). A read that failed keeps the ones known
 and says so over them: "Impossible de lire les Events : accès refusé" for a refusal, "Impossible de
 lire les Events (watch.error)" for anything else. "Aucun événement" is said only once they were read;
