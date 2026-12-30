@@ -846,7 +846,9 @@ def key_of_the_assistant(other, asked, settings):
         for button in ("Remplacer", "Oublier"):
             open_settings()
             # Under the two buttons. The words beside them ("Gardée en mémoire…") have no element of their own.
-            other.popup(title, "Elle n'est écrite nulle part")
+            shown = other.popup(title, "Elle n'est écrite nulle part")
+            tops = [other.find(name, within=shown).box[1] for name in ("Remplacer", "Oublier")]
+            assert tops[0] == tops[1], f"the two buttons are not on one line: {tops}"
             other.shot(f"a key that is kept until the app closes, before {button}")
             other.press(button)
             # Both buttons go away for the field of the key, which has the keys then.
