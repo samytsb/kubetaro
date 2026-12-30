@@ -1463,17 +1463,34 @@ fn reading_reason<T>(catalog: &Catalog, reading: &Reading<T>, source: IssueSourc
 }
 
 /// The stats of the healthy strip, from the dashboard summary and series: running Pods,
-/// ready Nodes, restarts per hour, synced ExternalSecrets, each with its sparkline.
+/// ready Nodes, restarts per hour, synced ExternalSecrets, each with its sparkline. `list`
+/// says what could not be read.
 pub fn stats(
     catalog: &Catalog,
     summary: Option<&OverviewSummary>,
     series: Option<&OverviewSeries>,
+    list: Option<&IssueList>,
 ) -> Vec<Stat> {
     use kd_catalog::overview::keys as ov;
     let count = |value: u32| catalog.count(u64::from(value));
     let of = |total: u32| catalog.text_with(ov::OF_TOTAL, &[("total", &count(total))]);
     let buckets: &[OverviewBucket] = series.map_or(&[], |series| &series.buckets);
     let pending = catalog.text(ov::READING_PENDING);
+    // Why the figures of a watched list are not there; `None` when they are.
+    let untold = |source: IssueSource, freshness: &Freshness, held: u32, untracked: &str| {
+        if held > 0 {
+            return None;
+        }
+        if list.is_some_and(|list| list.unreadable.contains(&source)) {
+            return Some(unreadable(catalog, source));
+        }
+        (*freshness == Freshness::Untracked).then(|| catalog.text(untracked))
+    };
+    let no_pods = |summary: &OverviewSummary| {
+        let pods = &summary.pods;
+        let held = pods.counts.total();
+        untold(IssueSource::Pods, &pods.freshness, held, keys::STAT_NO_PODS)
+    };
     StatKind::ALL
         .into_iter()
         .map(|kind| {
@@ -1498,8 +1515,8 @@ pub fn stats(
             match kind {
                 StatKind::Pods => {
                     let pods = &summary.pods;
-                    if pods.freshness == Freshness::Untracked && pods.counts.total() == 0 {
-                        stat.reason = Some(catalog.text(keys::STAT_NO_PODS));
+                    if let Some(reason) = no_pods(summary) {
+                        stat.reason = Some(reason);
                         return stat;
                     }
                     stat.value = Some(count(pods.counts.running));
@@ -1525,8 +1542,8 @@ pub fn stats(
                 }
                 StatKind::Restarts => {
                     let pods = &summary.pods;
-                    if pods.freshness == Freshness::Untracked && pods.counts.total() == 0 {
-                        stat.reason = Some(catalog.text(keys::STAT_NO_PODS));
+                    if let Some(reason) = no_pods(summary) {
+                        stat.reason = Some(reason);
                         return stat;
                     }
                     stat.value = Some(count(pods.restarts_last_hour));
@@ -1540,13 +1557,13 @@ pub fn stats(
                 }
                 StatKind::Secrets => {
                     let external_secrets = &summary.external_secrets;
-                    if external_secrets.freshness == Freshness::Untracked
-                        && external_secrets.total == 0
-                    {
-                        stat.reason = Some(catalog.text(ov::ESO_UNTRACKED));
+                    let total = external_secrets.total;
+                    let source = IssueSource::ExternalSecrets;
+                    let freshness = &external_secrets.freshness;
+                    if let Some(reason) = untold(source, freshness, total, ov::ESO_UNTRACKED) {
+                        stat.reason = Some(reason);
                         return stat;
                     }
-                    let total = external_secrets.total;
                     let failing = external_secrets.segments.failing;
                     stat.value = Some(count(total.saturating_sub(failing)));
                     stat.of = Some(of(total));

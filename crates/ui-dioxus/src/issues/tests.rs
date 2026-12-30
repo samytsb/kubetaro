@@ -944,7 +944,7 @@ fn the_stats_read_the_dashboard_and_say_when_they_cannot() {
     let catalog = Catalog::english_utc();
     let now = fixture::NOW;
     let (mut summary, series) = fixture::overview::fixture(now, kd_api::OverviewRange::Day);
-    let all = stats(&catalog, Some(&summary), Some(&series));
+    let all = stats(&catalog, Some(&summary), Some(&series), None);
     assert_eq!(all.len(), 4);
     assert_eq!(all[0].label, "Pods running");
     assert_eq!(all[0].value.as_deref(), Some("49,268"));
@@ -955,14 +955,14 @@ fn the_stats_read_the_dashboard_and_say_when_they_cannot() {
     assert!(all.iter().all(|stat| stat.spark.len() > 1));
     // Nodes refused: "—" and why.
     summary.kinds.nodes = Reading::<NodeCounts>::Forbidden { at: now };
-    let all = stats(&catalog, Some(&summary), Some(&series));
+    let all = stats(&catalog, Some(&summary), Some(&series), None);
     assert_eq!(all[1].value, None);
     assert_eq!(
         all[1].reason.as_deref(),
         Some("Can't read Nodes: forbidden")
     );
     // Before the first summary.
-    let none = stats(&catalog, None, None);
+    let none = stats(&catalog, None, None, None);
     assert!(
         none.iter()
             .all(|stat| stat.value.is_none() && stat.reason.is_some())
@@ -972,6 +972,62 @@ fn the_stats_read_the_dashboard_and_say_when_they_cannot() {
         crate::overview::Target::View(Screen::ExternalSecrets, kd_api::view::ListView::Failing)
     );
     let _ = ResourceId::of("", "nodes");
+}
+
+/// A list that was refused is not an empty one.
+#[test]
+fn a_refused_list_is_not_counted_as_none() {
+    let catalog = Catalog::english_utc();
+    let now = fixture::NOW;
+    let (whole, series) = fixture::overview::fixture(now, kd_api::OverviewRange::Day);
+    let refused = Freshness::Forbidden { at: now };
+    // Of each stat: its value, its total and why it has none.
+    let read = |change: &dyn Fn(&mut OverviewSummary), unreadable: &[IssueSource]| {
+        let mut summary = whole.clone();
+        change(&mut summary);
+        let list = IssueList {
+            unreadable: unreadable.to_vec(),
+            ..IssueList::empty(now)
+        };
+        let all = stats(&catalog, Some(&summary), Some(&series), Some(&list));
+        let [pods, _, restarts, secrets] = all.try_into().expect("four stats");
+        [pods, restarts, secrets].map(|stat| (stat.value, stat.of, stat.reason))
+    };
+    let some = |text: &str| Some(text.to_string());
+    let no_secret = |summary: &mut OverviewSummary| {
+        summary.external_secrets.total = 0;
+        summary.external_secrets.segments = Default::default();
+        summary.external_secrets.freshness = refused.clone();
+    };
+    let no_pod = |summary: &mut OverviewSummary| {
+        summary.pods.counts = Default::default();
+        summary.pods.freshness = refused.clone();
+    };
+
+    let [_, _, secrets] = read(&no_secret, &[IssueSource::ExternalSecrets]);
+    let why = "Can't read ExternalSecrets: forbidden";
+    assert_eq!(secrets, (None, None, some(why)));
+    let [pods, restarts, _] = read(&no_pod, &[IssueSource::Pods]);
+    let why = "Can't read Pods: forbidden";
+    assert_eq!(pods, (None, None, some(why)));
+    assert_eq!(restarts, (None, None, some(why)));
+
+    // One namespace of the Pods was read, with a Pod in it or without.
+    let one_pod = |summary: &mut OverviewSummary| {
+        no_pod(summary);
+        summary.pods.counts.running = 1;
+    };
+    let [pods, ..] = read(&one_pod, &[IssueSource::Pods]);
+    assert_eq!(pods, (some("1"), some("/ 1"), None));
+    let [pods, ..] = read(&no_pod, &[]);
+    assert_eq!(pods, (some("0"), some("/ 0"), None));
+    // The cluster has none.
+    let none = |summary: &mut OverviewSummary| {
+        no_secret(summary);
+        summary.external_secrets.freshness = whole.external_secrets.freshness.clone();
+    };
+    let [_, _, secrets] = read(&none, &[]);
+    assert_eq!(secrets, (some("0"), some("/ 0"), None));
 }
 
 // ---------------------------------------------------------------- the permission
