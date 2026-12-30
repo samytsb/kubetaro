@@ -352,6 +352,7 @@ def act_on_rows(window, cluster):
         assert there("kept"), "the refused one is gone"
         checks(window, "kept")
         window.see("1 ConfigMap sélectionné")
+        window.shot("the refused one is still checked")
         # One checked row: the popup is the one of a single object.
         bar(window, "Supprimer…")
         cancel(window, window.popup(PROTECTED, "Supprimer ConfigMap kept"))
@@ -368,7 +369,11 @@ def act_on_rows(window, cluster):
         window.shot("a 403 that is no missing right")
         assert "auth can-i" not in window.said(), "it says that a right is missing"
         assert there("guarded"), "it is deleted"
-        # What it said stays until somebody closes it.
+        # What it said stays until somebody closes it, also when a copy has its own word to say.
+        window.click("Plus d'actions", role="push button")
+        window.click("Copier le nom")
+        window.see("Copié dans le presse-papiers", "this one is guarded")
+        window.shot("the refusal stays over what a copy says")
         window.click("Fermer", role="push button")
         window.gone("this one is guarded")
 
