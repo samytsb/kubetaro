@@ -575,6 +575,22 @@ fn autoscalers_that_the_network_cuts_stay_and_are_listed_again() {
 }
 
 #[test]
+fn autoscalers_still_to_list_when_the_page_closes_are_listed_when_it_opens() {
+    let lost = Code::WatchUnreachable;
+    let mut bench = Bench::new(1);
+    let first = bench.send(&ask(&[]), NOW).expect("n00");
+    assert!(bench.host.cut(listed(&first, lost), NOW));
+    let again = bench.group(NOW).expect("for the autoscalers");
+    let left = bench.host.handle(&Command::LeaveSizing, false, NOW);
+    assert_eq!(left, Some(SizingTask::Cancel));
+
+    let reopened = bench.send(&ask(&[]), NOW).expect("for the autoscalers");
+    assert_eq!(reopened.1, again.1);
+    assert_eq!(bench.answer_all(Some(reopened), NOW), 1);
+    assert!(bench.told().expect("a report").gaps.is_empty());
+}
+
+#[test]
 fn an_unfolded_row_that_the_network_cuts_is_read_again() {
     let mut bench = Bench::new(1);
     let first = bench.send(&ask(&[]), NOW);

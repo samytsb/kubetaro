@@ -135,7 +135,8 @@ struct Kept {
     knows_scalers: bool,
     /// Those kept come from a listing that the network did not cut, in this pass or before.
     has_scalers: bool,
-    /// The group to read again for the autoscalers alone, when no other one waits.
+    /// The group to read again for the autoscalers alone, when no other one waits, until they
+    /// are listed.
     again: Option<Vec<String>>,
 }
 
@@ -405,7 +406,7 @@ impl SizingHost {
             &mut self.picked_budget
         };
         let next = if *budget > 0 {
-            waiting.next().or_else(|| kept.again.take())
+            waiting.next().or_else(|| kept.again.clone())
         } else {
             None
         };
@@ -588,11 +589,7 @@ impl SizingHost {
 
     /// The group in flight has no answer: it is read again.
     fn lose_group(&mut self) {
-        if let Some(reading) = self.reading.take() {
-            // It listed the autoscalers too, maybe them alone.
-            if let Some(kept) = self.kept.as_mut().filter(|kept| !kept.knows_scalers) {
-                kept.again = Some(reading.namespaces);
-            }
+        if self.reading.take().is_some() {
             self.budget += 1;
             self.picked_budget += 1;
             self.due = true;
