@@ -322,6 +322,56 @@ fn generic_page(plural: &str, group: &str, name: &str, fields: &[(&str, &str)]) 
     render(fixture, detail_ui(key, DetailTab::Overview))
 }
 
+/// A ServiceAccount of a binding opens from its name, a link the keyboard reaches; a subject
+/// the app cannot open is plain text.
+#[test]
+fn a_subject_of_a_binding_that_opens_is_a_link() {
+    use kd_api::resources::{RelatedObject, RelationKind};
+    let binding = ResourceId::of("rbac.authorization.k8s.io", "rolebindings");
+    let key = ObjectKey::namespaced(Kind::Resource(binding), "payments", "deployers");
+    let subject = |value: &str| SummaryField {
+        label: "kinds.field.rbac_subject".to_string(),
+        value: value.to_string(),
+    };
+    let subjects = vec![
+        subject("ServiceAccount | payments | ci"),
+        subject("Group |  | developers"),
+    ];
+    let mut detail = fixture::resource_detail(key.clone(), subjects, None);
+    if let DetailSummary::Resource(summary) = &mut detail.summary {
+        let accounts = Kind::Resource(ResourceId::of("", "serviceaccounts"));
+        summary.relations = vec![RelatedObject {
+            relation: RelationKind::Related,
+            label: None,
+            kind_name: "ServiceAccount".to_string(),
+            namespace: Some("payments".to_string()),
+            name: "ci".to_string(),
+            key: Some(ObjectKey::namespaced(accounts, "payments", "ci")),
+        }];
+    }
+    let mut fixture = detail_fixture(detail);
+    fixture.kinds = Arc::new(KindList {
+        kinds: vec![ResourceKind {
+            category: KindCategory::Access,
+            ..generic_kind("rbac.authorization.k8s.io", "rolebindings", "RoleBinding")
+        }],
+        ..KindList::default()
+    });
+    let html = render(fixture, detail_ui(key, DetailTab::Overview));
+    let table = html.split_once("class=\"rules\"").expect("the subjects").1;
+    let table = table.split_once("</table>").expect("its end").0;
+    let link = table.split_once("<a ").expect("a link").1;
+    let link = link.split_once("</a>").expect("its end").0;
+    assert!(link.contains("href=\"#\""), "{link}");
+    assert!(
+        link.contains("title=\"Ouvrir ServiceAccount ci\""),
+        "{link}"
+    );
+    assert!(link.ends_with(">ci"), "{link}");
+    assert_eq!(count(table, "<a "), 1, "{table}");
+    assert!(table.contains("<td>developers</td>"), "{table}");
+}
+
 /// The list of the kind `id`, open, with the row of `key` alone.
 fn table_of(id: ResourceId, columns: &[&str], key: &ObjectKey, cells: &[&str]) -> KindView {
     let column = |name: &&str| ColumnDef {

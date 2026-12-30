@@ -1000,7 +1000,8 @@ p.warns { color: var(--warning-text); }
 .rules { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
 .rules th { padding: var(--space-1) var(--space-2); border-bottom: var(--border) solid var(--line); text-align: left; font-weight: var(--fw-medium); color: var(--text-3); }
 .rules td { padding: var(--space-1) var(--space-2); border-bottom: var(--border) solid var(--line); vertical-align: top; overflow-wrap: anywhere; font-family: var(--mono); color: var(--text); }
-.rules td.opens { cursor: pointer; text-decoration: underline; }
+.rules .rlink { color: var(--text); text-decoration: underline 1px color-mix(in srgb, var(--text) 32%, transparent); text-underline-offset: 3px; }
+.rules .rlink:hover { text-decoration-color: currentColor; }
 
 /* Labels: mono chips */
 .lbls { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }

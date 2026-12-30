@@ -11,6 +11,7 @@
 use dioxus::prelude::*;
 use kd_api::ObjectKey;
 use kd_api::resources::{ResourceKind, ResourceSummary};
+use kd_catalog::detail::keys as dkeys;
 use kd_catalog::kinds::access::keys;
 
 use crate::text::display_safe;
@@ -159,19 +160,28 @@ fn subjects_table(view: &View, summary: &ResourceSummary) -> Element {
                 namespace.as_str()
             };
             let target = subject_key(summary, &kind, raw_namespace, &name);
-            let click_view = view.clone();
+            let object = format!("{kind} {name}");
+            let link_title = catalog.text_with(dkeys::LINK_TITLE, &[("object", &object)]);
+            let open_view = view.clone();
             rsx! {
                 tr { key: "{index}",
                     td { "{kind}" }
                     td { "{namespace}" }
                     td {
-                        class: if target.is_some() { "opens" },
-                        onclick: move |_| {
-                            if let Some(key) = target.clone() {
-                                super::super::badges::open_in_drawer(&click_view, key);
+                        if let Some(key) = target {
+                            a {
+                                class: "rlink",
+                                href: "#",
+                                title: "{link_title}",
+                                onclick: move |event: MouseEvent| {
+                                    event.prevent_default();
+                                    super::super::badges::open_in_drawer(&open_view, key.clone());
+                                },
+                                "{name}"
                             }
-                        },
-                        "{name}"
+                        } else {
+                            "{name}"
+                        }
                     }
                 }
             }
