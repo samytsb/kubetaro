@@ -41,10 +41,11 @@
 //! - The CronJob read and the Job body live only in this function: never logged, never
 //!   kept, never sent anywhere else.
 //! - **No retry**, a deadline of [`TRIGGER_DEADLINE`] for each request. A read that
-//!   fails creates nothing; its codes are `trigger.*` with [`TriggerStep::Read`] (403:
-//!   the host adds the `kubectl auth can-i get` command), or the one of the transport
-//!   without an answer (`watch.unreachable`, a timeout too). The `POST` answers like a
-//!   write ([`TriggerStep::Create`], 403: `kubectl auth can-i create`): 2xx
+//!   fails creates nothing; its step is [`TriggerStep::Read`] and its codes are
+//!   `read.forbidden` (403: the host adds the `kubectl auth can-i get` command),
+//!   `read.failed`, `trigger.not_found` or the one of the transport without an answer
+//!   (`watch.unreachable`, a timeout too). The `POST` answers like a write
+//!   ([`TriggerStep::Create`], 403: `kubectl auth can-i create`): 2xx
 //!   [`TriggerOutcome::Created`] (its body dropped unread), 404 `trigger.not_found`
 //!   (the namespace is gone), 409 `trigger.conflict` (a Job of that name exists), 400
 //!   and 422 `trigger.invalid` with the causes, 401 (after the refresh) the re-login
@@ -323,8 +324,7 @@ async fn read_cron_job(
     };
     let status = response.status();
     if !status.is_success() {
-        let (code, extra) = refusal(status, None, None);
-        let code = code.unwrap_or(Code::TriggerFailed);
+        let (code, extra) = refusal(status, None, step);
         return Err(failed(
             code,
             request,
@@ -344,7 +344,7 @@ async fn read_cron_job(
         .filter(|object| object.get("kind").and_then(Value::as_str) == Some(CRON_JOB_KIND))
         .ok_or_else(|| {
             failed(
-                Code::TriggerFailed,
+                Code::ReadFailed,
                 request,
                 None,
                 Params::new(),
@@ -390,35 +390,36 @@ async fn create_job(
         causes = answer.causes;
     }
     let read_as = refusal_status(status, &body);
-    let (code, extra) = refusal(read_as, message, Some(Code::TriggerInvalid));
-    let code = code.unwrap_or(Code::TriggerFailed);
+    let (code, extra) = refusal(read_as, message, step);
     if code != Code::TriggerInvalid {
         causes.clear();
     }
     failed(code, request, Some(status.as_u16()), extra, causes, step)
 }
 
-/// The code of a refused request (`None`: `trigger.failed`, with `param::STATUS` in the
-/// parameters), with the server's message. `invalid`: the code of a 400 or a 422 (a
-/// read has none: `trigger.failed`).
-fn refusal(
-    status: StatusCode,
-    message: Option<String>,
-    invalid: Option<Code>,
-) -> (Option<Code>, Params) {
+/// The code of a refused request, with the server's message; one that says no more than
+/// "failed" comes with `param::STATUS` in the parameters.
+fn refusal(status: StatusCode, message: Option<String>, step: TriggerStep) -> (Code, Params) {
     let mut extra = Params::new();
     if let Some(message) = message {
         extra.insert(param::MESSAGE.to_string(), message);
     }
-    let code = match status {
-        StatusCode::FORBIDDEN => Some(Code::TriggerForbidden),
-        StatusCode::NOT_FOUND => Some(Code::TriggerNotFound),
-        StatusCode::CONFLICT => Some(Code::TriggerConflict),
-        StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY if invalid.is_some() => invalid,
-        StatusCode::UNAUTHORIZED => code_for_status(status),
-        _ => None,
+    let creates = step == TriggerStep::Create;
+    let (forbidden, failed) = match step {
+        TriggerStep::Read => (Code::ReadForbidden, Code::ReadFailed),
+        TriggerStep::Create => (Code::TriggerForbidden, Code::TriggerFailed),
     };
-    if code.is_none() {
+    let code = match status {
+        StatusCode::FORBIDDEN => forbidden,
+        StatusCode::NOT_FOUND => Code::TriggerNotFound,
+        StatusCode::CONFLICT => Code::TriggerConflict,
+        StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY if creates => {
+            Code::TriggerInvalid
+        }
+        StatusCode::UNAUTHORIZED => code_for_status(status).unwrap_or(failed),
+        _ => failed,
+    };
+    if code == failed {
         extra.insert(param::STATUS.to_string(), status.as_u16().to_string());
     }
     (code, extra)
@@ -447,6 +448,7 @@ fn failed(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 
     fn request() -> TriggerRequest {
         TriggerRequest {
@@ -464,6 +466,24 @@ mod tests {
             .iter()
             .filter_map(|value| value.to_str().ok())
             .collect()
+    }
+
+    #[tokio::test]
+    async fn a_cron_job_that_cannot_be_read_is_a_reading_refused() {
+        for (status, code) in [(403, Code::ReadForbidden), (500, Code::ReadFailed)] {
+            let server = FakeApiServer::new();
+            server.always(
+                RouteMatch::get("/apis/batch/v1/namespaces/payments/cronjobs/backup"),
+                FakeResponse::kube_status(status, "", "no"),
+            );
+            let TriggerOutcome::Failed {
+                code: said, step, ..
+            } = send_trigger(&server, &request()).await
+            else {
+                panic!("{status}: created");
+            };
+            assert_eq!((said, step), (code, TriggerStep::Read));
+        }
     }
 
     #[test]

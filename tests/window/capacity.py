@@ -761,6 +761,8 @@ def unread(window, cluster):
                 time.sleep(35)
                 answer(second, title)
                 second.see("Le chemin", "Pas assez de CPU libre", "lu à ")
+                # An old list of Pods is less sure, not less serious.
+                second.see("Critique", "Cause probable")
     finally:
         for kind in ("clusterrolebinding", "clusterrole"):
             cluster.kubectl("delete", kind, READER, "--ignore-not-found", check=False)

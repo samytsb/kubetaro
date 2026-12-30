@@ -623,6 +623,129 @@ fn a_node_has_one_word_for_its_state() {
     }
 }
 
+/// The state of a linked object is in the words of its own page, whatever the index of the host
+/// holds.
+#[test]
+fn a_linked_object_has_the_word_of_its_page() {
+    use kd_api::resources::{RelatedObject, RelationKind};
+
+    let requests = ResourceId::of("cert-manager.io", "certificaterequests");
+    let request = ObjectKey::namespaced(Kind::Resource(requests), "payments", "later-1");
+    let certificates = ResourceId::of("cert-manager.io", "certificates");
+    let key = ObjectKey::namespaced(Kind::Resource(certificates), "payments", "later");
+    let page = |state: &str| {
+        let mut detail = fixture::resource_detail(key.clone(), Vec::new(), None);
+        if let DetailSummary::Resource(summary) = &mut detail.summary {
+            summary.kind_name = "Certificate".to_string();
+            summary.relations = vec![RelatedObject {
+                relation: RelationKind::Child,
+                label: None,
+                kind_name: "CertificateRequest".to_string(),
+                namespace: Some("payments".to_string()),
+                name: "later-1".to_string(),
+                key: Some(request.clone()),
+            }];
+        }
+        let mut fixture = detail_fixture(detail);
+        let kind = |plural, name| generic_kind("cert-manager.io", plural, name);
+        fixture.kinds = Arc::new(KindList {
+            kinds: vec![
+                kind("certificates", "Certificate"),
+                kind("certificaterequests", "CertificateRequest"),
+            ],
+            ..KindList::default()
+        });
+        fixture.palette = PaletteCell::with_index(PaletteIndex {
+            revision: 1,
+            entries: vec![PaletteEntry::new(
+                request.clone(),
+                state.to_string(),
+                Severity::Warning,
+            )],
+        });
+        let html = render(fixture, detail_ui(key.clone(), DetailTab::Overview));
+        let at = html.find(">later-1<").expect("the request");
+        html[at..].to_string()
+    };
+    for (state, word) in [
+        ("Ready=False", "Pas prêt"),
+        ("Ready=True", "Prêt"),
+        ("2/3", "2/3"),
+    ] {
+        let html = page(state);
+        assert!(html.contains(&format!(">{word}<")), "{state}: {html}");
+        assert!(!html.contains("Ready="), "{state}");
+    }
+}
+
+/// A claim without a volume says what the cluster says of it: a class that does not exist, or
+/// one that waits for a Pod, when none mounts the claim.
+#[test]
+fn a_claim_without_a_volume_says_why() {
+    use kd_api::OverviewRange;
+    use kd_api::detail::{DetailEvent, DetailEventType};
+
+    let page = |events: &[(&str, &str)], is_mounted: bool| {
+        let name = "data-postgres-0";
+        let day = OverviewRange::default();
+        let (mut fixture, ui) = fixture::volume_usage::claim("payments", name, day);
+        let detail = fixture.data.detail.as_mut().expect("the claim");
+        let event = |(reason, message): &(&str, &str)| DetailEvent {
+            event_type: DetailEventType::Normal,
+            reason: Some((*reason).to_string()),
+            message: Some((*message).to_string()),
+            count: 1,
+            first_at: None,
+            last_at: Some(fixture::NOW),
+        };
+        detail.events = events.iter().map(event).collect();
+        if let DetailSummary::Resource(summary) = &mut detail.summary {
+            let phase = &mut summary.fields[0];
+            assert_eq!(phase.label, "kinds.field.volume_phase");
+            phase.value = "Pending".to_string();
+            assert!(!summary.relations.is_empty(), "a Pod mounts it");
+            if !is_mounted {
+                summary.relations.clear();
+            }
+        }
+        let html = render(fixture, ui).replace('\u{a0}', " ");
+        let at = html.find("<h3>Utilisation</h3>").expect("the section");
+        let end = html[at..].find("</section>").expect("its end");
+        html[at..at + end].to_string()
+    };
+    let waits = "En attente : aucun volume n&#39;est encore lié.<";
+    let no_class = "La StorageClass gp3 n&#39;existe pas";
+    let first_pod = "WaitForFirstConsumer";
+    let missing = (
+        "ProvisioningFailed",
+        "storageclass.storage.k8s.io \"gp3\" not found",
+    );
+    let failed = ("ProvisioningFailed", "rpc error: quota exceeded");
+    let consumer = (
+        "WaitForFirstConsumer",
+        "waiting for first consumer to be created before binding",
+    );
+    for (events, is_mounted, says) in [
+        (vec![missing], true, Some(no_class)),
+        (vec![missing, consumer], false, Some(no_class)),
+        // The class was created since.
+        (vec![consumer, missing], false, Some(first_pod)),
+        (vec![consumer], true, None),
+        (vec![failed, consumer], false, None),
+        (Vec::new(), false, None),
+    ] {
+        let part = page(&events, is_mounted);
+        assert!(part.contains(waits), "{events:?}: {part}");
+        for said in [no_class, first_pod] {
+            assert_eq!(
+                part.contains(said),
+                says == Some(said),
+                "{events:?}: {part}"
+            );
+        }
+    }
+}
+
 /// The link of a name in a message names the kind of the object, as the links of "Liés" do.
 #[test]
 fn a_link_in_an_event_names_the_kind_of_its_object() {

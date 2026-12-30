@@ -1790,8 +1790,8 @@ fn exec_banner(view: &View, banner: &ExecBanner) -> Element {
     }
 }
 
-/// Whether a code is about one object of a delete or a write (an edit whose editor
-/// went included): its banner shows what the cluster answered, and its
+/// Whether a code is about one object of a delete, a write or the reading before one (an edit
+/// whose editor went included): its banner shows what the cluster answered, and its
 /// `kubectl auth can-i` command once.
 fn names_object(code: Code) -> bool {
     use kd_api::codes::CodeFamily;
@@ -1804,6 +1804,7 @@ fn names_object(code: Code) -> bool {
             | CodeFamily::Cordon
             | CodeFamily::Suspend
             | CodeFamily::Trigger
+            | CodeFamily::Read
             | CodeFamily::Write
     )
 }

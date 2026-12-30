@@ -578,6 +578,31 @@ async fn one_port_of_several_does_not_stop_every_request() {
 }
 
 #[tokio::test]
+async fn a_break_of_an_old_list_of_pods_keeps_its_place() {
+    let ports = json!([
+        {"name": "http", "port": 80, "targetPort": "web"},
+        {"name": "grpc", "port": 81, "targetPort": 9000},
+        {"name": "metrics", "port": 9090, "targetPort": "prom"},
+    ]);
+    let server = cluster(vec![(SERVICE, changed(service(), "/spec/ports", ports))]);
+    let read = async |freshness: Freshness| {
+        let state = state_with(&[web_pod("web-1", true)], freshness);
+        way(&server, &key(services(), "web"), &state).await
+    };
+    let live = read(Freshness::Live).await;
+    let old = read(Freshness::PossiblyStale { last_proof: 1 }).await;
+    let kinds = |reach: &Reach| -> Vec<BreakKind> {
+        let breaks = reach.breaks.iter();
+        breaks.map(|found| found.what.clone()).collect()
+    };
+    assert_eq!(kinds(&live).len(), 2);
+    assert_eq!(kinds(&old), kinds(&live));
+    let sure = |reach: &Reach| [first(reach).2, reach.breaks[1].certain];
+    assert_eq!((sure(&live), sure(&old)), ([true, false], [false, false]));
+    assert!(live.fails() && old.fails());
+}
+
+#[tokio::test]
 async fn a_target_port_by_number_that_no_pod_declares_is_only_a_lead() {
     let at = "/spec/ports/0/targetPort";
     let object = || changed(service(), at, json!(9000));
@@ -834,7 +859,7 @@ async fn a_list_of_pods_that_is_not_live_proves_nothing_alone() {
     let reach = way(&server, &start, &old(&[web_pod("web-1", false)])).await;
     let expected = (&BreakKind::NoPodReady, BreakGravity::Critical, false);
     assert_eq!(first(&reach), expected);
-    assert!(!reach.fails());
+    assert!(reach.fails(), "as bad as when the list was read");
     let reach = way(&cluster(vec![no_address()]), &start, &old(&[])).await;
     let expected = (&BreakKind::NoPodSelected, BreakGravity::Critical, true);
     assert_eq!(first(&reach), expected);

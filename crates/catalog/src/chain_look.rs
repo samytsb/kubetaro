@@ -187,6 +187,7 @@ mod tests {
             rule,
             severity,
             certainty,
+            dated: false,
             nodes: vec![0, 1, 2, 3],
         }
     }

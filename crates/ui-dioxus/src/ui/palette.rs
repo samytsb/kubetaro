@@ -842,7 +842,7 @@ fn row_body(view: &View, model: &Model, row: &PaletteRow, enter: bool, twin: boo
             };
             let state = entry.filter(|entry| !entry.state.is_empty()).map(|entry| {
                 (
-                    display_safe(&entry.state).into_owned(),
+                    super::why::state_word(view.catalog(), &entry.state),
                     tone_class(entry.severity),
                 )
             });

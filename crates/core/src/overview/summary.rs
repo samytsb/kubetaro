@@ -265,12 +265,7 @@ fn latest_warnings(state: &State) -> Vec<OverviewWarning> {
         .values()
         .filter(|event| event.event_type == EventType::Warning)
         .collect();
-    warnings.sort_by(|first, second| {
-        second
-            .sort_time()
-            .cmp(&first.sort_time())
-            .then_with(|| first.meta.name.as_str().cmp(second.meta.name.as_str()))
-    });
+    warnings.sort_by(|first, second| first.newest_first(second));
     warnings
         .into_iter()
         .take(OVERVIEW_MAX_WARNINGS)

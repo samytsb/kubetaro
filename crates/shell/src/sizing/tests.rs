@@ -529,6 +529,67 @@ fn a_group_that_the_network_cuts_is_read_again() {
     assert_eq!(bench.answer_all(Some(again), NOW), 1);
 }
 
+/// A group whose numbers were read, with autoscalers that miss something.
+fn listed(group: &Group, missing: Code) -> SizingInput {
+    let mut scalers = Scalers::default();
+    scalers.gaps.push(failure(missing));
+    SizingInput::Group {
+        id: group.0,
+        scalers: Some(scalers),
+        result: Ok(measured(&group.1)),
+    }
+}
+
+#[test]
+fn autoscalers_that_the_network_cuts_stay_and_are_listed_again() {
+    let (refused, lost) = (Code::AccessForbidden, Code::WatchUnreachable);
+    let mut bench = Bench::new(1);
+    let first = bench.send(&ask(&[]), NOW).expect("n00");
+    bench.host.apply(listed(&first, refused), NOW);
+    assert_eq!(bench.group(NOW), None);
+    let later = NOW + MINUTE;
+    let next = bench.send(&Command::RefreshSizing, later).expect("n00");
+    assert!(bench.host.cut(listed(&next, lost), later));
+    assert!(bench.host.holds(), "or it would be read again and again");
+    bench.connected = false;
+    assert_eq!(bench.group(later), None);
+    let report = bench.told().expect("a report");
+    assert_eq!(report.gaps, [failure(refused)], "what was known");
+    assert_eq!(report.read_at, Some(later), "the numbers are new");
+    bench.connected = true;
+    let again = bench.group(later).expect("for the autoscalers");
+    assert_eq!(again.1, next.1);
+    bench.cut(&again, later);
+    bench.connected = true;
+    let again = bench.group(later).expect("cut once more");
+    assert_eq!(again.1, next.1);
+    assert_eq!(bench.answer_all(Some(again), later), 1);
+    assert!(bench.told().expect("a report").gaps.is_empty());
+
+    // Nothing was known: what could be read is there, with what misses.
+    let mut bench = Bench::new(1);
+    let first = bench.send(&ask(&[]), NOW).expect("n00");
+    assert!(bench.host.cut(listed(&first, lost), NOW));
+    bench.tick(NOW);
+    assert_eq!(bench.told().expect("a report").gaps, [failure(lost)]);
+}
+
+#[test]
+fn autoscalers_still_to_list_when_the_page_closes_are_listed_when_it_opens() {
+    let lost = Code::WatchUnreachable;
+    let mut bench = Bench::new(1);
+    let first = bench.send(&ask(&[]), NOW).expect("n00");
+    assert!(bench.host.cut(listed(&first, lost), NOW));
+    let again = bench.group(NOW).expect("for the autoscalers");
+    let left = bench.host.handle(&Command::LeaveSizing, false, NOW);
+    assert_eq!(left, Some(SizingTask::Cancel));
+
+    let reopened = bench.send(&ask(&[]), NOW).expect("for the autoscalers");
+    assert_eq!(reopened.1, again.1);
+    assert_eq!(bench.answer_all(Some(reopened), NOW), 1);
+    assert!(bench.told().expect("a report").gaps.is_empty());
+}
+
 #[test]
 fn an_unfolded_row_that_the_network_cuts_is_read_again() {
     let mut bench = Bench::new(1);

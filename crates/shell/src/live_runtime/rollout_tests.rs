@@ -271,7 +271,7 @@ fn a_paused_rollout_has_no_popup_and_a_refused_list_says_the_command() {
     let command = format!(
         "kubectl auth can-i list replicasets.apps --namespace=payments --context={CONTEXT}"
     );
-    assert_eq!(code, Code::WriteForbidden);
+    assert_eq!(code, Code::ReadForbidden);
     assert_eq!(params.get(param::COMMAND), Some(&command));
     ask(&host, &mut seen, &rollback(None));
     let answer = next_matching(&host, &mut seen, is_protected_answer);

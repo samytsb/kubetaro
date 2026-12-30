@@ -141,12 +141,13 @@ pub struct Reach {
 }
 
 impl Reach {
-    /// Whether a request certainly meets a problem: what lights the dot of the Why tab.
-    /// Neither a lead nor a workload scaled to 0 on purpose is one.
+    /// Whether a request certainly meets a problem, or met one when the list of Pods was last
+    /// read: what lights the dot of the Why tab. Neither another lead nor a workload scaled to
+    /// 0 on purpose is one.
     pub fn fails(&self) -> bool {
         self.breaks
             .iter()
-            .any(|found| found.certain && found.gravity != BreakGravity::Expected)
+            .any(|found| found.was_proven() && found.gravity != BreakGravity::Expected)
     }
 
     /// How every step of the way was read, in the order of the way.
@@ -199,11 +200,21 @@ pub struct ReachBreak {
     pub gravity: BreakGravity,
     /// Proven by what the cluster says; `false`: a lead.
     pub certain: bool,
+    /// A lead only because the list of Pods it comes from is old: it is as bad as when that
+    /// list was read (rule W3).
+    pub dated: bool,
     /// The Service it is about: its index in [`Reach::services`]; `None` for the Ingress or
     /// the HTTPRoute itself, and for a Gateway.
     pub service: Option<usize>,
     /// The Gateway it is about: its index in [`RouteHop::gateways`].
     pub gateway: Option<usize>,
+}
+
+impl ReachBreak {
+    /// Whether it is proven, or was when the list of Pods was last read.
+    pub fn was_proven(&self) -> bool {
+        self.certain || self.dated
+    }
 }
 
 /// What a controller of the Gateway API says of an object, in one of its conditions.
@@ -704,6 +715,7 @@ mod tests {
                 what: BreakKind::NoPodReady,
                 gravity,
                 certain,
+                dated: false,
                 service: Some(0),
                 gateway: None,
             }],

@@ -158,6 +158,9 @@ pub enum CodeFamily {
     /// `trigger.*`: the answer to the trigger of one CronJob (the read of the CronJob,
     /// then the one POST of its Job).
     Trigger,
+    /// `read.*`: a reading that was refused or that failed: the versions of a workload, or
+    /// the object a confirmed action reads before it changes it.
+    Read,
     /// `write.*`: the answer to a refresh, a sync, a resync, a renewal or a rollback (one
     /// family for all of them: the parameters name the kind and the object).
     Write,
@@ -771,7 +774,7 @@ pub enum Code {
     SuspendNoAnswer,
 
     // ---- trigger.* ----
-    /// The trigger was refused (403); the parameters carry the `kubectl auth can-i get` or `create`
+    /// The trigger was refused (403); the parameters carry the `kubectl auth can-i create`
     /// command and the user.
     #[serde(rename = "trigger.forbidden")]
     TriggerForbidden,
@@ -794,8 +797,18 @@ pub enum Code {
     #[serde(rename = "trigger.no_answer")]
     TriggerNoAnswer,
 
+    // ---- read.* ----
+    /// The API server refused to give the object, or a list of them (403): nothing was
+    /// changed. The parameters carry the `kubectl auth can-i` command and the user.
+    #[serde(rename = "read.forbidden")]
+    ReadForbidden,
+    /// The API server answered the reading with another status, or with something that is
+    /// not the object: nothing was changed.
+    #[serde(rename = "read.failed")]
+    ReadFailed,
+
     // ---- write.* ----
-    /// The request was refused (403); the parameters carry the `kubectl auth can-i`
+    /// The change was refused (403); the parameters carry the `kubectl auth can-i`
     /// command and the user.
     #[serde(rename = "write.forbidden")]
     WriteForbidden,
@@ -1188,7 +1201,7 @@ pub const RULE_PRIORITY: [Code; 15] = [
 
 impl Code {
     /// Every code, in declaration order.
-    pub const ALL: [Code; 276] = [
+    pub const ALL: [Code; 278] = [
         Code::AuthPluginTimeout,
         Code::AuthPluginNotFound,
         Code::AuthPluginFailed,
@@ -1356,6 +1369,8 @@ impl Code {
         Code::TriggerInvalid,
         Code::TriggerFailed,
         Code::TriggerNoAnswer,
+        Code::ReadForbidden,
+        Code::ReadFailed,
         Code::WriteForbidden,
         Code::WriteNotFound,
         Code::WriteConflict,
@@ -1637,6 +1652,8 @@ impl Code {
             Code::TriggerInvalid => "trigger.invalid",
             Code::TriggerFailed => "trigger.failed",
             Code::TriggerNoAnswer => "trigger.no_answer",
+            Code::ReadForbidden => "read.forbidden",
+            Code::ReadFailed => "read.failed",
             Code::WriteForbidden => "write.forbidden",
             Code::WriteNotFound => "write.not_found",
             Code::WriteConflict => "write.conflict",
@@ -1786,6 +1803,7 @@ impl Code {
             "cordon" => CodeFamily::Cordon,
             "suspend" => CodeFamily::Suspend,
             "trigger" => CodeFamily::Trigger,
+            "read" => CodeFamily::Read,
             "write" => CodeFamily::Write,
             "usage_history" => CodeFamily::UsageHistory,
             "access" => CodeFamily::Access,

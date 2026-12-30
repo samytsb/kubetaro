@@ -7,7 +7,9 @@ use dioxus::prelude::*;
 use kd_api::Kind;
 use kd_api::application::{ApplicationDepth, DeployedVersion, VersionSource};
 use kd_api::detail::DetailTab;
+use kd_api::rows::Severity;
 use kd_catalog::{Catalog, Locale};
+use kd_shell::palette::{PaletteCell, PaletteEntry, PaletteIndex};
 use kd_tokens::room::Light;
 use kd_ui_dioxus::argo_tabs::{ArgoTabs, Scrolled};
 use kd_ui_dioxus::fixture::argo::{
@@ -188,6 +190,33 @@ fn a_health_argo_cd_does_not_write_is_not_taken_for_a_good_one() {
         on(DetailTab::Overview, |_| {}),
     );
     assert!(html.contains("SecretSyncedError"));
+}
+
+/// The index of the host has no language: "Ready=False" is in the word of the page of the object.
+#[test]
+fn a_state_the_app_read_itself_is_in_the_word_of_its_page() {
+    let mut depth = depth_without_health();
+    depth
+        .resources
+        .retain(|resource| resource.name == "shop-tls");
+    let key = depth.resources[0].key.clone().expect("a key");
+    let on = |tab: DetailTab, filter: &str| {
+        let mut fixture = argo::fixture(depth.clone());
+        let state = PaletteEntry::new(key.clone(), "Ready=False".to_string(), Severity::Failing);
+        fixture.palette = PaletteCell::with_index(PaletteIndex {
+            revision: 1,
+            entries: vec![state],
+        });
+        let ui = on(tab, |argo| argo.filter = filter.to_string());
+        page("application-resources-condition", fixture, ui)
+    };
+    for tab in [DetailTab::Resources, DetailTab::Overview] {
+        let html = on(tab, "");
+        assert!(html.contains("Pas prêt"), "{tab:?}");
+        assert!(!html.contains("Ready="), "{tab:?}");
+    }
+    // The filter finds what is drawn.
+    assert_eq!(rows(&on(DetailTab::Resources, "pas prêt")).len(), 1);
 }
 
 #[test]

@@ -622,7 +622,9 @@ what differs, and a value whose type alone changes with its quotes: `"8080"`, th
 editor with the toast "Modification appliquée : Secret api-token" and the tab reads
 the object again. A failure (409, 403, 404, 422, no answer) closes the popup and shows
 why in the editor, the draft kept. "Annuler" leaves edit mode and drops the draft.
-Only a 403 that says who cannot do what is a missing right. A quota, the security level of a
+A refusal names what was refused: "Modification de Deployment payments/api refusée (403)" for a
+change, "Lecture de …" for the reading before it, or for one that shows something. Only a 403 that
+says who cannot do what is a missing right. A quota, the security level of a
 namespace, an admission policy or a webhook, as the one of Gatekeeper, may say no with a 403 too.
 In every change of the app it is read like one that says no with a 400: what the cluster answers,
 with the name of the rule, and no `kubectl auth can-i` command. A shell and a debug container (T5,
@@ -1701,7 +1703,9 @@ of every condition has its whole type, then its message; no section for a kind t
 opens the Events tab; the count column as wide as its widest count in the language
 shown; a message on one line, whole in its tooltip). The Events tab draws every event
 in the same rows, each message whole, wrapped, whatever the kind: those read when the detail
-opened (D6), and those a watch brought since. Until they are read, it shows the ones the app already
+opened (D6), and those a watch brought since. The newest is first in both; the kubelet writes
+whole seconds, so within one second the name of the event decides, which ends with the time it
+was made at. Until they are read, it shows the ones the app already
 knows (the warnings, and the events of an ExternalSecret). A read that failed keeps the ones known
 and says so over them: "Impossible de lire les Events : accès refusé" for a refusal, "Impossible de
 lire les Events (watch.error)" for anything else. "Aucun événement" is said only once they were read;
@@ -1730,8 +1734,8 @@ time), and "Revenir à cette version…" opens the popup of L8 (it ignores click
 after the detail opened, and is dimmed with the reason of "Revenir en arrière…"). Two
 amber lines come first when they apply: Argo CD manages the Deployment, so it would undo a
 rollback; its rollout is paused, so Kubernetes rolls nothing back (the buttons are dimmed).
-A refused read is a banner in the section, with its `kubectl auth can-i` command and
-"Copier la commande".
+A refused read is a banner in the section ("Lecture de ReplicaSets dans payments refusée (403)"),
+with its `kubectl auth can-i` command and "Copier la commande".
 
 *Secret values.* The "Clés" section of a Secret (one the engine holds, or one opened
 from the generic Secrets page) has one button in its heading: "Afficher les valeurs".
@@ -1752,7 +1756,8 @@ place, with the user, the `kubectl auth can-i get secrets --namespace <ns> --con
 the detail of the Secret only, never in a list, a menu or the palette's list. The values are never given to the assistant (C3).
 
 **D5. Related objects.** One line per object: its kind, its name as a link that opens
-its detail (through the history, so ⌘[ comes back), its state at the right in its tone.
+its detail (through the history, so ⌘[ comes back), its state at the right in its tone and in the
+word of its own page ("Pas prêt", never "Ready=False"), as in the results of the palette.
 They come from what the app already holds, and follow it while the detail is open, as every number
 that is counted from it (the endpoints of a Service, the Pods of a Node), with no request: for a Pod
 its owner (and the Deployment above a ReplicaSet when the index of what the host holds has it), the
@@ -2721,7 +2726,10 @@ the axis, the marks, the keyboard and the table of M6. The size is its limit, a 
 of the frame: a curve at the bottom is a volume with room. The curve ends on what is used now, the
 number written over it. It is always the one of the bytes: when the inodes are the ones told, it is
 named "Espace". Under it, the inodes in one line, and what the numbers do not say (M20, M21). The Pods that mount it are in "Liés". Without a Prometheus
-the section is one sentence that opens the setting.
+the section is one sentence that opens the setting. A claim without a volume says why under
+"Utilisation", from the newest of its Events about it (D6): its StorageClass does not exist, or it
+waits for a Pod (`WaitForFirstConsumer`), only while none mounts the claim. When they say neither,
+it says that no volume is bound yet, and nothing of its class, which is not read.
 
 **M24. What the Prometheus is asked.** For the list, one request: the used, free and total bytes and
 inodes of the volumes of the namespaces shown, over the last 24 hours, one point an hour, the last one
@@ -3096,9 +3104,10 @@ of one Gateway of several is "À surveiller", since requests still come in by an
 
 The first one is the cause, in this order: what stops every request, then what bothers it.
 The others are in "Autres pistes". What rests on a list of Pods that is not live is a "Cause
-probable", unless the EndpointSlices, which were just read, prove it. Nothing records since when
-a Service is in that state: no time is given, and "Ce qui a changé juste avant" (J5) is not
-offered.
+probable", as serious as with a live one, with the same red dot, unless the EndpointSlices, which
+were just read, prove it: "La liste des Pods n'est peut-être pas à jour" is then not said.
+Nothing records since when a Service is in that state: no time is given, and "Ce qui a changé
+juste avant" (J5) is not offered.
 
 **W4. Leads, and what is normal.** A lead alone is never a cause: the way is drawn whole, its
 headline says that nothing blocks, and the lead is in "Autres pistes": a port number that no
@@ -3209,10 +3218,11 @@ ExternalSecret, a store or a Secret that the app watches itself, the change that
 it went, that another one took its name, or that nobody deletes it any more. Whatever the kind,
 that change drops what was read at once, with the actions it offered, and the object is read
 again without waiting for the 30 s. Leaving the detail stops everything; offline, nothing is read and
-what was read stays, with "lu à HH:MM" (L3). Only names, kinds, dates, finalizers and conditions are kept: a Secret
-and a ConfigMap are read in metadata form. A step that is refused (403) names the missing right
-and its `kubectl auth can-i` command, as in W6, hides nothing else and is not asked again while the
-detail stays open.
+what was read stays, with "lu à HH:MM" (L3), the controller that does not answer too; the Pods that
+keep the object are then a "Cause probable", in the same place. Only names, kinds, dates, finalizers
+and conditions are kept: a Secret and a ConfigMap are read in metadata form. A step that is refused
+(403) names the missing right and its `kubectl auth can-i` command, as in W6, hides nothing else and
+is not asked again while the detail stays open.
 
 **B7. Taking a finalizer away.** "Copier la commande" copies the `kubectl patch` of that one
 finalizer, with its context: it is never run, and `kubectl` refuses it when the list changed.
@@ -3330,7 +3340,9 @@ limits written in [network.md](network.md) and no new watch; the Pods are those 
 Pod is asked about only once it waits for room. The road is read again when its Pods or one of its
 objects change, after a confirmed action, and every 30 s while an autoscaler drives the workload
 or something blocks, never twice in 3 s. Leaving the detail stops everything; offline, nothing
-is read and what was read stays, with "lu à HH:MM" (L3). A list the cluster holds more of than its limit has its line, when
+is read and what was read stays, with "lu à HH:MM" (L3): what rests on the Pods is then a "Cause
+probable", and keeps the gravity, the place and the red dot it had. A list the cluster holds more
+of than its limit has its line, when
 what was looked for is not in what was read: "Seuls les 500 premiers ReplicaSets ont été lus : la
 raison est peut-être dans un autre." Of the lists about new Nodes, it then says that whether
 something adds one could not be read, unless what was read says it. A step that is refused (403) names the missing right and its
@@ -3590,8 +3602,8 @@ health and message.
 **G3. A health that is not known is never shown as healthy.** Since version 3.0, Argo CD does not
 write the health of each resource by default (`status.resourceHealthSource: appTree`). A line
 then says so, and the column "Santé" becomes "État": what the app itself already read of the
-object (the index of the palette, K2), which also counts for "À regarder" and the order. "—"
-means not known. What an older Argo CD left in these fields is ignored. The app asks for
+object (the index of the palette, K2), in the word of its own page (D5), which also counts for
+"À regarder" and the order. "—" means not known. What an older Argo CD left in these fields is ignored. The app asks for
 nothing to fill the column.
 
 **G4. Another cluster.** When the destination is not the cluster the Application is read from,
@@ -4618,11 +4630,12 @@ its title and the tests of Y7 come with it.
   403, "absent ?") is probable, with a dashed ring; (2) a cause takes the worse of its
   own state and the severity of the track it heads; (3) a node carrying the rule of a
   track takes the severity of that track; (4) any other node takes the tone of its
-  state. "Cause racine" marks a certain cause, in the tone of its node (red only when
-  something fails, amber when it only needs attention), "piste probable" every probable
-  node, "point de départ" the start. A start that is its own cause has both tags, as on
-  every other "Why?"; not the Pod that stands for its workload in "Problèmes", whose head
-  names the workload (I5).
+  state. A cause that is only probable because it was read a while ago (offline, a list that is not
+  live) is as serious as when it was read: the head keeps "Critique". "Cause racine" marks
+  a certain cause, in the tone of its node (red only when something fails, amber when it
+  only needs attention), "piste probable" every probable node, "point de départ" the
+  start. A start that is its own cause has both tags, as on every other "Why?"; not the
+  Pod that stands for its workload in "Problèmes", whose head names the workload (I5).
 - The point of a cause is filled only when the cause is red; a probable node has a
   dashed point. No node has a card or a border: the cause is told by its point, its
   tag and its raw box.
@@ -4638,7 +4651,8 @@ its title and the tests of Y7 come with it.
   default sort, the arrow sits on the state column ("Statut ↓" for Pods, "État ↓" for
   ExternalSecrets). An old ReplicaSet, at zero by design, is as healthy as one that works.
 - The age of an object is in the column "Age" of every list, also where the server gives a
-  "Created At" (the Roles, the ClusterRoles, the CRDs). A list says how long ago something was
+  "Created At" (the Roles, the ClusterRoles, the CRDs) or an "AGE" (the stores of External
+  Secrets). A list says how long ago something was
   as it says an age, and it goes on by itself: "Last Seen" of the Events, "Last Schedule" of the
   CronJobs. The "Created At" of a custom kind with other columns keeps its name: it can be another
   date.

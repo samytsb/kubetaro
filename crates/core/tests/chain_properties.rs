@@ -446,6 +446,52 @@ fn conclusion_change_is_marked_when_cached_data_becomes_live() {
     assert_eq!(other.label.conclusion_updated_at, None);
 }
 
+/// A Secret that is missing, with the lists of its namespace as `lists` says.
+fn missing_secret_with(lists: &[(Kind, Freshness)]) -> (Certainty, bool) {
+    let (fixture, start) = case("secret-missing-env");
+    let now = fixture.now;
+    let mut state = fixture.into_state();
+    for (kind, freshness) in lists {
+        let scope = Scope {
+            kind: *kind,
+            namespace: Some("payments".to_string()),
+        };
+        state.set_freshness(scope, freshness.clone());
+    }
+    let document = compute_chain(&state, &start, now);
+    let track = &document.tracks[0];
+    assert_eq!(track.rule, Code::RuleSecretMissing);
+    assert_eq!(track.severity, TrackSeverity::Error);
+    (track.certainty, track.dated)
+}
+
+/// What was certain when it was read is told apart from what never was: its gravity stays.
+#[test]
+fn an_old_list_dates_a_verdict_and_an_unread_one_does_not() {
+    use Certainty::{Certain, Probable};
+    let old = Freshness::PossiblyStale { last_proof: 1 };
+    let refused = Freshness::Forbidden { at: 1 };
+    let (secrets, writers) = (Kind::Secret, Kind::ExternalSecret);
+
+    assert_eq!(missing_secret_with(&[]), (Certain, false));
+    // Offline, whichever list is the first to be old.
+    let both = [(secrets, old.clone()), (writers, old.clone())];
+    for lists in [&both[..], &both[..1], &both[1..]] {
+        assert_eq!(missing_secret_with(lists), (Probable, true), "{lists:?}");
+    }
+    // It was only probable already: what may write the Secret is not known.
+    for unread in [Freshness::Untracked, refused] {
+        let live = [(writers, unread.clone())];
+        assert_eq!(missing_secret_with(&live), (Probable, false), "{unread:?}");
+        let offline = [(secrets, old.clone()), (writers, unread.clone())];
+        assert_eq!(
+            missing_secret_with(&offline),
+            (Probable, false),
+            "{unread:?}, offline"
+        );
+    }
+}
+
 #[test]
 fn dependencies_are_the_objects_and_scopes_of_the_chain() {
     let (fixture, start) = case("siblings");

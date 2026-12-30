@@ -265,6 +265,31 @@ async fn the_pods_that_use_a_claim_keep_it_and_nothing_more_is_asked() {
     );
 }
 
+/// What rests on a list of Pods that is old is less sure, and keeps its place (B6).
+#[tokio::test]
+async fn offline_the_pods_that_keep_an_object_stay_its_cause() {
+    let claim_held = deleted(
+        "data",
+        Some("shop"),
+        &["example.com/keep", "kubernetes.io/pvc-protection"],
+        &json!({}),
+    );
+    let server = server(vec![(CLAIM, ok(&claim_held))]);
+    let pods = [using("web-0", &json!({}))];
+    let old = Freshness::PossiblyStale { last_proof: 1 };
+    for (freshness, certain) in [(Freshness::Live, true), (old, false)] {
+        let deletion = why(&server, &claim(), &state_with(&pods, freshness)).await;
+        let block = first(&deletion);
+        assert!(
+            matches!(block.what, BlockKind::PodsUseClaim { .. }),
+            "{:?}",
+            deletion.blocks
+        );
+        assert_eq!(block.certain, certain);
+        assert_eq!(deletion.blocks[1].what, BlockKind::Finalizer);
+    }
+}
+
 #[tokio::test]
 async fn a_claim_no_pod_uses_only_says_its_finalizer() {
     let deletion = why(&claim_server(), &claim(), &state(&[])).await;
@@ -781,6 +806,10 @@ async fn a_controller_that_runs_or_cannot_be_seen_is_not_blamed() {
         .map(|hop| hop.seen.clone());
     assert_eq!(seen, Some(ControllerSeen::Unknown));
     assert!(!deletion.fails());
+    // Offline, what its list said last stays.
+    let old = Freshness::PossiblyStale { last_proof: 1 };
+    let deletion = why(&server, &checkout(), &state_with(&[controller(false)], old)).await;
+    assert!(deletion.fails(), "{:?}", deletion.blocks);
 }
 
 #[tokio::test]

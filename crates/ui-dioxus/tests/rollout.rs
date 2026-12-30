@@ -328,7 +328,7 @@ fn the_versions_are_read_refused_or_none() {
     .map(|(name, value)| (name.to_string(), value.to_string()))
     .collect();
     let failed = RolloutState::Failed {
-        code: Code::WriteForbidden,
+        code: Code::ReadForbidden,
         params,
     };
     let html = page("rollout-forbidden", detail(Some(failed)), ui());
@@ -336,7 +336,7 @@ fn the_versions_are_read_refused_or_none() {
         section(&html),
         &[
             "Les versions ne peuvent pas être lues",
-            " <code class=\"banner-code\">write.forbidden<",
+            " <code class=\"banner-code\">read.forbidden<",
             &command,
             "Copier la commande",
         ],

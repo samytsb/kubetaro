@@ -74,7 +74,7 @@ pub async fn read_template(
     match read_json(transport, &object, &path, MAX_OBJECT_BYTES).await {
         Ok(workload) => Ok(Template::of(&workload)),
         Err(refused) => Err(match refused.code {
-            Code::WriteForbidden => SizingUnreadable::Forbidden,
+            Code::ReadForbidden => SizingUnreadable::Forbidden,
             Code::WriteNotFound => SizingUnreadable::Gone,
             _ => SizingUnreadable::Failed,
         }),

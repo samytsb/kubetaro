@@ -105,9 +105,14 @@ pub(super) fn note(view: &View, ui: &mut UiState) {
     };
 }
 
-/// Every resource, with the state the app read itself where Argo CD writes none.
+/// Every resource, with the state the app read itself where Argo CD writes none, in the word
+/// of the page of the object.
 fn all_rows<'a>(view: &View, depth: &'a ApplicationDepth) -> Vec<Row<'a>> {
-    tabs::rows(depth, &tabs::seen(depth, &view.app.source.palette()))
+    let mut seen = tabs::seen(depth, &view.app.source.palette());
+    for (state, _) in seen.values_mut() {
+        *state = super::why::state_word(view.catalog(), state);
+    }
+    tabs::rows(depth, &seen)
 }
 
 /// Why `version` cannot come back: Argo CD refuses it, else the gate of a rollback.

@@ -383,6 +383,17 @@ fn selects(service: &ServiceHop) -> bool {
     service.exists && service.backing == Backing::Selector
 }
 
+/// Whether what is broken is that no Pod answers behind the Service.
+fn is_about_pods(found: &ReachBreak) -> bool {
+    matches!(
+        found.what,
+        BreakKind::NoPodSelected
+            | BreakKind::ScaledToZero { .. }
+            | BreakKind::NoPodCreated { .. }
+            | BreakKind::NoPodReady
+    )
+}
+
 /// The way being drawn.
 struct Way<'a> {
     catalog: &'a Catalog,
@@ -397,11 +408,9 @@ impl Way<'_> {
     fn chain(&self, expanded: bool, others_open: bool) -> WhyChain {
         let catalog = self.catalog;
         // A weak lead is never the cause: the whole way is drawn.
-        let main = self
-            .reach
-            .breaks
-            .first()
-            .filter(|found| found.certain || !matches!(found.gravity, BreakGravity::Attention));
+        let main = self.reach.breaks.first().filter(|found| {
+            found.was_proven() || !matches!(found.gravity, BreakGravity::Attention)
+        });
         let blocks = match main {
             Some(found) => self.broken(found),
             None => self.whole(),
@@ -413,7 +422,13 @@ impl Way<'_> {
             _ => None,
         });
         let mut whole = empty_chain(&self.reach.start, self.headline(main));
-        whole.header.gravity = cause.as_ref().and_then(|node| gravity_of(node.tone));
+        // An old list of Pods makes a cause less sure, not less serious.
+        whole.header.gravity = cause.as_ref().and_then(|node| match main {
+            Some(found) if found.was_proven() && found.gravity == BreakGravity::Critical => {
+                Some(Gravity::Critical)
+            }
+            _ => gravity_of(node.tone),
+        });
         whole.header.probable = main.is_some_and(|found| !found.certain);
         whole.header.cause = cause.as_ref().map(cause_text);
         whole.header.affected = main.and_then(|found| self.affected(found));
@@ -598,7 +613,7 @@ impl Way<'_> {
                 OtherRow {
                     id: u32::try_from(index).unwrap_or(u32::MAX),
                     severity: match found.gravity {
-                        BreakGravity::Critical if found.certain => "crit",
+                        BreakGravity::Critical if found.was_proven() => "crit",
                         _ => "warn",
                     },
                     sentence: self.catalog.text_with(key, &values),
@@ -1227,9 +1242,22 @@ impl Way<'_> {
         if let Some(hop) = hop.filter(|hop| hop.exists) {
             notes.extend(self.service_notes(hop));
         }
-        let stale =
-            |hop: &ServiceHop| selects(hop) && hop.pods.read == ChainRead::Listed && !hop.pods.live;
-        if self.reach.services.iter().any(stale) {
+        // Nothing rests on that list where the EndpointSlices prove what is wrong with the Pods.
+        let is_proven = |index: usize| {
+            let breaks = self.reach.breaks.iter();
+            let mut breaks = breaks.filter(|found| found.service == Some(index));
+            breaks
+                .clone()
+                .any(|found| found.certain && is_about_pods(found))
+                && breaks.all(|found| found.certain)
+        };
+        let stale = |(index, hop): (usize, &ServiceHop)| {
+            selects(hop)
+                && hop.pods.read == ChainRead::Listed
+                && !hop.pods.live
+                && !is_proven(index)
+        };
+        if self.reach.services.iter().enumerate().any(stale) {
             notes.push(WhyNote::plain(catalog.text(reach_keys::PODS_STALE)));
         }
         if let Some(hop) = self.untracked() {

@@ -1608,3 +1608,23 @@ async fn an_old_list_of_pods_proves_nothing() {
     let scaling = road_of(routes, &web_key(), &plain(), &old).await;
     assert!(!scaling.blocks[0].certain);
 }
+
+#[tokio::test]
+async fn the_cause_stays_the_same_when_the_list_of_pods_gets_old() {
+    let paused = scaled(&json!({"/metadata/annotations": {
+        "autoscaling.keda.sh/paused-replicas": "2"}}));
+    let pods = [pod("web-7d9f-a", &json!({})), waits("web-7d9f-b", NO_CPU)];
+    for freshness in [Freshness::Live, Freshness::PossiblyStale { last_proof: 1 }] {
+        let routes = vec![
+            (WEB, ok(&web(&json!({})))),
+            (HPAS, list(&[])),
+            (SCALED, list(std::slice::from_ref(&paused))),
+        ];
+        let is_live = freshness.is_live();
+        let state = state_with(&pods, freshness);
+        let scaling = road_of(routes, &web_key(), &with_keda(), &state).await;
+        assert_eq!(cause(&scaling), &BlockKind::NoRoom { pods: 1 });
+        assert_eq!(scaling.blocks[0].certain, is_live);
+        assert_eq!(scaling.blocks[1].gravity, BlockGravity::Choice);
+    }
+}

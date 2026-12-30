@@ -40,7 +40,7 @@ pub enum RolloutState {
     },
     /// They cannot be read.
     Failed {
-        /// Why (`write.forbidden` with the `kubectl auth can-i` command, a connection code).
+        /// Why (`read.forbidden` with the `kubectl auth can-i` command, a connection code).
         code: Code,
         /// Its parameters.
         #[serde(default)]

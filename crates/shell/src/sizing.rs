@@ -133,6 +133,11 @@ struct Kept {
     aside: BTreeSet<String>,
     /// The autoscalers were listed in this pass.
     knows_scalers: bool,
+    /// Those kept come from a listing that the network did not cut, in this pass or before.
+    has_scalers: bool,
+    /// The group to read again for the autoscalers alone, when no other one waits, until they
+    /// are listed.
+    again: Option<Vec<String>>,
 }
 
 impl Kept {
@@ -146,6 +151,8 @@ impl Kept {
             fresh: BTreeSet::new(),
             aside: BTreeSet::new(),
             knows_scalers: false,
+            has_scalers: false,
+            again: None,
         }
     }
 
@@ -155,6 +162,7 @@ impl Kept {
         self.fresh.clear();
         self.aside.clear();
         self.knows_scalers = false;
+        self.again = None;
     }
 
     fn is_old(&self, now: UnixMillis) -> bool {
@@ -375,7 +383,7 @@ impl SizingHost {
 
     /// Counts the groups that wait, and takes the first of them when it `can_read`.
     fn next_group(&mut self, held: &[Held], can_read: bool, sees: Sees<'_>) -> Option<SizingTask> {
-        let (kept, asked) = (self.kept.as_ref()?, self.asked.as_ref()?);
+        let (kept, asked) = (self.kept.as_mut()?, self.asked.as_ref()?);
         let mut waiting = groups(held, |namespace| {
             (asked.is_empty() || asked.iter().any(|picked| picked == namespace))
                 && !kept.fresh.contains(namespace)
@@ -397,7 +405,11 @@ impl SizingHost {
         } else {
             &mut self.picked_budget
         };
-        let next = if *budget > 0 { waiting.next() } else { None };
+        let next = if *budget > 0 {
+            waiting.next().or_else(|| kept.again.clone())
+        } else {
+            None
+        };
         self.waiting = waiting.len();
         let namespaces = next?;
         *budget -= 1;
@@ -499,7 +511,8 @@ impl SizingHost {
         self.changed = true;
         if let Some(scalers) = scalers {
             kept.scalers = scalers;
-            kept.knows_scalers = true;
+            (kept.knows_scalers, kept.has_scalers) = (true, true);
+            kept.again = None;
         }
         match result {
             Ok(measures) => {
@@ -541,11 +554,24 @@ impl SizingHost {
             {
                 return false;
             }
-            // The numbers are there: the next group lists the autoscalers again.
-            SizingInput::Group { result: Ok(_), .. } => {
-                self.apply(input, now);
+            // The numbers are there: the next group lists the autoscalers again. Those known
+            // before stay until then; without any, what could be read of them is there.
+            SizingInput::Group {
+                id,
+                scalers,
+                result: Ok(measures),
+            } => {
+                let known = self.kept.as_ref().is_some_and(|kept| kept.has_scalers);
+                let again = (self.reading.as_ref()).map(|reading| reading.namespaces.clone());
+                let read = SizingInput::Group {
+                    id,
+                    scalers: scalers.filter(|_| !known),
+                    result: Ok(measures),
+                };
+                self.apply(read, now);
                 if let Some(kept) = &mut self.kept {
-                    kept.knows_scalers = false;
+                    (kept.knows_scalers, kept.has_scalers) = (false, known);
+                    kept.again = again;
                 }
             }
             SizingInput::Group {

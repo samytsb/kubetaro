@@ -732,7 +732,8 @@ impl ProtectedData {
         }
         // The read before a popup failed: that says nothing about the next try, so the
         // action stays enabled.
-        if code.family() == kd_api::codes::CodeFamily::Write {
+        use kd_api::codes::CodeFamily;
+        if matches!(code.family(), CodeFamily::Read | CodeFamily::Write) {
             self.write_refused(code, params, Vec::new());
             return;
         }

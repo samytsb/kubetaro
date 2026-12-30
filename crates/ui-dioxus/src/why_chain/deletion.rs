@@ -407,9 +407,10 @@ impl Drawn<'_> {
         if !self.deletion.stuck {
             return;
         }
-        let tone = match found.gravity {
-            BlockGravity::Broken => Tone::Critical,
-            BlockGravity::Waits => Tone::Warning,
+        let tone = match (found.certain, found.gravity) {
+            (false, _) => Tone::Probable,
+            (true, BlockGravity::Broken) => Tone::Critical,
+            (true, BlockGravity::Waits) => Tone::Warning,
         };
         for node in nodes.iter_mut() {
             node.tone = tone;

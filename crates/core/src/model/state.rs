@@ -217,7 +217,7 @@ impl State {
             .values()
             .filter(|event| event.involved_key().as_ref() == Some(key))
             .collect();
-        events.sort_by_key(|event| std::cmp::Reverse(event.sort_time()));
+        events.sort_by(|first, second| first.newest_first(second));
         events.truncate(EVENTS_PER_OBJECT);
         events
     }

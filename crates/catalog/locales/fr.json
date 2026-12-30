@@ -1528,6 +1528,29 @@
   "code.rbac.rules_incomplete.message": [
     "Droits connus en partie : le serveur n'a pas tout listé"
   ],
+  "code.read.failed.message": [
+    "Échec de la lecture de {kind} {namespace}/{name} (HTTP {status})",
+    "Échec de la lecture de {kind} {name} (HTTP {status})",
+    "Échec de la lecture de {kind} dans {namespace} (HTTP {status})",
+    "Échec de la lecture de {kind} {namespace}/{name}",
+    "Échec de la lecture de {kind} {name}",
+    "Échec de la lecture de {kind} dans {namespace}",
+    "Échec de la lecture (HTTP {status})",
+    "Échec de la lecture"
+  ],
+  "code.read.forbidden.action": [
+    "Vérifier les droits : {command}",
+    "Vérifier les droits avec kubectl auth can-i"
+  ],
+  "code.read.forbidden.message": [
+    "Lecture de {kind} {namespace}/{name} refusée (403) pour {user}",
+    "Lecture de {kind} {name} refusée (403) pour {user}",
+    "Lecture de {kind} dans {namespace} refusée (403) pour {user}",
+    "Lecture de {kind} {namespace}/{name} refusée (403)",
+    "Lecture de {kind} {name} refusée (403)",
+    "Lecture de {kind} dans {namespace} refusée (403)",
+    "Lecture refusée (403)"
+  ],
   "code.reason.create_container_config_error.label": [
     "CreateContainerConfigError"
   ],
@@ -3876,16 +3899,18 @@
   "kinds.storage.class_claims.one": "{count} PersistentVolumeClaim dans les tableaux chargés",
   "kinds.storage.class_claims.other": "{count} PersistentVolumeClaims dans les tableaux chargés",
   "kinds.storage.class_count_hint": "Ouvrez les tableaux PersistentVolumes et PersistentVolumeClaims pour compter ce qui utilise cette classe.",
+  "kinds.storage.class_missing": "La StorageClass {name} n'existe pas : aucun volume ne peut être créé pour ce claim.",
   "kinds.storage.class_volumes.one": "{count} PersistentVolume dans les tableaux chargés",
   "kinds.storage.class_volumes.other": "{count} PersistentVolumes dans les tableaux chargés",
   "kinds.storage.default_class_note": "Classe par défaut : un claim qui ne nomme aucune classe reçoit celle-ci.",
+  "kinds.storage.first_consumer": "Sa classe attend un Pod (WaitForFirstConsumer) : le volume est créé quand un Pod utilise le claim.",
   "kinds.storage.mounted_by.one": "Monté par {count} Pod",
   "kinds.storage.mounted_by.other": "Monté par {count} Pods",
   "kinds.storage.not_mounted": "Aucun Pod ne monte ce volume pour l'instant.",
   "kinds.storage.phase.available": "Disponible : le volume n'est lié à aucun claim et peut être réservé.",
   "kinds.storage.phase.failed": "En échec : la récupération automatique du volume a échoué. Voir la raison et les événements.",
   "kinds.storage.phase.lost": "Perdu : le volume lié n'existe plus. Les données ne sont plus accessibles par ce claim.",
-  "kinds.storage.phase.pending": "En attente : aucun volume n'est encore lié. Avec le mode WaitForFirstConsumer, le volume est créé quand un Pod utilise le claim.",
+  "kinds.storage.phase.pending": "En attente : aucun volume n'est encore lié.",
   "kinds.storage.phase.released": "Libéré : son claim a été supprimé. Avec la politique Retain, les données restent et le volume doit être nettoyé à la main avant d'être réutilisé.",
   "kinds.storage.usage_title": "Utilisation",
   "kinds.summary.api_version": "Version d'API",

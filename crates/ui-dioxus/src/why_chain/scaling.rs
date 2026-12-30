@@ -22,6 +22,7 @@ use kd_catalog::{CopyList, CopyText};
 use super::deletion::total;
 use super::reach::{Said, Where, Words, counted, empty_chain, link, unread_note, words_of};
 use super::*;
+use crate::scaling::is_failure;
 
 mod road;
 
@@ -162,9 +163,12 @@ impl Drawn<'_> {
             None => self.fine(),
         };
         let mut whole = empty_chain(&scaling.start, headline.segments(catalog));
-        whole.header.gravity = main.map(|found| match tone_of(scaling, found) {
-            Tone::Critical => Gravity::Critical,
-            _ => Gravity::Attention,
+        whole.header.gravity = main.map(|found| {
+            if is_failure(scaling, found) {
+                Gravity::Critical
+            } else {
+                Gravity::Attention
+            }
         });
         whole.header.since = main
             .and_then(|found| self.since(found))
@@ -455,9 +459,10 @@ impl Drawn<'_> {
                 });
                 OtherRow {
                     id: u32::try_from(index).unwrap_or(u32::MAX),
-                    severity: match tone_of(self.scaling, found) {
-                        Tone::Critical => "crit",
-                        _ => "warn",
+                    severity: if is_failure(self.scaling, found) {
+                        "crit"
+                    } else {
+                        "warn"
                     },
                     sentence: self.title(found).text(self.catalog),
                     who,
@@ -1006,10 +1011,13 @@ impl Drawn<'_> {
     }
 }
 
-/// Red for what is broken and proven; amber for a lead, a limit or a choice, and for Pods that
-/// wait for room on the Nodes while others are ready, as in "Problèmes" (rule A5).
+/// Probable for a lead; red for what is broken and proven; amber for a limit or a choice, and
+/// for Pods that wait for room on the Nodes while others are ready, as in "Problèmes" (rule
+/// A5).
 fn tone_of(scaling: &Scaling, found: &ScalingBlock) -> Tone {
-    if crate::scaling::is_failure(scaling, found) {
+    if !found.certain {
+        Tone::Probable
+    } else if is_failure(scaling, found) {
         Tone::Critical
     } else {
         Tone::Warning

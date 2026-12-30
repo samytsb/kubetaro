@@ -1853,6 +1853,22 @@ fn a_cordon_a_suspend_and_a_trigger_reach_the_cluster_only_after_the_button_of_t
             .as_str()
         )
     );
+    // The CronJob cannot be read: it says so, with the right to read it.
+    server.on(
+        RouteMatch::get(cron_path),
+        FakeResponse::kube_status(403, "Forbidden", "no"),
+    );
+    let popup = ask(&host, &mut seen, &trigger);
+    let unread = press(&host, &mut seen, popup.request);
+    let Event::WriteFailed { code, params, .. } = &unread else {
+        panic!("{unread:?}");
+    };
+    let command =
+        format!("kubectl auth can-i get cronjobs.batch --namespace=payments --context={CONTEXT}");
+    assert_eq!(
+        (*code, params.get(param::COMMAND)),
+        (Code::ReadForbidden, Some(&command))
+    );
     host.shutdown().expect("host stops");
     CAPTURING.store(false, Ordering::SeqCst);
 
@@ -1862,11 +1878,11 @@ fn a_cordon_a_suspend_and_a_trigger_reach_the_cluster_only_after_the_button_of_t
     assert!(sent.iter().all(|sent| sent.method == Method::PATCH
         || (sent.method == Method::POST && sent.path == jobs_path)));
 
-    // One log line per write, never the template of the Job.
+    // One log line per answer, the read that was refused too; never the template of the Job.
     let logged = logs.lock().map(|buffer| buffer.clone()).unwrap_or_default();
     let logged =
         String::from_utf8_lossy(logged.get(logged_before..).unwrap_or_default()).into_owned();
-    assert_eq!(logged.matches("write answered").count(), 7, "{logged}");
+    assert_eq!(logged.matches("write answered").count(), 8, "{logged}");
     for verb in ["cordon", "uncordon", "suspend", "resume", "trigger"] {
         assert!(
             logged.contains(&format!("action=\"{verb}\""))

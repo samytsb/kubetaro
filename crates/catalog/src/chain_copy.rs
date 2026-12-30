@@ -27,7 +27,7 @@
 use kd_api::chain::{ChainDocument, ChainEdge, ChainNode, NodeRole, SiblingGroup};
 use kd_api::codes::param;
 use kd_api::text::display_safe;
-use kd_api::{Params, UnixMillis};
+use kd_api::{Code, Params, UnixMillis};
 use serde_json::Value;
 
 use crate::chain_look::{NodeTag, node_tags};
@@ -419,7 +419,12 @@ impl Catalog {
             header.push_text(badge);
         }
         let mut values = Vec::new();
-        let marked = marked_node(node, &mut values);
+        let mut marked = marked_node(node, &mut values);
+        // "Cause not tracked: see the message" says less than the state of the node, as on
+        // screen. The code of the rule stays below.
+        marked
+            .rule
+            .take_if(|rule| *rule == Code::RuleCauseUntracked);
         let sentence = with_code_values(&self.node_sentence(&marked, now), &values);
         let mut codes = CopyText::default();
         codes.push_code(node.reason.as_str());
@@ -775,7 +780,7 @@ mod tests {
         CHAIN_SCHEMA_VERSION, Certainty, ChainOutcome, ChainTrack, Fix, GlobalLabel, StatusCount,
         TrackSeverity,
     };
-    use kd_api::{Code, Freshness, Kind, ObjectKey};
+    use kd_api::{Freshness, Kind, ObjectKey};
 
     /// 2026-11-14T18:31:00Z.
     const NOW: UnixMillis = 1_794_681_060_000;
@@ -908,6 +913,7 @@ mod tests {
                     rule: Code::RuleKeyMissingSyncFailed,
                     severity: TrackSeverity::Error,
                     certainty: Certainty::Certain,
+                    dated: false,
                     nodes: vec![0, 1, 2, 3],
                 },
                 ChainTrack {
@@ -915,6 +921,7 @@ mod tests {
                     rule: Code::RuleImagePullSecret,
                     severity: TrackSeverity::Warning,
                     certainty: Certainty::Certain,
+                    dated: false,
                     nodes: vec![6, 3],
                 },
             ],
@@ -1049,6 +1056,41 @@ mod tests {
             "Autres pistes (1)\n- Le Secret d'accès au registre (imagePullSecrets) est en cause · Secret `checkout/regcred`"
         ));
         assert!(!text.contains("Inspecter") && !text.contains("Correctifs"));
+    }
+
+    #[test]
+    fn a_cause_that_no_rule_knows_says_how_its_container_ended() {
+        let message = "back-off 5m0s restarting failed container=main";
+        let pod = ObjectKey::namespaced(Kind::Pod, "checkout", "api-0");
+        let mut cause = node(0, pod.clone(), NodeRole::Start, Code::ReasonPodFailing);
+        cause.rule = Some(Code::RuleCauseUntracked);
+        cause.params = params(&[
+            ("container", "main"),
+            ("state", "CrashLoopBackOff"),
+            ("reason", "Error"),
+            ("exit_code", "3"),
+        ]);
+        cause.raw_message = Some(message.to_string());
+        let mut document = s1_pod_chain();
+        document.start = pod;
+        document.nodes = vec![cause];
+        document.edges.clear();
+        document.groups.clear();
+        document.tracks.truncate(1);
+        document.tracks[0].rule = Code::RuleCauseUntracked;
+        document.tracks[0].nodes = vec![0];
+        let text = markdown(&document);
+        let lines: Vec<&str> = text.lines().collect();
+        let pod = line_starting(&text, "1. Pod");
+        assert_eq!(
+            &lines[pod + 1..pod + 3],
+            [
+                "   Le conteneur `main` s'est arrêté (`Error`, code `3`)  ",
+                "   `reason.pod_failing` · `rule.cause_untracked`",
+            ]
+        );
+        assert!(!text.contains("voir le message du kubelet"), "{text}");
+        assert!(text.contains(message));
     }
 
     #[test]

@@ -554,6 +554,11 @@ def followed(window, cluster):
             # A change of the object itself makes the app read its page again.
             assert version() == was, f"the {kind} changed too: this proves nothing"
 
+    with window.step("a claim whose class does not exist says so, not that it waits for a Pod (M23)"):
+        window.open_object("PersistentVolumeClaims", "shared", "Vue d'ensemble")
+        window.see("La StorageClass kd-win-none n'existe pas", timeout=60)
+        says_not(window, "WaitForFirstConsumer")
+
 
 def offline(window, cluster):
     """What stays of an answer without a network."""
@@ -576,6 +581,8 @@ def offline(window, cluster):
             # first: a read that fails must not take the place of the chain.
             time.sleep(35)
             second.see(sentence, "Cause racine", f"Service {HERE}/nobody")
+            # The EndpointSlices prove it, whatever the age of the list of Pods.
+            says_not(second, "La liste des Pods n'est peut-être pas à jour")
             assert read_at() == before, f"read at {before}, and offline at {read_at()}"
 
         with second.step("without a network the overview keeps what it read too (L3)"):

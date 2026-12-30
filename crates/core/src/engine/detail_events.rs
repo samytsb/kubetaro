@@ -147,7 +147,7 @@ impl DetailEvents {
             }
         }
         let mut events: Vec<&EventCompact> = by_name.into_values().collect();
-        events.sort_by_key(|event| std::cmp::Reverse(event.sort_time()));
+        events.sort_by(|first, second| first.newest_first(second));
         view.events = events.into_iter().map(event_view).collect();
     }
 }

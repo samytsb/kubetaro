@@ -216,6 +216,7 @@ pub fn model(view: &View) -> Option<(Surface, WhyState)> {
                     expanded: &view.ui.chain.expanded_groups,
                     others_open: view.ui.chain.other_leads_open,
                     stands_in: false,
+                    headed: true,
                 },
                 context,
                 now,
@@ -1471,6 +1472,7 @@ pub(crate) fn document_copy_sources(view: &View, document: &ChainDocument) -> El
             expanded: &Default::default(),
             others_open: false,
             stands_in: false,
+            headed: true,
         },
         view.frame.context_name(),
         view.frame.now,
@@ -1694,6 +1696,7 @@ fn issue_why(view: &View, issue: &kd_api::issues::Issue, resolved: bool) -> WhyS
                 expanded: &view.ui.issues.expanded_groups,
                 others_open: view.ui.issues.other_leads_open,
                 stands_in: root.key != document.start,
+                headed: false,
             },
             context,
             now,
@@ -1775,6 +1778,15 @@ pub fn status_word(catalog: &kd_catalog::Catalog, column: &str, text: &str) -> O
         }));
     }
     None
+}
+
+/// The state of an object as the index of the host holds it, to draw: the condition of a
+/// custom kind ("Ready=False") is in the word of its page.
+pub fn state_word(catalog: &kd_catalog::Catalog, state: &str) -> String {
+    state
+        .split_once('=')
+        .and_then(|(column, text)| status_word(catalog, column, text))
+        .unwrap_or_else(|| crate::text::display_safe(state).into_owned())
 }
 
 #[cfg(test)]
@@ -1976,6 +1988,7 @@ mod tests {
                 expanded: &expanded.iter().copied().collect(),
                 others_open: false,
                 stands_in: false,
+                headed: true,
             },
             None,
             document.computed_at,
@@ -2389,6 +2402,7 @@ mod tests {
                 expanded: &Default::default(),
                 others_open: false,
                 stands_in: false,
+                headed: true,
             },
             None,
             document.computed_at,
