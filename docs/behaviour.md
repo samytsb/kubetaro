@@ -4554,7 +4554,7 @@ newer one, close it and open it again.
 | "Résumé" | the state and the severity; since when and how long, or from when to when for a resolved one; the context, the namespace and the time zone; the cause, root or probable, that its pane names (I5); how many objects; the container that fails, its restarts and how it ended last |
 | "Pourquoi" | the chain, as `y` copies it (R9) |
 | "Ce qui a changé juste avant" | the changes of J5, the last first |
-| "Événements" | the warnings of the cluster about the objects of the problem, from one hour before it; the same one on several Pods is one line with their number |
+| "Événements" | the warnings of the cluster about the objects of the problem, from one hour before it, the last first, within one second too (D4); the same one on several Pods is one line with their number |
 | "Logs" | the last lines of the container that fails, of the run before when it was started again |
 | "CPU et mémoire" | of its Pod: the figure at the start, the highest and the last one, each with its time, and the limits. No curve |
 | "Ce que l'app n'a pas vu" | the times without a record (J4) and the sources that could not be read (I2) |
