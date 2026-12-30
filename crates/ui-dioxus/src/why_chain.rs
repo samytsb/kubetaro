@@ -806,6 +806,9 @@ pub struct DocumentView<'a> {
     /// The start stands for the object that is said to be the cause (the Pod of a Deployment,
     /// in the pane of the Issues screen): it is not tagged as one.
     pub stands_in: bool,
+    /// The headline of the chain is drawn over it: the cause does not say it again. The pane
+    /// of a problem has the title of the problem there instead.
+    pub headed: bool,
 }
 
 /// The chain the core computed ([`ChainDocument`]). `context` is the context in use (the
@@ -957,7 +960,9 @@ fn document_node(
         };
         let sentence = safe(&catalog.node_sentence(&own, now));
         let headline = safe(&catalog.cause_sentence(document, found, now));
-        if sentence == headline || sentence.to_lowercase() == label.to_lowercase() {
+        // A headline may put words of its own before it ("Untracked cause: ").
+        let is_said = view.headed && headline.to_lowercase().ends_with(&sentence.to_lowercase());
+        if is_said || sentence == headline || sentence.to_lowercase() == label.to_lowercase() {
             String::new()
         } else {
             sentence
@@ -3523,6 +3528,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use kd_api::application::DeployedResource;
+    use kd_api::codes::param;
     use kd_api::resources::ResourceId;
     use kd_api::{Code, Freshness, Kind};
     use kd_catalog::{Catalog, Locale};
@@ -3544,6 +3550,7 @@ mod tests {
                 expanded,
                 others_open,
                 stands_in: false,
+                headed: true,
             },
             Some("kind-s1"),
             chain.computed_at,
@@ -3699,6 +3706,7 @@ mod tests {
                         expanded: &BTreeSet::from([0]),
                         others_open: true,
                         stands_in: false,
+                        headed: true,
                     },
                     Some("kind-s1"),
                     chain.computed_at,
@@ -3759,8 +3767,19 @@ mod tests {
     fn own_cause(chain: &ChainDocument) -> (Option<Gravity>, WhyNode, String) {
         let why = document(chain, &BTreeSet::new(), false);
         let node = why.cause().expect("the Pod").clone();
-        let said = format!("{} · {}", headline(&why), node.sentence);
-        (why.header.gravity, node, said)
+        (why.header.gravity, node, headline(&why))
+    }
+
+    /// The words of the cause of `chain`, under its headline or in the pane of a problem.
+    fn cause_words(chain: &ChainDocument, headed: bool) -> String {
+        let view = DocumentView {
+            expanded: &BTreeSet::new(),
+            others_open: false,
+            stands_in: false,
+            headed,
+        };
+        let why = document_chain(&catalog(), chain, view, None, chain.computed_at);
+        why.cause().expect("the cause").sentence.clone()
     }
 
     #[test]
@@ -3779,7 +3798,16 @@ mod tests {
         let (gravity, node, said) = own_cause(&chain);
         assert_eq!(gravity, Some(Gravity::Critical));
         assert_eq!(tones(&node), [("CrashLoopBackOff", Tone::Critical)]);
-        assert!(said.contains("api s'est arrêté (Error, code 3)"), "{said}");
+        let stopped = "api s'est arrêté (Error, code 3)";
+        assert!(said.ends_with(stopped), "{said}");
+        // Said once: by the headline, or by the step where the title of the problem is.
+        assert_eq!(cause_words(&chain, true), "");
+        assert!(cause_words(&chain, false).ends_with(stopped));
+        // With a message of the kubelet, the headline only sends to it.
+        let mut sent = chain.clone();
+        sent.nodes[0].params.remove(param::STATUS);
+        sent.nodes[0].raw_message = Some("back-off 5m0s restarting failed container".to_string());
+        assert!(cause_words(&sent, true).ends_with(stopped));
         // It is the cause and the start, as the head says.
         let tags = |node: &WhyNode| -> Vec<(&str, String)> {
             let tags = node.tags.iter();
@@ -3797,6 +3825,7 @@ mod tests {
                 expanded: &BTreeSet::new(),
                 others_open: false,
                 stands_in: true,
+                headed: false,
             },
             None,
             chain.computed_at,
