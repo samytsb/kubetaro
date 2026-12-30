@@ -233,10 +233,13 @@ impl Road<'_> {
         let block = (self.scaling.blocks.iter()).find(|block| block.step == step);
         let mark = match state {
             StepState::Passed => Mark::Passed,
-            StepState::Blocks => match block.map(|block| tone_of(self.scaling, block)) {
-                Some(Tone::Critical) => Mark::Broken,
-                _ => Mark::Held,
-            },
+            StepState::Blocks => {
+                if block.is_some_and(|block| is_failure(self.scaling, block)) {
+                    Mark::Broken
+                } else {
+                    Mark::Held
+                }
+            }
             StepState::Waits => Mark::Waits,
             StepState::Unknown => Mark::Unknown,
             StepState::NotReached => Mark::NotReached,

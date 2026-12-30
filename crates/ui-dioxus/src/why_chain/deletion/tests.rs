@@ -124,6 +124,7 @@ fn what_is_broken_is_red_and_what_is_guessed_is_probable() {
     let controller = draw(application_held());
     assert_eq!(controller.header.gravity, Some(Gravity::Critical));
     assert!(controller.header.probable, "another copy may do the work");
+    assert_eq!(controller.cause().expect("a cause").tone, Tone::Probable);
     assert_eq!(controller.open.expect("it opens").target, argo_controller());
     let node = draw(pod_lost());
     assert_eq!(node.header.gravity, Some(Gravity::Critical));

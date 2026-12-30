@@ -762,8 +762,8 @@ fn a_lead_is_probable_and_amber() {
     assert!(chain.header.probable);
     assert_eq!(chain.header.gravity, Some(Gravity::Attention));
     assert_eq!(step_of(&scaling, Step::Metric).0, Mark::Held);
-    let tags = &chain.cause().expect("the lead").tags;
-    assert_eq!(tags[0].class, "prob");
+    let lead = chain.cause().expect("the lead");
+    assert_eq!((lead.tone, lead.tags[0].class), (Tone::Probable, "prob"));
 }
 
 /// The other things that block are "Autres pistes", each with its object.
