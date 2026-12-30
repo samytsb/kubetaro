@@ -604,11 +604,12 @@ def play(window, cluster):
             for name in MODELS:
                 patch(cluster, VALIDATING, name, {"validationActions": ["Audit"]})
 
-    with window.step("the five models of the old family, from their files: listed, and they refuse too"):
-        # They are the files of the app itself: the form opens the same ones.
-        folder = KIND.parent.parent / "crates/core/src/compliance/starters/kyverno-old"
-        old = {name: f"{name}-old" for name in MODELS}
-        try:
+    old = {name: f"{name}-old" for name in MODELS}
+    # Around the step, as for the exceptions below: its picture is the one of rules that are still there.
+    try:
+        with window.step("the five models of the old family, from their files: listed, and they refuse too"):
+            # They are the files of the app itself: the form opens the same ones.
+            folder = KIND.parent.parent / "crates/core/src/compliance/starters/kyverno-old"
             for file in sorted(folder.glob("*.yaml")):
                 apply(cluster, re.sub(r"^  name: (\S+)$", r"  name: \1-old", file.read_text(), flags=re.M))
             for name in old.values():
@@ -623,8 +624,8 @@ def play(window, cluster):
                              lambda one=thing, why=SAYS[name]: why in tried(cluster, one, NAMESPACE))
             for thing in RESPECTS:
                 assert tried(cluster, thing, NAMESPACE) == "", "what respects the rules is refused"
-        finally:
-            cluster.kubectl("delete", CLUSTER_POLICIES, *old.values(), "--ignore-not-found")
+    finally:
+        cluster.kubectl("delete", CLUSTER_POLICIES, *old.values(), "--ignore-not-found")
 
     with window.step("a rule that changes objects: under its fold, without a mode (X12, X16)"):
         rules(window)
@@ -879,9 +880,9 @@ def play(window, cluster):
         finally:
             patch(cluster, VALIDATING, TEAM, {"validationActions": ["Audit"]})
 
-    with window.step("write an exception for a whole namespace, from the bar of a rule (X17)"):
-        whole = f"validatingpolicy.{WARN}.{NAMESPACE}"
-        try:
+    whole = f"validatingpolicy.{WARN}.{NAMESPACE}"
+    try:
+        with window.step("write an exception for a whole namespace, from the bar of a rule (X17)"):
             open_rule(window, WARN)
             act(window, "Faire une exception…")
             title = f"Faire une exception : ValidatingPolicy {WARN}"
@@ -893,8 +894,8 @@ def play(window, cluster):
             made = cluster.wait("no exception", lambda: cluster.get(EXCEPTIONS, whole, NAMESPACE), 20)
             assert made["metadata"]["annotations"]["kubernetes.io/description"] == REASON, made["metadata"]
             window.see("tout le namespace", f"« {REASON} »", timeout=60)
-        finally:
-            cluster.kubectl("-n", NAMESPACE, "delete", EXCEPTIONS, whole, "--ignore-not-found")
+    finally:
+        cluster.kubectl("-n", NAMESPACE, "delete", EXCEPTIONS, whole, "--ignore-not-found")
 
     everything = "kd-win-everything"
     try:
@@ -915,14 +916,14 @@ def play(window, cluster):
     finally:
         cluster.kubectl("-n", NAMESPACE, "delete", EXCEPTIONS, everything, "--ignore-not-found")
 
-    with window.step("two exceptions of one name: the page names the one that kept a workload out, and its date (X13)"):
-        name, elsewhere = "kd-win-late", f"{NAMESPACE}-other"
-
-        def about(workload):
-            return [{"name": "one", "expression": f"object.metadata.name == '{workload}'"}]
-        late = deployment("late", {"app.kubernetes.io/name": "late"})
-        late["spec"]["replicas"] = 0
-        try:
+    name, elsewhere = "kd-win-late", f"{NAMESPACE}-other"
+    try:
+        with window.step("two exceptions of one name: the page names the one that kept a workload out, "
+                         "and its date (X13)"):
+            def about(workload):
+                return [{"name": "one", "expression": f"object.metadata.name == '{workload}'"}]
+            late = deployment("late", {"app.kubernetes.io/name": "late"})
+            late["spec"]["replicas"] = 0
             # The exceptions first: Kyverno then looks at the workload as it arrives.
             cluster.kubectl("create", "namespace", elsewhere)
             apply(cluster, written(name, TEAM, expiresAt="2026-01-01T00:00:00Z", matchConditions=about("late")))
@@ -936,8 +937,7 @@ def play(window, cluster):
             open_rule(window, TEAM)
             window.see(f"Dans les rapports lus, 1 objet n'a pas été vérifié : l'exception {NAMESPACE}/{name} "
                        "l'a laissé de côté, alors que sa date est passée.", f"{elsewhere}/{name}", timeout=60)
-            window.shot("two exceptions of one name")
-        finally:
-            cluster.kubectl("-n", NAMESPACE, "delete", EXCEPTIONS, name, "--ignore-not-found")
-            cluster.kubectl("-n", NAMESPACE, "delete", "deployment", "late", "--ignore-not-found")
-            cluster.kubectl("delete", "namespace", elsewhere, "--ignore-not-found", "--wait=false")
+    finally:
+        cluster.kubectl("-n", NAMESPACE, "delete", EXCEPTIONS, name, "--ignore-not-found")
+        cluster.kubectl("-n", NAMESPACE, "delete", "deployment", "late", "--ignore-not-found")
+        cluster.kubectl("delete", "namespace", elsewhere, "--ignore-not-found", "--wait=false")
