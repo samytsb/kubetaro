@@ -215,7 +215,8 @@ The app sends these requests for as long as a context is connected, on any scree
   the page. That includes the generic **Secrets** page, which lists and watches Secret
   **metadata** cluster-wide, never their values.
 - **Opening an object.** The app GETs it (a Secret in metadata form only), unless it already
-  watches it (a Pod, an ExternalSecret, a store), and lists its Events
+  watches it (a Pod, an ExternalSecret, a store, a Secret or a ConfigMap of a namespace it
+  follows), and lists its Events
   (`fieldSelector=involvedObject.uid=…&limit=500`, then the next pages; a static Pod is named by its
   annotation `kubernetes.io/config.mirror`, as kubectl does; those of a Node are asked by
   `involvedObject.kind=Node,involvedObject.name=…`). Those of an object it

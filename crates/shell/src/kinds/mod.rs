@@ -42,6 +42,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use kd_api::detail::{DetailEvent, DetailSummary, DetailView, EventsRead};
+use kd_api::freshness::Freshness;
 use kd_api::overview::DeletingObject;
 use kd_api::resources::cert_manager::{self as cm, ChainRead, IssuanceChain};
 use kd_api::resources::{
@@ -719,9 +720,13 @@ impl KindHost {
     }
 
     /// Whether the detail of `key` is answered here, not by the engine: a kind of the
-    /// generic browser, an Event of a generic table, or a Secret, a ConfigMap or an ESO
-    /// object of a generic table that the engine does not hold.
+    /// generic browser, an Event of a generic table, a Secret, a ConfigMap or an ESO
+    /// object of a generic table that the engine does not hold, or a Secret or a ConfigMap of
+    /// a namespace where it does not follow them. The object open here stays answered here.
     pub(crate) fn answers_detail(&self, key: &ObjectKey, engine: &Engine) -> bool {
+        if self.detail.as_ref().is_some_and(|open| open.key == *key) {
+            return true;
+        }
         match key.kind {
             Kind::Resource(_) => true,
             // A row of the "Événements" table: the generic detail (type, reason,
@@ -737,11 +742,15 @@ impl KindHost {
             | Kind::ExternalSecret
             | Kind::SecretStore
             | Kind::ClusterSecretStore => {
+                let namespace = key.namespace.as_deref();
+                let is_unknown = matches!(key.kind, Kind::Secret | Kind::ConfigMap)
+                    && matches!(
+                        engine.state().freshness_for(key.kind, namespace),
+                        Freshness::Untracked | Freshness::Forbidden { .. }
+                    );
                 !engine.state().contains(key)
-                    && self
-                        .caches
-                        .values()
-                        .any(|cache| cache.rows.contains_key(key))
+                    && (is_unknown
+                        || (self.caches.values()).any(|cache| cache.rows.contains_key(key)))
             }
             _ => false,
         }
@@ -2267,6 +2276,42 @@ mod tests {
             details(&events).last().map(said),
             Some((Severity::Failing, 0))
         );
+    }
+
+    /// A Deployment names it, in a namespace whose Secrets the app does not follow: the engine
+    /// could only say that it does not exist.
+    #[test]
+    fn a_secret_that_nothing_holds_is_read_when_it_opens() {
+        for (kind, name) in [(Kind::Secret, "db"), (Kind::ConfigMap, "settings")] {
+            let (mut kinds, mut engine, _channels) = host();
+            let key = ObjectKey::namespaced(kind, "shop", name);
+            let watch = |engine: &mut Engine, seq: u64, op: &str, error: Option<Code>| {
+                let delta = json!({"seq": seq, "at_ms": NOW, "kind": kind, "namespace": "shop",
+                    "op": op, "error": error});
+                engine.apply_delta(&serde_json::from_value(delta).expect("a delta"), NOW);
+            };
+            // Not watched, then a watch that is refused: this one may still be read.
+            for refused in [false, true] {
+                if refused {
+                    watch(&mut engine, 1, "watch_error", Some(Code::RbacForbidden));
+                }
+                let to_engine = kinds.engine_command(&detail(&key), &engine, NOW);
+                assert_eq!(to_engine.body, Command::CloseDetail, "{kind:?} {refused}");
+                // The object alone, never the list of its kind.
+                assert!(
+                    matches!(kinds.take_actions().as_slice(),
+                        [KindAction::FetchDetail { key: read, .. }] if *read == key),
+                    "{kind:?} {refused}"
+                );
+                assert!(kinds.answers_detail(&key, &engine));
+                kinds.close_detail(NOW);
+            }
+            // The watch says which ones exist.
+            watch(&mut engine, 2, "init_done", None);
+            let to_engine = kinds.engine_command(&detail(&key), &engine, NOW);
+            assert_eq!(to_engine.body, Command::OpenDetail { key });
+            assert!(kinds.take_actions().is_empty());
+        }
     }
 
     #[test]

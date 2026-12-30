@@ -2720,10 +2720,10 @@ mod tests {
                 key: secret.clone(),
             },
         );
-        assert!(matches!(
-            detail_actions(&mut io).as_slice(),
-            [DetailAction::FetchYaml { .. }]
-        ));
+        assert!(
+            std::iter::from_fn(|| io.try_recv().ok())
+                .any(|command| matches!(command, IoCommand::Kinds(KindAction::FetchYaml { .. })))
+        );
         engine_loop.apply_input(connection(ConnectionState::Connected), now);
         assert!(!hidden(&events_of(&mut engine_loop, now + 2_000)));
 
