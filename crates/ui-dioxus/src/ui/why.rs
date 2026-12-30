@@ -976,6 +976,11 @@ fn node_element(
         .enumerate()
         .map(|(index, part)| (index, state_class(part.tone), part.text.clone()))
         .collect();
+    let kind_class = if state_parts.is_empty() {
+        "k"
+    } else {
+        "k stated"
+    };
     let tags: Vec<(&'static str, String)> = node
         .tags
         .iter()
@@ -1009,7 +1014,7 @@ fn node_element(
             span {
                 class: disc, "aria-hidden": "true", {number} }
             div { class: "body",
-                div { class: "k",
+                div { class: kind_class,
                     {node_icon(view, node)}
                     span { class: "kn", "{kind}" }
                     for (tag_class , text) in tags {

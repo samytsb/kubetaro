@@ -387,8 +387,8 @@ fn the_ring_of_a_name_goes_out_of_its_cell() {
     assert!(!APP_CSS.contains(".rul-t { width: calc("));
 }
 
-/// The line between two rows is the one of the second. With `:has(+ …)` a row that became the
-/// last one could keep its line: the engine has to look at it again when another goes away.
+/// The line between two rows is the one of the second. No rule looks at the element after its own
+/// (`:has(+ …)`): WebKitGTK does not look at it again when that one comes or goes away.
 #[test]
 fn the_last_row_of_a_section_has_no_line_to_hide() {
     for row in [
@@ -397,11 +397,9 @@ fn the_last_row_of_a_section_has_no_line_to_hide() {
     ] {
         let line = format!("\n.{row} + .{row}::after {{ content: \"\"; }}");
         assert!(APP_CSS.contains(&line), "{row}");
-        let looks_ahead = format!(".{row}:has(+");
-        let last = format!(".{row}:not(:has(+");
-        let line = |line: &&str| line.contains(&looks_ahead) || line.contains(&last);
-        assert_eq!(APP_CSS.lines().find(line), None);
     }
+    let looks_ahead = |line: &&str| line.contains(":has(+") || line.contains(":has(~");
+    assert_eq!(APP_CSS.lines().find(looks_ahead), None);
 }
 
 /// What the reports left out may break the rule: it is said on its page, and before it blocks.

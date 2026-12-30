@@ -190,7 +190,10 @@ pub fn namespace_token(view: &View) -> Element {
                     },
                     span { class: "k", "{namespace_word}" }
                     span { class: "v", "{namespace_value}" }
-                    span { class: "x", {icons::chevron(12)} }
+                    // The × takes its place.
+                    if all {
+                        span { class: "x", {icons::chevron(12)} }
+                    }
                 }
                 if !all {
                     button {

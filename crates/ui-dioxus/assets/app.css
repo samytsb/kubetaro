@@ -548,9 +548,9 @@ button:disabled { cursor: default; }
 }
 .node .k .icon { flex: none; color: var(--text-3); }
 .node .k .kn { flex: none; font-weight: 570; color: var(--text); }
-/* The state: each part in its own tone ("Synced" in --text-2, "Degraded" red). At the right
-   of the kind while it fits there, else at the left of its own line. */
-.node .k > :has(+ .nst) { margin-right: auto; }
+/* The state, last of the line: each part in its own tone ("Synced" in --text-2, "Degraded" red).
+   At the right of the kind while it fits there, else at the left of its own line. */
+.node .k.stated > :nth-last-child(2) { margin-right: auto; }
 .node .k .nst { min-width: 0; font-size: 12.5px; font-weight: 540; font-stretch: 91%; color: var(--text-2); }
 .node .k .nst > span { white-space: nowrap; }
 .node .k .nst > span + span::before { content: " · "; color: var(--text-3); }

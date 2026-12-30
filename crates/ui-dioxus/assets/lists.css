@@ -95,7 +95,6 @@
   position: relative; z-index: 1; display: flex; align-items: center; width: 24px; justify-content: center; padding: 0; border: 0;
   background: transparent; color: var(--text-2); cursor: pointer;
 }
-.tok .tok-open:has(+ .x.clear) > .x { display: none; }
 .tok .x.clear:hover { color: var(--text); background: var(--r-slab-wash-2); }
 /* The filter field: as wide as its placeholder (a hidden sizer in the same cell of a
    grid), the "/" keycap at its end; in a narrow row it gives up width and its text ends with
