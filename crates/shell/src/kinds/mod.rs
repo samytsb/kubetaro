@@ -223,6 +223,8 @@ struct OpenDetail {
     events_read: EventsRead,
     /// The cluster refuses it, or it cannot be read: asking again says the same.
     refused: bool,
+    /// When a 403 answered its last read.
+    forbidden_at: Option<UnixMillis>,
     /// To build and send, whatever it shows.
     dirty: bool,
     /// An answer came: to build at once, and to send if it changes what shows.
@@ -558,6 +560,7 @@ impl KindHost {
         self.revision += 1;
         if let Some(detail) = &mut self.detail {
             (detail.object, detail.gone) = (None, false);
+            (detail.refused, detail.forbidden_at) = (false, None);
             (detail.events, detail.events_read) = (Vec::new(), EventsRead::NotYet);
             (detail.last, detail.rows) = (None, Vec::new());
             detail.dirty = true;
@@ -818,6 +821,7 @@ impl KindHost {
             gone: false,
             cut: false,
             refused: false,
+            forbidden_at: None,
             events: Vec::new(),
             events_read: EventsRead::NotYet,
             dirty: true,
@@ -975,6 +979,8 @@ impl KindHost {
                     outcome,
                     ObjectOutcome::Forbidden(_) | ObjectOutcome::Failed(Code::DetailTooLarge)
                 );
+                detail.forbidden_at = matches!(outcome, ObjectOutcome::Forbidden(_))
+                    .then(|| detail.forbidden_at.unwrap_or(detail.read_at));
                 let is_found = matches!(outcome, ObjectOutcome::Found(_));
                 match outcome {
                     ObjectOutcome::Found(object) => {
@@ -1402,6 +1408,9 @@ fn build_detail(
         now,
     );
     view.events_read = detail.events_read;
+    if let Some(at) = detail.forbidden_at {
+        view.header.freshness = Freshness::Forbidden { at };
+    }
     if let DetailSummary::Resource(summary) = &mut view.summary {
         if let Some(chain) = &detail.chain {
             let uid = match &detail.object {
@@ -2674,6 +2683,32 @@ mod tests {
                 assert_eq!(asks(&mut kinds, now), again, "{outcome:?} {is_read}");
             }
         }
+    }
+
+    /// The account may not read it: its page is empty, and the badge of its header says why.
+    #[test]
+    fn an_object_that_the_cluster_refuses_says_so() {
+        let (mut kinds, engine, channels) = host();
+        let events = channels.ui_handles().events;
+        let key = ObjectKey::namespaced(Kind::Secret, "shop", "db");
+        let shown = |kinds: &mut KindHost, now: UnixMillis| {
+            kinds.tick(now, &engine, &channels);
+            details(&events).pop().map(|view| view.header.freshness)
+        };
+        opened(&mut kinds, &engine, &key, None);
+        assert_eq!(shown(&mut kinds, NOW), Some(Freshness::Live));
+        answers(&mut kinds, ObjectOutcome::Forbidden(kd_api::Params::new()));
+        let refused = Freshness::Forbidden { at: NOW };
+        assert_eq!(shown(&mut kinds, NOW + 1_000), Some(refused));
+        assert_eq!(shown(&mut kinds, NOW + 60_000), None, "said once");
+        // Another session may read it.
+        kinds.set_connected(false);
+        kinds.forget_rows();
+        assert_eq!(shown(&mut kinds, NOW + 61_000), Some(Freshness::Live));
+        kinds.set_connected(true);
+        let secret = json!({"metadata": {"name": "db", "namespace": "shop", "uid": "uid-db"}});
+        answers(&mut kinds, ObjectOutcome::Found(secret));
+        assert_eq!(shown(&mut kinds, NOW + 62_000), Some(Freshness::Live));
     }
 
     /// It said 404 at the second read: what the first one gave stays, marked as deleted.

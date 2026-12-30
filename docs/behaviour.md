@@ -1804,7 +1804,8 @@ it; what was read stays shown meanwhile. While no watch has its row (a Secret op
 over another screen, a kind that has no list, or whose list is refused or too big to watch), it is
 read again the same way every 10 s, and what follows a row follows that read: the values of a Secret
 go when it changes. So is an object that a failed read left unread, or older than its
-row. Not while offline, nor once it is gone, refused or too large, and it stops with the detail. A Secret
+row. Not while offline, nor once it is gone, refused or too large, and it stops with the detail. Refused (403), the badge
+of the header says so (D2): "non lisible (403)". A Secret
 is always read in metadata form. Gone from the list, the detail says when, and keeps its
 last content, greyed, as the one of a Pod does. An object
 opens whatever its name holds that a path can carry (`system:node`), though its delete is
