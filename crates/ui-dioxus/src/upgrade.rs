@@ -375,13 +375,13 @@ fn safe(text: &str) -> String {
     display_safe(text).into_owned()
 }
 
-/// `segments` with the value `strong` in bold.
 /// Why nothing was read when the network is the reason.
 pub(crate) fn out_of_reach(catalog: &Catalog) -> String {
     let said = catalog.message(Code::WatchUnreachable, &Params::new(), 0);
     format!("{said}.")
 }
 
+/// `segments` with the value `strong` in bold.
 fn toned(segments: Vec<TextSegment>, strong: &str) -> Vec<Part> {
     let mut parts: Vec<Part> = Vec::new();
     for segment in segments {
