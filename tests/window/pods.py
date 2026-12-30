@@ -498,6 +498,8 @@ def play_logs(window, cluster):
 
     # The kubelet answers 400: this container is not one that it has.
     with window.step("Logs that cannot be read, and not for a missing right: no command to check one"):
+        cluster.wait("too-big is not turned away", lambda: cluster.get(
+            "pod", "too-big", NS)["status"].get("phase") == "Failed")
         window.open_object("Pods", "too-big", "Logs")
         window.see("watch.error")
         assert window.find("Copier la commande") is None, "it is said as a missing right"
@@ -1111,9 +1113,9 @@ def play(window, cluster):
         kubectl(cluster, "wait", "--for=condition=Ready", "pod/box", "pod/levels", "pod/wide", "--timeout=150s")
         cluster.ready("deployment", "talk", NS)
         cluster.wait("again does not come back", lambda: (runs(cluster, "again") or 0) > 1)
-        cluster.wait("too-big is not turned away", lambda: cluster.get(
-            "pod", "too-big", NS)["status"].get("phase") == "Failed")
-        # Once: the namespace holds for every list.
+
+    # Once: the namespace holds for every list. Its own step: a Pod that is late does not take it away.
+    with window.step("Show the Pods of one namespace"):
         show_list(window, "Pods")
 
     play_logs(window, cluster)
