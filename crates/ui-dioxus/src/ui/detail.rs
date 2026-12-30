@@ -97,7 +97,7 @@ pub const RELATED_SHOWN: usize = 12;
 const RELATED_KIND_MAX: f64 = 140.0;
 
 /// The gap between the kind, the name and the state of a related line.
-const RELATED_GAP: f64 = 10.0;
+pub(super) const RELATED_GAP: f64 = 10.0;
 
 /// The narrowest a related name is cut to before its state goes under it, about 18
 /// letters.
