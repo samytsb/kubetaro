@@ -24,6 +24,8 @@ from second import second_app
 from window import clipboard, put_clipboard, run
 
 NS = "kd-win-pods"
+# On the title bar of the window: nothing of the page is pointed at.
+AWAY = ("720", "10")
 # The titles of the popups of an action and of a forward.
 PROTECTED = "Action protégée sur kind-kd-it"
 FORWARD = "Redirection de port sur kind-kd-it"
@@ -242,10 +244,10 @@ def show_list(window, page):
         window.wait_for("the namespace is not picked", lambda: window.find(ours, role="combo box"))
 
 
-def open_object(window, page, name, tab=None):
-    """Opens an object of our namespace from its list."""
-    show_list(window, page)
-    window.open_object(page, name, tab)
+def aside():
+    """Takes the mouse away before a click where it may be already: `window.click` waits until the mouse
+    moves, and gives up after 15 s."""
+    run("xdotool", "mousemove", *AWAY)
 
 
 def confirm(window, button):
@@ -276,10 +278,6 @@ def pick(window, name, down):
 
 
 # --- the logs ---------------------------------------------------------------------------------
-
-
-def open_logs(window, page, name):
-    open_object(window, page, name, "Logs")
 
 
 def ticks(window):
@@ -332,7 +330,7 @@ def see_the_end(window):
 
 def play_logs(window, cluster):
     with window.step("Read the logs of a Pod, pause them, and go on without losing a line"):
-        open_logs(window, "Pods", "levels")
+        window.open_object("Pods", "levels", "Logs")
         window.wait_for("no line of the Pod", lambda: ticks(window))
         assert "pressed" in toggle(window, "Suivre").states, "the logs do not follow"
         later(window, max(ticks(window)))
@@ -341,13 +339,14 @@ def play_logs(window, cluster):
         held = max(ticks(window))
         time.sleep(3)  # The Pod writes three lines meanwhile.
         assert max(ticks(window)) == held, "a line came during the pause"
+        aside()
         window.click("En pause", role="toggle button")
         later(window, held)
         seen = ticks(window)
         assert seen == list(range(seen[0], seen[-1] + 1)), f"lines are lost or doubled: {seen}"
 
     with window.step("Go to the first line, see that new ones wait, and come back to the end"):
-        open_logs(window, "Pods", "levels")
+        window.open_object("Pods", "levels", "Logs")
         window.wait_for("no line of the Pod", lambda: ticks(window))
         window.key("Home")
         window.see("the app starts")
@@ -360,7 +359,7 @@ def play_logs(window, cluster):
         assert "pressed" in toggle(window, "Suivre").states, "it does not follow again"
 
     with window.step("Search in the logs, and go from one answer to the next"):
-        open_logs(window, "Pods", "levels")
+        window.open_object("Pods", "levels", "Logs")
         window.wait_for("no line of the Pod", lambda: ticks(window))
         window.key("slash")
         window.type("needle")
@@ -387,7 +386,7 @@ def play_logs(window, cluster):
         assert window.object() == "levels", "Escape closed the Pod too"
 
     with window.step("Show the errors only, without their time"):
-        open_logs(window, "Pods", "levels")
+        window.open_object("Pods", "levels", "Logs")
         window.wait_for("no line of the Pod", lambda: ticks(window))
         for level in (r"^Avert\.\s*1$", r"^Info\s*1$"):
             toggle(window, re.compile(level))
@@ -405,12 +404,12 @@ def play_logs(window, cluster):
 
     # `wide` writes nothing more: no new line comes to put the view right.
     with window.step("Read the end of the logs of a Pod that says nothing more"):
-        open_logs(window, "Pods", "wide")
+        window.open_object("Pods", "wide", "Logs")
         see_the_end(window)
         assert "pressed" in toggle(window, "Suivre").states, "the logs do not follow"
 
     with window.step("Show one level of a Pod that says nothing more, then every line again"):
-        open_logs(window, "Pods", "wide")
+        window.open_object("Pods", "wide", "Logs")
         window.see("wide 199 1.2.3")
         window.click(re.compile(r"^Erreur\s*0$"), role="toggle button")
         window.wait_for("the lines without a level stay", lambda: wide_lines(window) == 0)
@@ -418,7 +417,7 @@ def play_logs(window, cluster):
         see_the_end(window)
 
     with window.step("Wrap the long lines"):
-        open_logs(window, "Pods", "wide")
+        window.open_object("Pods", "wide", "Logs")
         window.see("wide 199 1.2.3")
         flat = wide_lines(window)
         window.click("Retour à la ligne", role="toggle button")
@@ -428,12 +427,13 @@ def play_logs(window, cluster):
         window.shot("wrapped lines")
         first, edge = lines_in_view(window)
         assert first < edge, f"the page is empty: the first line drawn is at {first}, the view ends at {edge}"
+        aside()
         window.click("Retour à la ligne", role="toggle button")
         window.wait_for("the lines stay wrapped", lambda: wide_lines(window) == flat)
         see_the_end(window)
 
     with window.step("Read the other container of the Pod"):
-        open_logs(window, "Pods", "levels")
+        window.open_object("Pods", "levels", "Logs")
         window.wait_for("no line of the Pod", lambda: ticks(window))
         assert not is_on(toggle(window, "Précédente")), "a run before is offered, and there is none"
         window.wait_for("nothing says why there is none", lambda: toggle(
@@ -443,7 +443,7 @@ def play_logs(window, cluster):
         window.gone("tick")
 
     with window.step("Save the lines of a Pod in a file"):
-        open_logs(window, "Pods", "levels")
+        window.open_object("Pods", "levels", "Logs")
         window.wait_for("no line of the Pod", lambda: ticks(window))
         # The file holds every line, whatever the page shows.
         window.click(re.compile(r"^Erreur\s*3$"), role="toggle button")
@@ -464,7 +464,7 @@ def play_logs(window, cluster):
 
     with window.step("Read what a container said before it restarted"):
         run = cluster.wait("again does not run", lambda: runs(cluster, "again"))
-        open_logs(window, "Pods", "again")
+        window.open_object("Pods", "again", "Logs")
         window.see(f"this is run {run}")
         window.click("Précédente", role="toggle button")
         window.see(f"this is run {run - 1}")
@@ -475,7 +475,7 @@ def play_logs(window, cluster):
 
     with window.step("A container stops while it is read: say so, and read the next run"):
         run = cluster.wait("again does not run", lambda: runs(cluster, "again"))
-        open_logs(window, "Pods", "again")
+        window.open_object("Pods", "again", "Logs")
         window.see(f"this is run {run}")
         inside(cluster, "again", "touch", "/kept/stop")
         window.see("Flux terminé")
@@ -486,7 +486,7 @@ def play_logs(window, cluster):
 
     with window.step("Read the two Pods of a Deployment together, then one of them"):
         pods = set(talking(cluster))
-        open_logs(window, "Deployments", "talk")
+        window.open_object("Deployments", "talk", "Logs")
         window.wait_for(f"not the lines of {pods}", lambda: set(heard(window)) == pods)
         window.shot("the logs of a Deployment")
         pick(window, "Pod", 1)
@@ -496,7 +496,7 @@ def play_logs(window, cluster):
         assert set(heard(window)) == {pod}, "the lines of the other Pod come back"
 
     with window.step("A container of the Deployment restarts while it is read"):
-        open_logs(window, "Deployments", "talk")
+        window.open_object("Deployments", "talk", "Logs")
         # Its lines count from 0 again after the restart.
         pod, line = window.wait_for("no Pod has said enough", lambda: next(
             (one for one in heard(window).items() if one[1] > 10), None))
@@ -505,7 +505,7 @@ def play_logs(window, cluster):
         window.wait_for(f"the new run of {pod} is not read", lambda: heard(window).get(pod, line) < line, 40)
 
     with window.step("A Pod of the Deployment is replaced while it is read"):
-        open_logs(window, "Deployments", "talk")
+        window.open_object("Deployments", "talk", "Logs")
         pods = talking(cluster)
         window.wait_for(f"not the lines of {pods}", lambda: set(heard(window)) == set(pods))
         kubectl(cluster, "delete", "pod", pods[0], "--wait=false")
@@ -525,7 +525,7 @@ def tab(window, pod, container):
 
 def ask_shell(window, pod, container):
     """The popup of a shell in `container`: nothing is open yet."""
-    open_object(window, "Pods", pod)
+    window.open_object("Pods", pod)
     window.click("Shell", role="push button", whole=False)
     window.click(container, role="list item", within=window.popup(f"Shell {NS}/{pod}"))
     window.popup(PROTECTED, f"Ouvrir un shell sh dans le conteneur {container}")
@@ -538,6 +538,7 @@ def shell(window, pod, container):
         ask_shell(window, pod, container)
         confirm(window, "Ouvrir le shell")
     else:
+        aside()
         window.click(there)
 
     def shown():
@@ -584,7 +585,6 @@ def play_shells(window, cluster):
         assert tab(window, "box", "main") is None, "a shell is open"
 
     with window.step("Open a shell, type in it, and read its answer"):
-        show_list(window, "Pods")
         before = entries(window)
         shell(window, "box", "main")
         assert entries(window) == before, "the sidebar moved when the shell opened"
@@ -637,6 +637,7 @@ def play_shells(window, cluster):
                             lambda: inside(cluster, "box", "cat", "/tmp/keys") == wanted)
         finally:
             # A program that still waits would take what the next steps type.
+            aside()
             window.click(tab(window, "box", "main"))
             window.key("ctrl+c")
 
@@ -672,7 +673,7 @@ def play_shells(window, cluster):
     # The logs of `wide` get another height each time, and no new line comes to put the view right.
     with window.step("Fold and enlarge the shells under the logs of a Pod that says nothing more"):
         shell(window, "box", "main")
-        open_logs(window, "Pods", "wide")
+        window.open_object("Pods", "wide", "Logs")
         see_the_end(window)
         window.click("Replier")
         see_the_end(window)
@@ -699,7 +700,7 @@ def play_shells(window, cluster):
 
 def ask_debug(window, *facts):
     """The popup of a debug container for `box`, which says `facts`."""
-    open_object(window, "Pods", "box")
+    window.open_object("Pods", "box")
     window.click("Shell", role="push button", whole=False)
     window.click("Conteneur de debug…", role="push button", whole=False)
     window.popup(PROTECTED, *facts)
@@ -748,6 +749,7 @@ def play_debug(window, cluster):
 
 def open_path(window, path):
     """Types a path in the Files tab."""
+    aside()
     window.click("Taper un chemin", role="push button")
     window.wait_for("no field for the path", lambda: window.find("Taper un chemin", role="entry"))
     window.key("ctrl+a")
@@ -757,7 +759,7 @@ def open_path(window, path):
 
 def open_files(window, path):
     """The files of `box`, in the folder `path`."""
-    open_object(window, "Pods", "box", "Fichiers")
+    window.open_object("Pods", "box", "Fichiers")
     window.row("etc")
     open_path(window, path)
 
@@ -780,7 +782,7 @@ def system_panel(path):
 
 def play_files(window, cluster):
     with window.step("Go to the Files tab with the arrows: nothing is read before it is asked"):
-        open_object(window, "Pods", "box", "Logs")
+        window.open_object("Pods", "box", "Logs")
         window.key("Right")
         window.see("Kubetaro lance stat dans le conteneur")
         assert window.find("Fichiers de main") is None, "the files are read already"
@@ -788,7 +790,7 @@ def play_files(window, cluster):
         window.row("etc")
 
     with window.step("Go through the folders of a container"):
-        open_object(window, "Pods", "box", "Fichiers")
+        window.open_object("Pods", "box", "Fichiers")
         window.click(window.row("work"))
         told = window.row("notes.txt").words()
         for wanted in ("6 o", "root:root", "rw-r--r--"):
@@ -851,6 +853,7 @@ def play_files(window, cluster):
             window.key("Escape")
             window.closed(PROTECTED)
             assert "sent.txt" not in inside(cluster, "box", "ls", "/work"), "it was sent"
+            aside()
             window.click("Envoyer un fichier…", role="push button")
             confirm(window, "Envoyer")
             window.see("sent.txt est écrit dans main.")
@@ -889,8 +892,14 @@ def play_usage(window, cluster):
         window.wait_for(lambda: f"the row of box says {cells_of_box(window)}",
                         lambda: is_measured(cells_of_box(window)), 100)
 
+    with window.step("Look at what the Pods of a Deployment use together"):
+        window.open_object("Deployments", "talk")
+        window.see("Somme de 2 Pods mesurés", timeout=100)
+        gauge(window, "CPU")
+        gauge(window, "Mémoire")
+
     with window.step("Look at the curves of a Pod, then at their numbers"):
-        open_object(window, "Pods", "box")
+        window.open_object("Pods", "box")
         window.see("Consommation")
         cpu, memory = gauge(window, "CPU"), gauge(window, "Mémoire")
         assert cpu.box[2] > 200 and memory.box[2] > 200, f"no room for the curves: {cpu.box}, {memory.box}"
@@ -901,12 +910,6 @@ def play_usage(window, cluster):
         assert window.find(re.compile(r"^CPU : Utilisé")) is None, "the curves stay under the table"
         window.key("t")
         gauge(window, "CPU")
-
-    with window.step("Look at what the Pods of a Deployment use together"):
-        open_object(window, "Deployments", "talk")
-        window.see("Somme de 2 Pods mesurés", timeout=100)
-        gauge(window, "CPU")
-        gauge(window, "Mémoire")
 
 
 # --- the app once more ------------------------------------------------------------------------
@@ -940,7 +943,7 @@ def first_seconds(again):
             return is_measured(said)
         again.wait_for(lambda: f"the row of box says {cells_of_box(again)}", look, left)
         again.shot("the usage in the first seconds")
-        open_object(again, "Pods", "box")
+        again.open_object("Pods", "box")
         gauge(again, "CPU")
         gauge(again, "Mémoire")
         assert "sans limite" not in again.said(), "a limit is missing on the page of the Pod"
@@ -949,7 +952,7 @@ def first_seconds(again):
 def other_folder(again, own):
     with again.step("Download a log, a file and a folder: they go to the folder of this user"):
         usual = set(DOWNLOADS.rglob("*"))
-        open_logs(again, "Pods", "again")
+        again.open_object("Pods", "again", "Logs")
         again.see("this is run")
         again.click("Télécharger les lignes (.log)", role="push button")
         again.see(f"Enregistré dans {own}/again-main-")
@@ -972,7 +975,7 @@ def other_folder(again, own):
 
 def ask_service(window):
     """The popup of a forward of the Service, from its page."""
-    open_object(window, "Services", "talk")
+    window.open_object("Services", "talk")
     window.click("Rediriger le port 80…", role="push button")
     window.popup(FORWARD, "Rediriger un port de cet ordinateur vers Service talk.")
     window.fill("Port local", str(LOCAL), role="entry")
@@ -1017,7 +1020,7 @@ def play_forwards(window, cluster):
             "Arrêter la redirection du port 80", role="push button"))
 
     with window.step("Reach a Pod with ⇧F, then stop it from its page"):
-        open_object(window, "Pods", "box")
+        window.open_object("Pods", "box")
         window.key("shift+f")
         window.popup(FORWARD, "Rediriger un port de cet ordinateur vers Pod box.")
         holds(window, "Port distant", "8080")
@@ -1045,6 +1048,7 @@ def play_forwards(window, cluster):
 
     with window.step("Stop a forward, take it off the page, and find it in the last ones"):
         service_forward(window, cluster)
+        aside()
         window.go("Redirections de port")
         window.click(beside(window, f"Active : {SERVICE}", "Arrêter"))
         window.wait_for("it still answers", lambda: answer(LOCAL) is None)
@@ -1063,7 +1067,7 @@ def play_forwards(window, cluster):
             cluster.apply(RULE)
             cluster.wait("the rule is not there yet", lambda: "deleted" not in kubectl(
                 cluster, "delete", "service", "talk", "--dry-run=server", check=False))
-            open_object(window, "Pods", "box")
+            window.open_object("Pods", "box")
             window.key("shift+f")
             window.popup(FORWARD, "Rediriger un port de cet ordinateur vers Pod box.")
             holds(window, "Port distant", "8080")
@@ -1089,6 +1093,8 @@ def play(window, cluster):
         kubectl(cluster, "wait", "--for=condition=Ready", "pod/box", "pod/levels", "pod/wide", "--timeout=150s")
         cluster.ready("deployment", "talk", NS)
         cluster.wait("again does not come back", lambda: (runs(cluster, "again") or 0) > 1)
+        # Once: the namespace holds for every list.
+        show_list(window, "Pods")
 
     play_logs(window, cluster)
     play_shells(window, cluster)
