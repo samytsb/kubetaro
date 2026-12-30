@@ -428,6 +428,25 @@ def asks_for(cluster, request, limit):
                     json.dumps({"spec": {"containers": [{"name": "main", "resources": resources}]}}))
 
 
+def dot(window, line):
+    """The colour of the dot that a line starts with: "red", "amber", or "" for another one. The tree has
+    none. It is the strongest colour there: the edge of the dot and its halo are paler."""
+    x, y, _, _ = line.box
+    colours = [[int(colour[at:at + 2], 16) for at in (1, 3, 5)] for colour in window.colours(x + 2, y + 11, 9, 9)]
+    red, green, _ = max(colours, key=lambda colour: max(colour) - min(colour))
+    return "red" if red > 2 * green else "amber" if red > 1.2 * green else ""
+
+
+def waits(window, reason, tone):
+    """The new size waits for this reason, and the dot of its line has this colour."""
+    line = re.compile(rf"^PodResizePending oui {reason}\b")
+    # The click brings the line in sight.
+    window.click(line, timeout=90)
+    window.wait_for(f"the dot of {reason} is not {tone}",
+                    lambda: (there := window.find(line)) and dot(window, there) == tone)
+    window.shot(f"a new size that is {reason}")
+
+
 def usage(window, cluster):
     """M1 to M5: what metrics-server gives, before anybody picks a Prometheus."""
     with window.step("read the CPU and the memory of a busy Pod in the list"):
@@ -475,9 +494,7 @@ def usage(window, cluster):
         open_object(window, "Pods", "load", "Vue d'ensemble")
         try:
             asks_for(cluster, offered, offered)
-            # The click brings the line in sight: the tree does not have the colour of its dot.
-            window.click(re.compile(r"^PodResizePending oui Deferred\b"), timeout=90)
-            window.shot("a new size that is Deferred")
+            waits(window, "Deferred", "amber")
         finally:
             asks_for(cluster, "50m", "100m")
         # The API server refuses a size over the whole Node before a kubelet reads it: what a kubelet says
@@ -491,8 +508,7 @@ def usage(window, cluster):
                                 "message": "Node didn't have enough capacity: cpu, requested: 1000000, capacity: 4000",
                             }]}}))
             open_object(window, "Pods", "nowhere", "Vue d'ensemble")
-            window.click(re.compile(r"^PodResizePending oui Infeasible\b"))
-            window.shot("a new size that is Infeasible")
+            waits(window, "Infeasible", "red")
         finally:
             cluster.kubectl("-n", NS, "delete", "pod", "nowhere", "--ignore-not-found")
 
