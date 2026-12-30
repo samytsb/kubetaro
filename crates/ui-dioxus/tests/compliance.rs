@@ -383,8 +383,8 @@ fn the_button_of_a_row_is_not_cut_to_nothing() {
 #[test]
 fn the_last_row_of_a_section_has_no_line_to_hide() {
     for row in [
-        "scn-row", "tlk-row", "rgt-row", "cmp-row", "upg-row", "rsz-row", "chg-row", "clu-row",
-        "pf-row", "helm-rev", "wrow", "irow",
+        "row", "scn-row", "tlk-row", "rgt-row", "cmp-row", "upg-row", "rsz-row", "chg-row",
+        "clu-row", "pf-row", "helm-rev", "wrow", "irow",
     ] {
         let line = format!("\n.{row} + .{row}::after {{ content: \"\"; }}");
         assert!(APP_CSS.contains(&line), "{row}");

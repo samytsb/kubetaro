@@ -690,6 +690,12 @@ pub(in crate::ui) fn table(
     // The row of the open menu, among the rows drawn.
     let menu_key = view.ui.row_menu.as_ref().map(|menu| &menu.key);
     let mut menu_index = None;
+    let in_block = |index: usize| {
+        checking
+            && snapshot.rows.get(index).is_some_and(|row| {
+                checked.contains(&row.key) && !row.deleted && selected.as_ref() != Some(&row.key)
+            })
+    };
     let rows: Vec<Element> = snapshot
         .window(window.start, window.len)
         .enumerate()
@@ -701,6 +707,7 @@ pub(in crate::ui) fn table(
             let marks = RowMarks {
                 selected: selected.as_ref() == Some(&row.key),
                 checked: checking && checked.contains(&row.key),
+                joined: in_block(index) && in_block(index + 1),
             };
             row_element(view, kind_view, &shown, &fit, index, row, marks)
         })
@@ -882,6 +889,8 @@ struct RowMarks {
     selected: bool,
     /// Its box is checked.
     checked: bool,
+    /// It is checked, and so is the row under it: they are one block.
+    joined: bool,
 }
 
 /// One row.
@@ -907,6 +916,9 @@ fn row_element(
     }
     if marks.checked && !row.deleted {
         class.push_str(" checked");
+    }
+    if marks.joined {
+        class.push_str(" joined");
     }
     if row.deleted {
         class.push_str(" deleted");

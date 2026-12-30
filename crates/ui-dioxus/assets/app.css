@@ -106,7 +106,8 @@ button:disabled { cursor: default; }
   position: relative; height: var(--row-h); margin: 0 6px; border-radius: var(--r-radius-row); color: var(--text-2); cursor: pointer;
   font-size: 12.5px; font-weight: 440; font-stretch: 89%; font-variant-numeric: tabular-nums;
 }
-.row::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.row::after { position: absolute; left: 10px; right: 10px; top: calc(-1 * var(--border)); height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.row + .row::after { content: ""; }
 .row:hover { background: var(--hover-wash); }
 .cell { height: 100%; display: flex; align-items: center; padding: 0 10px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cell.z { color: var(--text-3); }
@@ -204,7 +205,7 @@ button:disabled { cursor: default; }
 .cell.id .open:hover { box-shadow: 0 1px 0 currentColor; }
 .cell.ready.partial { color: var(--text); }
 .row.sel { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
-.row.sel::after, .row:has(+ .row.sel)::after { display: none; }
+.row.sel::after, .row.sel + .row::after { display: none; }
 /* Possibly stale data: the only desaturated data. The check of a row keeps its color. */
 .row.stale { color: var(--text-3); }
 .row.stale > .cell { filter: saturate(0); }
