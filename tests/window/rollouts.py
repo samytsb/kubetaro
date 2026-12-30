@@ -10,14 +10,14 @@ import json
 import time
 
 # The two scenarios of Argo read the page in the same way.
-from argo import above, give_up, in_row, pair, popup, tab_by_key
+from argo import above, cells, give_up, in_row, pair, popup, tab_by_key
 from cluster import BUSYBOX
 from second import app_behind_relay
 
 NS = "kd-win-rollouts"
 KIND = "rollouts.argoproj.io"
 CANARY, CHECKED, BLUE, BORROWED = "canary", "checked", "blue-green", "borrowed"
-SLOW, TURNS = "slow", "ping-pong"
+SLOW, TURNS, HELD = "slow", "ping-pong", "held"
 # What somebody typed as an argument of an analysis: the app never shows it.
 WITNESS = "kd-win-witness-argument-2f6b"
 
@@ -238,6 +238,7 @@ def play(window, cluster):
     borrowed(window, cluster)
     slow(window, cluster)
     takes_turns(window, cluster)
+    held(window, cluster)
     cut_off(window, cluster)
 
 
@@ -582,6 +583,12 @@ def takes_turns(window, cluster):
             # No traffic router and no Pod: whatever Argo Rollouts makes of it, the manifest names the two.
             turns = {"pingPong": {"pingService": services[0], "pongService": services[1]}}
             apply(cluster, *(service(name, TURNS) for name in services), rollout(TURNS, 0, {"canary": turns}))
+            window.go("Rollouts")
+            in_row(window, TURNS, "Healthy", "0")
+            # G9: without a router the weight is a share of its Pods, and it has none.
+            row = cells(window, TURNS)
+            assert row[4] == "—", f"the weight of a Rollout without a Pod: {row}"
+            window.shot("a Rollout with no replica in the list")
             window.open_object("Rollouts", TURNS)
             for name in services:
                 link = window.wait_for(f"no link to {name}", lambda one=name: window.find(one, role="link"), 60)
@@ -592,6 +599,25 @@ def takes_turns(window, cluster):
     finally:
         cluster.kubectl("-n", NS, "delete", f"{KIND}/{TURNS}", *(f"service/{name}" for name in services),
                         "--ignore-not-found", check=False)
+
+
+def held(window, cluster):
+    # Around the step: its picture is the one of a Rollout that is still there.
+    try:
+        with window.step("a Rollout made with spec.paused says what holds it (G9)"):
+            stopped = rollout(HELD, 1, {"canary": {"steps": [{"setWeight": 50}]}})
+            stopped["spec"]["paused"] = True
+            apply(cluster, stopped)
+            cluster.wait("the controller does not say that it is paused",
+                         lambda: read(cluster, HELD).get("status", {}).get("phase") == "Paused")
+            window.go("Rollouts")
+            in_row(window, HELD, "Paused")
+            window.shot("a Rollout that its manifest holds, in the list")
+            window.open_object("Rollouts", HELD)
+            window.see("Le Rollout est mis en pause dans son manifeste (spec.paused) : "
+                       "rien n'avance sans une promotion.")
+    finally:
+        cluster.kubectl("-n", NS, "delete", f"{KIND}/{HELD}", "--ignore-not-found", check=False)
 
 
 def cut_off(window, cluster):
