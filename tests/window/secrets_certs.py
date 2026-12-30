@@ -12,6 +12,7 @@ import re
 import tempfile
 import time
 
+from argo import above
 from cluster import BUSYBOX
 from network import never_well
 from second import second_app
@@ -471,6 +472,10 @@ stringData: {{one-key: {ALONE}}}
         assert secret_value(cluster, "web-tls", "tls.crt", CERTS) != before, "the same certificate"
         # The detail that is open follows it.
         window.see(f"Révision {revision + 1}", "Prêt", timeout=60)
+        # Its events are of the same second: what was said last is above.
+        window.wait_for("the events of the renewal are not the last first", lambda: above(
+            window, "The certificate has been successfully issued",
+            f'Created new CertificateRequest resource "web-{revision + 1}"'), timeout=60)
 
     with window.step("see why a Certificate is not issued"):
         open_object(window, "Certificates", "later")

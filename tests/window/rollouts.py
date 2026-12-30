@@ -10,7 +10,7 @@ import json
 import time
 
 # The two scenarios of Argo read the page in the same way.
-from argo import give_up, in_row, pair, popup, tab_by_key
+from argo import above, give_up, in_row, pair, popup, tab_by_key
 from cluster import BUSYBOX
 from second import app_behind_relay
 
@@ -419,6 +419,9 @@ def canary(window, cluster):
         tab_by_key(window, "e", "Événements")
         # D4: the tab draws every event. There are more than twenty by now, the first ones included.
         window.see(*sorted(reasons))
+        # The pause is of the second that ends the step before it: what was said last is above.
+        window.wait_for("the events are not the last first", lambda: above(
+            window, "Rollout is paused (CanaryPauseStep)", "Rollout step 3/6 completed (setWeight: 50)"))
 
 
 def analyses(window, cluster):
