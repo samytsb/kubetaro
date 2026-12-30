@@ -416,7 +416,7 @@ impl<'a> Page<'a> {
     pub fn answered(&self) -> bool {
         let issues = self.view.data.issues.as_deref();
         let kept = |summary: &OverviewSummary| summary.pods.freshness.dated_at().is_some();
-        !crate::issues::unanswered(issues, self.summary)
+        !crate::issues::unanswered(issues, self.summary, &self.view.frame.kinds)
             || issues.is_some() && self.summary.is_some_and(kept)
     }
 

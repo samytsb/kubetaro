@@ -14,7 +14,7 @@ use kd_api::connection::IdentityStatus;
 use kd_api::fleet::{FleetSnapshot, NodeSource, NodesUnread, PodCoverage, PodTrouble};
 use kd_api::issues::{Issue, IssueReason};
 use kd_api::overview::{NodeCounts, OverviewBucket, OverviewSummary, PodCounts, Reading};
-use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind};
+use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind, argo, cert_manager};
 use kd_api::{Freshness, Kind, OverviewRange};
 use kd_catalog::Catalog;
 use kd_tokens::room::Light;
@@ -1473,6 +1473,56 @@ fn all_is_well_once_every_source_of_the_problems_has_answered() {
             assert!(!text.contains(words), "{name}, {words}: {text}");
         }
         assert!(text.contains("Lecture du cluster…"), "{name}: {text}");
+    }
+}
+
+/// The problems are read from the Applications and the Certificates too, where the cluster
+/// serves them. Elsewhere, or in a version that the app does not read, they never answer.
+#[test]
+fn all_is_well_once_the_add_ons_of_the_cluster_have_answered() {
+    type Change = fn(&mut OverviewSummary);
+    let page = |name: &str, change: Change, serve: &[(ResourceId, &str)]| {
+        let mut fixture = page_of(fleet::calm(40), Vec::new(), OverviewRange::Day);
+        change(fixture.data.overview_summary.as_mut().expect("a summary"));
+        fixture::serve_add_ons(&mut fixture);
+        let kinds = Arc::make_mut(&mut fixture.kinds);
+        kinds.kinds.retain_mut(|kind| {
+            let served = serve.iter().find(|(id, _)| *id == kind.id);
+            if let Some((_, version)) = served {
+                kind.version = version.to_string();
+            }
+            served.is_some() || !["argoproj.io", "cert-manager.io"].contains(&kind.group.as_str())
+        });
+        text_of(&render(name, fixture, overview_ui()))
+    };
+    let applications: Change = |own| own.kinds.applications = Reading::Pending;
+    let certificates: Change = |own| own.kinds.certificates = Reading::Pending;
+    let calm = ["Tout va bien", "Vérifié à", "0 problème"];
+    for (name, change, id, read) in [
+        (
+            "applications",
+            applications,
+            argo::applications(),
+            "v1alpha1",
+        ),
+        (
+            "certificates",
+            certificates,
+            cert_manager::certificates(),
+            "v1",
+        ),
+    ] {
+        let text = page(&format!("waits-{name}"), change, &[(id, read)]);
+        for words in calm {
+            assert!(!text.contains(words), "{name}, {words}: {text}");
+        }
+        assert!(text.contains("Lecture du cluster…"), "{name}: {text}");
+        for serve in [&[][..], &[(id, "v1beta1")]] {
+            let text = page(&format!("without-{name}"), change, serve);
+            for words in calm {
+                assert!(text.contains(words), "{name}, {words}: {text}");
+            }
+        }
     }
 }
 

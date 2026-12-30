@@ -57,7 +57,7 @@ use kd_api::issues::{
     ResolvedIssue, VolumeFill,
 };
 use kd_api::overview::{OverviewBucket, OverviewSeries, OverviewSummary, Reading};
-use kd_api::resources::{KindCategory, KindList, argo, cert_manager};
+use kd_api::resources::{KindCategory, KindList, ResourceId, argo, cert_manager};
 use kd_api::search::{SearchQuery, Searchable};
 use kd_api::view::{ListView, NamespaceFilter, TableId};
 use kd_api::volume_usage::VolumeLimit;
@@ -1367,11 +1367,19 @@ pub fn read_in_part(list: Option<&IssueList>, summary: Option<&OverviewSummary>)
         })
 }
 
-/// Whether a source of the page has not answered yet. Those of Argo CD and cert-manager do not
-/// count: a cluster without them never answers.
-pub fn unanswered(list: Option<&IssueList>, summary: Option<&OverviewSummary>) -> bool {
+/// Whether a source of the page has not answered yet. Those of Argo CD and cert-manager count
+/// where the cluster serves them (`served`) in the version that the app reads: elsewhere they
+/// never answer.
+pub fn unanswered(
+    list: Option<&IssueList>,
+    summary: Option<&OverviewSummary>,
+    served: &KindList,
+) -> bool {
     let (Some(list), Some(summary)) = (list, summary) else {
         return true;
+    };
+    let is_read = |id: ResourceId, version: &str| {
+        (served.get(id)).is_some_and(|kind| kind.version == version)
     };
     let kinds = &summary.kinds;
     list.pods == Freshness::Untracked
@@ -1379,6 +1387,10 @@ pub fn unanswered(list: Option<&IssueList>, summary: Option<&OverviewSummary>) -
         || matches!(kinds.nodes, Reading::Pending)
         || matches!(kinds.deployments, Reading::Pending)
         || matches!(kinds.persistent_volume_claims, Reading::Pending)
+        || matches!(kinds.applications, Reading::Pending)
+            && is_read(argo::applications(), argo::VERSION)
+        || matches!(kinds.certificates, Reading::Pending)
+            && is_read(cert_manager::certificates(), cert_manager::VERSION)
 }
 
 /// The four stats of the healthy strip.

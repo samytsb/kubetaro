@@ -255,8 +255,8 @@ fn list_rows(view: &View, list: &IssueList) -> Element {
     let searching = !search.is_empty();
     // Nor does a page whose sources did not all answer.
     let summary = view.data.overview_summary.as_deref();
-    let partly =
-        read_in_part(view) || crate::issues::unanswered(view.data.issues.as_deref(), summary);
+    let partly = read_in_part(view)
+        || crate::issues::unanswered(view.data.issues.as_deref(), summary, &view.frame.kinds);
     // Nor does a tab whose issues are all in the other namespaces.
     let whole = view.data.issues.as_deref();
     let elsewhere = whole
@@ -524,7 +524,7 @@ fn read_in_part(view: &View) -> bool {
 /// is healthy" only when every source was read and no open problem is hidden.
 fn heading(view: &View) -> &'static str {
     let summary = view.data.overview_summary.as_deref();
-    if crate::issues::unanswered(view.data.issues.as_deref(), summary) {
+    if crate::issues::unanswered(view.data.issues.as_deref(), summary, &view.frame.kinds) {
         return keys::WHOLE_CLUSTER;
     }
     let open = |list: Option<&IssueList>| list.map(|list| list.counts.open());
@@ -1828,13 +1828,40 @@ system:serviceaccount:checkout:eso-reader --context";
             let open = nothing_open(edit);
             assert!(!open.contains("<svg") && !open.contains(calm), "{open}");
         }
-        // A cluster without Argo CD nor cert-manager never answers for them.
+        // A cluster without Argo CD nor cert-manager (none is in its kinds) never answers for them.
         let without: Edit = |_, summary| {
             summary.kinds.applications = Reading::Pending;
             summary.kinds.certificates = Reading::Pending;
         };
         assert!(said(without).contains(">Tout le reste va bien<"));
         assert!(nothing_open(without).contains(calm));
+    }
+
+    /// The Applications and the Certificates are waited for where the cluster serves them.
+    #[test]
+    fn nothing_is_called_well_before_the_add_ons_of_the_cluster_were_read() {
+        use kd_api::overview::Reading;
+        let drawn = |add_ons: bool, open: bool| {
+            let mut fixture = read_view();
+            if add_ons {
+                fixture::serve_add_ons(&mut fixture);
+            }
+            let list = fixture.data.issues.as_mut().expect("the issues");
+            if !open {
+                list.open.clear();
+                list.counts = Default::default();
+            }
+            let summary = fixture.data.overview_summary.as_mut().expect("a summary");
+            summary.kinds.certificates = Reading::Pending;
+            page(fixture, fixture::issues_ui())
+        };
+        for (add_ons, well) in [(false, true), (true, false)] {
+            let html = drawn(add_ons, true);
+            assert_eq!(html.contains(">Tout le reste va bien<"), well, "{add_ons}");
+            let html = drawn(add_ons, false);
+            let calm = html.contains("Rien ne requiert votre attention pour l&#39;instant");
+            assert_eq!(calm, well, "{add_ons}");
+        }
     }
 
     /// A source that was refused may hold problems: the strip does not say that all is well.

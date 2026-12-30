@@ -2292,8 +2292,9 @@ one of the sidebar and of the list.
 
 What the page says when it has no answer: "Lecture du cluster…" until the first Pods are
 read and, while no Pod fails and no issue is open, until the Events and the kinds the issues
-are read from have answered too (what the cache kept does not wait); "Lecture en cours…" at a
-chart whose reading has not answered; "Tout va bien", "Vérifié à HH:MM" and the totals once
+are read from have answered too (the Applications of Argo CD and the Certificates of cert-manager
+among them where the cluster serves them; what the cache kept does not wait); "Lecture en
+cours…" at a chart whose reading has not answered; "Tout va bien", "Vérifié à HH:MM" and the totals once
 all have answered, when no issue is open and no Pod fails, with "Voir les Pods" and "Voir les
 Events" as its buttons; the number of failing Pods as the title, and no cause, while Pods
 fail that no issue names yet, and "Problèmes" says so in one sentence; the last cached state

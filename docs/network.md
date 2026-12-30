@@ -132,7 +132,8 @@ The app sends these requests for as long as a context is connected, on any scree
   connected. Each refused try is a 403 in the API server audit log.
 - **The overview readings.** These are cluster-wide `LIST`s, one at a time, one every
   15 s. The first pass over the twelve kinds goes one second apart, right after
-  connecting.
+  connecting. The two extra readings below come in it after the Nodes, the Deployments and
+  the PersistentVolumeClaims, when the cluster serves them.
   - **What is read for each kind:**
     - Nodes: `Table` pages. Every minute with cells only
       (`limit=500&includeObject=None`). With the full object (`includeObject=Object`) at
