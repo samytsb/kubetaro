@@ -6,11 +6,14 @@ import re
 
 from capacity import another_minute, read_at
 from cluster import BUSYBOX
-from second import app_behind_relay
+from second import app_behind_relay, second_app
 from window import clipboard, flat, says
 
 HERE, FAR = "kd-win-network", "kd-win-network-far"
 TALK = "Qui peut parler à qui"
+# What a page only says once everything that the problems are read from has answered (O1, I2).
+WELL = ("Tout va bien", "Tout le reste va bien", "Rien ne requiert votre attention pour l'instant",
+        re.compile(r"\b0 problème"))
 
 
 # --- what the cluster holds ----------------------------------------------------------------
@@ -137,6 +140,19 @@ def says_not(window, *texts):
     assert not found, f"the page says {found}: {said}"
 
 
+def not_well(window):
+    """The page does not say that all is well. Gives what it says."""
+    said = window.said()
+    early = [text for text in WELL if says(said, text)]
+    assert not early, f"the page says {early} before everything is read: {said}"
+    return said
+
+
+def never_well(window, problem, timeout=60):
+    """Reads the page again and again until it names `problem`: before that it never says that all is well."""
+    window.wait_for(f"the page does not name {problem!r}", lambda: says(not_well(window), problem), timeout)
+
+
 def opened(window, name):
     """The detail of `name` is open, by another way than its list."""
     window.wait_for(f"the detail of {name!r} is not open", lambda: window.object() == name)
@@ -212,6 +228,7 @@ def play(window, cluster):
     way(window, cluster)
     links(window)
     followed(window, cluster)
+    first_look(window, cluster)
     offline(window, cluster)
     cluster.kubectl("delete", "namespace", HERE, FAR, "--wait=false", check=False)
 
@@ -562,18 +579,20 @@ def followed(window, cluster):
         says_not(window, "WaitForFirstConsumer")
 
 
+def first_look(window, cluster):
+    """What the overview says from its first moment, until the problem is on the page. upgrade.py holds the
+    cluster back, for a picture of what it says meanwhile."""
+    # The opening ends with the first tree, whatever is read by then.
+    with second_app(window, "first-look", "open the app, and look at once", cluster.kubeconfig, cluster.context,
+                    says="") as opening:
+        with opening.step("the overview that is still being read does not say that all is well (O1)"):
+            never_well(opening, "late a 1 réplica indisponible")
+
+
 def offline(window, cluster):
     """What stays of an answer without a network."""
     away = "Hors ligne · cache local"
     with app_behind_relay(window, cluster, "offline", "open the app on a network that goes down") as (second, relay):
-        with second.step("the overview that is still being read does not say that all is well (O1)"):
-            def names_late():
-                text = second.said()
-                assert not says(text, "Tout va bien"), "all is well, before everything is read"
-                return says(text, "late a 1 réplica indisponible")
-            # The app has just opened: it looks at once, and until the problem is on the page.
-            second.wait_for("the overview does not say what is wrong", names_late, timeout=60)
-
         with second.step("the overview counts a whole minute, and its Nodes (O5)"):
             # The minute under way may be one of the two: the other one is kept. The one in which the
             # network goes never is.

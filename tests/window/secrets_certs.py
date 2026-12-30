@@ -13,6 +13,7 @@ import tempfile
 import time
 
 from cluster import BUSYBOX
+from network import never_well
 from second import second_app
 from window import clipboard
 
@@ -391,7 +392,11 @@ stringData: {{one-key: {ALONE}}}
     # The app looks for this folder when it starts.
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home, second_app(
             window, "no-downloads", "open the app for somebody who has no Downloads folder",
-            cluster.kubeconfig, cluster.context, more={"HOME": home}) as other:
+            cluster.kubeconfig, cluster.context, says="", more={"HOME": home}) as other:
+        with other.step("until the Certificates are read, the overview does not say that all is well (O1)"):
+            # No request of it can be issued: a problem before the app opens, among the numbered ones.
+            never_well(other, re.compile(r"\b\d+\. later\b"))
+
         with other.step("the files of a container, with no folder to copy them to: the page says so (F6)"):
             reason = "Pas de dossier Téléchargements où enregistrer"
             other.open_object("Pods", "api", "Fichiers")
