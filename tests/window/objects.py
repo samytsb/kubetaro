@@ -853,10 +853,11 @@ spec: {selector: {app: nobody-has-this}, ports: [{port: 80}]}
 
 
 # `main` runs, for its files. `other` waits for a Secret that nobody makes: the Pod has a "Pourquoi".
-LEAVING = f"""
+def half_started(name):
+    return f"""
 apiVersion: v1
 kind: Pod
-metadata: {{name: leaving}}
+metadata: {{name: {name}}}
 spec:
   containers:
   - {{name: main, image: "{BUSYBOX}", command: [sleep, "86400"]}}
@@ -868,38 +869,41 @@ spec:
 
 
 def failing_pod_gone(window, cluster):
-    def runs():
-        containers = cluster.get("pod", "leaving", NAMESPACE)["status"].get("containerStatuses", [])
+    def runs(name):
+        containers = cluster.get("pod", name, NAMESPACE)["status"].get("containerStatuses", [])
         return any(one["name"] == "main" and "running" in one["state"] for one in containers)
 
-    def delete():
+    def delete(name):
         # At once: a Pod that ends slowly says what keeps it, in the place of why it fails (B1).
-        cluster.kubectl("-n", NAMESPACE, "delete", "pod", "leaving", "--force", "--grace-period=0",
+        cluster.kubectl("-n", NAMESPACE, "delete", "pod", name, "--force", "--grace-period=0",
                         "--ignore-not-found", check=False)
 
     try:
         with window.step("somebody else deletes a failing Pod whose Pourquoi is open: its chain stays, in grey (D6)"):
-            cluster.apply(LEAVING, NAMESPACE)
-            cluster.wait("the container of leaving does not run", runs)
-            window.open_object("Pods", "leaving", "Fichiers")
-            window.row("etc")
-            assert dimmed(window, "Envoyer un fichier…") == "", "no file can be sent while the Pod runs"
-            window.tab("Pourquoi")
+            cluster.apply(half_started("leaving"), NAMESPACE)
+            cluster.wait("the container of leaving does not run", lambda: runs("leaving"))
+            window.open_object("Pods", "leaving", "Pourquoi")
             why = ("Le Secret est absent", f"Secret {NAMESPACE}/nowhere")
             window.see(*why)
-            delete()
+            delete("leaving")
             window.see(re.compile(r"leaving supprimé à \d\d:\d\d"), *why)
 
-        with window.step("the files of a Pod that is gone: what was read stays, and nothing is copied (F6)"):
-            assert window.object() == "leaving", "the page of the Pod is not open"
-            window.tab("Fichiers")
+        # Another Pod, deleted with its files in front: leaving the tab forgets what was read (F4).
+        with window.step("the files of a Pod that goes while they are open: they stay, and nothing is copied (F6)"):
+            cluster.apply(half_started("leaving-files"), NAMESPACE)
+            cluster.wait("the container of leaving-files does not run", lambda: runs("leaving-files"))
+            window.open_object("Pods", "leaving-files", "Fichiers")
             window.row("etc")
+            assert dimmed(window, "Envoyer un fichier…") == "", "no file can be sent while the Pod runs"
+            delete("leaving-files")
             for label in ("Télécharger le dossier", "Envoyer un fichier…"):
                 window.wait_for(lambda one=label: f"{one!r} does not say why it is dimmed: {dimmed(window, one)!r}",
                                 lambda one=label: GONE in dimmed(window, one))
             window.see(GONE)
+            window.row("etc")
     finally:
-        delete()
+        for name in ("leaving", "leaving-files"):
+            delete(name)
 
 
 # --- why an action is dimmed ---------------------------------------------------------------------
