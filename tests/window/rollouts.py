@@ -542,12 +542,13 @@ def borrowed(window, cluster):
 
 
 def slow(window, cluster):
-    with window.step("more Pods for a Rollout, which take their time: it counts the ready ones, its Service too"):
-        # One Pod of three stays ready for as long as the pictures need, on a slow runner and on a fast one.
-        waiting = rollout(SLOW, 1, {"canary": {"steps": [{"setWeight": 50}]}})
-        waiting["spec"]["template"]["spec"]["containers"][0]["readinessProbe"] = {
-            "exec": {"command": ["test", "-f", "/tmp/ready"]}, "periodSeconds": 1}
-        try:
+    # Around the step: its picture is the one of a Rollout that is still there.
+    try:
+        with window.step("more Pods for a Rollout, which take their time: it counts the ready ones, its Service too"):
+            # One Pod of three stays ready for as long as the pictures need, on a slow runner and on a fast one.
+            waiting = rollout(SLOW, 1, {"canary": {"steps": [{"setWeight": 50}]}})
+            waiting["spec"]["template"]["spec"]["containers"][0]["readinessProbe"] = {
+                "exec": {"command": ["test", "-f", "/tmp/ready"]}, "periodSeconds": 1}
             apply(cluster, waiting, service(SLOW, SLOW))
             let_in(cluster, SLOW, 1)
             healthy(cluster, SLOW)
@@ -561,11 +562,13 @@ def slow(window, cluster):
             window.shot("a Service with one ready Pod of three")
             let_in(cluster, SLOW, 3)
             window.see("Endpoints : 3 prêts sur 3", timeout=60)
+            window.shot("a Service with its three ready Pods")
             window.open_object("Rollouts", SLOW)
             settled(window)
             window.see("3 Pods prêts sur 3")
-        finally:
-            cluster.kubectl("-n", NS, "delete", f"{KIND}/{SLOW}", f"service/{SLOW}", "--ignore-not-found")
+    finally:
+        cluster.kubectl("-n", NS, "delete", f"{KIND}/{SLOW}", f"service/{SLOW}", "--ignore-not-found",
+                        check=False)
 
 
 def takes_turns(window, cluster):

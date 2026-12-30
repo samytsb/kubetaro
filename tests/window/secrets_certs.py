@@ -364,14 +364,16 @@ stringData: {{password: {REPAIRED}}}
         window.go("Pods")
         says(window, "api", "Running")
 
-    with window.step("read a Secret that no ExternalSecret writes: its keys are counted, not named"):
-        cluster.apply(f"""
+    # Around the step, here and below: its picture is the one of an object that is still there. Nothing
+    # catches an error there: a clean-up that fails would end the scenario.
+    try:
+        with window.step("read a Secret that no ExternalSecret writes: its keys are counted, not named"):
+            cluster.apply(f"""
 apiVersion: v1
 kind: Secret
 metadata: {{name: alone}}
 stringData: {{one-key: {ALONE}}}
 """, SOURCE)
-        try:
             window.open_object("Secrets", "alone")
             window.see("Nombre de clés 1", "Noms des clés non lus")
             said = window.said()
@@ -383,8 +385,8 @@ stringData: {{one-key: {ALONE}}}
             window.key("Escape")
             window.wait_for("the page of the Secret stays", lambda: not window.object())
             assert "selected" in window.row("alone").states, "it is not the current row"
-        finally:
-            cluster.kubectl("-n", SOURCE, "delete", "secret", "alone", "--ignore-not-found")
+    finally:
+        cluster.kubectl("-n", SOURCE, "delete", "secret", "alone", "--ignore-not-found", check=False)
 
     # The app looks for this folder when it starts.
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home, second_app(
@@ -401,9 +403,9 @@ stringData: {{one-key: {ALONE}}}
             assert "disabled" in button.states and reason in button.tip, repr(button)
 
     # Alone in its namespace, which goes at the end: its rows would push the others out of sight.
-    with window.step("open a store that many ExternalSecrets read: 12 of them, and how many more"):
-        readers = [f"reader-{number:02}" for number in range(1, 15)]
-        try:
+    try:
+        with window.step("open a store that many ExternalSecrets read: 12 of them, and how many more"):
+            readers = [f"reader-{number:02}" for number in range(1, 15)]
             cluster.apply("---".join([store("shared", FIRST), *(
                 external_secret(name, "shared", "{key: db/password}", "1h") for name in readers)]), MANY)
             is_ready(cluster, "externalsecret", readers[-1], MANY)
@@ -416,9 +418,8 @@ stringData: {{one-key: {ALONE}}}
             named = [node.name for node in window.nodes()
                      if node.role == "link" and node.tip.startswith("Ouvrir ExternalSecret ")]
             assert named == readers[:12], named
-            window.shot("a store that many ExternalSecrets read")
-        finally:
-            cluster.kubectl("delete", "namespace", MANY, "--wait=false", "--ignore-not-found")
+    finally:
+        cluster.kubectl("delete", "namespace", MANY, "--wait=false", "--ignore-not-found", check=False)
 
     # --- cert-manager ---------------------------------------------------------------------------
 
@@ -506,8 +507,8 @@ spec: {selfSigned: {}}
         window.gone("Non émis", "Rapport d'incident…")
 
     # Last: what fails here would be in the views and in the counts of the steps above.
-    with window.step("an Issuer whose server does not answer: its message hides who signs in"):
-        try:
+    try:
+        with window.step("an Issuer whose server does not answer: its message hides who signs in"):
             cluster.apply(f"""
 apiVersion: cert-manager.io/v1
 kind: Issuer
@@ -532,12 +533,12 @@ spec:
             window.tab("Événements")
             window.see("acme.kd-it.invalid", timeout=60)
             assert "-witness" not in window.said(), "an event says who signs in"
-        finally:
-            for kind, name in (("issuer", "acme"), ("secret", "acme-key")):
-                cluster.kubectl("-n", CERTS, "delete", kind, name, "--ignore-not-found")
+    finally:
+        for kind, name in (("issuer", "acme"), ("secret", "acme-key")):
+            cluster.kubectl("-n", CERTS, "delete", kind, name, "--ignore-not-found", check=False)
 
-    with window.step("a request that an issuer of somebody else refuses: its message hides the address"):
-        try:
+    try:
+        with window.step("a request that an issuer of somebody else refuses: its message hides the address"):
             # cert-manager leaves the requests of another group alone: what is written here stays.
             cluster.apply(certificate("outside", "{name: elsewhere, kind: Issuer, group: kd-it.test}"), CERTS)
             cluster.wait("no request for the Certificate outside",
@@ -552,6 +553,5 @@ spec:
             open_object(window, "Certificates", "outside", "Pourquoi")
             window.see("n'est pas prête", f"{CERTS}/outside-1", "pki.kd-it.invalid/sign")
             assert "-witness" not in window.said(), "the chain says who signs in"
-            window.shot("a message without what its address holds")
-        finally:
-            cluster.kubectl("-n", CERTS, "delete", "certificate", "outside", "--ignore-not-found")
+    finally:
+        cluster.kubectl("-n", CERTS, "delete", "certificate", "outside", "--ignore-not-found", check=False)

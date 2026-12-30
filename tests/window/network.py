@@ -574,6 +574,13 @@ def offline(window, cluster):
             # The app has just opened: it looks at once, and until the problem is on the page.
             second.wait_for("the overview does not say what is wrong", names_late, timeout=60)
 
+        with second.step("the overview counts a whole minute, and its Nodes (O5)"):
+            # The minute under way may be one of the two: the other one is kept. The one in which the
+            # network goes never is.
+            second.wait_for("no minute is counted", lambda: re.search(
+                r"L'historique se remplit : [2-9] min enregistrées", second.said()), timeout=200)
+            second.see("0 Node indisponible")
+
         with second.step("the network goes down: a chain keeps what it read (W2)"):
             sentence = "Le sélecteur de nobody ne correspond à aucun Pod"
             why(second, "Services", "nobody")
@@ -597,3 +604,11 @@ def offline(window, cluster):
             second.wait_for("the overview lost its Node", lambda: second.find(
                 re.compile(r"\b1 Node prêt sur 1$"), role="push button"))
             says_not(second, "Lecture du cluster…")
+            # Over an hour a period is a minute. The one under way is in the table whatever was kept.
+            second.click("1 h", role="radio button")
+            second.key("t")
+            second.wait_for("the minute that was counted is lost", lambda: any(
+                "–" not in row for row in second.rows()[1:]))
+            second.key("t")
+            second.wait_for("the table stays", lambda: not second.rows())
+            second.see("L'historique se remplit", "0 Node indisponible")

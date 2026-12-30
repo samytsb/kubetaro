@@ -14,6 +14,7 @@ import tempfile
 import time
 
 from cluster import BUSYBOX, Cluster
+from looks import speak
 from objects import paste
 from second import second_app
 from window import FIELDS, Failed, clipboard, put_clipboard
@@ -751,6 +752,26 @@ def another_user(window, cluster, login):
             window.shot("a refusal on two lines")
         finally:
             window.resize(right - left, bottom - top)
+
+    with window.step("in German, the cache of another identity is a longer sentence: its button stays in sight (L6)"):
+        left, top, right, bottom = window.frame()
+
+        def whole(where):
+            window.see("Cache einer anderen Identität ausgeblendet · angezeigte Daten: die von "
+                       f"system:serviceaccount:{NAMESPACE}:{LONG}")
+            window.wait_for("its button is out of the window",
+                            lambda: window.in_sight("Cache löschen", role="push button"))
+            window.shot(f"the cache of another identity in German, {where}")
+
+        try:
+            speak(window, "de")
+            whole("the usual window")
+            window.resize(1100, 700)
+            whole("the smallest window")
+        finally:
+            # The steps after this one read French.
+            window.resize(right - left, bottom - top)
+            speak(window, "fr")
 
     with window.step("another account signs in while the page of the rights is open: it is about that one"):
         window.go(PAGE)

@@ -312,6 +312,7 @@ def applications(window, cluster):
         # G7: the first resources to look at, and no version before the first sync.
         window.see("Ressources à regarder", "settings", "Toutes (1)")
         assert "Dernières versions" not in window.said()
+        window.shot("the Overview of an Application")
         window.click("Toutes (1)", role="push button")
         in_row(window, "settings", "ConfigMap", HOME, "OutOfSync")
         # G3: Argo CD does not write this health, and the app never calls it healthy.

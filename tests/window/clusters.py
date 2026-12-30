@@ -195,6 +195,7 @@ def compare_here(window, cluster):
             window.key("y")
             window.see("Copié dans le presse-papiers")
             assert "Laissé hors de cette copie : Configuration." in flat(clipboard()), clipboard()
+            window.shot("a group that is hidden")
         finally:
             # The choice is kept in the settings.
             group(window, "Configuration", shown=True)

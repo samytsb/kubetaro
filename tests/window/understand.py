@@ -69,22 +69,6 @@ spec:
   containers: [{{name: main, image: "{BUSYBOX}", command: [sleep, "86400"], resources: {{requests: {{cpu: "64"}}}}}}]
 """
 
-# It fails once, then runs without being ready: as any Pod between two crashes, and it stays there.
-BETWEEN = f"""
-apiVersion: v1
-kind: Pod
-metadata: {{name: between}}
-spec:
-  terminationGracePeriodSeconds: 0
-  volumes: [{{name: once, emptyDir: {{}}}}]
-  containers:
-    - name: main
-      image: "{BUSYBOX}"
-      command: [sh, -c, "[ -e /once/done ] && exec sleep 86400; touch /once/done; exit 3"]
-      volumeMounts: [{{name: once, mountPath: /once}}]
-      readinessProbe: {{exec: {{command: ["false"]}}, periodSeconds: 5}}
-"""
-
 UNTRACKED = "Cause non suivie dans le conteneur {} : voir le message du kubelet"
 # The Pods of the fixtures, one for each family of failure: the words that filter the list to it, its
 # name, the button that opens the cause (None: the Pod is its own cause), and what "Pourquoi" says.
@@ -106,6 +90,24 @@ FAILURES = [
         "s'est arrêté (OOMKilled, code 137)", "Pod kd-it-golden/oom-killed"]),
     ("a Pod that was evicted", "evict", "evicted", None, ["Cause non suivie", "Pod kd-it-golden/evicted"]),
 ]
+
+
+def crashes(name, times, more=""):
+    """A Pod that fails `times` times, then runs: as any Pod between two crashes, and it stays there."""
+    return f"""
+apiVersion: v1
+kind: Pod
+metadata: {{name: {name}}}
+spec:
+  terminationGracePeriodSeconds: 0
+  volumes: [{{name: kept, emptyDir: {{}}}}]
+  containers:
+    - name: main
+      image: "{BUSYBOX}"
+      command: [sh, -c, "echo x >> /kept/runs; [ $(wc -l < /kept/runs) -gt {times} ] && exec sleep 86400; exit 3"]
+      volumeMounts: [{{name: kept, mountPath: /kept}}]
+      {more}
+---"""
 
 
 # --- what the hand does, and what the page says ------------------------------------------------
@@ -462,7 +464,7 @@ def report(window):
     def ask():
         """Opens the report from the pane, with the keyboard, and waits for the log."""
         window.go(PROBLEMS)
-        problem(window, "api redémarre en boucle", timeout=90)
+        problem(window, "api redémarre en boucle")
         window.key("shift+y")
         window.popup(REPORT)
         window.wait_for("the log is not read", lambda: part("Logs") and re.search(r"\d+ ligne", part("Logs").name))
@@ -520,6 +522,7 @@ def report(window):
         # Escape leaves the notes first.
         window.key("Escape")
         assert window.dialog(REPORT), "Escape closed the report from its notes"
+        window.shot("a report in full with its notes, without its events")
         text = copy()
         assert "rolled back, team told" in text.split("starting the shop")[0], text
         assert "### Événements" not in text and "### Logs" in text, text
@@ -580,19 +583,34 @@ def whys(window):
 
 def between_crashes(window, cluster):
     """A container that runs again is not a Pod that is well."""
-    with window.step("why: a Pod that runs between two crashes still fails"):
-        cluster.apply(BETWEEN, HERE)
-        try:
-            cluster.wait("it does not run again", lambda: cluster.kubectl(
-                "-n", HERE, "get", "pod", "between", "-o", "jsonpath={.status.containerStatuses[0].restartCount} "
-                "{.status.containerStatuses[0].state.running.startedAt}").startswith("1 2"))
-            open_pod(window, "between", "between")
-            window.tab("Pourquoi")
-            window.see(f"Pod {HERE}/between", "Cause racine", "CrashLoopBackOff", "s'est arrêté (Error, code 3)")
-            window.wait_for("its status is not the one of the cluster", lambda: "Running" in window.header())
-            window.shot("a Pod that runs between two crashes")
-        finally:
-            cluster.kubectl("-n", HERE, "delete", "pod", "between", "--wait=false", check=False)
+    def runs(name, crashed):
+        return cluster.kubectl(
+            "-n", HERE, "get", "pod", name, "-o", "jsonpath={.status.containerStatuses[0].restartCount} "
+            "{.status.containerStatuses[0].state.running.startedAt}").startswith(f"{crashed} 2")
+
+    def fails(name):
+        """It runs, and its page says why it fails."""
+        open_pod(window, name, name)
+        window.tab("Pourquoi")
+        window.see(f"Pod {HERE}/{name}", "Cause racine", "CrashLoopBackOff", "s'est arrêté (Error, code 3)")
+        window.wait_for("its status is not the one of the cluster", lambda: "Running" in window.header())
+
+    # Around the steps: their pictures are those of Pods that are still there.
+    try:
+        with window.step("why: a Pod that runs between two crashes still fails"):
+            cluster.apply(crashes("between", 1, 'readinessProbe: {exec: {command: ["false"]}, periodSeconds: 5}')
+                          + crashes("ready-again", 2), HERE)
+            cluster.wait("it does not run again", lambda: runs("between", 1))
+            fails("between")
+
+        with window.step("without a readiness probe it is ready between two crashes, and stays in Problèmes (I3)"):
+            cluster.wait("it does not run again", lambda: runs("ready-again", 2))
+            fails("ready-again")
+            window.shot("a Pod that is ready between two crashes")
+            window.go(PROBLEMS)
+            problem(window, "ready-again redémarre en boucle")
+    finally:
+        cluster.kubectl("-n", HERE, "delete", "pod", "between", "ready-again", "--wait=false", check=False)
 
     with window.step("the page of a Node names the Pods that fail there, and opens one (D5)"):
         window.open_object("Nodes", "kd-it-control-plane", OVERVIEW)
