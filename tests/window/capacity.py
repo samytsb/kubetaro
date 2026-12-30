@@ -569,12 +569,16 @@ def right_sizing(window, cluster):
 
     with window.step("the button that reads the 7 days again keeps the keyboard"):
         sizing(window)
-        window.click("Actualiser", role="push button")
+        window.click("Relire", role="push button")
         window.gone("Lecture de 7 jours")
-        # The tab that is open already: nothing moves, and the button shows that it has the keys.
-        window.key("1")
-        window.wait_for("the button lost the focus",
-                        lambda: (at := window.focused()) and at.name == "Actualiser")
+
+        def on_it():
+            return (at := window.focused()) and at.name == "Relire"
+        window.wait_for("the button lost the focus", on_it)
+        # A click alone draws no ring, a key does. This one reads again too, and a digit would go to the lines.
+        window.key("r")
+        window.gone("Lecture de 7 jours")
+        window.wait_for("the key took the focus away", on_it)
 
 
 def week(window):
