@@ -2718,7 +2718,10 @@ the axis, the marks, the keyboard and the table of M6. The size is its limit, a 
 of the frame: a curve at the bottom is a volume with room. The curve ends on what is used now, the
 number written over it. It is always the one of the bytes: when the inodes are the ones told, it is
 named "Espace". Under it, the inodes in one line, and what the numbers do not say (M20, M21). The Pods that mount it are in "Liés". Without a Prometheus
-the section is one sentence that opens the setting.
+the section is one sentence that opens the setting. A claim without a volume says why under
+"Utilisation", from the newest of its Events about it (D6): its StorageClass does not exist, or it
+waits for a Pod (`WaitForFirstConsumer`), only while none mounts the claim. When they say neither,
+it says that no volume is bound yet, and nothing of its class, which is not read.
 
 **M24. What the Prometheus is asked.** For the list, one request: the used, free and total bytes and
 inodes of the volumes of the namespaces shown, over the last 24 hours, one point an hour, the last one

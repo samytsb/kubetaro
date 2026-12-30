@@ -628,6 +628,74 @@ fn a_linked_object_has_the_word_of_its_page() {
     }
 }
 
+/// A claim without a volume says what the cluster says of it: a class that does not exist, or
+/// one that waits for a Pod, when none mounts the claim.
+#[test]
+fn a_claim_without_a_volume_says_why() {
+    use kd_api::OverviewRange;
+    use kd_api::detail::{DetailEvent, DetailEventType};
+
+    let page = |events: &[(&str, &str)], is_mounted: bool| {
+        let name = "data-postgres-0";
+        let day = OverviewRange::default();
+        let (mut fixture, ui) = fixture::volume_usage::claim("payments", name, day);
+        let detail = fixture.data.detail.as_mut().expect("the claim");
+        let event = |(reason, message): &(&str, &str)| DetailEvent {
+            event_type: DetailEventType::Normal,
+            reason: Some((*reason).to_string()),
+            message: Some((*message).to_string()),
+            count: 1,
+            first_at: None,
+            last_at: Some(fixture::NOW),
+        };
+        detail.events = events.iter().map(event).collect();
+        if let DetailSummary::Resource(summary) = &mut detail.summary {
+            let phase = &mut summary.fields[0];
+            assert_eq!(phase.label, "kinds.field.volume_phase");
+            phase.value = "Pending".to_string();
+            assert!(!summary.relations.is_empty(), "a Pod mounts it");
+            if !is_mounted {
+                summary.relations.clear();
+            }
+        }
+        let html = render(fixture, ui).replace('\u{a0}', " ");
+        let at = html.find("<h3>Utilisation</h3>").expect("the section");
+        let end = html[at..].find("</section>").expect("its end");
+        html[at..at + end].to_string()
+    };
+    let waits = "En attente : aucun volume n&#39;est encore lié.<";
+    let no_class = "La StorageClass gp3 n&#39;existe pas";
+    let first_pod = "WaitForFirstConsumer";
+    let missing = (
+        "ProvisioningFailed",
+        "storageclass.storage.k8s.io \"gp3\" not found",
+    );
+    let failed = ("ProvisioningFailed", "rpc error: quota exceeded");
+    let consumer = (
+        "WaitForFirstConsumer",
+        "waiting for first consumer to be created before binding",
+    );
+    for (events, is_mounted, says) in [
+        (vec![missing], true, Some(no_class)),
+        (vec![missing, consumer], false, Some(no_class)),
+        // The class was created since.
+        (vec![consumer, missing], false, Some(first_pod)),
+        (vec![consumer], true, None),
+        (vec![failed, consumer], false, None),
+        (Vec::new(), false, None),
+    ] {
+        let part = page(&events, is_mounted);
+        assert!(part.contains(waits), "{events:?}: {part}");
+        for said in [no_class, first_pod] {
+            assert_eq!(
+                part.contains(said),
+                says == Some(said),
+                "{events:?}: {part}"
+            );
+        }
+    }
+}
+
 /// The link of a name in a message names the kind of the object, as the links of "Liés" do.
 #[test]
 fn a_link_in_an_event_names_the_kind_of_its_object() {

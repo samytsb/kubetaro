@@ -554,6 +554,11 @@ def followed(window, cluster):
             # A change of the object itself makes the app read its page again.
             assert version() == was, f"the {kind} changed too: this proves nothing"
 
+    with window.step("a claim whose class does not exist says so, not that it waits for a Pod (M23)"):
+        window.open_object("PersistentVolumeClaims", "shared", "Vue d'ensemble")
+        window.see("La StorageClass kd-win-none n'existe pas", timeout=60)
+        says_not(window, "WaitForFirstConsumer")
+
 
 def offline(window, cluster):
     """What stays of an answer without a network."""
