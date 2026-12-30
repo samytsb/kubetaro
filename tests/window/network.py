@@ -6,6 +6,7 @@ import re
 
 from capacity import another_minute, read_at
 from cluster import BUSYBOX
+from rights import PAGE as RIGHTS
 from second import app_behind_relay, second_app
 from window import clipboard, flat, says
 
@@ -600,6 +601,21 @@ def offline(window, cluster):
                 r"L'historique se remplit : [2-9] min enregistrées", second.said()), timeout=200)
             second.see("0 Node indisponible")
 
+        # The sentence of each answer, and the time when it was read.
+        answers = {
+            RIGHTS: "peuvent lire les Secrets",
+            TALK: "Les NetworkPolicies laissent front joindre web, sur le port 8080/TCP seulement",
+        }
+        times = {}
+        with second.step("who has a right and who can talk to whom, asked before the network goes (Q1, E1)"):
+            second.go(RIGHTS)
+            second.click("Lire les Secrets", role="toggle button")
+            second.see(answers[RIGHTS])
+            times[RIGHTS] = read_at(second)
+            ask(second, end(HERE, "front"), end(HERE, "web"))
+            second.see(answers[TALK])
+            times[TALK] = read_at(second)
+
         with second.step("the network goes down: a chain keeps what it read (W2)"):
             sentence = "Le sélecteur de nobody ne correspond à aucun Pod"
             why(second, "Services", "nobody")
@@ -615,6 +631,15 @@ def offline(window, cluster):
             assert read_at(second) == before, f"read at {before}, and offline at {read_at(second)}"
             # The EndpointSlices prove it, whatever the age of the list of Pods.
             says_not(second, "La liste des Pods n'est peut-être pas à jour")
+
+        with second.step("without a network, who has a right and who can talk to whom keep their answer (L3)"):
+            relay.cut()
+            for page, sentence in answers.items():
+                second.go(page)
+                second.see(away, sentence, timeout=90)
+                before = times.get(page)
+                assert read_at(second) == before, f"read at {before}, and offline at {read_at(second)}"
+                second.shot(f"{page} without a network")
 
         with second.step("without a network the overview keeps what it read too (L3)"):
             relay.cut()
