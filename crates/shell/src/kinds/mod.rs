@@ -1008,8 +1008,23 @@ impl KindHost {
                     }
                 }
                 detail.answered = true;
+                self.compare_with_rows();
             }
         }
+    }
+
+    /// The object of the open detail and the list of its kind are often asked for together:
+    /// when the list is the newer one, its row does not say again what changed in between.
+    fn compare_with_rows(&mut self) {
+        let Some(detail) = &mut self.detail else {
+            return;
+        };
+        let Some(Ok(object)) = &detail.object else {
+            return;
+        };
+        detail.changed |= (self.caches.values())
+            .filter_map(|cache| cache.rows.get(&detail.key))
+            .any(|row| is_older(object, row));
     }
 
     /// Whether a row says when the object of the open detail changes: the one it has in a
@@ -1043,6 +1058,7 @@ impl KindHost {
         };
         let row_before = row_version(cache);
         let first_list = cache.mode.is_none();
+        let first_rows = first_list && matches!(feed, KindFeed::ListDone { .. });
         // The version of the release open in the detail, before and after.
         let open_release = self
             .detail
@@ -1106,6 +1122,9 @@ impl KindHost {
                 // Any other object: read again by the next tick that can.
                 detail.changed = true;
             }
+        }
+        if first_rows {
+            self.compare_with_rows();
         }
         if self.namespace_source.as_ref() == Some(&table) {
             self.note_namespaces();
@@ -1311,6 +1330,16 @@ fn lists(table: &TableRef, cache: &TableCache, kind: ResourceId, key: &ObjectKey
     table.kind == kind
         && cache.mode.is_some()
         && (table.namespace.is_none() || table.namespace == key.namespace)
+}
+
+/// Whether `object` was read before what `row` says of it. A version that is not a number (the
+/// one of a Helm release) says nothing.
+fn is_older(object: &Value, row: &GenericRow) -> bool {
+    let number = |version: Option<&str>| version.and_then(|version| version.parse::<u64>().ok());
+    let read = object.pointer("/metadata/resourceVersion");
+    number(read.and_then(Value::as_str))
+        .zip(number(row.resource_version.as_deref()))
+        .is_some_and(|(read, listed)| read < listed)
 }
 
 /// The view of the open `detail`, from what was read of its object, the rows of the tables and
@@ -2573,6 +2602,33 @@ mod tests {
         assert!(!kinds.take_release_changed(), "the same");
         answers(&mut kinds, ObjectOutcome::Found(history(4)));
         assert!(kinds.take_release_changed());
+    }
+
+    /// The list of its kind opens with it: the object changed between its read and that list,
+    /// whichever is answered first, and its row does not move after that.
+    #[test]
+    fn an_object_older_than_its_row_is_read_again() {
+        for (read, listed, again) in [("104", "104", false), ("99", "104", true)] {
+            for list_first in [true, false] {
+                let (mut kinds, engine, channels) = host();
+                let (key, mut object) = service();
+                object["metadata"]["resourceVersion"] = json!(read);
+                opened(&mut kinds, &engine, &key, None);
+                if list_first {
+                    services_listed(&mut kinds, listed);
+                }
+                answers(&mut kinds, ObjectOutcome::Found(object));
+                if !list_first {
+                    services_listed(&mut kinds, listed);
+                }
+                kinds.tick(NOW + DETAIL_READ_AGAIN_MS, &engine, &channels);
+                assert_eq!(
+                    fetch_request(&kinds.take_actions()).is_some(),
+                    again,
+                    "{read} {listed} {list_first}"
+                );
+            }
+        }
     }
 
     /// It said 404 at the second read: what the first one gave stays, marked as deleted.
