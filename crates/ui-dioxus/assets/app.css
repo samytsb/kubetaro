@@ -766,8 +766,9 @@ button:disabled { cursor: default; }
 .dactions .dmore .pmenu { top: calc(100% + 6px); bottom: auto; right: 0; z-index: 30; }
 
 .oname { grid-area: name; display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+/* Letters are closer than they are wide: two pixels more keep the last one whole. */
 .oname h2 {
-  min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  min-width: 0; margin: 0 -2px 0 0; padding-right: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: 20px; font-weight: 590; font-stretch: 95%; letter-spacing: -0.02em; line-height: 30px; color: var(--text);
 }
 .oname .pbadge { flex: none; height: 22px; margin: 0; box-shadow: none; }
