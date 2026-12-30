@@ -387,6 +387,15 @@ fn the_ring_of_a_name_goes_out_of_its_cell() {
     assert!(!APP_CSS.contains(".rul-t { width: calc("));
 }
 
+/// The current mark is a wash with its ring inside (`row-selected` of DESIGN.md).
+#[test]
+fn the_current_name_has_the_mark_of_every_other() {
+    let mark = cut(APP_CSS, "\n.scn-go.on {", "}");
+    assert!(mark.contains("background: var(--r-row-cursor);"), "{mark}");
+    let ring = "box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring);";
+    assert!(mark.contains(ring), "{mark}");
+}
+
 /// The line between two rows is the one of the second. No rule looks at the element after its own
 /// (`:has(+ …)`): WebKitGTK does not look at it again when that one comes or goes away.
 #[test]

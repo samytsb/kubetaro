@@ -22,7 +22,7 @@ use kd_api::upgrade::{
     UpgradeAnswer, UpgradeGap, UpgradeRead, UpgradeReport,
 };
 use kd_api::view::TableId;
-use kd_api::{Command, Kind, ObjectKey, UnixMillis};
+use kd_api::{Code, Command, Kind, ObjectKey, Params, UnixMillis};
 use kd_catalog::upgrade::{keys, markdown_code, markdown_text};
 use kd_catalog::{Catalog, TextSegment};
 
@@ -375,6 +375,12 @@ fn safe(text: &str) -> String {
     display_safe(text).into_owned()
 }
 
+/// Why nothing was read when the network is the reason.
+pub(crate) fn out_of_reach(catalog: &Catalog) -> String {
+    let said = catalog.message(Code::WatchUnreachable, &Params::new(), 0);
+    format!("{said}.")
+}
+
 /// `segments` with the value `strong` in bold.
 fn toned(segments: Vec<TextSegment>, strong: &str) -> Vec<Part> {
     let mut parts: Vec<Part> = Vec::new();
@@ -578,6 +584,7 @@ impl Words<'_> {
             (GapWhy::Forbidden, None) => self.text(keys::WHY_NO_RIGHT),
             (GapWhy::TooMuch, _) => self.text(keys::WHY_TOO_MUCH),
             (GapWhy::Timeout, _) => self.text(keys::WHY_TIMEOUT),
+            (GapWhy::Unreachable, _) => out_of_reach(self.catalog),
             (GapWhy::Failed, _) => self.text(keys::WHY_FAILED),
         };
         GapText {

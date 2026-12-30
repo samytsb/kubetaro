@@ -546,10 +546,11 @@ fn healthy(view: &View) -> Element {
     let heading = heading(view);
     let well = heading == keys::HEALTHY;
     let heading = catalog.text(heading);
-    let stats: Vec<Element> = crate::issues::stats(catalog, summary, series)
-        .into_iter()
-        .map(|stat| stat_element(view, stat))
-        .collect();
+    let stats: Vec<Element> =
+        crate::issues::stats(catalog, summary, series, view.data.issues.as_deref())
+            .into_iter()
+            .map(|stat| stat_element(view, stat))
+            .collect();
     rsx! {
         section { class: "healthy",
             div { class: "hh",

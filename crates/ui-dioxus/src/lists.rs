@@ -140,6 +140,7 @@ pub fn set_view(ui: &mut UiState, table: TableId, view: ListView) -> Vec<Effect>
         return Vec::new();
     }
     state.view = view;
+    ui.keep_limits();
     vec![Effect::Send {
         table,
         command: Command::SetView { table, view },
@@ -206,6 +207,7 @@ pub fn set_namespace(ui: &mut UiState, namespace: NamespaceFilter) -> Vec<Effect
     if ui.namespace != namespace {
         // "Copied" was about what the other namespaces showed.
         ui.live.copied = None;
+        ui.keep_limits();
     }
     ui.namespace = namespace;
     effects

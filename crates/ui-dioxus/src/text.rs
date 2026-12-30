@@ -240,14 +240,17 @@ pub const NAME_TAIL: usize = 6;
 
 /// `text` cut in its middle so that it fits in `width` px of `face`: as many letters as the
 /// room takes, half of them from each end, never less than [`NAME_TAIL`] at its end. Text
-/// that fits is returned as is.
+/// that fits is returned as is, and so is one no longer than that end.
 pub fn middle_fit(text: &str, width: f64, font_size: f64, face: Face) -> Cow<'_, str> {
     if face_width(text, font_size, face) <= width {
         return Cow::Borrowed(text);
     }
     let letters: Vec<char> = text.chars().collect();
+    let tail_floor = NAME_TAIL;
+    if letters.len() <= tail_floor {
+        return Cow::Borrowed(text);
+    }
     let advance = |ch: char| f64::from(face_advance(ch, face)) / 1_000.0 * font_size;
-    let tail_floor = NAME_TAIL.min(letters.len());
     let mut room = width - 1.0 - advance(ELLIPSIS);
     let (mut head, mut tail) = (0, 0);
     // The end first, then one letter from each side in turn.
@@ -553,6 +556,10 @@ mod tests {
         // Narrower than its end: the end is still there, whole.
         assert_eq!(cut(10.0), "…-q2w9x");
         assert_eq!(middle_fit("redis-0", 10.0, 12.5, Face::Strong), "…edis-0");
+        // No longer than its end: it would only get longer.
+        for name in ["", "db", "api-0"] {
+            assert_eq!(middle_fit(name, 0.0, 12.5, Face::Strong), name);
+        }
     }
 
     #[test]

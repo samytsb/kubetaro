@@ -295,7 +295,7 @@ impl UpgradeHost {
             // The cluster read with them stays on the page: nobody counted its calls.
             self.calls = Some(Err(UpgradeGap {
                 read: UpgradeRead::Calls,
-                why: GapWhy::Failed,
+                why: GapWhy::Unreachable,
                 command: None,
                 user: None,
             }));

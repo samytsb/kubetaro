@@ -15,8 +15,7 @@
 //! - closing the page, or picking another side, stops what is being read.
 
 use kd_api::compare::{
-    CompareReport, CompareRequest, ComparedPlace, Comparison, GapWhy, OtherAccess, OtherCluster,
-    Side,
+    CompareReport, CompareRequest, ComparedPlace, Comparison, OtherAccess, OtherCluster, Side,
 };
 use kd_api::connection::{ConnectionFailure, ConnectionState, PluginApprovalRequest};
 use kd_api::time::DurationMillis;
@@ -106,7 +105,7 @@ impl Kept {
     /// A list did not come: the connection may have been lost.
     fn was_cut(&self) -> bool {
         let mut gaps = self.answer.gaps.iter();
-        gaps.any(|gap| matches!(gap.why, GapWhy::Failed | GapWhy::Timeout))
+        gaps.any(|gap| gap.why.may_pass())
     }
 }
 

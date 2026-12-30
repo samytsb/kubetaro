@@ -316,6 +316,7 @@ fn each_gap_says_why_and_shows_where_it_belongs() {
         why(GapWhy::Timeout, None),
         "La réponse n'est pas arrivée à temps."
     );
+    assert_eq!(why(GapWhy::Unreachable, None), "Serveur injoignable.");
     assert_eq!(why(GapWhy::Failed, None), "Le cluster ne l'a pas donné.");
     // Each in its tab, all of them on the first one.
     let all = [

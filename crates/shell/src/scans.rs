@@ -685,7 +685,7 @@ pub(crate) fn cut_of<T>(
     reports: &[(ReportRef, Result<T, GapWhy>)],
 ) -> impl Iterator<Item = ReportRef> {
     (reports.iter())
-        .filter(|(_, read)| matches!(read, Err(GapWhy::Failed | GapWhy::Timeout)))
+        .filter(|(_, read)| read.as_ref().is_err_and(|why| why.may_pass()))
         .map(|(at, _)| at.clone())
 }
 

@@ -659,41 +659,14 @@ pub fn after_drawer(source: &Source, state: &mut Signal<UiState>, frame: &Frame,
     }
 }
 
-/// Selects the row of a pending "Voir dans la liste" of the palette once the list
-/// shown holds it ([`crate::palette::resolve_show_pending`]); returns its effects.
+/// Selects the row that waits for its list once the list shown holds it
+/// ([`crate::palette::resolve_in_frame`]); returns its effects.
 pub fn resolve_show_pending(state: &mut Signal<UiState>, frame: &Frame) -> Vec<Effect> {
     if state.peek().show_pending.is_none() {
         return Vec::new();
     }
     let mut next = state.peek().clone();
-    let effects = match next.screen.table() {
-        TableId::Pods => {
-            let view = frame.pods.as_ref();
-            let filtered = !view.filter.is_empty()
-                || !view.namespace.is_all()
-                || view.view != kd_api::view::ListView::All;
-            crate::palette::resolve_show_pending(&mut next, view, filtered)
-        }
-        TableId::ExternalSecrets => {
-            let view = frame.external_secrets.as_ref();
-            let filtered = !view.filter.is_empty()
-                || !view.namespace.is_all()
-                || view.view != kd_api::view::ListView::All;
-            crate::palette::resolve_show_pending(&mut next, view, filtered)
-        }
-        TableId::Resources => {
-            let kind_view = frame.kind_view.as_ref();
-            let same_kind = kind_view.kind.is_some() && kind_view.kind == next.screen.kind();
-            // Its table says the namespace that limits its rows (the browser filters it
-            // in memory, as the Pods list does).
-            let view = &kind_view.table;
-            let filtered = same_kind
-                && (!view.filter.is_empty()
-                    || !view.namespace.is_all()
-                    || view.view != kd_api::view::ListView::All);
-            crate::palette::resolve_show_pending(&mut next, view, filtered)
-        }
-    };
+    let effects = crate::palette::resolve_in_frame(&mut next, frame);
     if next != *state.peek() {
         state.set(next);
     }

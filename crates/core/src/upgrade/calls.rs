@@ -13,9 +13,9 @@ use std::time::Duration;
 use http::{HeaderValue, header};
 use kd_api::upgrade::GapWhy;
 
-use super::read::why_of_status;
+use super::read::{why_of, why_of_status};
 use super::table::Removal;
-use crate::live::{ApiTransport, TransportError};
+use crate::live::ApiTransport;
 
 /// The path of the metrics of the API server.
 pub const METRICS: &str = "/metrics";
@@ -85,14 +85,6 @@ async fn stream(transport: &dyn ApiTransport, limit: usize) -> Result<Calls, Gap
     Ok(calls)
 }
 
-fn why_of(error: TransportError) -> GapWhy {
-    match error {
-        TransportError::Timeout { .. } => GapWhy::Timeout,
-        TransportError::LineTooLong { .. } | TransportError::BodyTooLarge { .. } => GapWhy::TooMuch,
-        _ => GapWhy::Failed,
-    }
-}
-
 /// Whether a line is a sample of the counter, or its `# HELP` or `# TYPE`.
 fn is_of_counter(line: &[u8]) -> bool {
     let name = line
@@ -128,6 +120,7 @@ mod tests {
     use kd_api::upgrade::Minor;
 
     use super::*;
+    use crate::live::TransportError;
     use crate::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
     use crate::upgrade::table::leaving;
 
@@ -205,7 +198,14 @@ apiserver_requested_deprecated_apis{group="",removed_release="",resource="compon
             (text("go_goroutines 4\n").then_hang(), GapWhy::Timeout),
             (
                 text("go_goroutines 4\n").then_fail(TransportError::BodyInterrupted),
-                GapWhy::Failed,
+                GapWhy::Unreachable,
+            ),
+            (
+                FakeResponse::fail(TransportError::ConnectionLost {
+                    server: "https://k8s".to_string(),
+                    reason: "reset".to_string(),
+                }),
+                GapWhy::Unreachable,
             ),
         ] {
             assert_eq!(read_calls(&server(answer)).await, Err(why));

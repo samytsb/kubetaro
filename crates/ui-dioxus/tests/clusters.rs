@@ -5,7 +5,7 @@
 //! With `KD_DIOXUS_DUMP_DIR` the pages are written, in both lights.
 
 use dioxus::prelude::*;
-use kd_api::clusters::ClusterReading;
+use kd_api::clusters::{ClusterGap, ClusterPart, ClusterReading, GapWhy};
 use kd_api::connection::{ConnectionFailure, ConnectionState};
 use kd_api::issues::{IssueList, IssueReason};
 use kd_api::{Code, Params};
@@ -214,7 +214,7 @@ fn nothing_to_report_needs_a_whole_reading() {
     let mut ui = clusters_ui();
     assert!(row(&page("clusters-quiet", &ui), "eks-irlande").contains(quiet));
     let mut half = irlande();
-    half.gaps = pods_gap();
+    half.gaps = pods_gap(GapWhy::Timeout);
     with(&mut ui, "eks-irlande", of(half.clone()));
     let own = row(&page("clusters-half", &ui), "eks-irlande");
     assert!(!own.contains(quiet), "{own}");
@@ -247,13 +247,31 @@ fn nothing_to_report_needs_a_whole_reading() {
     assert!(center(&html).contains("clu-row on old"));
 }
 
-fn pods_gap() -> Vec<kd_api::clusters::ClusterGap> {
-    use kd_api::clusters::{ClusterGap, ClusterPart, GapWhy};
+fn pods_gap(why: GapWhy) -> Vec<ClusterGap> {
     vec![ClusterGap {
         part: ClusterPart::Pods,
-        why: GapWhy::Timeout,
+        why,
         within: Vec::new(),
     }]
+}
+
+/// Whatever the reason, the row names what is missing.
+#[test]
+fn a_list_that_was_not_read_is_named() {
+    for (why, said) in [
+        (GapWhy::Forbidden, "n'a pas le droit de lister : Pods."),
+        (GapWhy::Timeout, "Pas de réponse à temps pour : Pods."),
+        (GapWhy::TooMuch, "Trop d'objets pour tout lire : Pods."),
+        (GapWhy::Unreachable, "N'ont pas pu être lus : Pods."),
+        (GapWhy::Failed, "N'ont pas pu être lus : Pods."),
+    ] {
+        let mut ui = clusters_ui();
+        let mut half = irlande();
+        half.gaps = pods_gap(why);
+        with(&mut ui, "eks-irlande", of(half));
+        let own = row(&page("clusters-gap", &ui), "eks-irlande");
+        assert!(own.contains(said), "{own}");
+    }
 }
 
 /// A context the kubeconfig lost keeps its row, which offers to take it off the page.

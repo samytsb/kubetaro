@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::decode_meta::METADATA_MEDIA_TYPE;
+use crate::live::TransportError;
 use crate::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 
 const FLOW: &str = "/apis/flowcontrol.apiserver.k8s.io/v1";
@@ -301,6 +302,19 @@ async fn a_list_that_is_not_whole_is_not_checked() {
             GapWhy::TooMuch,
         ),
         (FakeResponse::hang(), GapWhy::Timeout),
+        (
+            FakeResponse::fail(TransportError::Unreachable {
+                server: "https://k8s".to_string(),
+                reason: "no route".to_string(),
+            }),
+            GapWhy::Unreachable,
+        ),
+        (
+            FakeResponse::status(200)
+                .content_type("application/json")
+                .then_fail(TransportError::BodyInterrupted),
+            GapWhy::Unreachable,
+        ),
         (FakeResponse::json(200, "<html>"), GapWhy::Failed),
         (FakeResponse::json(200, "{}"), GapWhy::Failed),
         (

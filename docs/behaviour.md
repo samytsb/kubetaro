@@ -1426,7 +1426,9 @@ Everything that opens an object (the palette, the Issues screen, a node of a cha
 link of "Liés" or of a message, the dashboard) opens its detail in the place of the list
 of its kind when it has one: Escape then shows that list, its row selected once the list
 holds it (the filter text, the namespace and the saved view are cleared once if they hide
-it); without such a list the detail takes the place of the screen shown, and Escape goes
+it, never those the user sets meanwhile; a kind listed in each namespace picked alone, V3,
+gets the one of the object beside them, since the list of every namespace may be refused);
+without such a list the detail takes the place of the screen shown, and Escape goes
 back to it, and so does a Secret (its list would read the Secrets of every namespace; its
 detail reads that Secret alone). A detail opened by a click on a row ignores clicks for
 500 ms, so the second click of a double click on the row cannot press what the detail
@@ -1798,7 +1800,8 @@ incident report do not use them. The object of the
 generic browser open in the detail is read again when its row changes in the watch of its
 list (one GET and its Events, one at a time, every 2 s at most), so that every tab follows
 it; what was read stays shown meanwhile. Gone from the list, the detail says when, and keeps its
-last content, greyed, as the one of a Pod does. An object
+last content, greyed, as the one of a Pod does. It says it once, under its header, whatever the
+tab: the chain of "Pourquoi ?" does not say it again there. An object
 opens whatever its name holds that a path can carry (`system:node`), though its delete is
 refused (L8).
 "Afficher les valeurs" and the YAML tab of a Secret each send one GET of it in full
@@ -3872,9 +3875,9 @@ Service. The ones reached by a URL are outside of the cluster, and the page says
 tell whether they answer.
 
 **U9. What the page did not read, and what it does not check.**
-- Each check is on its own. A refusal, a list past the limits or a late answer takes its check
-  out, and the page says which one, why, and the `kubectl auth can-i` command to copy; the others
-  stay. A tab only names what is missing from it.
+- Each check is on its own. A refusal, a list past the limits, a late answer or a lost network
+  takes its check out, and the page says which one, why, and the `kubectl auth can-i` command to
+  copy; the others stay. A tab only names what is missing from it.
 - The Pods, the budgets, the workloads and the webhooks are read for the whole cluster: a drain
   does not stop at a namespace. An account limited to some namespaces has these checks refused.
 - The end of the page always says what is not covered: Argo CD, External Secrets, cert-manager and

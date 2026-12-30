@@ -717,7 +717,7 @@ fn whole_reports_that_the_network_cuts_are_read_again() {
         id: *id,
         reports: vec![
             read(&reports[0], Ok(Default::default())),
-            read(&reports[1], Err(GapWhy::Failed)),
+            read(&reports[1], Err(GapWhy::Unreachable)),
         ],
     };
     assert!(bench.host.cut(answer, NOW));

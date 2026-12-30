@@ -314,7 +314,7 @@ fn an_answer_the_open_cluster_cut_is_read_again() {
         host.handle(&ask(None), false, NOW);
         assert_eq!(host.tick(true), Some(read(1, None)));
         if ended {
-            host.apply(cut(1, GapWhy::Failed), NOW);
+            host.apply(cut(1, GapWhy::Unreachable), NOW);
         }
         let stopped = host.connection_failed();
         assert_eq!(stopped, (!ended).then_some(CompareTask::Cancel));

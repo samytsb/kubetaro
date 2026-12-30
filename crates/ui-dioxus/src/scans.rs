@@ -550,6 +550,7 @@ impl Words<'_> {
             (GapWhy::Forbidden, None) => self.text(why_keys::WHY_NO_RIGHT),
             (GapWhy::TooMuch, _) => self.text(why_keys::WHY_TOO_MUCH),
             (GapWhy::Timeout, _) => self.text(why_keys::WHY_TIMEOUT),
+            (GapWhy::Unreachable, _) => crate::upgrade::out_of_reach(self.catalog),
             (GapWhy::Failed, _) => self.text(why_keys::WHY_FAILED),
         }
     }

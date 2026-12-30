@@ -754,7 +754,7 @@ pub struct ShowPending {
     pub screen: Screen,
     /// When it was asked (it is dropped after [`SHOW_PENDING_TIMEOUT`]).
     pub since: Instant,
-    /// The filter text and the namespace of the list were cleared to show the row.
+    /// What hid the row was cleared, or the user has limited the list since: nothing more is.
     pub cleared: bool,
 }
 
@@ -1191,6 +1191,14 @@ impl UiState {
             TableId::Pods => &mut self.pods,
             TableId::ExternalSecrets => &mut self.external_secrets,
             TableId::Resources => &mut self.resources,
+        }
+    }
+
+    /// The user has just limited a list (a text, a view, namespaces): the row that waits for it
+    /// ([`ShowPending`]) no longer clears anything.
+    pub fn keep_limits(&mut self) {
+        if let Some(pending) = self.show_pending.as_mut() {
+            pending.cleared = true;
         }
     }
 
