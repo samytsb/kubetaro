@@ -1376,9 +1376,23 @@ fn nodes_lane(html: &str) -> String {
     texts.last().expect("a lane")
 }
 
+/// What the last period of the open table says of the Nodes.
+fn nodes_cell(html: &str) -> String {
+    let table = between(html, "class=\"deck-table-rows", "</table>");
+    let (head, body) = table.split_once("<tbody>").expect("the rows");
+    let column = head
+        .split("</th>")
+        .position(|name| text_of(name).ends_with("Nodes non prêts ou isolés"))
+        .expect("the column of the Nodes");
+    // The first cell of a row is a `th`.
+    let row = between(body, "</th>", "</tr>");
+    let cell = row.split("</td>").nth(column - 1).expect("a cell");
+    text_of(cell)
+}
+
 /// The app was just opened again: the period under way has no count of the Nodes yet, and the
-/// lane has the one of now, as the last line. Without one, and in a past period that has none,
-/// it has its name alone: never a zero nobody counted.
+/// lane has the one of now, as the last line and as the table. Without one, and in a past
+/// period that has none, it has its name alone: never a zero nobody counted.
 #[test]
 fn a_period_without_a_count_of_the_nodes_does_not_say_zero() {
     let page = |nodes: Reading<NodeCounts>| {
@@ -1417,6 +1431,12 @@ fn a_period_without_a_count_of_the_nodes_does_not_say_zero() {
     let html = render("nodes-unread", waits, ui.clone());
     let name = "Nodes non prêts ou isolés";
     assert_eq!(nodes_lane(&html).trim_start_matches('>'), name);
+    let mut table = ui.clone();
+    table.marks.table = Some(Stop::Lead);
+    let html = render("nodes-now-table", page(ready(1)).0, table.clone());
+    assert_eq!(nodes_cell(&html), "1");
+    let html = render("nodes-unread-table", page(Reading::Pending).0, table);
+    assert_eq!(nodes_cell(&html), "–");
     ui.marks.pin = Mark {
         moment: Some(past),
         ..Mark::default()

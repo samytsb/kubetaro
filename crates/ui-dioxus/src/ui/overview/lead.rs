@@ -1324,7 +1324,7 @@ pub(super) fn table(page: &Page<'_>) -> Option<super::table::Table> {
                     Lane::Restarts => Some(bucket.restarts),
                     Lane::Warnings => Some(bucket.warnings),
                     Lane::Syncs => Some(bucket.syncs_succeeded),
-                    Lane::Nodes => unavailable(bucket),
+                    Lane::Nodes => page.unavailable_nodes(bucket),
                 }));
                 if *lane == Lane::Syncs {
                     row.push(figure(Some(bucket.syncs_failed)));

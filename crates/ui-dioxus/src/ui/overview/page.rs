@@ -423,9 +423,7 @@ impl<'a> Page<'a> {
     /// What `lane` counts in `bucket`, in words: "1 440 redémarrages". The syncs say what failed
     /// when something did. `None`: nothing was counted there.
     pub fn lane_says(&self, lane: Lane, bucket: &OverviewBucket) -> Option<(u32, String)> {
-        let last = self.series.and_then(|series| series.buckets.last());
-        let under_way = last.is_some_and(|last| last.start == bucket.start);
-        if bucket.covered == 0 && !under_way {
+        if bucket.covered == 0 && !self.is_under_way(bucket) {
             return None;
         }
         let (count, key) = match lane {
@@ -433,17 +431,25 @@ impl<'a> Page<'a> {
             Lane::Warnings => (bucket.warnings, keys::WARNINGS),
             Lane::Syncs if bucket.syncs_failed > 0 => (bucket.syncs_failed, keys::FAILED_SYNCS),
             Lane::Syncs => (bucket.syncs_succeeded, keys::SYNCS),
-            Lane::Nodes => {
-                // The period under way may have no count yet: its end is now.
-                let now = || {
-                    let nodes = self.summary?.kinds.nodes.value()?;
-                    under_way.then(|| nodes.total() - nodes.ready)
-                };
-                (unavailable(bucket).or_else(now)?, keys::UNAVAILABLE_NODES)
-            }
+            Lane::Nodes => (self.unavailable_nodes(bucket)?, keys::UNAVAILABLE_NODES),
         };
         let text = self.catalog().text_count(key, u64::from(count), &[]);
         Some((count, text))
+    }
+
+    /// [`unavailable`]; the period under way may have no count yet: its end is now.
+    pub fn unavailable_nodes(&self, bucket: &OverviewBucket) -> Option<u32> {
+        let now = || {
+            let nodes = self.summary?.kinds.nodes.value()?;
+            self.is_under_way(bucket)
+                .then(|| nodes.total() - nodes.ready)
+        };
+        unavailable(bucket).or_else(now)
+    }
+
+    fn is_under_way(&self, bucket: &OverviewBucket) -> bool {
+        let last = self.series.and_then(|series| series.buckets.last());
+        last.is_some_and(|last| last.start == bucket.start)
     }
 
     /// Every Node is drawn as a cell.
