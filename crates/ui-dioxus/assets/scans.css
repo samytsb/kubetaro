@@ -100,15 +100,17 @@
 .scn-cve { text-decoration: underline 1px color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; cursor: pointer; }
 .scn-cve:hover { color: var(--text); text-decoration-color: currentColor; }
 /* The name of an object: a click opens it. */
-.scn-go { max-width: 100%; padding: 0; border: 0; border-radius: var(--r-radius-tag); background: none; font: inherit; font-weight: 540; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; cursor: pointer; }
-.scn-go:hover { text-decoration: underline 1px; text-underline-offset: 3px; }
+.scn-go { max-width: calc(100% + 2px); margin-right: -2px; padding: 0 2px 0 0; border: 0; background: none; font: inherit; font-weight: 540; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; cursor: pointer; }
+.scn-go:hover:not(.on), .scn-side .scn-go.on:hover { text-decoration: underline 1px; text-underline-offset: 3px; }
+/* Round for its ring only: round corners cut the underline at both ends. */
+.scn-go.on, .scn-go:focus-visible { border-radius: var(--r-radius-tag); }
 .scn-go.on { box-shadow: 0 0 0 3px var(--r-row-cursor), 0 0 0 4.5px var(--r-row-cursor-ring); }
 .scn-side { min-width: 0; font-size: 12.5px; font-stretch: 91%; color: var(--text-2); }
 .scn-side h3 { margin: 0 0 6px; height: 24px; line-height: 20px; border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 440; font-stretch: 89%; color: var(--text-3); }
 .scn-side p { margin: 0; padding: 0 5px; margin-inline: -5px; line-height: 27px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The current workload: its line has the mark, since it would cut the ring of its name. */
 .scn-side p.on { border-radius: var(--r-radius-row); background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
-.scn-side .scn-go.on { box-shadow: none; }
+.scn-side .scn-go.on { box-shadow: none; border-radius: 0; }
 .scn-side p b { font-weight: 540; color: var(--text); }
 .scn-side p span, .scn-side .more-runs { color: var(--text-3); }
 .scn-side p span { margin-left: 7px; }
