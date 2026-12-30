@@ -12,6 +12,7 @@ import re
 
 from capacity import FILTER, answer, line, open_object, why
 from cluster import BUSYBOX
+from second import app_behind_relay
 from window import clipboard
 
 NS = "kd-win-keda"
@@ -99,6 +100,28 @@ OBJECTS = [
 ]
 
 
+# What an account needs to follow a ScaledObject, but for the autoscaler that KEDA makes.
+READER = "kd-win-keda-reader"
+ACCOUNT = f"""
+apiVersion: v1
+kind: ServiceAccount
+metadata: {{name: {READER}, namespace: {NS}}}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {{name: {READER}}}
+rules:
+  - {{apiGroups: [""], resources: [pods, nodes, namespaces, events, services], verbs: [get, list, watch]}}
+  - {{apiGroups: [apps, keda.sh], resources: ["*"], verbs: [get, list, watch]}}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {{name: {READER}}}
+roleRef: {{apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {READER}}}
+subjects: [{{kind: ServiceAccount, name: {READER}, namespace: {NS}}}]
+"""
+
+
 def hidden(text):
     """No password of a trigger is in `text`."""
     shown = [witness for witness in WITNESSES if witness in text]
@@ -108,6 +131,29 @@ def hidden(text):
 def road(window):
     """The steps of "Le chemin", each with its mark and all it says."""
     return [node.words() for node in window.nodes() if node.role == "list item" and node.shown()]
+
+
+def without_the_autoscaler(window, cluster):
+    """A2: the autoscaler that KEDA made is there, and the account may not read it."""
+    token = None
+    try:
+        with window.step("make an account that may not read the autoscalers"):
+            cluster.apply(ACCOUNT)
+            token = cluster.kubectl("-n", NS, "create", "token", READER).strip()
+        if not token:
+            return
+        with app_behind_relay(window, cluster, "small-account", "open the app with that account",
+                              token) as (second, _):
+            with second.step("the steps of an autoscaler that is not read are not known, and not missed (A2)"):
+                why(second, "ScaledObject", "idle", IDLE.format(name="idle"))
+                second.see("Pas vérifié : get est refusé sur horizontalpodautoscalers.")
+                steps = road(second)
+                for name in ("Métrique", "Demande", "Bornes", "Rythme"):
+                    [step] = [words for words in steps if name in words]
+                    assert "Pas connu" in step and "Pas atteint" not in step, step
+    finally:
+        for kind in ("clusterrolebinding", "clusterrole"):
+            cluster.kubectl("delete", kind, READER, "--ignore-not-found", check=False)
 
 
 def play(window, cluster):
@@ -204,6 +250,8 @@ def play(window, cluster):
         window.shot("a pause")
         annotate("scaledobject", "idle", "autoscaling.keda.sh/paused-replicas-")
         answer(window, IDLE.format(name="idle"), timeout=120)
+
+    without_the_autoscaler(window, cluster)
 
     with window.step("read a ScaledJob whose trigger fails: its road ends at KEDA"):
         why(window, "ScaledJob", "orders", FAILS.format(name="orders", kind="ScaledJob"))
