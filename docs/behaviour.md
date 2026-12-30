@@ -1956,9 +1956,9 @@ with a flat sparkline of the dashboard history (1.5 px, `--text-3`, in the criti
 colour only when worse than 24 h ago); a stat a reading cannot give shows "—", its
 reason in a styled tooltip; a click opens its list (Pods on "En échec", Nodes, Pods on
 "Redémarrages" sorted by restarts, External Secrets on "En échec"). Then "Événements
-récents": the six latest Warning Events (reason, `ns/name` · message, its full text in
-a styled tooltip, ×count, age); a click opens its object on its Events tab; "Tous les
-événements" opens the Events list.
+récents": the six latest Warning Events, of the namespaces picked however many the others have
+(reason, `ns/name` · message, its full text in a styled tooltip, ×count, age); a click opens
+its object on its Events tab; "Tous les événements" opens the Events list.
 
 **I2. Empty and quiet states.** No open issue: a check and "Rien ne requiert votre
 attention pour l'instant" above the healthy strip, and no pane; the other tabs say "Rien

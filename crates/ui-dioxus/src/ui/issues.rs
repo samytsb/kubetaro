@@ -1040,6 +1040,31 @@ mod tests {
         assert!(refused.contains(">Impossible de lire les Events\u{a0}: accès refusé<"));
     }
 
+    /// The host sends the latest of each namespace: those of the one picked show, behind six
+    /// newer ones of another.
+    #[test]
+    fn the_events_of_the_namespace_picked_are_shown() {
+        let shown = |namespace: &str| {
+            let mut fixture = read_view();
+            let summary = fixture.data.overview_summary.as_mut().expect("a summary");
+            let mut own = summary.warnings.latest[0].clone();
+            let mut of = |namespace: &str, count: usize| {
+                own.namespace = Some(namespace.to_string());
+                vec![own.clone(); count]
+            };
+            summary.warnings.latest = [of("noisy", 6), of("calm", 3)].concat();
+            let mut ui = fixture::issues_ui();
+            ui.namespace = NamespaceFilter::one(namespace);
+            let html = page(fixture, ui);
+            let rows = html.matches("class=\"iev\"").count();
+            let none = html.contains(">Aucun avertissement récent<");
+            (rows + html.matches("class=\"iev pick\"").count(), none)
+        };
+        assert_eq!(shown("calm"), (3, false));
+        assert_eq!(shown("noisy"), (6, false));
+        assert_eq!(shown("other"), (0, true));
+    }
+
     /// The end of a title says what is wrong. The table of the Pods has the whole panel; the
     /// issues share it with their pane.
     #[test]

@@ -73,8 +73,8 @@ const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
 const DAY: i64 = 24 * HOUR;
 
-/// How many recent events the screen lists.
-pub const EVENTS_SHOWN: usize = 6;
+/// How many recent events the screen lists: the host sends as many of each namespace.
+pub const EVENTS_SHOWN: usize = kd_api::overview::OVERVIEW_MAX_WARNINGS;
 
 /// The tabs of the main bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]

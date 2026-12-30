@@ -1,6 +1,6 @@
 //! The summary and the series the engine sends ([`build_summary`], [`build_series`]).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use kd_api::overview::{
     ExternalSecretsOverview, FailingExternalSecret, OVERVIEW_MAX_FAILING, OVERVIEW_MAX_WARNINGS,
@@ -258,7 +258,8 @@ fn external_secrets_overview(state: &State, now: UnixMillis) -> ExternalSecretsO
     }
 }
 
-/// The latest Warning Events, newest first.
+/// The latest Warning Events of each namespace, newest first: the page shows those of the
+/// namespaces picked.
 fn latest_warnings(state: &State) -> Vec<OverviewWarning> {
     let mut warnings: Vec<&EventCompact> = state
         .events
@@ -266,9 +267,14 @@ fn latest_warnings(state: &State) -> Vec<OverviewWarning> {
         .filter(|event| event.event_type == EventType::Warning)
         .collect();
     warnings.sort_by(|first, second| first.newest_first(second));
+    let mut kept: HashMap<Option<&str>, usize> = HashMap::new();
     warnings
         .into_iter()
-        .take(OVERVIEW_MAX_WARNINGS)
+        .filter(|event| {
+            let kept = kept.entry(event.involved.namespace.as_deref()).or_default();
+            *kept += 1;
+            *kept <= OVERVIEW_MAX_WARNINGS
+        })
         .map(|event| OverviewWarning {
             at: event.sort_time(),
             reason: clean(
@@ -436,6 +442,46 @@ mod tests {
         assert_eq!(summary.pods.freshness, Freshness::Untracked);
         assert!(summary.collecting_since.is_some());
         assert!(!summary.secrets.tracked(), "no Secret watch: not tracked");
+    }
+
+    /// The page shows the warnings of the namespaces picked: a noisy one leaves room for those of
+    /// the others, and so do the objects without a namespace.
+    #[test]
+    fn a_noisy_namespace_leaves_the_warnings_of_the_others() {
+        let warning = |namespace: Option<&str>, number: i64| {
+            serde_json::json!({
+                "meta": {"name": format!("event-{number}"), "namespace": "default"},
+                "involved": {"kind": "Pod", "namespace": namespace, "name": "p"},
+                "event_type": "Warning",
+                "reason": format!("R{number}"),
+                "last_at": START + number * MINUTE_MS,
+            })
+        };
+        let mut events: Vec<serde_json::Value> = (0..3)
+            .map(|number| warning(Some("calm"), number))
+            .chain([warning(None, 3)])
+            .chain((10..22).map(|number| warning(Some("noisy"), number)))
+            .collect();
+        events.push(serde_json::json!({
+            "meta": {"name": "normal", "namespace": "calm"},
+            "involved": {"kind": "Pod", "namespace": "calm", "name": "p"},
+            "reason": "Pulled", "last_at": START + HOUR_MS,
+        }));
+        let fixture: crate::model::StateFixture =
+            serde_json::from_value(serde_json::json!({"events": events})).expect("a state");
+        let latest = latest_warnings(&fixture.into_state());
+        let of = |namespace: Option<&str>| -> Vec<&str> {
+            (latest.iter())
+                .filter(|warning| warning.namespace.as_deref() == namespace)
+                .map(|warning| warning.reason.as_str())
+                .collect()
+        };
+        assert_eq!(of(Some("calm")), ["R2", "R1", "R0"]);
+        assert_eq!(of(None), ["R3"]);
+        let noisy = of(Some("noisy"));
+        assert_eq!(noisy.len(), OVERVIEW_MAX_WARNINGS);
+        assert_eq!(noisy[..2], ["R21", "R20"]);
+        assert!(latest.is_sorted_by(|first, second| first.at >= second.at));
     }
 
     #[test]
