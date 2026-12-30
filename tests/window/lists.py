@@ -363,7 +363,7 @@ def play(window, cluster):
     the_list(window, cluster)
     the_filters(window, cluster)
     the_rows(window, cluster)
-    the_namespaces(window)
+    the_namespaces(window, cluster)
     the_custom_resources(window)
     the_keys(window)
     the_palette(window)
@@ -691,7 +691,7 @@ def the_rows(window, cluster):
             cluster.kubectl("-n", NS, "delete", "pod", "able", "--ignore-not-found")
 
 
-def the_namespaces(window):
+def the_namespaces(window, cluster):
     with window.step("a second namespace with the mouse, the sort by namespace, then all of them"):
         pods(window)
         window.click(token_of([NS]), "combo box")
@@ -758,6 +758,12 @@ def the_namespaces(window):
         pick(window, "kube-system")
         window.see("Rien dans le namespace kube-system")
         assert "Rien ne requiert votre attention" not in window.said(), "it says that the cluster has no problem"
+        # It may have warnings all the same: the page has some when kubectl has, and only then (I2).
+        warned = bool(json.loads(cluster.kubectl(
+            "-n", "kube-system", "get", "events", "--field-selector", "type=Warning", "-o", "json"))["items"])
+        window.wait_for(f"kubectl gives warnings: {warned}, and the page says the contrary", lambda: warned == any(
+            node.role == "list item" and " kube-system/" in node.words() for node in window.nodes())
+            and warned != ("Aucun avertissement récent" in window.said()))
         window.shot("the problems of a namespace that has none")
         pick(window, NS)
         window.wait_for("the problems are not back", lambda: issues(window))
