@@ -14,6 +14,7 @@
 
 use dioxus::prelude::*;
 use kd_api::ObjectKey;
+use kd_api::codes::param;
 use kd_api::detail::DetailView;
 use kd_api::edit::{EditChange, EditChangeKind};
 use kd_api::helm::{ReleaseChart, ReleaseRevision};
@@ -43,6 +44,9 @@ pub const VALUES_ID: &str = "helm-values";
 
 /// The id of why the change cannot go on (the accessible description of the field).
 const PROBLEM_ID: &str = "helm-change-problem";
+
+/// The id of the command that checks the right a read lacks.
+const COMMAND_ID: &str = "helm-change-command";
 
 /// The id of the hidden reason of the main button of the page.
 const REASON_ID: &str = "helm-change-reason";
@@ -231,8 +235,8 @@ fn go_button(view: &View, state: &DetailUi, change: &ChangeUi, label: String) ->
     })
 }
 
-/// The main button of the page; `reason`: why it is disabled. `waits`: `helm` runs, the button
-/// is dimmed, does nothing, and keeps the focus.
+/// The main button of the page, dimmed for the `reason` or while `helm` runs (`waits`). It then
+/// does nothing, and keeps the focus.
 fn primary(
     class: &str,
     label: String,
@@ -240,7 +244,7 @@ fn primary(
     reason: Option<String>,
     act: impl Fn() + 'static,
 ) -> Element {
-    let disabled = reason.is_some();
+    let dimmed = waits || reason.is_some();
     let described = reason.as_ref().map(|_| REASON_ID);
     let title = reason.clone();
     rsx! {
@@ -248,11 +252,10 @@ fn primary(
             button {
                 class: "{class}",
                 r#type: "button",
-                disabled: disabled,
-                "aria-disabled": if waits { "true" },
+                "aria-disabled": if dimmed { "true" },
                 "aria-describedby": described,
                 onclick: move |_| {
-                    if !waits {
+                    if !dimmed {
                         act();
                     }
                 },
@@ -1209,9 +1212,15 @@ fn problem_text(view: &View, problem: &ChangeProblem) -> (String, Option<String>
     (sentence, None)
 }
 
-/// Why, over the page, and "Recharger" when a new read helps.
+/// Why, over the page, the command that checks a right that lacks, and "Recharger" when a new
+/// read helps.
 fn problem_block(view: &View, problem: &ChangeProblem, reloads: bool) -> Element {
     let (sentence, said) = problem_text(view, problem);
+    let command = match problem {
+        ChangeProblem::Unread { params, .. } => params.get(param::COMMAND),
+        _ => None,
+    };
+    let command = command.map(|command| display_safe(command).into_owned());
     let reload_button = reloads.then(|| {
         super::reload_button(view, |ui| {
             reload(ui);
@@ -1224,6 +1233,9 @@ fn problem_block(view: &View, problem: &ChangeProblem, reloads: bool) -> Element
             p { id: PROBLEM_ID, class: "fail-title", "{sentence}" }
             if let Some(said) = said {
                 pre { class: "hu-said selectable", "{said}" }
+            }
+            if let Some(command) = command {
+                p { class: "check-line", {super::banner::can_i(view, COMMAND_ID, command)} }
             }
             if let Some(reload_button) = reload_button {
                 div { class: "edit-problem-actions", {reload_button} }

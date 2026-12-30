@@ -93,8 +93,9 @@ Evidence and freshness edge cases:
 | `evicted` | the message of the status of the Pod says why, not its container |
 | `oom-killed` | a container that ended without a message: its reason and its exit code name the state |
 | `running-not-ready` | a container that runs without being ready is a warning, and still the cause before a stale Secret |
-| `crash-loop-running` | a container that runs again between two crashes, not ready: its Pod still fails, for how the last run ended |
+| `crash-loop-running` | a container that runs again between two crashes: its Pod still fails, for how the last run ended |
 | `external-secrets-forbidden` | ExternalSecrets forbidden (403): the writer is inferred from the Secret ownerReference, the verdict is probable, the label is not live |
+| `external-secrets-not-served` | a cluster without External Secrets: nothing writes its Secrets, a missing one is certain |
 | `absent-untracked-scope` | a Secret missing from an untracked scope shows "absent ?", never "absent (404)" |
 
 ## Conventions and limits

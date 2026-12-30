@@ -116,9 +116,13 @@ fn row(
                     button {
                         class: "btn small",
                         r#type: "button",
-                        disabled: dimmed,
+                        "aria-disabled": if dimmed { "true" },
                         "aria-label": "{start_label} {target}",
-                        onclick: begin,
+                        onclick: move |event| {
+                            if !dimmed {
+                                begin(event);
+                            }
+                        },
                         {icons::forward(14)}
                         "{start_label}"
                     }

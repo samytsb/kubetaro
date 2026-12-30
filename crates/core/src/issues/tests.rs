@@ -1319,7 +1319,7 @@ fn crash_loop_not_ready_since(
             "{{waiting: {{reason: CrashLoopBackOff, message: \"back-off 5m0s restarting failed container\"}}}}\n        last_terminated: {{reason: Error, exit_code: 1, finished_at: {finished}}}"
         )
     };
-    api_pod(31, &container, since)
+    api_pod(31, &container, running && ready, since)
 }
 
 /// The Pod of `shop/api` a moment after its container ended, before the kubelet says that it
@@ -1328,12 +1328,13 @@ fn just_ended(restarts: u32, before: UnixMillis, since: UnixMillis) -> State {
     let container = format!(
         "{{terminated: {{reason: Error, exit_code: 1}}}}\n        last_terminated: {{reason: Error, exit_code: 1, finished_at: {before}}}"
     );
-    api_pod(restarts, &container, since)
+    api_pod(restarts, &container, false, since)
 }
 
 /// The Pod of `shop/api` whose container restarted `restarts` times and is in the state
-/// `container`, not ready since `since`.
-fn api_pod(restarts: u32, container: &str, since: UnixMillis) -> State {
+/// `container`, `ready` or not since `since`.
+fn api_pod(restarts: u32, container: &str, ready: bool, since: UnixMillis) -> State {
+    let ready = if ready { "True" } else { "False" };
     state(&format!(
         r#"pods:
   - meta:
@@ -1344,7 +1345,7 @@ fn api_pod(restarts: u32, container: &str, since: UnixMillis) -> State {
       owner_references: [{{kind: ReplicaSet, name: api-5f6g, controller: true}}]
     phase: Running
     conditions:
-      - {{condition_type: Ready, status: "False", last_transition_at: {since}}}
+      - {{condition_type: Ready, status: "{ready}", last_transition_at: {since}}}
     container_statuses:
       - name: app
         restart_count: {restarts}
@@ -1407,11 +1408,11 @@ fn open_ids(tracker: &IssueTracker) -> Vec<String> {
 }
 
 /// The kubelet at the cap of its back-off for 30 minutes: the container of `shop/api`
-/// starts again 300 s after each exit, runs `run` ms (not ready, killed by its liveness
+/// starts again 300 s after each exit, runs `run` ms (`ready`, or killed by its liveness
 /// probe), exits, and is said to wait a moment later. The engine notes the Pod each time it
 /// changes and recomputes when it is due; the open ids and the number of resolved issues of
 /// every recompute.
-fn steady_crash_loop(readings: &KindReadings, run: i64) -> Vec<(Vec<String>, u32)> {
+fn steady_crash_loop(readings: &KindReadings, run: i64, ready: bool) -> Vec<(Vec<String>, u32)> {
     let mut tracker = IssueTracker::with_time_zone(NOW, jiff::tz::TimeZone::UTC);
     let back_off = 300_000;
     let mut finished = NOW - MINUTE;
@@ -1434,7 +1435,7 @@ fn steady_crash_loop(readings: &KindReadings, run: i64) -> Vec<(Vec<String>, u32
             let state = if ended {
                 just_ended(31, before, 1_794_600_000_000)
             } else {
-                crash_loop(running, false, finished)
+                crash_loop(running, ready, finished)
             };
             tracker.recompute(&state, readings, at);
             seen.push((open_ids(&tracker), tracker.list().counts.resolved));
@@ -1448,13 +1449,16 @@ fn steady_crash_loop(readings: &KindReadings, run: i64) -> Vec<(Vec<String>, u32
 fn a_crash_loop_between_two_back_offs_is_still_a_crash_loop() {
     let id = "Deployment:shop/api#crash_loop_back_off";
     // Its container runs again 5 min after each exit: one issue all along, with or
-    // without the Deployments reading, that never resolves.
-    for (readings, run) in [
-        (KindReadings::default(), 90_000),
-        (api_unavailable_at(NOW), 30_000),
-        (KindReadings::default(), 9 * MINUTE),
+    // without the Deployments reading, that never resolves. Without a readiness probe it is
+    // ready at each run.
+    for (readings, run, ready) in [
+        (KindReadings::default(), 90_000, false),
+        (api_unavailable_at(NOW), 30_000, false),
+        (KindReadings::default(), 9 * MINUTE, false),
+        (KindReadings::default(), 90_000, true),
+        (KindReadings::default(), 9 * MINUTE, true),
     ] {
-        let seen = steady_crash_loop(&readings, run);
+        let seen = steady_crash_loop(&readings, run, ready);
         assert!(seen.len() >= 30, "{} recomputes", seen.len());
         for (open, resolved) in &seen {
             assert_eq!(open, &[id], "run {run} ms");
@@ -1465,25 +1469,62 @@ fn a_crash_loop_between_two_back_offs_is_still_a_crash_loop() {
     // the loop. Past the window (the restart, then the 10 min run after which the
     // kubelet forgets its back-off), not any more.
     let finished = NOW - 6 * MINUTE;
-    let issues_at = |at| {
-        issues(
-            &crash_loop(true, false, finished),
-            &KindReadings::default(),
-            at,
-        )
+    for ready in [false, true] {
+        let issues_at = |at| {
+            issues(
+                &crash_loop(true, ready, finished),
+                &KindReadings::default(),
+                at,
+            )
+        };
+        let looping = issues_at(NOW);
+        assert_eq!(looping.len(), 1, "ready: {ready}");
+        assert_eq!(looping[0].reason, IssueReason::CrashLoopBackOff);
+        let later = finished + pods::CRASH_LOOP_WINDOW_MS + 1;
+        assert!(issues_at(later).is_empty(), "{:#?}", issues_at(later));
+        if ready {
+            assert_eq!(looping[0].since, Some(finished), "not the age of the Pod");
+        }
+    }
+}
+
+/// A container that is ready again after its one crash is well, and so is one whose run ended
+/// well: a crash loop takes two ends, the last one in error.
+#[test]
+fn a_container_that_runs_well_again_is_no_crash_loop() {
+    let found = |restarts: u32, ready: bool, end: &str| {
+        let container = format!(
+            "running\n        ready: {ready}\n        last_terminated: {{{end}, finished_at: {}}}",
+            NOW - MINUTE
+        );
+        let pod = api_pod(restarts, &container, ready, NOW - MINUTE);
+        issues(&pod, &KindReadings::default(), NOW).len()
     };
-    let looping = issues_at(NOW);
-    assert_eq!(looping.len(), 1);
-    assert_eq!(looping[0].reason, IssueReason::CrashLoopBackOff);
-    let later = finished + pods::CRASH_LOOP_WINDOW_MS + 1;
-    assert!(issues_at(later).is_empty(), "{:#?}", issues_at(later));
-    // Ready since: not crash-looping.
-    let ready = issues(
-        &crash_loop(true, true, finished),
-        &KindReadings::default(),
-        NOW,
-    );
-    assert!(ready.is_empty(), "{ready:#?}");
+    let crashed = "reason: Error, exit_code: 1";
+    assert_eq!(found(1, true, crashed), 0);
+    assert_eq!(found(2, true, crashed), 1);
+    assert_eq!(found(1, false, crashed), 1);
+    for ready in [true, false] {
+        assert_eq!(found(7, ready, "reason: Completed, exit_code: 0"), 0);
+        // Nobody saw this end: the Node restarted, and all its containers with it.
+        assert_eq!(found(7, ready, "reason: Unknown, exit_code: 255"), 0);
+    }
+}
+
+/// Its last crash is a quarter of an hour old: the problem is resolved from then on.
+#[test]
+fn a_crash_loop_ends_when_its_last_crash_is_old() {
+    let mut tracker = IssueTracker::with_time_zone(NOW, jiff::tz::TimeZone::UTC);
+    let mut look = |at| {
+        tracker.note_all();
+        tracker.recompute(&crash_loop(true, true, NOW), &KindReadings::default(), at);
+        (open_ids(&tracker).len(), tracker.list().counts.resolved)
+    };
+    let over = NOW + pods::CRASH_LOOP_WINDOW_MS;
+    assert_eq!(look(NOW), (1, 0));
+    assert_eq!(look(over), (1, 0));
+    assert_eq!(look(over + 1_000), (0, 0));
+    assert_eq!(look(over + 1_000 + RESOLVE_AFTER_MS), (0, 1));
 }
 
 /// A container without a readiness probe is ready while it runs: its Pod stops being ready
@@ -1505,11 +1546,8 @@ fn a_crash_loop_keeps_its_title_and_its_start_at_each_exit() {
             tracker.note_all();
             tracker.recompute(&state, &KindReadings::default(), at);
             let open = &tracker.list().open;
-            // Not failing for the time it runs, too short for the problem to resolve.
-            if at != exit - 20_000 {
-                assert_eq!(open_ids(&tracker), [id], "restart {restart}");
-                assert_eq!(open[0].since, Some(first), "restart {restart}");
-            }
+            assert_eq!(open_ids(&tracker), [id], "restart {restart}");
+            assert_eq!(open[0].since, Some(first), "restart {restart}");
             assert_eq!(tracker.list().counts.resolved, 0);
         }
         last = exit;

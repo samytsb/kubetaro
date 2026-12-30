@@ -1636,9 +1636,12 @@ pub fn exec_menu_item(view: &View, pod: &ObjectKey, label_key: &str) -> Element 
                 class: "{class}",
                 r#type: "button",
                 role: "menuitem",
-                disabled: disabled,
+                "aria-disabled": if disabled { "true" },
                 "aria-describedby": described,
                 onclick: move |_| {
+                    if disabled {
+                        return;
+                    }
                     let pod = target.clone();
                     click_view
                         .update(move |ui| {

@@ -252,8 +252,11 @@ fn action_link(view: &View, text: String, action: ProtectedAction, kind: ActionK
             button {
                 class: "{class}",
                 r#type: "button",
-                disabled: disabled,
+                "aria-disabled": if disabled { "true" },
                 onclick: move |_| {
+                    if disabled {
+                        return;
+                    }
                     if let Some(command) = request_click(&click_view.state.peek(), &action) {
                         super::protected::send(&click_view.app.source, &click_view.frame, command);
                     }

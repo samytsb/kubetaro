@@ -71,6 +71,7 @@ enum Change {
     Remove(ObjectKey),
     Freshness(Scope, Freshness),
     Undecoded(Undecoded),
+    Unserved(Kind),
 }
 
 fn apply(state: &mut State, change: &Change) {
@@ -100,6 +101,9 @@ fn apply(state: &mut State, change: &Change) {
             state.set_freshness(scope.clone(), freshness.clone())
         }
         Change::Undecoded(undecoded) => state.record_undecoded(undecoded.clone()),
+        Change::Unserved(kind) => {
+            state.unserved.insert(*kind);
+        }
     }
 }
 
@@ -170,6 +174,9 @@ fn histories(fixture: &StateFixture) -> Vec<Vec<Change>> {
     }
     for undecoded in &fixture.undecoded {
         histories.push(vec![Change::Undecoded(undecoded.clone())]);
+    }
+    for kind in &fixture.unserved {
+        histories.push(vec![Change::Unserved(*kind)]);
     }
     histories
 }

@@ -1699,7 +1699,7 @@ fn a_service_detail_shows_port_forward_and_delete_on_its_bar() {
         (">Supprimer…", "detail-delete-reason"),
     ] {
         let tag = button_with(&bar, label);
-        assert!(tag.contains("disabled"), "{tag}");
+        assert!(tag.contains("aria-disabled=\"true\""), "{tag}");
         assert!(tag.contains(&format!("aria-describedby=\"{id}\"")), "{tag}");
         assert!(bar.contains(&format!("<span id=\"{id}\" class=\"protected-reason vh\">")));
     }
@@ -1734,7 +1734,10 @@ fn the_drawer_of_a_pod_has_its_copies_and_its_disabled_reasons() {
         "{html}"
     );
     for label in [">Redirection de port…<", ">Supprimer…<"] {
-        assert!(button_with(&html, label).contains("disabled"), "{label}");
+        assert!(
+            button_with(&html, label).contains("aria-disabled=\"true\""),
+            "{label}"
+        );
     }
 }
 
@@ -1868,7 +1871,7 @@ fn a_service_detail_has_one_forward_per_tcp_port() {
     let html = render(unconfirmed, detail_ui(service.clone(), DetailTab::Overview));
     let ports = section(&html);
     let tag = button_with(&ports, ">Rediriger…<");
-    assert!(tag.contains("disabled"), "{tag}");
+    assert!(tag.contains("aria-disabled=\"true\""), "{tag}");
     assert!(
         tag.contains("aria-describedby=\"detail-forward-reason\""),
         "{tag}"

@@ -375,10 +375,13 @@ fn item(
                 r#type: "button",
                 role: "menuitem",
                 tabindex: "-1",
-                disabled: disabled,
+                "aria-disabled": if disabled { "true" },
                 "aria-describedby": described,
                 onclick: move |event: MouseEvent| {
                     event.stop_propagation();
+                    if disabled {
+                        return;
+                    }
                     let list = nav_table(&click_view.frame, table);
                     click_view.update(|ui| crate::row_menu::run(ui, action, list));
                 },

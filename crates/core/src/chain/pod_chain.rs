@@ -351,8 +351,11 @@ fn external_secret_scope_key(target: &ObjectKey) -> ObjectKey {
 }
 
 /// How sure the ExternalSecrets of the namespace of `target` are: every verdict on a Secret
-/// depends on them, even when none writes it.
+/// depends on them, even when none writes it. A cluster that does not serve them has none.
 fn external_secret_sureness(state: &State, target: &ObjectKey) -> Sureness {
+    if state.unserved.contains(&Kind::ExternalSecret) {
+        return Sureness::Certain;
+    }
     object_sureness(state, &external_secret_scope_key(target))
 }
 

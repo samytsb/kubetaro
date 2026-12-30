@@ -369,6 +369,32 @@ fn no_room_keeps_its_gravity_when_the_list_of_pods_gets_old() {
     assert_eq!(old(1), (Some(Gravity::Attention), Mark::Held, false));
 }
 
+/// A word agrees with the number before it: with the maximum in "1/5 Pods".
+#[test]
+fn one_pod_is_never_written_in_the_plural() {
+    let said = |maximum: u32, wanted: u32| {
+        let mut scaling = at_maximum();
+        let hop = scaling.autoscaler.as_mut().expect("the autoscaler");
+        (hop.minimum, hop.current, hop.maximum) = (1, 1, maximum);
+        let hop = scaling.target.as_mut().expect("the workload");
+        (hop.wanted, hop.ready) = (wanted, 1);
+        let (_, workload) = step_of(&scaling, Step::Target);
+        let (_, bounds) = step_of(&scaling, Step::Bounds);
+        let cause = draw(scaling).cause().expect("the cause").clone();
+        let state = plain_spaces(&cause.state_parts[0].text);
+        let last = |said: String, at: usize| said.split(" · ").nth(at).map(str::to_string);
+        (state, last(workload, 1), last(bounds, 2))
+    };
+    let expected = |state: &str, workload: &str, bounds: &str| {
+        let [workload, bounds] = [workload, bounds].map(|said| Some(said.to_string()));
+        (state.to_string(), workload, bounds)
+    };
+    let one = expected("1/1 Pod", "1 Pod demandé, 1 prêt", "Entre 1 et 1 Pod");
+    assert_eq!(said(1, 1), one);
+    let five = expected("1/5 Pods", "3 Pods demandés, 1 prêt", "Entre 1 et 5 Pods");
+    assert_eq!(said(5, 3), five);
+}
+
 /// The number of Pods of a cause is not what is wrong with it when they are all ready.
 #[test]
 fn a_count_that_is_whole_is_never_red() {

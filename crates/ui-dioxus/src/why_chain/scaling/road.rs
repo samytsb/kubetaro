@@ -371,7 +371,10 @@ impl Road<'_> {
             Some(Stops::TurnedOff) => words_of(words::TARGET_OFF).into(),
             _ if !hop.exists => return None,
             _ => counted(words::TARGET_READ, hop.wanted)
-                .with("ready", self.number(hop.ready))
+                .with(
+                    "ready",
+                    counted(words::TARGET_READY, hop.ready).text(self.catalog),
+                )
                 .into(),
         };
         let is_own = hop.key.as_ref() == Some(&self.scaling.start);
@@ -490,9 +493,8 @@ impl Road<'_> {
 
     fn bounds(&self, block: Option<&ScalingBlock>) -> Option<Told> {
         let hop = self.scaling.autoscaler.as_ref()?;
-        let between = words_of(words::BOUNDS_BETWEEN)
-            .with("minimum", self.number(hop.minimum))
-            .with("maximum", self.number(hop.maximum));
+        let between =
+            counted(words::BOUNDS_BETWEEN, hop.maximum).with("minimum", self.number(hop.minimum));
         if let Some(Stops::AtMaximum { maximum, .. }) = block.map(|block| &block.what) {
             let said = words_of(words::BOUNDS_MAXIMUM).with("maximum", self.number(*maximum));
             return Some(Told {

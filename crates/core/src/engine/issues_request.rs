@@ -11,10 +11,10 @@
 //! - Nothing here sends a request, opens a detail, asks for a chain or changes the
 //!   namespaces of interest: phase 2 computes its chains from the state only.
 
-use kd_api::UnixMillis;
 use kd_api::issues::{ISSUES_INTERVAL_MS, Issue, IssueList};
 use kd_api::overview::DeletingObject;
 use kd_api::time::is_due;
+use kd_api::{Kind, Scope, UnixMillis};
 
 use super::Engine;
 use crate::issues::{FullVolume, IssueMemory, IssueTracker};
@@ -60,6 +60,23 @@ impl Engine {
     /// away are issues.
     pub fn note_deleting_namespaces(&mut self, deleting: Vec<DeletingObject>) {
         self.issues.tracker.note_namespaces(deleting);
+    }
+
+    /// Takes whether the cluster serves `kind`, as its discovery says
+    /// ([`crate::model::State::unserved`]).
+    pub fn note_served(&mut self, kind: Kind, served: bool) {
+        let unserved = &mut self.state.unserved;
+        let changed = if served {
+            unserved.remove(&kind)
+        } else {
+            unserved.insert(kind)
+        };
+        if changed {
+            self.note_scope_change(&Scope {
+                kind,
+                namespace: None,
+            });
+        }
     }
 
     /// Takes the volumes nearly full, which are issues; `None` while nobody can tell.

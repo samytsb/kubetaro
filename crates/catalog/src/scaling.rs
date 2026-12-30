@@ -206,7 +206,7 @@ pub mod keys {
     pub const EDGE_SHARES: &str = "scaling.edge.shares";
     /// "{count}/{wanted} Pods ready" (counted): the state of a workload.
     pub const STATE_READY: &str = "scaling.state.ready";
-    /// "{pods}/{maximum} Pods": the state of an autoscaler: its Pods and its maximum.
+    /// "{pods}/{count} Pods": counted by its maximum: the state of an autoscaler.
     pub const STATE_PODS: &str = "scaling.state.pods";
     /// "In fallback": the state of a ScaledObject in fallback.
     pub const STATE_FALLBACK: &str = "scaling.state.fallback";
@@ -348,9 +348,11 @@ pub mod keys {
     /// "In fallback: {count} Pods, whatever the triggers say": counted: under it, the number of
     /// Pods.
     pub const KEDA_FALLBACK_AT: &str = "scaling.step.keda_fallback_at";
-    /// "{count} Pods asked for, {ready} ready": counted by those asked for: the Pods of the
-    /// workload.
+    /// "{count} Pods asked for, {ready}": counted by those asked for: the Pods of the workload,
+    /// `{ready}` being [`TARGET_READY`].
     pub const TARGET_READ: &str = "scaling.step.target_read";
+    /// "{count} ready": counted.
+    pub const TARGET_READY: &str = "scaling.step.target_ready";
     /// "Does not exist": the workload is not there.
     pub const TARGET_MISSING: &str = "scaling.step.target_missing";
     /// "The autoscaler cannot read it": the autoscaler cannot read it.
@@ -395,7 +397,7 @@ pub mod keys {
     pub const COUNT_ASKED: &str = "scaling.step.count_asked";
     /// "No answer from the controller yet": an autoscaler without a status.
     pub const COUNT_NO_ANSWER: &str = "scaling.step.count_no_answer";
-    /// "Between {minimum} and {maximum} Pods": the minimum and the maximum.
+    /// "Between {minimum} and {count} Pods": counted by the maximum.
     pub const BOUNDS_BETWEEN: &str = "scaling.step.bounds_between";
     /// "Maximum of {maximum} reached": the maximum is reached.
     pub const BOUNDS_MAXIMUM: &str = "scaling.step.bounds_maximum";
@@ -708,6 +710,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::KEDA_FALLBACK,
     keys::KEDA_FALLBACK_AT,
     keys::TARGET_READ,
+    keys::TARGET_READY,
     keys::TARGET_MISSING,
     keys::TARGET_UNREAD,
     keys::TARGET_SELECTOR,

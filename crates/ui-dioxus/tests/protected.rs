@@ -729,7 +729,7 @@ fn with_an_unconfirmed_identity_every_protected_action_is_disabled_with_its_reas
     );
     let shell = catalog.text(keys::EXEC_ACTION);
     let tag = button_tag(&html, &shell);
-    assert!(tag.contains("disabled"), "{tag}");
+    assert!(tag.contains("aria-disabled=\"true\""), "{tag}");
     // On the detail bar the reason is the tooltip of Shell and the accessible
     // description of its button (a hidden element it points to), not a line of the bar.
     let reason_id = kd_ui_dioxus::ui::protected::DETAIL_EXEC_REASON_ID;
@@ -757,7 +757,7 @@ fn with_an_unconfirmed_identity_every_protected_action_is_disabled_with_its_reas
     let shell = catalog.text(kd_catalog::why::keys::OPEN_SHELL);
     let tag = button_tag(&html, &shell);
     assert!(tag.contains("class=\"pmenu-item exec\""), "{tag}");
-    assert!(tag.contains("disabled"), "{tag}");
+    assert!(tag.contains("aria-disabled=\"true\""), "{tag}");
     let reason_id = kd_ui_dioxus::ui::protected::WHY_EXEC_REASON_ID;
     assert!(
         tag.contains(&format!("aria-describedby=\"{reason_id}\"")),
@@ -797,7 +797,10 @@ fn the_actions_of_an_object_that_is_gone_are_disabled_with_the_reason() {
         keys::DELETE_ACTION,
     ] {
         let label = catalog().text(action);
-        assert!(button_tag(&gone, &label).contains("disabled"), "{label}");
+        assert!(
+            button_tag(&gone, &label).contains("aria-disabled=\"true\""),
+            "{label}"
+        );
         assert!(!button_tag(&there, &label).contains("disabled"), "{label}");
     }
     let reason = "title=\"Cet objet n&#39;existe plus\"";
@@ -841,7 +844,7 @@ fn an_unconfirmed_identity_disables_exec() {
     );
     assert!(html.contains(&reason));
     let shell = catalog().text(keys::EXEC_ACTION);
-    assert!(button_tag(&html, &shell).contains("disabled"));
+    assert!(button_tag(&html, &shell).contains("aria-disabled=\"true\""));
     // Reading the values of a Secret is not a protected action: the account's rights
     // decide, and the host says why when it cannot read. Only its "Supprimer…" (the
     // action bar) is disabled with the reason.
@@ -849,7 +852,7 @@ fn an_unconfirmed_identity_disables_exec() {
     let show = catalog().text(keys::SECRET_VALUES_SHOW);
     assert!(!button_tag(&html, &show).contains("disabled"));
     let delete = catalog().text(keys::DELETE_ACTION);
-    assert!(button_tag(&html, &delete).contains("disabled"));
+    assert!(button_tag(&html, &delete).contains("aria-disabled=\"true\""));
     let id = kd_ui_dioxus::ui::actions::DETAIL_DELETE_REASON_ID;
     assert!(html.contains(&format!(
         "<span id=\"{id}\" class=\"protected-reason vh\">{reason}</span>"

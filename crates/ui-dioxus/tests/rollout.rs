@@ -297,7 +297,10 @@ fn argo_cd_and_a_paused_rollout_are_said_before_the_versions() {
         ],
     );
     let back = button(versions, "Revenir à cette version…");
-    assert!(back.contains("disabled") && back.contains("aria-describedby=\"rollout-paused\""));
+    assert!(
+        back.contains("aria-disabled=\"true\"")
+            && back.contains("aria-describedby=\"rollout-paused\"")
+    );
     // On the words, not on the note: WebKitGTK reads nothing of an element with that role.
     assert!(versions.contains("<span id=\"rollout-paused\">Son déploiement est en pause"));
 }

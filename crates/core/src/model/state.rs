@@ -1,7 +1,7 @@
 //! The in-memory state of one context: compact objects per kind, plus freshness and
 //! undecoded records per (kind, namespace).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use kd_api::{Freshness, Kind, ObjectKey, Scope};
 
@@ -40,6 +40,9 @@ pub struct State {
     pub freshness: BTreeMap<Scope, Freshness>,
     /// Undecoded objects per source scope.
     pub undecoded: BTreeMap<Scope, Vec<Undecoded>>,
+    /// The kinds the cluster does not serve, as its discovery said: it has no object of them.
+    /// One that is not here is served, or nobody knows yet.
+    pub unserved: BTreeSet<Kind>,
 }
 
 impl State {

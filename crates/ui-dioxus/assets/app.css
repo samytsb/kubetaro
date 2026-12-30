@@ -548,9 +548,9 @@ button:disabled { cursor: default; }
 }
 .node .k .icon { flex: none; color: var(--text-3); }
 .node .k .kn { flex: none; font-weight: 570; color: var(--text); }
-/* The state: each part in its own tone ("Synced" in --text-2, "Degraded" red). At the right
-   of the kind while it fits there, else at the left of its own line. */
-.node .k > :has(+ .nst) { margin-right: auto; }
+/* The state, last of the line: each part in its own tone ("Synced" in --text-2, "Degraded" red).
+   At the right of the kind while it fits there, else at the left of its own line. */
+.node .k.stated > :nth-last-child(2) { margin-right: auto; }
 .node .k .nst { min-width: 0; font-size: 12.5px; font-weight: 540; font-stretch: 91%; color: var(--text-2); }
 .node .k .nst > span { white-space: nowrap; }
 .node .k .nst > span + span::before { content: " · "; color: var(--text-3); }
@@ -758,8 +758,8 @@ button:disabled { cursor: default; }
   height: 28px; padding: 0 var(--space-2); gap: 6px; border-radius: var(--r-radius-row); background: transparent; box-shadow: none;
   font-size: 12.8px; font-weight: 440; font-stretch: 91%; white-space: nowrap;
 }
-.dactions .btn:hover:not(:disabled) { background: var(--hover-wash); }
-.dactions .btn:disabled { background: transparent; opacity: 0.45; }
+.dactions .btn:hover:not(:disabled, [aria-disabled="true"]) { background: var(--hover-wash); }
+.dactions .btn:is(:disabled, [aria-disabled="true"]) { background: transparent; opacity: 0.45; }
 /* A button of the action bar of an object with the hidden reason it is disabled with
    (its tooltip is on this wrapper) */
 .dact { display: inline-flex; align-items: center; }
@@ -1346,8 +1346,8 @@ p.warns { color: var(--warning-text); }
    wash on hover; disabled, the dimmed `.btn`. The solid danger button stays the
    confirmation popup's. */
 .btn.delete, .btn.delete .icon { color: var(--critical-text); }
-.btn.delete:hover:not(:disabled) { background: var(--critical-wash); }
-.btn.delete:disabled, .btn.delete:disabled .icon { color: var(--text-3); }
+.btn.delete:hover:not(:disabled, [aria-disabled="true"]) { background: var(--critical-wash); }
+.btn.delete:is(:disabled, [aria-disabled="true"]), .btn.delete:is(:disabled, [aria-disabled="true"]) .icon { color: var(--text-3); }
 .protected-reason { font-size: var(--fs-sm); color: var(--text-2); }
 
 /* Read by assistive technologies only (the description of a disabled control whose

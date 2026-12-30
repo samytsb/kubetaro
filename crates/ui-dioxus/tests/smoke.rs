@@ -1424,7 +1424,7 @@ fn a_refused_list_does_not_say_that_it_is_loading() {
         certificates_ui(),
         "list-first",
     );
-    assert!(html.contains("Chargement… 0 lignes") && html.contains("class=\"ghosts"));
+    assert!(html.contains("Chargement… 0 ligne<") && html.contains("class=\"ghosts"));
     assert!(
         html.contains(TABLE_HEAD),
         "a list on its way has its columns"

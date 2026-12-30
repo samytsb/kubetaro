@@ -301,7 +301,7 @@ fn the_menu_of_a_pod_row_disables_shell_with_its_reason() {
         fixture::NOW,
     );
     let shell = item(menu, "Shell");
-    assert!(shell.contains("disabled"), "{shell}");
+    assert!(shell.contains("aria-disabled=\"true\""), "{shell}");
     assert!(
         shell.contains("aria-describedby=\"row-menu-exec-reason\""),
         "{shell}"
@@ -315,7 +315,10 @@ fn the_menu_of_a_pod_row_disables_shell_with_its_reason() {
     let wrapper = &wrapper[wrapper.rfind("class=\"pmenu-exec\"").expect("its wrapper")..];
     assert!(wrapper.contains("title=\""), "{wrapper}");
     for label in ["Redirection de port…", "Supprimer…"] {
-        assert!(item(menu, label).contains("disabled"), "{label}");
+        assert!(
+            item(menu, label).contains("aria-disabled=\"true\""),
+            "{label}"
+        );
     }
     for label in ["Logs", "Copier le nom", "Copier la chaîne"] {
         assert!(!item(menu, label).contains("disabled"), "{label}");
@@ -350,7 +353,10 @@ fn the_menu_of_a_deleted_row_disables_its_actions() {
     }
     let gone = opened(true);
     for label in actions {
-        assert!(item(menu(&gone), label).contains("disabled"), "{label}");
+        assert!(
+            item(menu(&gone), label).contains("aria-disabled=\"true\""),
+            "{label}"
+        );
     }
     let reason = format!("title=\"{}\"", esc("Cet objet n'existe plus"));
     assert_eq!(menu(&gone).matches(&reason).count(), actions.len());
@@ -370,7 +376,7 @@ fn the_menu_of_a_deleted_row_disables_its_actions() {
     ui.show_screen(Screen::Kind(services()));
     ui.row_menu = Some(RowMenu::new(api, TableId::Resources));
     let html = render(fixture, ui);
-    assert!(item(menu(&html), "Supprimer…").contains("disabled"));
+    assert!(item(menu(&html), "Supprimer…").contains("aria-disabled=\"true\""));
 }
 
 /// The rows of the Issues screen have the "⋮" of their cause; its menu opens under it,

@@ -64,6 +64,8 @@ pub struct StateFixture {
     pub freshness: Vec<FreshnessEntry>,
     /// Undecoded objects.
     pub undecoded: Vec<Undecoded>,
+    /// The kinds the cluster does not serve.
+    pub unserved: Vec<Kind>,
 }
 
 impl StateFixture {
@@ -98,6 +100,7 @@ impl StateFixture {
         for undecoded in self.undecoded {
             state.record_undecoded(undecoded);
         }
+        state.unserved.extend(self.unserved);
         state
     }
 }

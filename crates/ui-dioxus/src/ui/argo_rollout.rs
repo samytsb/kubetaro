@@ -133,8 +133,11 @@ fn retry_button(view: &View, key: &ObjectKey) -> Element {
             button {
                 class: "{class}",
                 r#type: "button",
-                disabled: disabled,
+                "aria-disabled": if disabled { "true" },
                 onclick: move |_| {
+                    if disabled {
+                        return;
+                    }
                     let key = key.clone();
                     click_view
                         .update(move |ui| {

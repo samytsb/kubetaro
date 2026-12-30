@@ -33,6 +33,9 @@ const SECRET_KEY_COUNT: &str = "kinds.config.secret_key_count";
 const QUOTA_TITLE: &str = "kinds.config.quota_title";
 const HPA_TITLE: &str = "kinds.config.hpa_replicas_title";
 const HPA_REPLICAS: &str = "kinds.config.hpa_replicas";
+/// Its two numbers, counted.
+const HPA_CURRENT: &str = "kinds.config.hpa_current";
+const HPA_DESIRED: &str = "kinds.config.hpa_desired";
 const PDB_BLOCKING: &str = "kinds.config.pdb_blocking";
 
 /// A gauge used at this ratio or more shows as a warning.
@@ -184,13 +187,14 @@ fn quota_part(view: &View, summary: &ResourceSummary) -> Option<Element> {
 fn hpa_part(view: &View, summary: &ResourceSummary) -> Option<Element> {
     let catalog = view.catalog();
     let number =
-        |label: &str| field_value(summary, label).and_then(|value| value.parse::<i64>().ok());
+        |label: &str| field_value(summary, label).and_then(|value| value.parse::<u64>().ok());
     let min = number(FIELD_HPA_MIN)?;
     let max = number(FIELD_HPA_MAX)?;
     let current = number(FIELD_HPA_CURRENT)?;
     let desired = number(FIELD_HPA_DESIRED).unwrap_or(current);
     let (min_text, max_text) = (min.to_string(), max.to_string());
-    let (current_text, desired_text) = (current.to_string(), desired.to_string());
+    let current_text = catalog.text_count(HPA_CURRENT, current, &[]);
+    let desired_text = catalog.text_count(HPA_DESIRED, desired, &[]);
     let line = catalog.text_with(
         HPA_REPLICAS,
         &[

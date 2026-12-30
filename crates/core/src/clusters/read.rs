@@ -114,8 +114,12 @@ pub async fn read(
         reader.deleting_namespaces(),
         reader.probes(),
     );
-    if let Err(why) = eso {
-        missing.note(ClusterPart::ExternalSecrets, why);
+    match eso {
+        Err(why) => missing.note(ClusterPart::ExternalSecrets, why),
+        Ok(None) => {
+            facts.state.unserved.insert(Kind::ExternalSecret);
+        }
+        Ok(Some(_)) => {}
     }
 
     // ---- what the live session watches

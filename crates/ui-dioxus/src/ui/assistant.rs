@@ -587,14 +587,14 @@ fn tool_text(view: &View, read: &ToolRead) -> String {
             container,
             lines,
             previous,
-        } => catalog.text_with(
+        } => catalog.text_count(
             if *previous {
                 keys::ASSISTANT_TOOL_LOGS_PREVIOUS
             } else {
                 keys::ASSISTANT_TOOL_LOGS
             },
+            u64::from(*lines),
             &[
-                ("count", &catalog.count(u64::from(*lines))),
                 ("name", &object_label(Some(namespace), pod)),
                 ("container", &display_safe(container)),
             ],

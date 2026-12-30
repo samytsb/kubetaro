@@ -286,11 +286,8 @@ impl<'a> Page<'a> {
                 .buckets
                 .first()
                 .map_or(series.at, |first| first.start);
-            let inside = |issue: &Issue| {
-                issue
-                    .since
-                    .is_some_and(|since| since > from && since <= series.at)
-            };
+            let inside =
+                |issue: &Issue| issue.since.is_some_and(|since| lead::on_chart(from, since));
             issues.iter().take(NUMBERED).any(inside)
         });
         let mut mark = view.ui.marks.shown();

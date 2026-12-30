@@ -520,9 +520,10 @@ protected action: it asks for no confirmation. What reads a page or a list again
 `r`, "Rafraîchir") is a read too; offline it is dimmed with the reason of the actions, and its key
 says it in a toast. So is every button that asks the cluster for the next step of an action:
 "Continuer…" of the replicas of an object or of a group and of the form of a policy or of an
-exception, the modes of a rule, "Exception…" and "Retirer…", "Démarrer" and "Relancer…" of a
-port-forward, "Télécharger" (with ⌘S) and "Envoyer un fichier…" of the Files tab. A button dimmed
-this way keeps the focus, a click or Enter does nothing, and a form keeps what was typed.
+exception, the modes of a rule, "Exception…" and "Retirer…", "Vérifier…" of an edit and of a
+creation, "Démarrer", "Démarrer…" and "Relancer…" of a port-forward, "Télécharger" (with ⌘S) and
+"Envoyer un fichier…" of the Files tab. A button dimmed this way, or with the reason its action is
+refused for, keeps the focus, a click or Enter does nothing, and a form keeps what was typed.
 "Réessayer" of a reading that failed and "Relire" of "Tous mes clusters" are never dimmed: they are
 how to try again.
 
@@ -1572,12 +1573,12 @@ Under a detail the list and its bar are not drawn; the checks stay for the way b
 element is still in the page and falls back on `.app` (never `<body>`); an overlay
 that closes without saying where the focus goes (the palette, the sheet, a menu, a
 detail, a dialog, the table of the dashboard) gives it back to the region of the state. When
-two elements ask for the focus, the last one that asked has it. A button dimmed only while
-what it started runs keeps the focus and ignores the clicks (`aria-disabled`, never
-`disabled`: the webview takes the keyboard from a disabled button). A button that
-goes away as it is clicked gives it away first: the × of a token and "Effacer le filtre" to the
-rows, "Envoyer" and "Arrêter" of the assistant to its field, any other (the × of a toast, "En lire
-20 de plus", "Réessayer") to its page. The issue pane docked and
+two elements ask for the focus, the last one that asked has it. A button dimmed with a reason
+of L8, or only while what it started runs, keeps the focus and ignores the clicks
+(`aria-disabled`, never `disabled`: the webview takes the keyboard from a disabled button). A
+button that goes away as it is clicked gives it away first: the × of a token and "Effacer le
+filtre" to the rows, "Envoyer" and "Arrêter" of the assistant to its field, any other (the × of a
+toast, "En lire 20 de plus", "Réessayer") to its page. The issue pane docked and
 over the issues is one element whose class changes at the breakpoint: a resize
 across 1 280 px keeps the focus in it (and asks for it again). A list drawn again (back
 from a detail, back from another screen) scrolls back to the offset of its
@@ -1639,7 +1640,7 @@ ApplicationSet "Applications" (G14). "Pourquoi" is there only while the object f
 ExternalSecret, an Application or a Certificate: a Pod or an ExternalSecret that the
 app rates failing, or whose chain held by the app has a cause; an Application or a
 Certificate whose "Why?" has a cause. A Pod between two crashes fails too: one of its containers
-runs again, not ready, less than 15 minutes after a crash, as in its "Why?" and in the problems.
+runs again less than 15 minutes after a crash, as in its "Why?" and in the problems (I3).
 The tab and its dot stay then, while the Status keeps the word of the cluster, "Running". It then
 carries a red dot, named "En échec". A
 Service, an Ingress and an HTTPRoute always have it, since only following a request says
@@ -1980,12 +1981,15 @@ image pull, CreateContainerConfigError and the other start errors, OOMKilled and
 Error, Evicted, Unschedulable; a ReplicaSet named `<deployment>-<hash>` whose Pods
 carry that `pod-template-hash` is folded into its Deployment; a Pod without owner and a
 static Pod, owned by its Node, are each their own group; a container running again
-between two back-offs, not ready, or one that just ended in error again, whose run before
+between two back-offs, or one that just ended in error again, whose run before
 failed less than 15 minutes ago, is still in its crash loop (the kubelet starts it again up
-to 5 minutes after its exit and forgets the back-off only after 10 minutes of running): one
-problem, with one title and the earliest start it had; a failed Pod of a Job that
-a later Pod of the same Job completed is not failing); ExternalSecrets failing or late,
-SecretStores and ClusterSecretStores
+to 5 minutes after its exit and forgets the back-off only after 10 minutes of running), and
+so is one that is ready from its second end on, since without a readiness probe it is ready at
+each run: one problem, with one title and the earliest start it had, resolved once its last crash
+is 15 minutes old. An end that nobody saw (`Unknown`, what containerd says of each container of
+a Node that restarted) is not a crash. The Status of the Pod stays the one of the cluster; a
+failed Pod of a Job that a later Pod of the same Job completed is not failing); ExternalSecrets
+failing or late, SecretStores and ClusterSecretStores
 not ready; Deployments with unavailable replicas, Nodes NotReady and pending claims
 from the bounded lists of the dashboard readings (a NotReady node is named cordoned or
 not); Argo CD Applications (Degraded,
@@ -2039,7 +2043,10 @@ SecretStore aws-sm-checkout"; a cause that is no issue of its own reads the rule
 sentence of the chain, as the cause banner and the "Pourquoi ?" do), its severity the
 worst, its start the earliest, its affected objects the union of the members' and the
 objects of the chain between them. A probable cause never merges: the pane says "Cause
-probable". A store not ready with no failing dependant stays its own issue. Title
+probable". A missing Secret is a certain cause where the ExternalSecrets are read live, or where the
+discovery says that the cluster does not serve them, since nothing else writes it; it is probable
+while nobody knows, or when their list is refused. A store not ready with no failing dependant stays
+its own issue. Title
 sentences, one per reason, are in kd-catalog (`issues.title.*`); kinds and states stay
 in English.
 
@@ -2802,7 +2809,9 @@ A change is prepared from the last revision. When another one comes meanwhile, t
 starts again from it, unless something was typed: then the next step says so, and
 "Recharger" starts again, dimmed offline as in L8. The last check is made after the popup: the
 last revision must still be the one shown, and no operation of Helm pending. Otherwise nothing
-is sent, and the page comes back with what was typed and the reason.
+is sent, and the page comes back with what was typed and the reason. A 403 on the Secrets of
+the release, at the start or at the last check, comes with its `kubectl auth can-i` command to
+copy.
 
 **H6. Preparing an upgrade.** At the left, the values the user gave to the last revision, as
 text; not the defaults of the chart. What is on screen is what is applied, whole

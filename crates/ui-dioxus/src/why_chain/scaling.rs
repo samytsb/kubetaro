@@ -824,9 +824,8 @@ impl Drawn<'_> {
     }
 
     fn scaler_node(&self, hop: &AutoscalerHop, id: u32) -> WhyNode {
-        let state = words_of(words::STATE_PODS)
-            .with("pods", self.catalog.count(u64::from(hop.current)))
-            .with("maximum", self.catalog.count(u64::from(hop.maximum)));
+        let state = counted(words::STATE_PODS, hop.maximum)
+            .with("pods", self.catalog.count(u64::from(hop.current)));
         let name = safe(&qualified_key(&hop.key));
         let mut node = link(id, "HorizontalPodAutoscaler", name, Tone::Neutral)
             .with_state(vec![part(state.text(self.catalog), Tone::Neutral)]);

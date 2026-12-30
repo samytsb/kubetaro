@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use kd_api::chain::Certainty;
 use kd_api::clusters::{ClusterGap, ClusterNodes, ClusterPart, GapWhy};
 use kd_api::issues::{ISSUES_INTERVAL_MS, Issue, IssueId, IssueReason, IssueSeverity};
 use kd_api::overview::DeletingObject;
@@ -456,6 +457,28 @@ async fn the_page_gets_the_worst_three_and_the_numbers() {
     assert_eq!(reading.at, cluster.now);
     let debug = format!("{reading:?}");
     assert!(!debug.contains("web"), "{debug}");
+}
+
+/// Nothing writes the Secrets of a cluster without External Secrets: the missing one is the cause,
+/// as in the live session, and unlike where they cannot be read.
+#[tokio::test(start_paused = true)]
+async fn a_secret_missing_without_external_secrets_is_a_certain_cause() {
+    let cluster = Cluster::fixture("s3-secret-absent.yaml");
+    let server = cluster.serve();
+    let reach = Reach {
+        namespace: Some("payments".to_string()),
+        ..reach()
+    };
+    for (eso, certainty) in [
+        (Ok(None), Certainty::Certain),
+        (Err(GapWhy::Failed), Certainty::Probable),
+    ] {
+        let facts = read(&server, None, eso, &reach).await;
+        let issues = facts.issues(cluster.now);
+        let cause = issues[0].chain_cause.as_ref().expect("a cause");
+        assert_eq!(cause.object.kind, Kind::Secret);
+        assert_eq!(cause.certainty, certainty, "{eso:?}");
+    }
 }
 
 // ---------------------------------------------------------------- what is asked

@@ -857,6 +857,21 @@ fn an_issue_without_a_start_has_no_fibre() {
     assert!(!html.contains("class=\"fibre") && !html.contains("class=\"lead-disc"));
 }
 
+/// The history is read each minute: a problem found since stands at its end, with its number and
+/// its line, also when it is the only one.
+#[test]
+fn an_issue_newer_than_the_history_has_its_number_and_its_line() {
+    let (fleet, mut issues) = fleet::with_issues(40);
+    issues.truncate(1);
+    let mut fixture = page_of(fleet, issues, OverviewRange::Day);
+    let read = fixture.data.overview_series.as_ref().expect("a history").at;
+    let list = fixture.data.issues.as_mut().expect("the issues");
+    list.open[0].since = Some(read + 20_000);
+    let html = render("newer-than-the-history", fixture, overview_ui());
+    assert!(html.contains("class=\"lead-disc first\""));
+    assert!(html.contains("class=\"fibre\""));
+}
+
 /// How long is in words from the first second, as it is a minute and a month later.
 #[test]
 fn the_age_of_a_problem_is_in_words() {

@@ -282,6 +282,10 @@ fn the_history_says_what_a_version_was() {
     }
     let back = button(&html, "Revenir à cette version…");
     assert!(back.contains("btn primary") && !back.contains("disabled"));
+    let mut one = depth();
+    one.kept = 1;
+    let html = history("application-history-kept-one", one, Some(12));
+    assert!(html.contains("Argo CD garde au plus 1 synchronisation réussie."));
     // The one in place, chosen first, has no way back.
     let html = history("application-history-in-place", depth(), None);
     assert!(html.contains("Version 14") && html.contains("C'est la version en place."));
@@ -295,13 +299,13 @@ fn what_argo_cd_refuses_is_said_before_any_click() {
     let html = history("application-history-auto", auto, Some(12));
     assert!(html.contains("La synchronisation automatique est active."));
     assert!(html.contains("il refuse donc tout retour en arrière"));
-    assert!(button(&html, "Revenir à cette version…").contains("disabled"));
+    assert!(button(&html, "Revenir à cette version…").contains("aria-disabled=\"true\""));
     assert!(html.contains("Bloqué par la synchronisation automatique."));
 
     let mut old = depth();
     old.versions[2].sources.clear();
     let html = history("application-history-no-source", old, Some(12));
-    assert!(button(&html, "Revenir à cette version…").contains("disabled"));
+    assert!(button(&html, "Revenir à cette version…").contains("aria-disabled=\"true\""));
     assert!(html.contains("Argo CD n'a gardé aucune source avec cette version"));
 
     let html = history(
