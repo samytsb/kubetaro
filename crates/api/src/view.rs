@@ -520,23 +520,45 @@ impl<R: Clone> TableSnapshot<R> {
     {
         self.rows.iter().position(|row| row.key() == key)
     }
+
+    /// Whether the object with this key was deleted, its row kept greyed by a frozen order.
+    pub fn is_greyed(&self, key: &ObjectKey) -> bool
+    where
+        R: HasKey,
+    {
+        self.greyed > 0
+            && self
+                .rows
+                .iter()
+                .any(|row| row.deleted() && row.key() == key)
+    }
 }
 
 /// A row that has an object key.
 pub trait HasKey {
     /// The key of the object shown by this row.
     fn key(&self) -> &ObjectKey;
+    /// Whether the object was deleted while the order is frozen.
+    fn deleted(&self) -> bool;
 }
 
 impl HasKey for crate::rows::PodRow {
     fn key(&self) -> &ObjectKey {
         &self.key
     }
+
+    fn deleted(&self) -> bool {
+        self.deleted
+    }
 }
 
 impl HasKey for crate::rows::ExternalSecretRow {
     fn key(&self) -> &ObjectKey {
         &self.key
+    }
+
+    fn deleted(&self) -> bool {
+        self.deleted
     }
 }
 

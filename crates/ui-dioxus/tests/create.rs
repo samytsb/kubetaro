@@ -372,6 +372,16 @@ fn the_popup_lists_what_will_be_created_in_order() {
     );
     assert!(!button(shown, "Créer").contains("disabled"));
 
+    // The network goes away under it.
+    let (mut fixture, ui) = asking(objects());
+    fixture.status.connection.unreachable = true;
+    let ui = popup_open(&fixture, ui);
+    let html = page("create-popup-offline", fixture, ui);
+    let create = button(popup(&html), "Créer");
+    assert!(create.contains("aria-disabled=\"true\""), "{create}");
+    assert!(create.contains("title=\"Hors ligne"), "{create}");
+    assert!(!button(popup(&html), "Annuler").contains("disabled"));
+
     let (fixture, ui) = asking(vec![object("Deployment", "apps/v1", Some("shop"), "api")]);
     let ui = popup_open(&fixture, ui);
     let html = page("create-popup-one", fixture, ui);

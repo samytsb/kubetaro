@@ -719,8 +719,9 @@ impl ProtectedData {
         self.toast(Toast::Reason { code, params });
     }
 
-    /// The host refused to start `action`: it is shown disabled with the reason. An
-    /// unknown uid is only a toast: the detail's GET brings it, and the next try works.
+    /// The host refused to start `action`, and the reason is said. It stays on the action, shown
+    /// disabled, only when it is about the object itself: the network, the identity, the session,
+    /// a uid not read yet or kubectl may be there at the next try.
     fn refused(&mut self, action: ProtectedAction, code: Code, params: Params) {
         if self
             .confirmation
@@ -743,7 +744,10 @@ impl ProtectedData {
                 params: params.clone(),
             });
         }
-        if matches!(code, Code::DeleteUidUnknown | Code::ProtectedUidUnknown) {
+        if !matches!(
+            code,
+            Code::ProtectedInvalidTarget | Code::ExecInvalidArgument
+        ) {
             return;
         }
         self.unavailable = Some(Unavailable {
@@ -960,27 +964,63 @@ pub enum ActionKind {
 /// and for any action but the exec and the drain (kubectl talks to the cluster) no
 /// connection. `None`: enabled.
 pub fn block_reason(frame: &Frame, kind: ActionKind) -> Option<(Code, Params)> {
-    let connection = &frame.status.connection;
-    if !connection.identity.is_confirmed() {
+    if !frame.status.connection.identity.is_confirmed() {
         return Some((Code::ProtectedIdentityUnconfirmed, Params::new()));
     }
-    let runs_kubectl = matches!(kind, ActionKind::Exec | ActionKind::Drain);
-    if !runs_kubectl && *connection.shown_state() != ConnectionState::Connected {
-        let context = frame.context_name().unwrap_or_default().to_string();
-        let params = Params::from([(param::CONTEXT.to_string(), context)]);
-        return Some((Code::ProtectedOffline, params));
+    if matches!(kind, ActionKind::Exec | ActionKind::Drain) {
+        return None;
     }
-    None
+    offline(frame)
 }
 
-/// Why nothing can be done to `object`: it left the cluster while its detail was open.
-pub fn gone_block(data: &ProtectedData, object: &ObjectKey) -> Option<(Code, Params)> {
-    (data.gone.as_ref() == Some(object)).then(|| (Code::ProtectedObjectGone, Params::new()))
+/// Why nothing can be asked of the cluster: there is no connection. `None`: there is one.
+pub fn offline(frame: &Frame) -> Option<(Code, Params)> {
+    if *frame.status.connection.shown_state() == ConnectionState::Connected {
+        return None;
+    }
+    let context = frame.context_name().unwrap_or_default().to_string();
+    let params = Params::from([(param::CONTEXT.to_string(), context)]);
+    Some((Code::ProtectedOffline, params))
+}
+
+/// Why nothing can be done to `object`: it left the cluster while its detail was open, or with
+/// its row in a list whose order is frozen.
+pub fn gone_block(
+    frame: &Frame,
+    data: &ProtectedData,
+    object: &ObjectKey,
+) -> Option<(Code, Params)> {
+    let gone = data.gone.as_ref() == Some(object)
+        || frame.pods.is_greyed(object)
+        || frame.external_secrets.is_greyed(object)
+        || frame.kind_view.table.is_greyed(object);
+    gone.then(|| (Code::ProtectedObjectGone, Params::new()))
+}
+
+/// Why the action button of the popup on screen is off: the connection changed under it, and
+/// what opened it would be off too ([`block_reason`]). A popup whose button hands over to
+/// kubectl does not wait for the network.
+pub fn confirm_block(frame: &Frame, data: &ProtectedData) -> Option<(Code, Params)> {
+    let kind = match &data.confirmation {
+        Some(request) => match (&request.action, &request.exec) {
+            (ProtectedAction::Exec { .. }, exec)
+                if !exec.as_ref().is_some_and(ExecFacts::in_app) =>
+            {
+                ActionKind::Exec
+            }
+            (ProtectedAction::Drain { .. }, _) => ActionKind::Drain,
+            _ => ActionKind::Edit,
+        },
+        None => ActionKind::Edit,
+    };
+    block_reason(frame, kind)
 }
 
 /// Why an exec into `pod` is disabled: [`gone_block`], [`block_reason`], or the host refused one.
 pub fn exec_block(frame: &Frame, data: &ProtectedData, pod: &ObjectKey) -> Option<(Code, Params)> {
-    if let Some(reason) = gone_block(data, pod).or_else(|| block_reason(frame, ActionKind::Exec)) {
+    if let Some(reason) =
+        gone_block(frame, data, pod).or_else(|| block_reason(frame, ActionKind::Exec))
+    {
         return Some(reason);
     }
     let unavailable = data.unavailable.as_ref()?;
@@ -1036,7 +1076,8 @@ pub fn edit_block(
     data: &ProtectedData,
     object: &ObjectKey,
 ) -> Option<(Code, Params)> {
-    if let Some(reason) = gone_block(data, object).or_else(|| block_reason(frame, ActionKind::Edit))
+    if let Some(reason) =
+        gone_block(frame, data, object).or_else(|| block_reason(frame, ActionKind::Edit))
     {
         return Some(reason);
     }
@@ -1060,7 +1101,7 @@ pub fn write_block(
     object: &ObjectKey,
     kind: ActionKind,
 ) -> Option<(Code, Params)> {
-    if let Some(reason) = gone_block(data, object).or_else(|| block_reason(frame, kind)) {
+    if let Some(reason) = gone_block(frame, data, object).or_else(|| block_reason(frame, kind)) {
         return Some(reason);
     }
     let unavailable = data.unavailable.as_ref()?;
@@ -2000,6 +2041,56 @@ mod tests {
         assert_eq!(banner.command.as_deref(), Some("kubectl exec"));
     }
 
+    /// The network, the session and the search for kubectl come back: the button does too.
+    #[test]
+    fn a_refusal_about_the_moment_is_said_and_stays_on_no_button() {
+        let pod = fixture::exec_pod();
+        let node = ObjectKey::cluster(Kind::Resource(ResourceId::of("", "nodes")), "worker-1");
+        let actions = [
+            ProtectedAction::Delete {
+                object: pod.clone(),
+            },
+            ProtectedAction::Exec {
+                pod: pod.clone(),
+                container: "app".to_string(),
+                shell: ExecShellChoice::Settings,
+                language: "fr".to_string(),
+            },
+            ProtectedAction::Drain {
+                object: node.clone(),
+                language: "fr".to_string(),
+            },
+        ];
+        let frame = crate::source::Source::fixture(crate::fixture::screen_two()).frame();
+        let said = |action: &ProtectedAction, code: Code| {
+            let mut data = ProtectedData::default();
+            data.apply(Event::ActionUnavailable {
+                action: action.clone(),
+                code,
+                params: Params::new(),
+            });
+            let dimmed = match action {
+                ProtectedAction::Exec { .. } => exec_block(&frame, &data, &pod),
+                ProtectedAction::Drain { .. } => drain_block(&frame, &data, &node),
+                _ => delete_block(&frame, &data, &pod),
+            };
+            (data.notice.is_some(), dimmed.map(|(code, _)| code))
+        };
+        for action in &actions {
+            for code in [
+                Code::ProtectedOffline,
+                Code::ProtectedRequestStale,
+                Code::ProtectedIdentityUnconfirmed,
+                Code::ExecKubectlNotFound,
+            ] {
+                assert_eq!(said(action, code), (true, None), "{action:?}: {code}");
+            }
+            // The object itself: it stays.
+            let code = Code::ProtectedInvalidTarget;
+            assert_eq!(said(action, code), (true, Some(code)), "{action:?}");
+        }
+    }
+
     #[test]
     fn navigation_drops_a_refusal_about_another_object() {
         let pod = fixture::exec_pod();
@@ -2009,7 +2100,7 @@ mod tests {
                 action: ProtectedAction::Delete {
                     object: pod.clone(),
                 },
-                code: Code::ProtectedOffline,
+                code: Code::ProtectedInvalidTarget,
                 params: Params::new(),
             }),
             ..ProtectedData::default()

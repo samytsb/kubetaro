@@ -526,8 +526,7 @@ pub fn key(ui: &mut UiState, input: &KeyInput) -> KeyOutcome {
         return KeyOutcome::handled(Vec::new());
     }
     if input.is_char("r") {
-        read_again(ui);
-        return KeyOutcome::handled(Vec::new());
+        return KeyOutcome::handled(vec![Effect::ReadFolder]);
     }
     let cursor = files.cursor;
     if input.is(&KeyName::Enter) {

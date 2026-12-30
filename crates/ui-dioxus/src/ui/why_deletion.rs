@@ -240,7 +240,7 @@ fn action_link(view: &View, text: String, action: ProtectedAction, kind: ActionK
         let unavailable = view.data.protected.unavailable.as_ref()?;
         (unavailable.action == action).then(|| (unavailable.code, unavailable.params.clone()))
     };
-    let blocked = gone_block(&view.data.protected, action.object())
+    let blocked = gone_block(&view.frame, &view.data.protected, action.object())
         .or_else(|| block_reason(&view.frame, kind))
         .or_else(refused);
     let reason = blocked.map(|(code, params)| reason_text(view, code, &params));

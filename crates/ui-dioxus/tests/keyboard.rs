@@ -138,6 +138,43 @@ fn enter_in_the_filter_keeps_it_and_returns_to_the_table() {
     assert!(!outcome.handled, "nothing left to clear");
 }
 
+/// The current row was deleted, and is still there, greyed: the keys of its actions say why they
+/// do nothing, as those of its page. `l` still reads what the app can.
+#[test]
+fn the_keys_of_a_deleted_row_say_that_it_is_gone() {
+    let mut view = view();
+    let mut row = view.rows.first().expect("a row").clone();
+    row.deleted = true;
+    view.selected = Some(row.key.clone());
+    view.rows.set_mut(0, row);
+    view.greyed = 1;
+    let command = |name: KeyName| KeyInput {
+        command: true,
+        ..KeyInput::plain(name)
+    };
+    let said = Effect::ProtectedReason {
+        code: kd_api::Code::ProtectedObjectGone,
+        params: kd_api::Params::new(),
+    };
+    for input in [
+        KeyInput::char("s"),
+        KeyInput {
+            shift: true,
+            ..KeyInput::char("F")
+        },
+        command(KeyName::Char("e".to_string())),
+        command(KeyName::Backspace),
+    ] {
+        let mut ui = UiState::default();
+        let outcome = press(&mut ui, &view, input.clone());
+        assert_eq!(outcome.effects, std::slice::from_ref(&said), "{input:?}");
+        assert!(ui.detail.is_none(), "{input:?}");
+    }
+    let mut ui = UiState::default();
+    let _ = press(&mut ui, &view, KeyInput::char("l"));
+    assert!(ui.detail.is_some_and(|detail| detail.logs.start_pending));
+}
+
 #[test]
 fn j_and_k_move_the_selection_and_stop_at_the_ends() {
     let view = view();

@@ -284,6 +284,38 @@ fn a_refused_check_shows_why_in_the_editor_and_keeps_the_draft() {
 /// the banner of a failed write: the message, the causes of the server, the command of
 /// a 403 once with "Copier la commande", the code; no action line (it speaks of the
 /// editor, which went: "Le brouillon est gardé…" would be false).
+/// "Recharger" drops the draft for what it reads: offline it is dimmed and says why.
+#[test]
+fn offline_the_yaml_is_not_read_again_and_says_why() {
+    let draft = POD_YAML.replace("replicas: 1", "replicas: 3");
+    for offline in [false, true] {
+        let mut ui = yaml_ui(Some(&draft));
+        set_problem(
+            &mut ui,
+            EditProblem {
+                code: Code::EditNoAnswer,
+                params: pod_params(),
+                causes: Vec::new(),
+            },
+        );
+        let mut fixture = with_yaml(live_fixture(pod_detail()));
+        fixture.status.connection.unreachable = offline;
+        let html = render(fixture, ui);
+        let reload = button_tag(&html, "Recharger</button>");
+        assert_eq!(
+            reload.contains("aria-disabled=\"true\""),
+            offline,
+            "{reload}"
+        );
+        assert_eq!(reload.contains("title=\"Hors ligne"), offline, "{reload}");
+        assert!(
+            !reload.contains(" disabled"),
+            "it keeps the focus: {reload}"
+        );
+        assert!(html.contains("replicas: 3"), "the draft stays");
+    }
+}
+
 #[test]
 fn an_edit_answer_whose_editor_went_is_the_banner() {
     // A conflict after "Appliquer", with a cause; the YAML tab has no editor any more.

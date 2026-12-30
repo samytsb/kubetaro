@@ -15,8 +15,8 @@ use kd_catalog::lists::keys as list_keys;
 use kd_catalog::scans::keys as scan_keys;
 
 use super::actions::Offered;
-use super::scans::{again, fold_class, gaps, tag};
-use super::{View, compliance_orders as orders, icons, with_key};
+use super::scans::{fold_class, gaps, tag};
+use super::{View, compliance_orders as orders, icons, read_again};
 use crate::actions::ObjectAction;
 use crate::clipboard;
 use crate::compliance::order;
@@ -329,13 +329,13 @@ fn read_at(view: &View) -> Element {
         _ => String::new(),
     };
     let label = catalog.text(keys::REFRESH);
-    let title = with_key(&label, "r");
-    let click_view = view.clone();
-    let click = move || click_view.update(|_| crate::compliance::refresh());
+    let again = read_again(view, "scn-again", 15, &label, reading, |view| {
+        view.update(|_| crate::compliance::refresh());
+    });
     rsx! {
         div { class: "scn-read",
             span { role: "status", "{text}" }
-            {again(&label, &title, reading, click)}
+            {again}
         }
     }
 }

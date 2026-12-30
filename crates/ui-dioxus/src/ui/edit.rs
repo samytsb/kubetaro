@@ -240,7 +240,8 @@ fn problem_block(view: &View, problem: &EditProblem) -> Element {
         .enumerate()
         .map(|(index, cause)| cause_line(index, cause))
         .collect();
-    let reload = crate::edit::offers_reload(*code).then(|| catalog.text(keys::EDIT_RELOAD));
+    let reload =
+        crate::edit::offers_reload(*code).then(|| super::reload_button(view, crate::edit::reload));
     let copy_label = catalog.text(keys::ACTION_COPY_COMMAND);
     let copied = command
         .as_deref()
@@ -253,7 +254,6 @@ fn problem_block(view: &View, problem: &EditProblem) -> Element {
     } else {
         ("edit-problem", "alert")
     };
-    let reload_view = view.clone();
     let copy_view = view.clone();
     rsx! {
         div { class: class, role: role,
@@ -289,12 +289,7 @@ fn problem_block(view: &View, problem: &EditProblem) -> Element {
                     }
                 }
                 if let Some(reload) = reload {
-                    button {
-                        class: "btn small",
-                        r#type: "button",
-                        onclick: move |_| reload_view.update(crate::edit::reload),
-                        "{reload}"
-                    }
+                    {reload}
                 }
                 if let Some(copied) = copied {
                     span { class: "copied", role: "status", "{copied}" }

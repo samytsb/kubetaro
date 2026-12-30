@@ -584,6 +584,26 @@ pub enum Command {
     },
 }
 
+impl Command {
+    /// Whether it asks the cluster again for a page or for a list that was read.
+    pub fn reads_again(&self) -> bool {
+        matches!(
+            self,
+            Command::Refresh
+                | Command::RefreshAccess
+                | Command::RefreshTalk
+                | Command::RefreshSizing
+                | Command::RefreshUpgrade
+                | Command::RefreshScans
+                | Command::RefreshWorkloadScans
+                | Command::RefreshCompliance
+                | Command::Compare {
+                    request: CompareRequest::Refresh
+                }
+        )
+    }
+}
+
 /// Events from the core.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]

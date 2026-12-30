@@ -3263,7 +3263,7 @@
   "host_error.spawn_failed": "No se pudo iniciar el motor",
   "host_error.stopped": "El motor está detenido",
   "identity.confirmed": "{user}",
-  "identity.different": "Esta caché pertenecía a otra identidad: oculta · datos de {user}",
+  "identity.different": "Caché de otra identidad oculta · datos mostrados: los de {user}",
   "identity.unavailable": "identidad no confirmada (SelfSubjectReview no disponible)",
   "identity.unconfirmed": "identidad no confirmada",
   "incident.action": "Informe de incidente…",

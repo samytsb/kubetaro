@@ -201,6 +201,76 @@ fn the_action_button_takes_no_pointer_event_while_its_guard_runs() {
     assert!(button_tag(&html, ">Ouvrir le shell</button>").contains("disabled"));
 }
 
+/// The network goes away under an open popup: it stays, and its action is off with the reason
+/// of the button that opened it, until the network is back. "Annuler" always works. kubectl
+/// says for itself that it does not reach the cluster.
+#[test]
+fn a_popup_open_when_the_network_goes_has_its_action_dimmed() {
+    use kd_api::group::GroupAction;
+    use kd_ui_dioxus::protected::fixture::{drain_confirmation, restart_confirmation};
+
+    let reason = {
+        let params = Params::from([(param::CONTEXT.to_string(), CONTEXT.to_string())]);
+        esc(&catalog().message(Code::ProtectedOffline, &params, NOW))
+    };
+    let off = |tag: &str| {
+        let dimmed = tag.contains("aria-disabled=\"true\"");
+        assert!(!tag.contains(" disabled"), "it keeps the focus: {tag}");
+        assert_eq!(
+            tag.contains(&format!("title=\"{reason}\"")),
+            dimmed,
+            "{tag}"
+        );
+        assert_eq!(tag.contains("aria-describedby"), dimmed, "{tag}");
+        dimmed
+    };
+    let buttons = |lost: bool, ask: &dyn Fn(&mut ProtectedData)| {
+        let mut fixture = live_fixture(pod_detail());
+        fixture.status.connection.unreachable = lost;
+        ask(&mut fixture.data.protected);
+        let ui = detail_ui(detail_pod(), DetailTab::Overview);
+        let ui = match &fixture.data.protected.confirmation {
+            Some(request) => popup_open(ui, request.request),
+            None => kd_ui_dioxus::fixture::group::popup_open(&fixture, ui),
+        };
+        let html = render(fixture, ui);
+        let at = html.find("class=\"dialog-actions\"").expect("the buttons");
+        html[at..].to_string()
+    };
+    let delete = || delete_confirmation(8, bare_pod(), "Pod", Vec::new());
+    for (request, submit, needs_app) in [
+        (delete(), "Supprimer", true),
+        (restart_confirmation(8), "Redémarrer", true),
+        (exec_confirmation(8), "Ouvrir le shell", true),
+        (drain_confirmation(8), "Drainer dans un terminal", false),
+    ] {
+        for lost in [false, true] {
+            let request = Box::new(request.clone());
+            let html = buttons(lost, &|data| data.confirmation = Some(request.clone()));
+            let action = button_tag(&html, &format!(">{submit}</button>"));
+            assert_eq!(off(action), lost && needs_app, "{submit}, lost: {lost}");
+            assert!(!off(button_tag(&html, ">Annuler</button>")), "{submit}");
+            if submit == "Ouvrir le shell" {
+                assert!(!off(button_tag(&html, "Dans mon terminal")));
+            }
+        }
+    }
+    // The popup of a group has its own buttons.
+    let keys = kd_ui_dioxus::fixture::group::checked_pods();
+    let group = kd_ui_dioxus::fixture::group::confirmation(
+        GroupAction::Delete,
+        "Pod",
+        TableId::Pods,
+        &keys,
+    );
+    let group = std::sync::Arc::new(group);
+    for lost in [false, true] {
+        let html = buttons(lost, &|data| data.group.confirmation = Some(group.clone()));
+        let at = html.rfind("<button").expect("the action");
+        assert_eq!(off(html[at..].split('>').next().expect("a tag")), lost);
+    }
+}
+
 #[test]
 fn the_popup_opens_on_annuler_and_its_action_waits_for_the_guard_then_sends_once() {
     let t0 = Instant::now();
@@ -634,9 +704,9 @@ fn kubectl_not_found_shows_the_command_to_copy() {
     let title = catalog().message(Code::ExecKubectlNotFound, &params, NOW);
     assert!(html.contains(&esc(&title)), "{title}");
     assert!(html.contains(">kubectl exec -it api</code>"));
-    // The Shell button of the Pod is disabled with that reason.
+    // A folder can be added since, or the shell open in the app: the button still tries.
     let shell = catalog().text(keys::EXEC_ACTION);
-    assert!(button_tag(&html, &shell).contains("disabled"));
+    assert!(!button_tag(&html, &shell).contains("disabled"));
 }
 
 // ------------------------------------------------------------------ identity not confirmed

@@ -238,7 +238,17 @@ fn a_refused_simulation_keeps_what_was_typed() {
     let html = render("helm-upgrade-changed", || {
         editor(Some(ChangeProblem::Changed))
     });
-    assert!(html.contains("Recharger"));
+    let reload = button(&html, "Recharger");
+    assert!(!reload.contains("disabled"), "{reload}");
+    // Offline nothing would be read, and what was typed would go.
+    let html = render("helm-upgrade-changed-offline", || {
+        let (mut fixture, ui) = editor(Some(ChangeProblem::Changed));
+        fixture.status.connection.unreachable = true;
+        (fixture, ui)
+    });
+    let reload = button(&html, "Recharger");
+    assert!(reload.contains("aria-disabled=\"true\""), "{reload}");
+    assert!(reload.contains("title=\"Hors ligne"), "{reload}");
     let html = render("helm-upgrade-checking", || {
         with_helm(page(upgrade(ChangeStep::Checking), type_values))
     });

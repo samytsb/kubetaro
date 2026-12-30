@@ -53,7 +53,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use kd_api::detail::{
-    DetailSummary, DetailView, LogLine, LogPods, LogRing, LogState, LogTarget, WorkloadPods,
+    DetailPresence, DetailSummary, DetailView, LogLine, LogPods, LogRing, LogState, LogTarget,
+    WorkloadPods,
 };
 use kd_api::resources::ResourceId;
 use kd_api::{Command, Kind, ObjectKey, UnixMillis};
@@ -2045,36 +2046,37 @@ impl LogsNav<'_> {
     }
 }
 
-/// The `StartLogs` of a session the UI waits to open, once the detail of its object
-/// arrived: the default container of the Pod and its "Précédent" rule the first time,
-/// the container and toggle the user chose afterwards; for a workload, every Pod or the
-/// one chosen ([`log_object`]). Updates the UI state (the session is no longer pending,
-/// the view follows the end, the search restarts). `None` while the detail has not
-/// arrived, a workload does not say its containers yet, or the object has none.
+/// The `StartLogs` of a session the UI waits to open: at once in the container and with the
+/// toggle it has, else once the detail of its object arrived, in the default container of the
+/// Pod and with its "Précédent" rule; for a workload, every Pod or the one chosen
+/// ([`log_object`]). Updates the UI state (the session is no longer pending, the view follows
+/// the end, the search restarts). `None` while the detail has not arrived or does not find the
+/// object, a workload does not say its containers yet, or the object has none.
 pub fn start_pending_logs(ui: &mut UiState, detail: Option<&DetailView>) -> Option<Command> {
     let state = ui.detail.as_mut()?;
     if !state.logs.start_pending {
         return None;
     }
-    let view = detail.filter(|view| view.key == state.key)?;
-    let default = match &view.summary {
-        DetailSummary::Pod(pod) => pod.default_container.clone().or_else(|| {
-            pod.containers
-                .first()
-                .map(|container| container.name.clone())
-        }),
-        summary => match workload_pods(summary) {
-            Some(pods) => pods.default_container.clone(),
-            None => {
-                // Neither a Pod nor a workload, or not found: no session to open.
-                state.logs.start_pending = false;
-                return None;
-            }
-        },
-    };
     let (container, previous) = match &state.logs.container {
         Some(chosen) => (chosen.clone(), state.logs.previous),
         None => {
+            let view = detail.filter(|view| view.key == state.key)?;
+            let default = match &view.summary {
+                DetailSummary::Pod(pod) => pod.default_container.clone().or_else(|| {
+                    pod.containers
+                        .first()
+                        .map(|container| container.name.clone())
+                }),
+                summary => match workload_pods(summary) {
+                    Some(pods) => pods.default_container.clone(),
+                    None => {
+                        // Neither a Pod nor a workload: no session to open. An object that is
+                        // not found may still be read.
+                        state.logs.start_pending = view.presence == DetailPresence::NotFound;
+                        return None;
+                    }
+                },
+            };
             let Some(name) = default else {
                 // A workload just opened: its Pod template comes with its object.
                 state.logs.start_pending = workload_pods(&view.summary).is_some();

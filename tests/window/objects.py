@@ -901,7 +901,7 @@ def without_a_network(window, cluster):
             second.wait_for("the foot still says it", lambda: not unreachable(), timeout=60)
             second.gone("watches périmées", timeout=60)
 
-        with second.step("a restart confirmed without a network: refused, and its button is there again with it"):
+        with second.step("the network goes under a popup: its button is dimmed with the reason, then is back"):
             connected_again(second, relay)
             second.open_object("Deployments", "web")
             second.wait_for("the restart is dimmed while connected", lambda: offered(second, "Redémarrer…"))
@@ -914,12 +914,13 @@ def without_a_network(window, cluster):
             relay.cut()
             second.wait_for("the dot does not say that the network is gone",
                             lambda: not green(second.colours(*dot)), timeout=90)
-            asked = time.time()
-            second.press("Redémarrer", within=shown)
-            second.closed(PROTECTED)
-            second.wait_for("no toast says why", lambda: second.nodes() and any(
-                says(said, reason) and at > asked for said, at in second.toasts.items()))
-            second.shot("a restart confirmed without a network")
+            second.wait_for("the popup can restart it without a network",
+                            lambda: reason in dimmed(second, "Redémarrer"))
+            assert second.dialog(PROTECTED), "the popup went with the network"
+            second.shot("a popup without a network")
+            relay.open()
+            second.wait_for("its button stays dimmed", lambda: not dimmed(second, "Redémarrer"), timeout=90)
+            cancel(second, shown)
             connected_again(second, relay)
             second.wait_for(lambda: f"the restart stays dimmed: {dimmed(second, 'Redémarrer…')!r}",
                             lambda: offered(second, "Redémarrer…"))

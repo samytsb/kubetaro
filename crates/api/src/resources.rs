@@ -337,6 +337,10 @@ impl HasKey for GenericRow {
     fn key(&self) -> &ObjectKey {
         &self.key
     }
+
+    fn deleted(&self) -> bool {
+        self.deleted
+    }
 }
 
 impl GenericRow {

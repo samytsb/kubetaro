@@ -1367,6 +1367,20 @@ pub fn read_in_part(list: Option<&IssueList>, summary: Option<&OverviewSummary>)
         })
 }
 
+/// Whether a source of the page has not answered yet. Those of Argo CD and cert-manager do not
+/// count: a cluster without them never answers.
+pub fn unanswered(list: Option<&IssueList>, summary: Option<&OverviewSummary>) -> bool {
+    let (Some(list), Some(summary)) = (list, summary) else {
+        return true;
+    };
+    let kinds = &summary.kinds;
+    list.pods == Freshness::Untracked
+        || summary.warnings.freshness == Freshness::Untracked
+        || matches!(kinds.nodes, Reading::Pending)
+        || matches!(kinds.deployments, Reading::Pending)
+        || matches!(kinds.persistent_volume_claims, Reading::Pending)
+}
+
 /// The four stats of the healthy strip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StatKind {

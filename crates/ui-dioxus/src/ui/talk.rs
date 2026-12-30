@@ -14,7 +14,7 @@ use kd_catalog::lists::keys as list_keys;
 use kd_catalog::rights::keys as rights_keys;
 use kd_catalog::talk::keys;
 
-use super::{View, icons, with_key};
+use super::{View, icons, read_again, with_key};
 use crate::keys::KeyInput;
 use crate::state::Region;
 use crate::talk::words::{
@@ -325,24 +325,13 @@ fn read_at(view: &View) -> Element {
         _ => String::new(),
     };
     let label = catalog.text(rights_keys::REFRESH);
-    let title = with_key(&label, "r");
-    let click_view = view.clone();
+    let again = read_again(view, "rgt-again", 14, &label, reading, |view| {
+        view.update(|_| crate::talk::refresh());
+    });
     rsx! {
         div { class: "rgt-read", role: "status",
             "{text}"
-            button {
-                class: "rgt-again",
-                r#type: "button",
-                title: "{title}",
-                "aria-label": "{label}",
-                "aria-disabled": if reading { "true" },
-                onclick: move |_| {
-                    if !reading {
-                        click_view.update(|_| crate::talk::refresh());
-                    }
-                },
-                {icons::sync(14)}
-            }
+            {again}
         }
     }
 }

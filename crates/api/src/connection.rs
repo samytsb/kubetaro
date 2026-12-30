@@ -325,8 +325,8 @@ pub enum IdentityStatus {
     },
     /// The identity is confirmed, but the cache opened at startup belonged to another
     /// identity (or another environment): it was hidden, never shown as this
-    /// identity's data ("Ce cache appartient à une autre identité : masqué"). The data
-    /// now shown is the confirmed identity's own.
+    /// identity's data ("Cache d'une autre identité masqué"). The data now shown is the
+    /// confirmed identity's own.
     Different {
         /// The confirmed user name.
         user: String,

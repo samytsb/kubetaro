@@ -166,6 +166,61 @@ fn the_logs_of_a_workload_start_on_every_pod_then_on_the_one_chosen() {
     );
 }
 
+/// After an engine rebuild the first view of the detail is empty: the object is not read again
+/// yet. A log that was open does not wait for it, nor one that has no container yet give up.
+#[test]
+fn a_log_still_opens_when_the_first_view_does_not_find_its_pod() {
+    use kd_api::detail::{DetailPresence, DetailSummary};
+    let mut not_found = pod_detail();
+    not_found.presence = DetailPresence::NotFound;
+    not_found.summary = DetailSummary::Empty;
+    let waits = |ui: &UiState| ui.detail.as_ref().map(|detail| detail.logs.start_pending);
+    let pending = |container: Option<&str>| {
+        let mut ui = fixture::detail_ui(fixture::detail_pod(), DetailTab::Logs);
+        let detail = ui.detail.as_mut().expect("a detail");
+        detail.logs.container = container.map(str::to_string);
+        detail.logs.previous = false;
+        detail.logs.start_pending = true;
+        ui
+    };
+    let start = |container: &str, previous: bool| {
+        Some(Command::StartLogs {
+            object: fixture::detail_pod(),
+            container: container.to_string(),
+            previous,
+            follow: true,
+        })
+    };
+
+    // Its container is chosen: nothing of the view is needed.
+    for view in [Some(&not_found), None] {
+        let mut ui = pending(Some("envoy"));
+        assert_eq!(start_pending_logs(&mut ui, view), start("envoy", false));
+        assert_eq!(waits(&ui), Some(false));
+        assert_eq!(start_pending_logs(&mut ui, view), None, "sent once");
+    }
+
+    // The default container comes with the Pod.
+    let mut ui = pending(None);
+    assert_eq!(start_pending_logs(&mut ui, Some(&not_found)), None);
+    assert_eq!(waits(&ui), Some(true));
+    let app = fixture::DETAIL_APP_CONTAINER;
+    assert_eq!(
+        start_pending_logs(&mut ui, Some(&pod_detail())),
+        start(app, true)
+    );
+
+    // What is found and has no Pod opens no log.
+    let secret = ObjectKey::namespaced(Kind::Secret, "payments", "tls");
+    let mut ui = pending(None);
+    ui.detail.as_mut().expect("a detail").key = secret.clone();
+    let mut found = pod_detail();
+    found.key = secret;
+    found.summary = DetailSummary::Other;
+    assert_eq!(start_pending_logs(&mut ui, Some(&found)), None);
+    assert_eq!(waits(&ui), Some(false));
+}
+
 #[test]
 fn l_opens_a_pod_on_its_logs_and_waits_for_its_default_container() {
     let mut ui = UiState::default();

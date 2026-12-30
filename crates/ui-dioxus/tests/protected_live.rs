@@ -33,8 +33,8 @@ use kd_shell::Host;
 use kd_shell::testkit::{Scenario, start_live_in_process};
 use kd_ui_dioxus::fixture::detail_ui;
 use kd_ui_dioxus::protected::{
-    ConfirmButton, ProtectedData, ProtectedNotice, exec_request, open_pending_exec, press_action,
-    press_terminal, reconcile_popup,
+    ConfirmButton, ProtectedData, ProtectedNotice, Toast, exec_request, open_pending_exec,
+    press_action, press_terminal, reconcile_popup,
 };
 use kd_ui_dioxus::secret_values::{ValuesState, show, state_of};
 use kd_ui_dioxus::shell_panel::take_list;
@@ -68,28 +68,34 @@ fn fold_until(host: &Host, data: &mut HostData, done: impl Fn(&HostData) -> bool
     done(data)
 }
 
+/// Why the host refused what was asked last, as its toast says it.
+fn refusal(data: &HostData) -> Option<Code> {
+    match &data.protected.notice {
+        Some(ProtectedNotice::Toast {
+            toast: Toast::Reason { code, .. },
+            ..
+        }) => Some(*code),
+        _ => None,
+    }
+}
+
 /// Sends `request` until the host answers with its confirmation: right after the
 /// connection, the host may still say the identity or the environment is not known
 /// (`protected.identity_unconfirmed`), and the action is asked again.
 fn ask_until_confirmation(host: &Host, data: &mut HostData, request: &Command) {
     let deadline = Instant::now() + STEP;
     loop {
-        data.protected.unavailable = None;
+        data.protected.notice = None;
         send(host, request.clone());
         let answered = fold_until(host, data, |data| {
-            data.protected.confirmation.is_some() || data.protected.unavailable.is_some()
+            data.protected.confirmation.is_some() || refusal(data).is_some()
         });
         assert!(answered, "the host answers the request");
         if data.protected.confirmation.is_some() {
             return;
         }
-        let code = data
-            .protected
-            .unavailable
-            .as_ref()
-            .map(|refusal| refusal.code);
         assert_eq!(
-            code,
+            refusal(data),
             Some(Code::ProtectedIdentityUnconfirmed),
             "only a not yet confirmed identity delays the popup"
         );
@@ -638,11 +644,11 @@ fn an_edit_sends_one_dry_run_on_check_then_one_patch_on_appliquer() {
     assert!(matches!(review, Command::ReviewEdit { .. }));
     let deadline = Instant::now() + STEP;
     loop {
-        data.protected.unavailable = None;
+        data.protected.notice = None;
         send(host, review.clone());
         let answered = fold_until(host, &mut data, |data| {
             data.protected.confirmation.is_some()
-                || data.protected.unavailable.is_some()
+                || refusal(data).is_some()
                 || data.protected.edit_answer.is_some()
         });
         assert!(answered, "the host answers the check");

@@ -314,7 +314,9 @@ fn a_folder_that_failed_can_be_read_again() {
     follow(&host, &mut ui, None, None);
     // Not asked again by itself.
     assert_eq!(host.folder(), Some(failed));
-    press(&mut ui, &KeyInput::char("r"));
+    let pressed = press(&mut ui, &KeyInput::char("r"));
+    assert_eq!(pressed, KeyOutcome::handled(vec![Effect::ReadFolder]));
+    read_again(&mut ui);
     follow(&host, &mut ui, None, None);
     assert_eq!(
         host.folder().map(|view| view.state),

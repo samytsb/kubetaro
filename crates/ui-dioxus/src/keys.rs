@@ -374,6 +374,8 @@ pub enum Effect {
     /// Read the YAML of this object again ("Recharger" of the editor): the text shown
     /// goes, and `RequestYaml` is sent.
     ReloadYaml(ObjectKey),
+    /// Read the folder of the Files tab again; offline, say why not: what it shows stays.
+    ReadFolder,
     /// "Copier la chaîne": copy the chain shown in this form, then say so next to the
     /// buttons.
     CopyChain(CopyFormat),
@@ -527,6 +529,10 @@ pub trait NavTable {
     fn context_gen(&self) -> u64;
     /// The rows checked, as published by the core.
     fn checks(&self) -> &TableChecks;
+    /// Whether the row with `key` is deleted, kept greyed by a frozen order.
+    fn is_greyed(&self, _key: &ObjectKey) -> bool {
+        false
+    }
 }
 
 impl<R: HasKey + Clone> NavTable for TableSnapshot<R> {
@@ -560,6 +566,10 @@ impl<R: HasKey + Clone> NavTable for TableSnapshot<R> {
 
     fn checks(&self) -> &TableChecks {
         &self.checks
+    }
+
+    fn is_greyed(&self, key: &ObjectKey) -> bool {
+        TableSnapshot::is_greyed(self, key)
     }
 }
 
@@ -729,7 +739,7 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
     if input.is_char("s")
         && let Some(pod) = exec_target(ui, cx)
     {
-        let effects = match (gone(ui, &pod), &cx.exec_block) {
+        let effects = match (gone(ui, cx, &pod), &cx.exec_block) {
             (Some(gone), _) => vec![gone],
             (None, Some((code, params))) => vec![Effect::ProtectedReason {
                 code: *code,
@@ -745,7 +755,7 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
     let shared = |ui: &UiState, action: ObjectAction| {
         let object = action_target(ui, cx, action)?;
         let command = crate::actions::command(&object, action, ui.language)?;
-        Some(gone(ui, &object).unwrap_or(Effect::Send { table, command }))
+        Some(gone(ui, cx, &object).unwrap_or(Effect::Send { table, command }))
     };
     if input.is_char("F") && input.shift && !in_text_field(ui) {
         if shortcuts_locked(ui, cx) {
@@ -789,7 +799,7 @@ pub fn handle_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
             return KeyOutcome::handled(Vec::new());
         }
         if let Some(object) = action_target(ui, cx, ObjectAction::Edit) {
-            let effects = match (gone(ui, &object), &cx.edit_block) {
+            let effects = match (gone(ui, cx, &object), &cx.edit_block) {
                 (Some(gone), _) => vec![gone],
                 (None, Some((code, params))) => vec![Effect::ProtectedReason {
                     code: *code,
@@ -1526,10 +1536,11 @@ fn row_menu_target(ui: &UiState, cx: &KeyContext<'_>) -> Option<crate::row_menu:
 }
 
 /// What the key of an action says in its place when `object` left the cluster with its detail
-/// open; `None`: it did not.
-fn gone(ui: &UiState, object: &ObjectKey) -> Option<Effect> {
-    let detail = ui.detail.as_ref()?;
-    (detail.gone && &detail.key == object).then(|| Effect::ProtectedReason {
+/// open, or its row still in the list; `None`: it did not.
+fn gone(ui: &UiState, cx: &KeyContext<'_>, object: &ObjectKey) -> Option<Effect> {
+    let detail = ui.detail.as_ref();
+    let open = detail.is_some_and(|detail| detail.gone && &detail.key == object);
+    (open || cx.table.is_greyed(object)).then(|| Effect::ProtectedReason {
         code: kd_api::Code::ProtectedObjectGone,
         params: kd_api::Params::new(),
     })

@@ -1212,8 +1212,12 @@ fn problem_text(view: &View, problem: &ChangeProblem) -> (String, Option<String>
 /// Why, over the page, and "Recharger" when a new read helps.
 fn problem_block(view: &View, problem: &ChangeProblem, reloads: bool) -> Element {
     let (sentence, said) = problem_text(view, problem);
-    let reload_button =
-        reloads.then(|| small_button(view, view.catalog().text(keys::EDIT_RELOAD), false, reload));
+    let reload_button = reloads.then(|| {
+        super::reload_button(view, |ui| {
+            reload(ui);
+            focus_region(ui, Region::Detail)
+        })
+    });
     rsx! {
         div { class: "edit-problem hu-problem", role: "alert",
             // The id is on the sentence: WebKitGTK reads nothing of an element with that role.

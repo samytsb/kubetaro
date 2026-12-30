@@ -11,7 +11,7 @@ use kd_catalog::compare::keys;
 
 use super::icons::frame::FrameIcon;
 use super::upgrade::parts;
-use super::{View, icons, with_key};
+use super::{View, icons, read_again, with_key};
 use crate::clipboard;
 use crate::compare::{
     Cell, Center, Choice, Cluster, Detail, Door, Fold, GapText, Inside, Line, Lone, Offer, Page,
@@ -292,24 +292,13 @@ fn read_at(view: &View) -> Element {
         _ => catalog.text(keys::READING),
     };
     let label = catalog.text(keys::REFRESH);
-    let title = with_key(&label, "r");
-    let click_view = view.clone();
+    let again = read_again(view, "cmp-again", 15, &label, reading, |view| {
+        view.update(|_| crate::compare::refresh());
+    });
     rsx! {
         div { class: "cmp-read", role: "status",
             span { "{text}" }
-            button {
-                class: "cmp-again",
-                r#type: "button",
-                title: "{title}",
-                "aria-label": "{label}",
-                "aria-disabled": if reading { "true" },
-                onclick: move |_| {
-                    if !reading {
-                        click_view.update(|_| crate::compare::refresh());
-                    }
-                },
-                {icons::sync(15)}
-            }
+            {again}
         }
     }
 }

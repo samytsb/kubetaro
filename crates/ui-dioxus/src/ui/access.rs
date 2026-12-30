@@ -13,7 +13,7 @@ use kd_api::{Kind, ObjectKey};
 use kd_catalog::lists::keys as list_keys;
 use kd_catalog::rights::keys;
 
-use super::{View, icons, with_key};
+use super::{View, icons, read_again, with_key};
 use crate::access::{
     AccessTab, Asked, Choice, Field, Fold, GapText, Icon, Line, Link, Page, Part, Row, Tone,
 };
@@ -375,24 +375,13 @@ fn read_at(view: &View) -> Element {
         _ => catalog.text(keys::READING),
     };
     let label = catalog.text(keys::REFRESH);
-    let title = with_key(&label, "r");
-    let click_view = view.clone();
+    let again = read_again(view, "rgt-again", 14, &label, reading, |view| {
+        view.update(|_| crate::access::refresh());
+    });
     rsx! {
         div { class: "rgt-read", role: "status",
             "{text}"
-            button {
-                class: "rgt-again",
-                r#type: "button",
-                title: "{title}",
-                "aria-label": "{label}",
-                "aria-disabled": if reading { "true" },
-                onclick: move |_| {
-                    if !reading {
-                        click_view.update(|_| crate::access::refresh());
-                    }
-                },
-                {icons::sync(14)}
-            }
+            {again}
         }
     }
 }

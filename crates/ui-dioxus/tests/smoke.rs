@@ -1246,14 +1246,21 @@ fn a_refused_list_has_the_icon_of_a_refusal() {
         assert!(!icon.contains(lock), "{name}");
         assert_ne!(icon, loading, "{name}: nothing is being read");
     }
-    let mut taken = first_list(KindStatus::Ok, 2);
-    std::sync::Arc::make_mut(&mut taken.kind_view).mode = KindMode::Snapshot {
-        taken_at: fixture::NOW,
-        truncated: false,
-    };
-    let html = render(taken, certificates_ui(), "strip-snapshot");
-    assert!(html.contains("Rafraîchir</button>"));
-    assert!(!html.contains(&loading), "a snapshot is not being read");
+    // Offline the list is not read again: the button is dimmed, with the reason.
+    for lost in [false, true] {
+        let mut taken = first_list(KindStatus::Ok, 2);
+        std::sync::Arc::make_mut(&mut taken.kind_view).mode = KindMode::Snapshot {
+            taken_at: fixture::NOW,
+            truncated: false,
+        };
+        taken.status.connection.unreachable = lost;
+        let html = render(taken, certificates_ui(), "strip-snapshot");
+        let end = html.find("Rafraîchir</button>").expect("the button");
+        let button = &html[html[..end].rfind("<button").expect("its tag")..end];
+        assert_eq!(button.contains("aria-disabled"), lost, "{button}");
+        assert_eq!(button.contains("title=\"Hors ligne"), lost, "{button}");
+        assert!(!html.contains(&loading), "a snapshot is not being read");
+    }
 }
 
 /// The table of `list_of` for another kind: the one of `plural` in `group`.

@@ -1360,11 +1360,7 @@ mod tests {
         });
         let banner_of = |status| banner(&catalog, &frame_with(status), &HostData::default());
         let shown = banner_of(different).unwrap();
-        assert!(
-            shown
-                .title
-                .starts_with("Ce cache appartenait à une autre identité")
-        );
+        assert!(shown.title.starts_with("Cache d'une autre identité masqué"));
         assert_eq!(shown.buttons[0].action, BannerAction::DeleteCache);
         assert!(!shown.buttons[0].enabled);
         assert!(banner_of(connected(IdentityStatus::Unavailable)).is_some());

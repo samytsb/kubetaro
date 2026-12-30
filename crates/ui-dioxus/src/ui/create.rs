@@ -17,8 +17,8 @@ use kd_catalog::{Catalog, keys as words};
 
 use super::View;
 use super::protected::{
-    focus_on_mount, leave, popup_blurred, popup_focused, press, reason_text, remember_popup_button,
-    send,
+    DIMMED_REASON_ID, dimmed_action, dimmed_reason, focus_on_mount, leave, popup_blurred,
+    popup_focused, press, reason_text, remember_popup_button, send,
 };
 use crate::create::{
     CreateStage, CreateUi, EditorLeave, can_stop, holds_text, leave_editor, leave_popup, shown_name,
@@ -673,6 +673,7 @@ fn buttons(
     // "Arrêter" keeps the focus when there is nothing left to stop: it is dimmed, never
     // `disabled`.
     let dimmed = sending && !can_stop(&view.ui.protected, data);
+    let off = if sending { None } else { dimmed_action(view) };
     let note = sending.then(|| catalog.text(group_keys::STOP_NOTE));
     let running = sending.then(|| running(view, confirmation.objects.len()));
     let step_name = if sending { "sending" } else { "asking" };
@@ -705,6 +706,9 @@ fn buttons(
                 class: "{action_class}",
                 r#type: "button",
                 disabled: sending,
+                title: off.clone(),
+                "aria-disabled": off.is_some().then_some("true"),
+                "aria-describedby": off.is_some().then_some(DIMMED_REASON_ID),
                 onmounted: move |event| {
                     remember_popup_button(handles, ConfirmButton::Action, event.data());
                 },
@@ -713,6 +717,7 @@ fn buttons(
                 onclick: move |_| press(&press_view),
                 "{submit}"
             }
+            {dimmed_reason(off.as_deref())}
         }
     }
 }

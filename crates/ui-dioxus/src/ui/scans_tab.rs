@@ -7,8 +7,8 @@ use kd_api::catalog::container_role_key;
 use kd_api::detail::ContainerRole;
 use kd_catalog::scans::keys;
 
-use super::scans::{again, flaw_id, fold_class, gaps, note, tag};
-use super::{View, with_key};
+use super::scans::{flaw_id, fold_class, gaps, note, tag};
+use super::{View, read_again};
 use crate::scans::tab::{Broken, Container, FlawFold, FlawRow, Rules, TabPage};
 
 /// How many grey rows stand for the tab before its first answer.
@@ -40,15 +40,14 @@ pub fn tab(view: &View) -> Element {
         _ => catalog.text(keys::READING),
     };
     let label = catalog.text(keys::REFRESH);
-    let title = with_key(&label, "r");
-    let click_view = view.clone();
+    let again = read_again(view, "scn-again", 15, &label, reading, |view| {
+        view.update(|_| crate::scans::tab::refresh());
+    });
     rsx! {
         div { class: "scn-tab",
             div { class: "scn-read",
                 span { role: "status", "{text}" }
-                {again(&label, &title, reading, move || {
-                    click_view.update(|_| crate::scans::tab::refresh())
-                })}
+                {again}
             }
             {content}
         }

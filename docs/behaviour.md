@@ -274,15 +274,16 @@ refusal. Once connected, the identity follows on the line under "Connecté": the
 confirmed user in mono (an AWS ARN shows its resource, `role/platform-oncall`, the
 whole ARN in the tooltip); "identité non confirmée", followed by "(SelfSubjectReview
 indisponible)" when the API does not serve `SelfSubjectReview`; or, for a cache that
-belonged to another identity, the whole sentence of L6 ("Ce cache appartenait à une
-autre identité : masqué · données de <user>"), in mono. A line too long for the foot
+belonged to another identity, the whole sentence of L6 ("Cache d'une autre identité
+masqué · données affichées : celles de <user>"), in mono. A line too long for the foot
 ends with an ellipsis and shows in full in its tooltip; "Annuler" never shrinks. In the
 folded sidebar the foot is the assistant icon, the mark of the state (the dot or the sync
 icon, the whole sentence and the identity in its tooltip), the language button and "⋯".
 It never hides a question: while a login waits, a plugin approval is asked or the
 connection can be cancelled, an "Annuler" icon button stands under the mark (O9).
 The last notice of the host stands over the foot. A watch the server ends because it is too
-old (410) gives none: that is its normal course, and the list is read again at once.
+old (410) gives none: that is its normal course, and the list is read again at once. The notice
+of a watch goes for good once its list is live again, the one of a clock jump once every list is.
 New credentials do not end the connection: while they are renewed, what was read stays (the
 values of a Secret too), what is asked waits for them, and a group or a creation that runs sends
 nothing, then goes on. When they cannot be renewed, the connection is lost. Once they are, the
@@ -296,7 +297,8 @@ watches reaches the cluster, each one having failed twice in a row, and it says 
 local" here and in the pill, and the diagnostic report, "Tous mes clusters" and the assistant say
 offline too. What it holds stays on the screen, and the actions that need the
 cluster are off with their reason (L8). The open detail and the open page keep what they read, with
-its "lu à HH:MM", and a refresh waits for the network: they are read again once it is back. What
+its "lu à HH:MM", and a refresh waits for the network ("Actualiser" is dimmed with the reason,
+L8): they are read again once it is back. What
 nobody has read yet is asked for, so that the app says why it is empty. One watch that is lost, slow or refused (403) does not make
 the app offline. It is connected again by itself at the first object, list or stream that comes,
 never because a watch starts or stops (another namespace picked, a Pod opened).
@@ -443,8 +445,8 @@ the page and the headline starts under it, O1):
    as open, and any opened file can be forgotten. When a launch source itself cannot be
    read, the file is listed as "Non lu" (P6) until that source is fixed. Or the
    interactive login of L5.
-3. The identity: a cache that belonged to another identity ("Ce cache appartenait à une
-   autre identité : masqué · données de <user>"; the host already hides it) with its
+3. The identity: a cache that belonged to another identity ("Cache d'une autre identité
+   masqué · données affichées : celles de <user>"; the host already hides it) with its
    action line and "Supprimer ce cache" (disabled); or, once connected only, "identité
    non confirmée".
 4. The last notice about the local store.
@@ -493,7 +495,9 @@ typed in the popup.
 "Annuler" has the focus when the popup opens, and Enter only activates the button that
 has the focus: Enter right after ⌘⌫ cancels. Escape cancels; Tab and Shift+Tab move
 between the two buttons (three for a shell, T1; and the box to tick, when there is one) and stay in the popup. A button that cannot act (the request is
-on its way) is dimmed, the red one too. The action button ignores every click
+on its way) is dimmed, the red one too. When the network goes away under an open popup, the popup
+stays: its action button is dimmed with the reason of the button that opened it, until the network
+is back, and "Annuler" works; a button that hands over to kubectl does not wait for it. The action button ignores every click
 and key for 500 ms after the popup opened, or came back from under the context picker or
 another dialog, and it sends once: a second press does nothing.
 The host still checks the confirmation: it must answer the request it has
@@ -506,7 +510,9 @@ px wide, 560 px for the list of changes of an edit or of a rollback and for a gr
 and its lock (L3); its tooltip reads
 "Consulter ne change rien · chaque action demande une confirmation" (delete, edit,
 scale, restart, rollback, upgrade, cordon, suspend, trigger, drain, refresh, sync, resync, renew, create, shell and a file sent all ask first). "Afficher les valeurs" of a Secret (D4) is a read, not a
-protected action: it asks for no confirmation.
+protected action: it asks for no confirmation. What reads a page or a list again ("Actualiser" and its key
+`r`, "Rafraîchir") is a read too; offline it is dimmed with the reason of the actions, and its key
+says it in a toast.
 
 *Delete.* Every kind the app lists can be deleted (Pods, ESO kinds, Secrets, ConfigMaps,
 Events, every generic kind, cluster-scoped kinds and Namespaces); the owners of the chain
@@ -591,7 +597,8 @@ draft the host cannot plan) shows over the text field with the draft kept: the
 message, what to do, the causes of the server with their fields, for a 403 the
 `kubectl auth can-i patch …` command with "Copier la commande", and "Recharger" when a
 new read helps (a 409, a read the host no longer holds, a changed identity field, no
-answer). "Recharger" reads the YAML again and starts again from it (the draft goes).
+answer). "Recharger" reads the YAML again and starts again from it (the draft goes); offline it
+is dimmed with the reason, and the draft stays.
 The popup of an edit says "Modifier Secret api-token", adds the object version to the
 recap, then "Changements": each path with its value before and after, "valeur masquée"
 for a value of a Secret, and "+n autres changements" past the list. A list is written whole, and
@@ -1482,7 +1489,8 @@ close it, and the focus goes back to the rows. Its items come from the model of 
 action bar (D1): the actions of the bar of the object but "Supprimer…" ("Logs",
 "Shell", "Redirection de port…", "Mettre à l'échelle…", "Redémarrer…", "Revenir en arrière…", "Actualiser…",
 "Synchroniser…", "Resynchroniser…", "Renouveler…", "Éditer"), with the same gates and the same disabled reasons
-(tooltip and accessible description), then "Copier le nom" and, on the Pods and
+(tooltip and accessible description; on the greyed row of a deleted object, V10, they are dimmed,
+and their keys say why, as on the page of that object: "Cet objet n'existe plus"), then "Copier le nom" and, on the Pods and
 External Secrets lists and on an issue whose pane shows the chain of its cause,
 "Copier la chaîne", then "Supprimer…" last, after a separator, in the danger style. An
 item runs what the button of the bar runs: "Logs" opens the detail on its Logs tab,
@@ -1616,7 +1624,10 @@ each with its count, before "Événements" (G1); a Rollout has "Analyses" there 
 ApplicationSet "Applications" (G14). "Pourquoi" is there only while the object fails, and only on a Pod, an
 ExternalSecret, an Application or a Certificate: a Pod or an ExternalSecret that the
 app rates failing, or whose chain held by the app has a cause; an Application or a
-Certificate whose "Why?" has a cause. It then carries a red dot, named "En échec". A
+Certificate whose "Why?" has a cause. A Pod between two crashes fails too: one of its containers
+runs again, not ready, less than 15 minutes after a crash, as in its "Why?" and in the problems.
+The tab and its dot stay then, while the Status keeps the word of the cluster, "Running". It then
+carries a red dot, named "En échec". A
 Service, an Ingress and an HTTPRoute always have it, since only following a request says
 whether it stops; its dot is lit by a proven problem only (W4). An object that is being
 deleted has it too, whatever its kind; its dot is lit when something broken keeps it (B3). A
@@ -1916,8 +1927,9 @@ does nothing in the drawer, "Voir le pourquoi complet" and the copy button of "V
 le droit" included).
 Below the
 list, "Tout le reste va bien" with a check ("Rien d'autre dans ce qui a pu être lu", without one,
-when a source of the page was refused or could not be read; else "Dans tout le cluster", without
-one either, while the namespaces or the search hide open problems) and four stats of the whole
+when a source of the page was refused or could not be read; "Dans tout le cluster", without one
+either, until the sources of the page have answered, and while the namespaces or the search hide
+open problems) and four stats of the whole
 cluster side by side (Pods en exécution,
 Nodes prêts, Redémarrages / h with "contre n" a day ago, Secrets synchronisés; a narrow
 cell puts the total under the value and its label on two lines, nothing is cut), each
@@ -1931,11 +1943,11 @@ a styled tooltip, ×count, age); a click opens its object on its Events tab; "To
 
 **I2. Empty and quiet states.** No open issue: a check and "Rien ne requiert votre
 attention pour l'instant" above the healthy strip, and no pane; the other tabs say "Rien
-en observation" and "Rien de résolu aujourd'hui". When a source was refused or could not be read,
-none has a check, and "Ouverts" says "Rien ne requiert votre attention dans ce qui a pu être lu". While
-the issues of a tab are all in the namespaces not picked, it says "Rien dans le namespace web",
-without a check. Before the first list (not connected,
-the Pods not read yet): four skeleton rows. A source refused with a 403 (a watch or a
+en observation" and "Rien de résolu aujourd'hui". When a source was refused, could not be read
+or has not answered yet (I1), none has a check, and "Ouverts" says "Rien ne requiert votre
+attention dans ce qui a pu être lu". While the issues of a tab are all in the namespaces not
+picked, it says "Rien dans le namespace web", without a check. Before the first list (not connected,
+the Pods not read yet): four skeleton rows, and nothing says that the rest is well (I1). A source refused with a 403 (a watch or a
 reading): one quiet line under the list ("Impossible de lire les Applications Argo CD :
 accès refusé"); its issues are missing. Refused Events are said the same way in "Événements
 récents", which never says then that there is no recent warning.
@@ -2764,9 +2776,9 @@ cluster before the popup of L8 is confirmed.
 
 A change is prepared from the last revision. When another one comes meanwhile, the page
 starts again from it, unless something was typed: then the next step says so, and
-"Recharger" starts again. The last check is made after the popup: the last revision must
-still be the one shown, and no operation of Helm pending. Otherwise nothing is sent, and the
-page comes back with what was typed and the reason.
+"Recharger" starts again, dimmed offline as in L8. The last check is made after the popup: the
+last revision must still be the one shown, and no operation of Helm pending. Otherwise nothing
+is sent, and the page comes back with what was typed and the reason.
 
 **H6. Preparing an upgrade.** At the left, the values the user gave to the last revision, as
 text; not the defaults of the chart. What is on screen is what is applied, whole
@@ -2959,7 +2971,8 @@ place of the one before.
 **F2. Nothing runs unasked.** Reading a folder runs a command in the container, and the
 audit log of the cluster may keep its path. So the arrows that pass over the tab run
 nothing: it then shows "Lire les fichiers `f`" with that sentence. A click on the tab, `f` or
-Enter reads. Nothing is read again by itself, except the folder a file was just sent to.
+Enter reads. Nothing is read again by itself, except the folder a file was just sent to. Offline
+the folder on screen stays: "Relire le dossier" is dimmed with the reason, and `r` says it.
 
 **F3. The folder.** One row per entry: its name, its size, when it changed, its owner and
 group, its rights. The folders come first, and the links that lead to one with them. A link
