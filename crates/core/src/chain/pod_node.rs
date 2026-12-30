@@ -329,9 +329,10 @@ pub(crate) fn add_owner_and_siblings(
         namespace: start.namespace.clone(),
     });
 
-    let all_healthy = siblings
-        .iter()
-        .all(|(_, sibling)| display_status(sibling).severity == Severity::Healthy);
+    let all_healthy = siblings.iter().all(|(_, sibling)| {
+        let severity = display_status(sibling).severity;
+        severity == Severity::Healthy && crash_loop_until(sibling, severity, now).is_none()
+    });
     let reason = if all_healthy {
         Code::ReasonHealthy
     } else {

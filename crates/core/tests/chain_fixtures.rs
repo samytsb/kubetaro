@@ -15,7 +15,9 @@ use kd_api::rows::Severity;
 use kd_api::{ChainDocument, Code, Freshness, Kind, ObjectKey, Params, Scope};
 use kd_core::chain::compute_chain;
 use kd_core::decode_pod::decode_pod;
-use kd_core::model::{ConditionStatus, Interner, State, StateFixture, display_status};
+use kd_core::model::{
+    ConditionStatus, Interner, OwnerRef, State, StateFixture, Sym, display_status,
+};
 use serde::{Deserialize, Serialize};
 
 /// The expected codes of a chain. Optional sections are compared only when present.
@@ -543,15 +545,28 @@ fn a_pod_that_runs_between_two_crashes_still_fails_for_the_last_one() {
     let pod = ready.pods.get_mut(&expected.start).expect("the Pod");
     pod.conditions[0].status = ConditionStatus::True;
     pod.container_statuses[1].ready = true;
+    pod.meta.owner_references = vec![OwnerRef {
+        kind: Sym::new("StatefulSet"),
+        name: Sym::new("api"),
+        controller: true,
+        ..OwnerRef::default()
+    }];
     let document = compute_chain(&ready, &expected.start, now);
     assert_eq!(document.tracks[0].severity, TrackSeverity::Error);
     assert_eq!(document.nodes[0].reason, Code::ReasonPodFailing);
     assert_eq!(document.nodes[0].params[param::STATE], "CrashLoopBackOff");
+    let owner = |document: &ChainDocument| {
+        let mut nodes = document.nodes.iter();
+        let owner = nodes.find(|node| node.object.kind == Kind::Owner);
+        owner.expect("the owner").reason
+    };
+    assert_eq!(owner(&document), Code::ReasonPodNotReady, "its Pod fails");
     // Ready since its one crash, it is well.
     let pod = ready.pods.get_mut(&expected.start).expect("the Pod");
     pod.container_statuses[1].restart_count = 1;
     let document = compute_chain(&ready, &expected.start, now);
     assert_eq!(document.nodes[0].reason, Code::ReasonHealthy);
+    assert_eq!(owner(&document), Code::ReasonHealthy);
     // One that is being deleted fails no more than its list says.
     let pod = state.pods.get_mut(&expected.start).expect("the Pod");
     pod.meta.deleted_at = Some(now);
