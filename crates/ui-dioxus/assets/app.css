@@ -199,6 +199,8 @@ button:disabled { cursor: default; }
 .es-history .h.off { background: repeating-linear-gradient(135deg, var(--line-strong) 0 1.5px, transparent 1.5px 4px); }
 .es-history .h.pre { background: color-mix(in srgb, var(--text) 3%, transparent); }
 .cell > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A letter can be drawn a little wider than its text: the last one keeps its edge. */
+.cell > span:not(.use-bar) { margin-right: -2px; padding-right: 2px; }
 .cell.num { justify-content: flex-end; font-variant-numeric: tabular-nums; }
 /* The name opens the detail: a link on hover. */
 .cell.id .open { cursor: pointer; }
