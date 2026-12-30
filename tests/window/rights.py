@@ -389,11 +389,24 @@ def raw_rules(window, cluster):
         window.wait_for("the binding does not open", lambda: window.object() == "people-read")
         window.see("Sujets")
         window.wait_for("marie is not among those it names", lambda: any("marie" in row for row in window.rows()))
+        assert window.find("marie", role="link") is None, "a user is no object of the cluster: nothing opens"
         # Nobody saw the list of the bindings: one step back in the history is the answer (Q1, K4).
         window.key("ctrl+bracketleft")
         window.wait_for("the answer does not come back", lambda: window.heading() == PAGE)
         selected(window, WHO)
         there(window, "marie")
+
+    with window.step("open the binding of a ServiceAccount: its name is a link, which opens it"):
+        ask(window, "Lire les Secrets")
+        window.click("robot-reads", role="push button")
+        window.wait_for("the binding does not open", lambda: window.object() == "robot-reads")
+        # Among those it names: what is linked to it, beside, may have the same link.
+        named = window.wait_for("its ServiceAccount is not a link", lambda: next(
+            (node for row in window.nodes() if row.role == "table row" for node in row.all()
+             if node.role == "link" and node.tip == "Ouvrir ServiceAccount robot"), None))
+        window.shot("a binding that names a ServiceAccount")
+        window.click(named)
+        window.wait_for("the ServiceAccount does not open", lambda: window.object() == "robot")
 
     with window.step("the rights of the ServiceAccount of a Pod, from the page of the Pod"):
         window.open_object("Pods", "web")
@@ -802,6 +815,8 @@ def another_user(window, cluster, login):
         window.go("Problèmes")
         window.see("Rien ne requiert votre attention dans ce qui a pu être lu", timeout=60)
         window.gone("Rien ne requiert votre attention pour l'instant", "Tout le reste va bien", timeout=5)
+        # What it may not read has no figure: "0 / 0" would say that there is none.
+        window.see("Nodes prêts —", "Secrets synchronisés —")
 
     with window.step("a release of Helm that this account may list and not read"):
         cluster.apply(RELEASE, NAMESPACE)

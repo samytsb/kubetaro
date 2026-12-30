@@ -323,6 +323,9 @@ def play(window, cluster):
             name in row for row in said()) and said(), 60)
         assert len(rows) == 1 and re.match(r"bare\s?Deployment", rows[0]), rows
         unfolded(window, "bare")
+        # The line of the rule is under the bottom of the window: a click on its words does nothing else
+        # than bring them in sight.
+        window.click(re.compile("^main has no memory request"), role="table cell")
         window.shot("a Pod that is gone, under its workload")
         open_rule(window, name)
         window.see("Ne la respectent pas")

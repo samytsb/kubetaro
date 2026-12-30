@@ -69,9 +69,9 @@ def line(window, start):
 
 
 def read_at(window):
-    """The time of the answer on the page: "lu à 06:14", or "Lu à 06:14"."""
+    """The time of the answer on the page: "lu à 06:14", "Lu à 06:14", or "7 jours, lus à 06:14"."""
     found = window.wait_for("the page does not say when it was read",
-                            lambda: re.search(r"\b[lL]u à (\d\d:\d\d)", window.said()))
+                            lambda: re.search(r"\b[lL]us? à (\d\d:\d\d)", window.said()))
     return found[1]
 
 
@@ -254,6 +254,8 @@ kind: ClusterRole
 metadata: {{name: {READER}}}
 rules:
   - {{apiGroups: [""], resources: [pods, nodes, namespaces, events, services], verbs: [get, list, watch]}}
+  # The way to the Prometheus (M8).
+  - {{apiGroups: [""], resources: [services/proxy], verbs: [get]}}
   - {{apiGroups: [apps, autoscaling], resources: ["*"], verbs: [get, list, watch]}}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -350,6 +352,17 @@ def sizing(window):
     window.key("2", "1")
 
 
+def pick_prometheus(window):
+    """From "Dimensionnement", the Prometheus that the app finds by itself."""
+    window.go("Dimensionnement")
+    window.click("Choisir le Prometheus…", role="push button")
+    window.click(PROMETHEUS, role="radio button")
+    window.wait_for("the choice is not checked", lambda: "checked" in window.find(
+        PROMETHEUS, role="radio button").states)
+    window.click("Utiliser", role="push button")
+    window.gone("Il faut le Prometheus du cluster")
+
+
 def unfold(window, name):
     window.click(window.wait_for(f"no line {name!r}", lambda: line(window, name)))
     window.see("Copier le YAML")
@@ -440,6 +453,22 @@ def usage(window, cluster):
         window.key("t")
         window.wait_for("the table stays", lambda: window.find("En tableau", whole=False))
 
+    with window.step("until its Node applies a new size, a Pod is measured against the limit it runs with (M1)"):
+        offered = cluster.get("node", NODE)["status"]["allocatable"]["cpu"]
+        open_object(window, "Pods", "load", "Vue d'ensemble")
+        try:
+            asks_for(cluster, offered, offered)
+            window.wait_for("the new size does not wait", lambda: window.find(
+                re.compile(r"^PodResizePending oui Deferred\b")), timeout=90)
+            # What it asks for is the new size. It is still at its limit, the one of before.
+            window.wait_for("the curve does not have both", lambda: window.find(
+                re.compile(r"^CPU : Utilisé : \d+m, Demandé : (?!50m,).+?, Limite : 100m\. ")))
+            window.see(re.compile(r"\b([5-9]\d|1[0-4]\d) % de la limite"))
+            window.shot("a new size that waits, and the limit in place")
+        finally:
+            asks_for(cluster, "50m", "100m")
+        window.gone("PodResizePending", timeout=120)
+
     with window.step("a new size that its Node puts off is in amber, one that never fits in red"):
         # All the CPU that the Node offers fits an empty Node: its other Pods are what is in the way.
         offered = cluster.get("node", NODE)["status"]["allocatable"]["cpu"]
@@ -505,13 +534,7 @@ def setting(window, cluster):
         cluster.wait("no measure of the volume of `data`", lambda: measured(cluster), timeout=240)
 
     with window.step("pick the Prometheus that the app found"):
-        window.go("Dimensionnement")
-        window.click("Choisir le Prometheus…", role="push button")
-        window.click(PROMETHEUS, role="radio button")
-        window.wait_for("the choice is not checked", lambda: "checked" in window.find(
-            PROMETHEUS, role="radio button").states)
-        window.click("Utiliser", role="push button")
-        window.gone("Il faut le Prometheus du cluster")
+        pick_prometheus(window)
         window.wait_for("no tabs", lambda: window.find("À relever", role="page tab", whole=False), 60)
         window.wait_for("the choice is not written", lambda: PROMETHEUS in kept())
 
@@ -823,6 +846,13 @@ def unread(window, cluster):
                            "kubectl auth can-i get configmaps --namespace kube-system --context=kind-kd-it")
                 assert "L'app ne voit rien qui ajoute des Nodes" not in second.said(), second.said()
 
+            week = {}
+            with second.step("the right-sizing with that account, before the network goes (M11)"):
+                pick_prometheus(second)
+                sizing(second)
+                second.wait_for("no line of roomy", lambda: line(second, "roomy"))
+                week["read"] = read_at(second)
+
             with second.step("without a network, what was read of a scale-up stays (A8)"):
                 why(second, "Deployments", "huge", title)
                 second.see("Critique")
@@ -836,6 +866,13 @@ def unread(window, cluster):
                 # An old list of Pods is less sure, not less serious.
                 second.see("Critique", "Cause probable")
                 assert read_at(second) == before, f"read at {before}, and offline at {read_at(second)}"
+
+            with second.step("without a network, the right-sizing keeps the week it read (M11, L3)"):
+                relay.cut()
+                sizing(second)
+                second.see(away, timeout=90)
+                second.wait_for("no line of roomy", lambda: line(second, "roomy"))
+                assert read_at(second) == week.get("read"), f"read at {week}, and offline at {read_at(second)}"
     finally:
         for kind in ("clusterrolebinding", "clusterrole"):
             cluster.kubectl("delete", kind, READER, "--ignore-not-found", check=False)

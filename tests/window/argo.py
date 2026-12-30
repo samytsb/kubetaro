@@ -127,6 +127,12 @@ def in_row(window, name, *words, timeout=60):
                     lambda: set(words) <= set(cells(window, name)), timeout)
 
 
+def above(window, first, second):
+    """`first` and `second` are both on the page, in this order."""
+    names = [node.name for node in window.nodes()]
+    return first in names and second in names[names.index(first):]
+
+
 def pair(window, label, wanted):
     """The page has the line `label`, and the pattern `wanted` in its value."""
     found = []

@@ -6,11 +6,16 @@ import re
 
 from capacity import another_minute, read_at
 from cluster import BUSYBOX
-from second import app_behind_relay
+from rights import PAGE as RIGHTS
+from second import app_behind_relay, second_app
 from window import clipboard, flat, says
 
 HERE, FAR = "kd-win-network", "kd-win-network-far"
 TALK = "Qui peut parler à qui"
+# What a page only says once everything that the problems are read from has answered (O1, I2).
+REST = "Tout le reste va bien"
+WELL = ("Tout va bien", REST, "Rien ne requiert votre attention pour l'instant",
+        re.compile(r"\b0 problème"))
 
 
 # --- what the cluster holds ----------------------------------------------------------------
@@ -137,6 +142,21 @@ def says_not(window, *texts):
     assert not found, f"the page says {found}: {said}"
 
 
+def not_well(window, problem=None):
+    """The page does not say that all is well. Gives whether it names `problem`: under it, "Problèmes" may
+    say that the rest is well."""
+    said = window.said()
+    named = problem is not None and says(said, problem)
+    early = [text for text in WELL if says(said, text) and not (named and text == REST)]
+    assert not early, f"the page says {early} before everything is read: {said}"
+    return named
+
+
+def never_well(window, problem, timeout=60):
+    """Reads the page again and again until it names `problem`: before that it never says that all is well."""
+    window.wait_for(f"the page does not name {problem!r}", lambda: not_well(window, problem), timeout)
+
+
 def opened(window, name):
     """The detail of `name` is open, by another way than its list."""
     window.wait_for(f"the detail of {name!r} is not open", lambda: window.object() == name)
@@ -212,6 +232,7 @@ def play(window, cluster):
     way(window, cluster)
     links(window)
     followed(window, cluster)
+    first_look(window, cluster)
     offline(window, cluster)
     cluster.kubectl("delete", "namespace", HERE, FAR, "--wait=false", check=False)
 
@@ -562,24 +583,42 @@ def followed(window, cluster):
         says_not(window, "WaitForFirstConsumer")
 
 
+def first_look(window, cluster):
+    """What the overview says from its first moment, until the problem is on the page. upgrade.py holds the
+    cluster back, for a picture of what it says meanwhile."""
+    # The opening ends with the first tree, whatever is read by then.
+    with second_app(window, "first-look", "open the app, and look at once", cluster.kubeconfig, cluster.context,
+                    says="") as opening:
+        with opening.step("the overview that is still being read does not say that all is well (O1)"):
+            never_well(opening, "late a 1 réplica indisponible")
+
+
 def offline(window, cluster):
     """What stays of an answer without a network."""
     away = "Hors ligne · cache local"
     with app_behind_relay(window, cluster, "offline", "open the app on a network that goes down") as (second, relay):
-        with second.step("the overview that is still being read does not say that all is well (O1)"):
-            def names_late():
-                text = second.said()
-                assert not says(text, "Tout va bien"), "all is well, before everything is read"
-                return says(text, "late a 1 réplica indisponible")
-            # The app has just opened: it looks at once, and until the problem is on the page.
-            second.wait_for("the overview does not say what is wrong", names_late, timeout=60)
-
         with second.step("the overview counts a whole minute, and its Nodes (O5)"):
             # The minute under way may be one of the two: the other one is kept. The one in which the
             # network goes never is.
             second.wait_for("no minute is counted", lambda: re.search(
                 r"L'historique se remplit : [2-9] min enregistrées", second.said()), timeout=200)
             second.see("0 Node indisponible")
+
+        # The sentence of each answer, and the time when it was read.
+        answers = {
+            # In every namespace, of one account or more.
+            RIGHTS: re.compile(r"(groupes?|ServiceAccounts?) peu(t|vent) lire les Secrets d'au moins un namespace"),
+            TALK: "Les NetworkPolicies laissent front joindre web, sur le port 8080/TCP seulement",
+        }
+        times = {}
+        with second.step("who has a right and who can talk to whom, asked before the network goes (Q1, E1)"):
+            second.go(RIGHTS)
+            second.click("Lire les Secrets", role="toggle button")
+            second.see(answers[RIGHTS])
+            times[RIGHTS] = read_at(second)
+            ask(second, end(HERE, "front"), end(HERE, "web"))
+            second.see(answers[TALK])
+            times[TALK] = read_at(second)
 
         with second.step("the network goes down: a chain keeps what it read (W2)"):
             sentence = "Le sélecteur de nobody ne correspond à aucun Pod"
@@ -596,6 +635,15 @@ def offline(window, cluster):
             assert read_at(second) == before, f"read at {before}, and offline at {read_at(second)}"
             # The EndpointSlices prove it, whatever the age of the list of Pods.
             says_not(second, "La liste des Pods n'est peut-être pas à jour")
+
+        with second.step("without a network, who has a right and who can talk to whom keep their answer (L3)"):
+            relay.cut()
+            for page, sentence in answers.items():
+                second.go(page)
+                second.see(away, sentence, timeout=90)
+                before = times.get(page)
+                assert read_at(second) == before, f"read at {before}, and offline at {read_at(second)}"
+                second.shot(f"{page} without a network")
 
         with second.step("without a network the overview keeps what it read too (L3)"):
             relay.cut()

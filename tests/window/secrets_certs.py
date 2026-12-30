@@ -12,7 +12,9 @@ import re
 import tempfile
 import time
 
+from argo import above
 from cluster import BUSYBOX
+from network import never_well
 from second import second_app
 from window import clipboard
 
@@ -391,7 +393,11 @@ stringData: {{one-key: {ALONE}}}
     # The app looks for this folder when it starts.
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home, second_app(
             window, "no-downloads", "open the app for somebody who has no Downloads folder",
-            cluster.kubeconfig, cluster.context, more={"HOME": home}) as other:
+            cluster.kubeconfig, cluster.context, says="", more={"HOME": home}) as other:
+        with other.step("until the Certificates are read, the overview does not say that all is well (O1)"):
+            # No request of it can be issued: a problem before the app opens, among the numbered ones.
+            never_well(other, re.compile(r"\b\d+\. later\b"))
+
         with other.step("the files of a container, with no folder to copy them to: the page says so (F6)"):
             reason = "Pas de dossier Téléchargements où enregistrer"
             other.open_object("Pods", "api", "Fichiers")
@@ -466,6 +472,10 @@ stringData: {{one-key: {ALONE}}}
         assert secret_value(cluster, "web-tls", "tls.crt", CERTS) != before, "the same certificate"
         # The detail that is open follows it.
         window.see(f"Révision {revision + 1}", "Prêt", timeout=60)
+        # Its events are of the same second: what was said last is above.
+        window.wait_for("the events of the renewal are not the last first", lambda: above(
+            window, "The certificate has been successfully issued",
+            f'Created new CertificateRequest resource "web-{revision + 1}"'), timeout=60)
 
     with window.step("see why a Certificate is not issued"):
         open_object(window, "Certificates", "later")
@@ -555,3 +565,22 @@ spec:
             assert "-witness" not in window.said(), "the chain says who signs in"
     finally:
         cluster.kubectl("-n", CERTS, "delete", "certificate", "outside", "--ignore-not-found", check=False)
+
+    # The very last: nothing is issued without the controller. Its webhook lives beside it, and takes what
+    # is created here.
+    controller = "deployment/cert-manager"
+    try:
+        with window.step("a Certificate that has no Ready condition yet is not ready (I3)"):
+            cluster.kubectl("-n", "cert-manager", "scale", controller, "--replicas=0")
+            cluster.wait("the controller still runs", lambda: not cluster.kubectl(
+                "-n", "cert-manager", "get", "pods", "-l", "app.kubernetes.io/component=controller", "-o", "name"))
+            cluster.apply(certificate("untouched", "{name: absent, kind: Issuer}"), CERTS)
+            whole_list(window, "Certificates")
+            view_shows(window, "Pas prêts", there="untouched", away="web")
+            window.shot("a Certificate without a condition in its list")
+            open_object(window, "Certificates", "untouched", "Pourquoi")
+            window.see("Critique", "untouched n'est pas prêt", "Prêt · inconnu")
+            assert not condition(cluster, "certificate", "untouched", CERTS), "it has a condition: this proves nothing"
+    finally:
+        cluster.kubectl("-n", CERTS, "delete", "certificate", "untouched", "--ignore-not-found", check=False)
+        cluster.kubectl("-n", "cert-manager", "scale", controller, "--replicas=1", check=False)

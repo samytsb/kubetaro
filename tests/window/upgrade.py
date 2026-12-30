@@ -23,6 +23,7 @@ import time
 
 from capacity import another_minute, claim, deployment, kept, read_at, tab_named
 from cluster import BUSYBOX
+from network import never_well, not_well
 from rights import every_namespace, only_namespace
 from second import Relay, second_app
 from window import FIELDS, clipboard, flat, says
@@ -34,6 +35,8 @@ SWITCH = re.compile(r"^Signaler les nouvelles versions")
 OLD_DEVICES = "resource.k8s.io/v1beta1"
 # In the values and in the manifest of a release: the page keeps neither.
 WITNESS = "kd-win-witness-release-90ce"
+# A request about the objects, not about the kinds that the cluster serves.
+OBJECTS = re.compile(rb"GET (/api/v1|/apis/[^/ ]+/[^/ ]+)/[^ ]")
 
 
 # --- the objects --------------------------------------------------------------------------------
@@ -582,6 +585,9 @@ class OlderCluster(socketserver.StreamRequestHandler):
             if path == b"/metrics":
                 # It has the counter of the calls to the deprecated APIs, which a step holds back.
                 self.server.counter.wait(120)
+            if OBJECTS.match(head[0]):
+                # A step holds them back. The app gives an answer 30 s to begin.
+                self.server.lists.wait(25)
             if path == b"/version":
                 body = json.dumps(self.server.version).encode()
                 self.wfile.write(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n"
@@ -607,7 +613,7 @@ class OlderCluster(socketserver.StreamRequestHandler):
 @contextlib.contextmanager
 def older_cluster(cluster):
     """The kubeconfig of the same cluster, that says it is in version 1.34, the relay that is its network,
-    and the event that lets its metrics through."""
+    and the events that let its metrics and its objects through."""
     proxy = subprocess.Popen(
         ["kubectl", "--kubeconfig", cluster.kubeconfig, "--context", cluster.context, "proxy", "--port=0"],
         stdout=subprocess.PIPE, text=True,
@@ -619,8 +625,9 @@ def older_cluster(cluster):
         port = int(proxy.stdout.readline().rsplit(":", 1)[1])
         server = held.enter_context(Server(OlderCluster))
         held.callback(server.shutdown)
-        server.behind, server.counter = ("127.0.0.1", port), threading.Event()
+        server.behind, server.counter, server.lists = ("127.0.0.1", port), threading.Event(), threading.Event()
         server.counter.set()
+        server.lists.set()
         server.version = json.loads(cluster.kubectl("get", "--raw", "/version"))
         server.version.update(minor="34", gitVersion="v1.34.0")
         relay = Relay("127.0.0.1", server.port)
@@ -632,7 +639,7 @@ def older_cluster(cluster):
             "users": [{"name": "nobody", "user": {}}],
             "contexts": [{"name": "older", "context": {"cluster": "older", "user": "nobody"}}],
         }))
-        yield config, relay, server.counter
+        yield config, relay, server.counter, server.lists
 
 
 @contextlib.contextmanager
@@ -654,6 +661,24 @@ def without_github(window, name, title, config, saved=""):
 
 
 GITHUB = "CONNECT github.com:443"
+
+
+def first_page(other, lists):
+    """What the first pages say before the cluster gave any object: the overview, on which the app opens,
+    then "Problèmes"."""
+    try:
+        with other.step("nothing is read yet: neither the overview nor Problèmes says that all is well (O1, I2)"):
+            other.see("Lecture du cluster…")
+            not_well(other)
+            other.shot("the overview, before the cluster has answered")
+            other.go("Problèmes")
+            other.see("Dans tout le cluster", "Nodes prêts —")
+            not_well(other)
+    finally:
+        lists.set()
+
+    with other.step("the cluster answers: until its problem is there, nothing says that all is well (I2)"):
+        never_well(other, "late a 1 réplica indisponible")
 
 
 def older(other, asked, settings):
@@ -760,7 +785,8 @@ def offline(other, relay, counter):
         finally:
             counter.set()
         other.see(uncounted)
-        assert "sans trace d'utilisation" not in other.said(), "it says that nobody calls what was not counted"
+        # The network is what is missing, not an answer of the cluster.
+        other.gone("Le cluster ne l'a pas donné", timeout=5)
         other.shot("offline, the calls that nobody counted")
         # The answer stays with its time, and the button says why it cannot be read again.
         another_minute()
@@ -923,10 +949,12 @@ def play(window, cluster):
     with contextlib.ExitStack() as held:
         config = None
         with window.step("a way to the cluster that says it is in 1.34"):
-            config, relay, counter = held.enter_context(older_cluster(cluster))
+            config, relay, counter, lists = held.enter_context(older_cluster(cluster))
         if config is None:
             return
+        lists.clear()
         with without_github(window, "older", "open the app on the older cluster", config) as (other, asked, settings):
+            first_page(other, lists)
             older(other, asked, settings)
             offline(other, relay, counter)
         relay.open()
