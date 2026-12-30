@@ -102,7 +102,7 @@ fn show_values_of_the_live_host_follow_the_plan() {
         RouteMatch::get(&format!("{api}/locked")).accept(json_type),
         FakeResponse::kube_status(403, "Forbidden", "secrets \"locked\" is forbidden"),
     );
-    // A careless metadata answer with `data`: never asked (no second GET after a 403).
+    // A careless metadata answer with `data`: the detail reads it, and keeps none of it.
     let careless = json!({
         "kind": METADATA_KIND,
         "apiVersion": "meta.k8s.io/v1",
@@ -129,12 +129,33 @@ fn show_values_of_the_live_host_follow_the_plan() {
         FakeResponse::json(200, &secret_body(&namespace, "empty", Value::Null)),
     );
 
+    for name in ["db", "binary", "empty"] {
+        let metadata = json!({
+            "kind": METADATA_KIND,
+            "apiVersion": "meta.k8s.io/v1",
+            "metadata": {"name": name, "namespace": namespace, "resourceVersion": "42"},
+        });
+        server.always(
+            RouteMatch::get(&format!("{api}/{name}")).accept(METADATA_OBJECT_MEDIA_TYPE),
+            FakeResponse::json(200, &metadata.to_string()).content_type(METADATA_OBJECT_MEDIA_TYPE),
+        );
+    }
+
     let host = start_live(fixture.config(Some(CONTEXT)), &server);
     wait_live(&host, |status| {
         status.object_count(Kind::Pod) == pods.len() && status.connection.identity.is_confirmed()
     });
     let mut seen: Vec<EventMessage> = Vec::new();
-    let secret_reads = |name: &str| server.requests_to(&format!("{api}/{name}"));
+    // The full GETs of a Secret; any other one asks for its metadata alone.
+    let secret_reads = |name: &str| {
+        let (full, others): (Vec<_>, Vec<_>) = (server.requests_to(&format!("{api}/{name}")))
+            .into_iter()
+            .partition(|request| request.accept() == Some(json_type));
+        for request in others {
+            assert_eq!(request.accept(), Some(METADATA_OBJECT_MEDIA_TYPE), "{name}");
+        }
+        full
+    };
 
     // 1. Not the open detail: refused, nothing read.
     let db = ObjectKey::namespaced(Kind::Secret, &namespace, "db");
@@ -152,7 +173,7 @@ fn show_values_of_the_live_host_follow_the_plan() {
     );
     assert!(secret_reads("db").is_empty());
 
-    // 2. Opening the detail reads nothing; a show is one full GET, even clicked twice.
+    // 2. Opening the detail reads no value; a show is one full GET, even clicked twice.
     send(&host, Command::OpenDetail { key: db.clone() });
     show(&host, &db);
     show(&host, &db);
@@ -176,9 +197,7 @@ fn show_values_of_the_live_host_follow_the_plan() {
             .iter()
             .all(|value| value.value.encoding() == RevealedEncoding::Text)
     );
-    let reads = secret_reads("db");
-    assert_eq!(reads.len(), 1, "one GET for two clicks");
-    assert_eq!(reads[0].accept(), Some(json_type));
+    assert_eq!(secret_reads("db").len(), 1, "one GET for two clicks");
 
     // 3. "Masquer".
     send(&host, Command::HideSecretValues);
@@ -322,14 +341,10 @@ fn show_values_of_the_live_host_follow_the_plan() {
     assert!(!text.as_str().contains("\ndata:"), "{}", text.as_str());
     assert!(!text.as_str().contains(&base64(PASSWORD.as_bytes())));
     assert!(text.as_str().contains("name: locked"), "{}", text.as_str());
-    let accepts: Vec<Option<String>> = secret_reads("locked")
-        .iter()
-        .map(|request| request.accept().map(str::to_string))
-        .collect();
     assert_eq!(
-        accepts,
-        [Some(json_type.to_string()), Some(json_type.to_string())],
-        "the show, then the YAML: one full GET each, no metadata GET after the 403"
+        secret_reads("locked").len(),
+        2,
+        "the show, then the YAML: one full GET each"
     );
     assert!(
         !seen

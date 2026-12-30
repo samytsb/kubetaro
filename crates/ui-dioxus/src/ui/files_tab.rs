@@ -120,14 +120,9 @@ fn containers(view: &View, files: &FilesUi, detail: Option<&DetailView>) -> Elem
             .collect(),
         _ => Vec::new(),
     };
-    let current = match (&files.container, detail.map(|view| &view.summary)) {
-        (Some(name), _) => name.clone(),
-        (None, Some(DetailSummary::Pod(pod))) => pod
-            .default_container
-            .clone()
-            .or_else(|| list.first().map(|(name, _)| name.clone()))
-            .unwrap_or_default(),
-        _ => return rsx! {},
+    let first = || detail.and_then(tab::first_container);
+    let Some(current) = files.container.clone().or_else(first) else {
+        return rsx! {};
     };
     let shown = list
         .iter()

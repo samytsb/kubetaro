@@ -98,7 +98,7 @@ was tried.
   releases does the same for the Secrets labelled `owner=helm`, in the metadata list form.
   Opening one Secret from elsewhere (a chain, a related object, a link, an issue, the palette, the
   assistant) does not open that page: its drawer opens over the screen shown and GETs
-  that Secret alone, in metadata form. A namespace picked
+  that Secret alone, in metadata form, then again every 10 s while it is open. A namespace picked
   only filters those rows in the app; only when that list is refused (403) or too big
   to watch does the app list each namespace picked instead, still metadata only.
 - **These reads are visible to your cluster's administrators.** `list`, `watch` and `get`
@@ -216,7 +216,8 @@ The app sends these requests for as long as a context is connected, on any scree
   the page. That includes the generic **Secrets** page, which lists and watches Secret
   **metadata** cluster-wide, never their values.
 - **Opening an object.** The app GETs it (a Secret in metadata form only), unless it already
-  watches it (a Pod, an ExternalSecret, a store), and lists its Events
+  watches it (a Pod, an ExternalSecret, a store, a Secret or a ConfigMap of a namespace it
+  follows), and lists its Events
   (`fieldSelector=involvedObject.uid=…&limit=500`, then the next pages; a static Pod is named by its
   annotation `kubernetes.io/config.mirror`, as kubectl does; those of a Node are asked by
   `involvedObject.kind=Node,involvedObject.name=…`). Those of an object it
@@ -231,6 +232,13 @@ The app sends these requests for as long as a context is connected, on any scree
   object shows over its own list, so the app also lists and watches that kind as its
   page does (above), unless that page is already shown. A Secret is the exception: it
   opens over the screen shown, so no list of Secrets starts.
+- **While the object is open.** The same two requests (the `GET` and the list of its Events) are
+  sent again when the watch of its list says that it changed, 2 s apart at least. When no such
+  watch runs (a Secret opened over another screen, a kind that has no list, or whose list is
+  refused or too big to watch), or when the `GET` failed, they are sent every 10 s instead: about
+  12 a minute, one after the other, and still in metadata form for a Secret. They stop when you
+  leave the object, when it is gone (404), when it is refused (403) or too large, and while the app
+  is offline.
 - **Opening a Deployment** also reads its versions: one `GET` of the Deployment, then one
   `LIST` of the ReplicaSets of its namespace that match its own selector
   (`labelSelector=…&limit=100`, then the next pages). Both are sent again when the

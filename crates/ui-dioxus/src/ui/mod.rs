@@ -2895,7 +2895,11 @@ impl Pump {
         // "Voir dans la liste" of the palette: a generic table arrives later.
         let mut effects = close_deleted_detail(&mut self.state, &mut self.data);
         // The host created the Job of a trigger: the drawer of its CronJob opens it.
-        effects.extend(open_triggered_job(&mut self.state, &mut self.data));
+        effects.extend(open_triggered_job(
+            &mut self.state,
+            &mut self.data,
+            &frame.kinds,
+        ));
         effects.extend(resolve_show_pending(&mut self.state, &frame));
         effects.extend(settle_rule(&mut self.state, self.data));
         effects.extend(dropped);
@@ -3043,13 +3047,18 @@ fn close_deleted_detail(state: &mut Signal<UiState>, data: &mut Signal<HostData>
 
 /// The host created the Job of a trigger: the drawer, if it still shows the CronJob,
 /// opens the Job ([`crate::protected::open_triggered_job`]).
-fn open_triggered_job(state: &mut Signal<UiState>, data: &mut Signal<HostData>) -> Vec<Effect> {
+fn open_triggered_job(
+    state: &mut Signal<UiState>,
+    data: &mut Signal<HostData>,
+    kinds: &kd_api::resources::KindList,
+) -> Vec<Effect> {
     if data.peek().protected.triggered.is_none() {
         return Vec::new();
     }
     let mut next = state.peek().clone();
-    let effects =
-        data.with_mut(|data| crate::protected::open_triggered_job(&mut next, &mut data.protected));
+    let effects = data.with_mut(|data| {
+        crate::protected::open_triggered_job(&mut next, &mut data.protected, kinds)
+    });
     if next != *state.peek() {
         state.set(next);
     }

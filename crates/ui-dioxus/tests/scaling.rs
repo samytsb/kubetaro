@@ -596,7 +596,7 @@ fn the_keys_ask_for_nothing() {
     let mut ui = UiState::default();
     let start = at_maximum().start;
     let table = TableId::Pods;
-    let effects = open_drawer(&mut ui, table, start.clone(), DetailTab::Why, true);
+    let effects = open_drawer(&mut ui, table, start.clone(), DetailTab::Why);
     let sent: Vec<&Command> = (effects.iter())
         .filter_map(|effect| match effect {
             Effect::Send { command, .. } => Some(command),

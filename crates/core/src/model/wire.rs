@@ -382,7 +382,8 @@ mod tests {
             "labels": {"app": "api"},
             "annotations": {
                 "kubectl.kubernetes.io/last-applied-configuration": "{\"data\":{\"password\":\"d2l0bmVzcw==\"}}",
-                "kubernetes.io/description": "database"
+                "kubernetes.io/description": "database",
+                "kubectl.kubernetes.io/default-container": "main"
             },
             "managedFields": [
                 {"manager": "kubectl", "fieldsV1": {"f:data": {".": {}, "f:password": {}}}},
@@ -397,13 +398,16 @@ mod tests {
         let object: Object = from_json(SECRET_METADATA).unwrap();
         let keys = object.metadata.key_names(&mut interner);
         let meta = object.metadata.into_meta(&mut interner).unwrap();
-        assert_eq!(meta.annotations.0.len(), 1);
+        let kept: Vec<(&str, &str)> = (meta.annotations.0.iter())
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect();
         assert_eq!(
-            meta.annotations
-                .get("kubernetes.io/description")
-                .unwrap()
-                .as_str(),
-            "database"
+            kept,
+            [
+                // The files of the Pod start in the container it names.
+                ("kubectl.kubernetes.io/default-container", "main"),
+                ("kubernetes.io/description", "database"),
+            ]
         );
         assert_eq!(
             keys,

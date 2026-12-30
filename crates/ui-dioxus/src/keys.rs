@@ -2125,14 +2125,13 @@ pub fn open_detail(
     if let Some(name) = crate::compliance::rule_name(&key) {
         return crate::compliance::find(ui, name);
     }
-    open_drawer(ui, table, key, tab, true)
+    open_drawer(ui, table, key, tab)
 }
 
 /// Opens the detail of `key` on `tab`: `OpenDetail` goes to the core (tagged with the
-/// generation of `table`), the detail takes the place of the screen shown, with the focus
-/// when `focus` (always, but for the Job of a trigger, which leaves it where it is). A
-/// detail already on `key` only shows `tab` (and sends the `OpenDetail` a move of the
-/// selection left waiting). Opening another object from a detail keeps where Escape goes
+/// generation of `table`), the detail takes the place of the screen shown, with the
+/// focus. A detail already on `key` only shows `tab` (and sends the `OpenDetail` a move of
+/// the selection left waiting). Opening another object from a detail keeps where Escape goes
 /// back to. A caller that asks for the Why
 /// tab saw the object fail: the detail starts with [`DetailUi::failing`]. For a kind that has
 /// no "Why?" of its own, it saw an object that is being deleted ([`DetailUi::leaving`]).
@@ -2141,13 +2140,10 @@ pub fn open_drawer(
     table: TableId,
     key: ObjectKey,
     tab: DetailTab,
-    focus: bool,
 ) -> Vec<Effect> {
     if ui.detail.as_ref().is_some_and(|detail| detail.key == key) {
         let mut effects = crate::drawer::send_due_now(ui);
-        if focus {
-            effects.extend(focus_region(ui, Region::Detail));
-        }
+        effects.extend(focus_region(ui, Region::Detail));
         let shown = ui.detail.as_ref().map(|detail| detail.tab);
         if shown != Some(tab) {
             if tab == DetailTab::Why
@@ -2201,12 +2197,10 @@ pub fn open_drawer(
         table,
         command: Command::OpenDetail { key },
     }];
-    if focus {
-        let active = ui.active_table();
-        ui.table_mut(active).filter_focused = false;
-        ui.focus = Region::Detail;
-        effects.push(Effect::Focus(FocusTarget::Detail));
-    }
+    let active = ui.active_table();
+    ui.table_mut(active).filter_focused = false;
+    ui.focus = Region::Detail;
+    effects.push(Effect::Focus(FocusTarget::Detail));
     effects.extend(select_tab(ui, table, tab));
     ui.note_navigation(before);
     effects

@@ -514,13 +514,7 @@ fn the_page_is_written_in_every_language() {
 fn a_stuck_object_opens_on_its_why() {
     for object in [claim_held().object, namespace_left().object, postgres()] {
         let mut ui = UiState::default();
-        let effects = open_drawer(
-            &mut ui,
-            TableId::Resources,
-            object.clone(),
-            DetailTab::Why,
-            true,
-        );
+        let effects = open_drawer(&mut ui, TableId::Resources, object.clone(), DetailTab::Why);
         let detail = ui.detail.as_ref().expect("a detail");
         assert_eq!(detail.tab, DetailTab::Why);
         assert!(detail.tabs().contains(&DetailTab::Why));

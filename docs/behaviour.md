@@ -767,8 +767,10 @@ son détail, puis réessayez", nothing sent).
   post one Job: its template unchanged, its labels and annotations,
   `cronjob.kubernetes.io/instantiate: manual`, and an ownerReference to the CronJob.
   The toast says "Job backup-manual-… créé depuis CronJob backup"; when the drawer
-  still shows the CronJob, it opens the new Job (Escape goes back), unless the YAML of
-  the CronJob is being edited: the editor and its draft stay.
+  still shows the CronJob, the new Job opens as any related object does (V4): over the
+  list of the Jobs, whose watch keeps its page up to date, and ⌘[ goes back to the
+  CronJob. Not while the YAML of the CronJob is being edited: the editor and its draft
+  stay.
 - The popup of a drain says "Drainer Node worker-1" (no namespace line), the command
   "kubectl drain worker-1 --ignore-daemonsets --delete-emptydir-data", and that
   kubectl cordons the Node and evicts its Pods (DaemonSet Pods stay, emptyDir data is
@@ -1423,14 +1425,15 @@ lands on the row of the object shown. On the other tabs they are the keys of tha
 a detail opened from Issues, the dashboard or the port-forwards they do nothing. The
 detail is the region of ⌘4, of ⌘2 (it stands in the place of the list) and of Tab.
 Everything that opens an object (the palette, the Issues screen, a node of a chain, a
-link of "Liés" or of a message, the dashboard) opens its detail in the place of the list
-of its kind when it has one: Escape then shows that list, its row selected once the list
+link of "Liés" or of a message, the dashboard, a CronJob for the Job it was asked to run)
+opens its detail in the place of the list of its kind when it has one: Escape then shows that list, its row selected once the list
 holds it (the filter text, the namespace and the saved view are cleared once if they hide
 it, never those the user sets meanwhile; a kind listed in each namespace picked alone, V3,
 gets the one of the object beside them, since the list of every namespace may be refused);
 without such a list the detail takes the place of the screen shown, and Escape goes
 back to it, and so does a Secret (its list would read the Secrets of every namespace; its
-detail reads that Secret alone). A detail opened by a click on a row ignores clicks for
+detail reads that Secret alone). A detail that no list keeps up to date is read again while
+it is open (D6). A detail opened by a click on a row ignores clicks for
 500 ms, so the second click of a double click on the row cannot press what the detail
 shows under the pointer.
 
@@ -1789,7 +1792,8 @@ the banner, the related column and the linkified messages read only what the app
 holds. Opening a related object sends what opening it from its list sends, and shows
 that list first (V4), which lists its kind as its page does when it was not shown
 already; a Secret opens over the screen shown instead, so opening it never starts the
-list of the Secrets of every namespace: only its metadata GET is sent. The Events of an object the
+list of the Secrets of every namespace: only its metadata GET is sent, unless the app follows
+the Secrets of its namespace already. The Events of an object the
 app watches (a Pod, an ExternalSecret, a store, a Secret or a ConfigMap it holds) are read once its
 detail has been open for 250 ms, then again when a watch brings one about it, as those of any other
 kind: one list of its uid (of the hash of its file for a static Pod, by which the kubelet names it),
@@ -1799,7 +1803,13 @@ both. "Pourquoi ?", the problems, the assistant and the
 incident report do not use them. The object of the
 generic browser open in the detail is read again when its row changes in the watch of its
 list (one GET and its Events, one at a time, every 2 s at most), so that every tab follows
-it; what was read stays shown meanwhile. Gone from the list, the detail says when, and keeps its
+it; what was read stays shown meanwhile. While no watch has its row (a Secret opened
+over another screen, a kind that has no list, or whose list is refused or too big to watch), it is
+read again the same way every 10 s, and what follows a row follows that read: the values of a Secret
+go when it changes. So is an object that a failed read left unread, or older than its
+row. Not while offline, nor once it is gone, refused or too large, and it stops with the detail. Refused (403), the badge
+of the header says so (D2): "non lisible (403)". A Secret
+is always read in metadata form. Gone from the list, the detail says when, and keeps its
 last content, greyed, as the one of a Pod does. It says it once, under its header, whatever the
 tab: the chain of "Pourquoi ?" does not say it again there. An object
 opens whatever its name holds that a path can carry (`system:node`), though its delete is
@@ -3005,13 +3015,17 @@ switch of context and quitting ask first, and the assistant can neither open nor
 
 **F1. The tab.** "Fichiers" is a tab of the detail of a Pod (D3), between "Logs" and
 "YAML", with the key `f`. It shows one folder of one container at a time and starts at `/`
-in the container `kubectl` would pick. It has no dialog and no tree: a folder takes the
+in the container `kubectl exec` would pick: the one that the annotation
+`kubectl.kubernetes.io/default-container` of the Pod names, else its first one. When that one does
+not run, it starts in the first that runs, a sidecar after the others (the logs start with the
+first container that is not ready, D7). It has no dialog and no tree: a folder takes the
 place of the one before.
 
 **F2. Nothing runs unasked.** Reading a folder runs a command in the container, and the
 audit log of the cluster may keep its path. So the arrows that pass over the tab run
 nothing: it then shows "Lire les fichiers `f`" with that sentence. A click on the tab, `f` or
-Enter reads. Nothing is read again by itself, except the folder a file was just sent to. Offline
+Enter reads. Nothing is read again by itself, except the folder a file was just sent to. A folder
+asked for in a container that does not run is read once it does. Offline
 the folder on screen stays: "Relire le dossier" is dimmed with the reason, and `r` says it.
 
 **F3. The folder.** One row per entry: its name, its size, when it changed, its owner and
@@ -3032,7 +3046,9 @@ container starts at its own `/`. Leaving the tab forgets what was read and keeps
 **F5. When it cannot.** One sentence in the place of the list, never an empty one, with
 "Réessayer": the image has no shell, or no `stat`; the account may not (403, with what the
 cluster said, or the rights of the folder); nothing is at that path, or it is not a folder;
-the container does not run; the connection is lost. Without `tar`, files are still copied one
+the container does not run; the connection is lost. When the detail says that the container waits
+or ended, the cluster is not asked, and a folder read before stays until "Relire le dossier"
+(`r`). Without `tar`, files are still copied one
 by one, and "Télécharger le dossier" is off and says why.
 
 **F6. To this computer.** The icon at the end of a row, ⌘S and "Télécharger le dossier" copy

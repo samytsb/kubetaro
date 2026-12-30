@@ -20,7 +20,7 @@ use kd_api::{
 use kd_core::engine::{Engine, EngineChannels, EngineConfig};
 use kd_core::live::params_of;
 use kd_core::model::{Delta, DeltaOp};
-use kd_core::resources::ObjectOutcome;
+use kd_core::resources::{KindFeed, ObjectOutcome};
 use kd_core::table::CommandOutcome;
 use kd_core::workload_pods;
 use tokio::sync::mpsc::UnboundedSender;
@@ -1367,15 +1367,13 @@ impl EngineLoop {
                 }
                 if let crate::kinds::KindInput::Feed { feed, table, .. } = &input {
                     namespaces = self.kinds.is_namespace_table(table);
-                    let tasks = self.secret_values.kind_feed(feed);
-                    self.dispatch_secret_values(tasks);
-                    self.rollout.kind_feed(feed);
-                    self.reach.kind_feed(feed, now);
-                    self.deletion.kind_feed(feed, now);
-                    self.scaling.kind_feed(feed, now);
+                    self.note_rows(feed, now);
                 }
                 self.kinds.apply(input);
                 self.note_external_secrets();
+                if let Some(news) = self.kinds.take_object_news() {
+                    self.note_rows(&news, now);
+                }
                 if namespaces {
                     let deleting = self.kinds.deleting_namespaces();
                     self.engine.note_deleting_namespaces(deleting);
@@ -1585,6 +1583,7 @@ impl EngineLoop {
 
     /// Follows whether the cluster answers: once it does again, what the network cut is read.
     fn note_network(&mut self, connected: bool, now: UnixMillis) {
+        self.kinds.set_reached(connected);
         let is_back = connected && !self.reached;
         self.reached = connected;
         if connected && (is_back || self.cuts.is_over(Page::Object, now)) {
@@ -1675,6 +1674,16 @@ impl EngineLoop {
                 .engine_swept(|key| engine.state().secrets.contains_key(key));
             self.dispatch_secret_values(tasks);
         }
+    }
+
+    /// The rows say what changed: what was read of these objects goes, or is read again.
+    fn note_rows(&mut self, feed: &KindFeed, now: UnixMillis) {
+        let tasks = self.secret_values.kind_feed(feed);
+        self.dispatch_secret_values(tasks);
+        self.rollout.kind_feed(feed);
+        self.reach.kind_feed(feed, now);
+        self.deletion.kind_feed(feed, now);
+        self.scaling.kind_feed(feed, now);
     }
 
     /// Updates the connection status and tells the UI.
@@ -2731,16 +2740,79 @@ mod tests {
                 key: secret.clone(),
             },
         );
-        assert!(matches!(
-            detail_actions(&mut io).as_slice(),
-            [DetailAction::FetchYaml { .. }]
-        ));
+        assert!(
+            std::iter::from_fn(|| io.try_recv().ok())
+                .any(|command| matches!(command, IoCommand::Kinds(KindAction::FetchYaml { .. })))
+        );
         engine_loop.apply_input(connection(ConnectionState::Connected), now);
         assert!(!hidden(&events_of(&mut engine_loop, now + 2_000)));
 
         engine_loop.apply_input(connection(renewing()), now);
         engine_loop.apply_input(connection(failed()), now);
         assert!(hidden(&events_of(&mut engine_loop, now + 3_000)));
+    }
+
+    /// Opened over another page, no list says that it changed: its next read does.
+    #[test]
+    fn the_values_of_a_secret_without_its_list_go_when_it_changes() {
+        let (mut engine_loop, mut io) = connected_loop();
+        let mut now = system_now();
+        let generation = engine_loop.engine.generation();
+        let secret = ObjectKey::namespaced(Kind::Secret, "payments", "api-token");
+        for command in [
+            Command::OpenDetail {
+                key: secret.clone(),
+            },
+            Command::ShowSecretValues { secret },
+        ] {
+            ui(&mut engine_loop, generation, command);
+        }
+        // The numbers of the reads of its metadata, and of its values.
+        let mut asked = || {
+            let (mut object, mut values) = (None, None);
+            while let Ok(command) = io.try_recv() {
+                match command {
+                    IoCommand::Kinds(KindAction::FetchDetail { request, .. }) => {
+                        object = Some(request);
+                    }
+                    IoCommand::SecretValues(SecretValuesTask::Read { id, .. }) => values = Some(id),
+                    _ => {}
+                }
+            }
+            (object, values)
+        };
+        let answers = |engine_loop: &mut EngineLoop, request: Option<u64>, version: &str| {
+            let object = json!({"apiVersion": "v1", "kind": "Secret", "metadata": {
+                "name": "api-token", "namespace": "payments", "uid": "uid-token",
+                "resourceVersion": version}});
+            let input = crate::kinds::KindInput::Detail {
+                request: request.expect("a read of the Secret"),
+                outcome: ObjectOutcome::Found(object),
+                events: Default::default(),
+            };
+            engine_loop.apply_input(EngineInput::Kinds(input), system_now());
+        };
+        let (object, values) = asked();
+        answers(&mut engine_loop, object, "7");
+        let result = SecretValuesResult::Read {
+            resource_version: Some("7".to_string()),
+            values: Vec::new(),
+        };
+        let id = values.expect("a read of its values");
+        let read = EngineInput::SecretValues(SecretValuesInput { id, result });
+        engine_loop.apply_input(read, now);
+        let hidden = |engine_loop: &mut EngineLoop, now: UnixMillis| {
+            (events_of(engine_loop, now).iter())
+                .any(|event| matches!(event, Event::SecretValuesHidden { .. }))
+        };
+        for (version, goes) in [("7", false), ("8", true)] {
+            now += 10_000;
+            assert!(!hidden(&mut engine_loop, now));
+            let (object, values) = asked();
+            assert_eq!(values, None, "its values are never read again");
+            answers(&mut engine_loop, object, version);
+            assert_eq!(hidden(&mut engine_loop, now), goes, "{version}");
+        }
     }
 
     /// The kubeconfig could not be read when the host started; "Réessayer" read it.
