@@ -11,9 +11,9 @@ import subprocess
 
 from policies_kyverno import (
     BAD_POD, BREAKS, EDITOR, MODELS, POPUP, REASON, RESPECTS, act, all_say, apply, ask_except, ask_mode, ask_restart,
-    blocks_first, copied, delete_rule, dimmed_mode, drop_text, escape, keep_modes, leave_namespace_out, listed,
-    new_rule, open_rule, opened, patch, pod, refused_creation, refused_restart, removal, reread, restarted, rule,
-    rules, samples, section, think_again, touched, tried, unfolded, write,
+    blocks_first, copied, delete_rule, dimmed_mode, drop_text, escape, first_rule, keep_modes, leave_namespace_out,
+    listed, new_rule, open_rule, opened, patch, pod, refused_creation, refused_restart, removal, reread, restarted,
+    rule, rules, samples, section, think_again, touched, tried, unfolded, write,
 )
 from policies_kyverno import deployment as workload
 
@@ -253,6 +253,7 @@ def play(window, cluster):
         window.see(NOT_ALL)
         unfolded(window, "bare")
         window.see(SAYS[LABEL], "at least 2 replicas are needed")
+        first_rule(window, "bare")
         window.click("Ouvrir le Deployment", role="push button")
         opened(window, "bare")
         assert window.heading() == "Deployments", window.heading()
@@ -296,6 +297,38 @@ def play(window, cluster):
         window.press("Redémarrer", within=ask_restart(window))
         window.see("Redémarrage demandé : Deployment bare")
         assert restarted(cluster, NAMESPACE), "nothing restarts"
+
+    with window.step("a Pod that is gone since the audit is said by its workload (X13, X14)"):
+        name = "require-requests"
+
+        def audit():
+            return cluster.get(resource(KINDS[name]), name)["status"]
+
+        def pods():
+            return cluster.kubectl("-n", NAMESPACE, "get", "pods", "-l", "app=bare",
+                                   "-o", "jsonpath={.items[*].metadata.name}").split()
+
+        def said():
+            return [row for title, row in listed(window) if title.startswith(NAMESPACE) and row.startswith("bare")]
+
+        last = audit()["auditTimestamp"]
+        # The restart comes right after an audit. The next one is a minute later: until then the list of
+        # Gatekeeper has the Pod from before.
+        cluster.wait("no audit comes", lambda: audit()["auditTimestamp"] != last and len(pods()) == 1, 150)
+        [old] = pods()
+        cluster.kubectl("-n", NAMESPACE, "rollout", "restart", "deployment/bare")
+        cluster.wait("the Pod from before stays", lambda: (now := pods()) and old not in now)
+        rules(window, "Qui les enfreint")
+        rows = reread(window, "no row says that bare breaks the rule", lambda: any(
+            name in row for row in said()) and said(), 60)
+        assert len(rows) == 1 and re.match(r"bare\s?Deployment", rows[0]), rows
+        unfolded(window, "bare")
+        window.shot("a Pod that is gone, under its workload")
+        open_rule(window, name)
+        window.see("Ne la respectent pas")
+        names = [node.name for node in window.nodes() if node.role == "push button" and node.name.startswith("bare")]
+        assert names == ["bare"], names
+        assert old in json.dumps(audit()), "an audit came meanwhile: this proves nothing"
 
     title = f"Faire une exception : {named}"
     only = "Gatekeeper ne sait écarter que des namespaces entiers."
@@ -360,6 +393,9 @@ def play(window, cluster):
             set_mode(cluster, name, "deny")
             cluster.wait("the rule does not refuse",
                          lambda: SAYS[name] in tried(cluster, BREAKS[name], NAMESPACE))
+            # What was read of the rules answers for some minutes: the page would say that this one observes.
+            rules(window)
+            reread(window, "the page does not say that the rule blocks", lambda: rule(window, name, "Bloque"), 60)
             cluster.apply(json.dumps(hungry), NAMESPACE)
             cluster.wait("its Pods are not refused", lambda: any(
                 one["type"] == "ReplicaFailure" and SAYS[name] in one["message"]
@@ -371,6 +407,9 @@ def play(window, cluster):
             window.click("Ouvrir la règle", role="push button")
             opened(window, name)
             assert window.heading() == "Conformité", window.heading()
+            window.see("Elle bloque : ce qui ne la respecte pas est refusé.")
+            # The rule observes again before the picture of the end.
+            window.shot("the rule that keeps the Pods from coming")
         finally:
             cluster.kubectl("-n", NAMESPACE, "delete", "deployment", "hungry", "--ignore-not-found")
             set_mode(cluster, name, "dryrun")
