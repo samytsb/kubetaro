@@ -1522,6 +1522,16 @@ fn a_failed_reading_names_what_was_not_read() {
     let html = render("services-failed", fixture, overview_ui());
     let said = "Lecture impossible (La surveillance des objets services a échoué), nouvel essai…";
     assert!(html.contains(said));
+
+    // The Nodes have their own sentence, over the ones seen by their Pods.
+    let mut seen = fleet::calm(40);
+    seen.source = NodeSource::SeenByPods {
+        why: NodesUnread::Failed(Code::WatchError),
+    };
+    let page = page_of(seen, Vec::new(), OverviewRange::Day);
+    let text = text_of(&render("nodes-failed", page, overview_ui()));
+    let said = "Nodes non lus (La surveillance des objets nodes a échoué).";
+    assert!(text.contains(said), "{text}");
 }
 
 /// An account that may not list the Events: no count of them, which would be a zero nobody

@@ -7,6 +7,7 @@
 use std::rc::Rc;
 
 use dioxus::prelude::*;
+use kd_api::codes::param;
 use kd_api::fleet::{
     FLEET_MAX_NODES, FleetNode, FleetPlan, FleetSnapshot, NodeSource, NodesUnread, PodCoverage,
     PodTrouble, Seat,
@@ -549,8 +550,9 @@ impl<'a> Page<'a> {
                     say(missing, text, self.check("nodes"));
                 }
                 NodesUnread::Failed(code) => {
+                    let nodes = (param::KIND.to_string(), "nodes".to_string());
                     let now = self.view.frame.now;
-                    let reason = catalog.label(*code, &kd_api::Params::new(), now);
+                    let reason = catalog.label(*code, &kd_api::Params::from([nodes]), now);
                     let text = catalog.text_with(keys::NODES_FAILED, &[("reason", &reason)]);
                     say(missing, text, None);
                 }
