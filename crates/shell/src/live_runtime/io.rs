@@ -150,7 +150,7 @@ pub(crate) fn run_on_own_runtime(context: IoContext) {
                 .inputs
                 .send(EngineInput::Connection(ConnectionUpdate::State(
                     ConnectionState::Failed {
-                        failure: failure_code(Code::WatchError),
+                        failure: failure_code(Code::ReadFailed),
                     },
                 )));
         }
@@ -1681,11 +1681,16 @@ fn add_server(failure: &mut ConnectionFailure, code: Code, target: &Target) {
     }
 }
 
-/// Codes of a failure below HTTP: the next attempt may work.
+/// Codes of a failure that says nothing of the user nor of the rights, of a watch
+/// (`watch.error`) or of a request (`read.failed`): the next attempt may work.
 pub(super) fn is_network_code(code: Code) -> bool {
     matches!(
         code,
-        Code::WatchUnreachable | Code::WatchProxyFailed | Code::AuthTlsFailed | Code::WatchError
+        Code::WatchUnreachable
+            | Code::WatchProxyFailed
+            | Code::AuthTlsFailed
+            | Code::WatchError
+            | Code::ReadFailed
     )
 }
 
@@ -1890,6 +1895,7 @@ mod tests {
         };
         server.on(review.clone(), FakeResponse::fail(unreachable));
         server.on(review.clone(), FakeResponse::status(429));
+        server.on(review.clone(), FakeResponse::status(500));
         server.on(review.clone(), signed_in("jane"));
         server.always(review, signed_in("bob"));
         let (renewals, progress) = watch::channel(AuthProgress::Idle);
@@ -1904,7 +1910,7 @@ mod tests {
 
         renewals.send_replace(AuthProgress::Idle);
         assert_eq!(next_state(&engine).await, ConnectionState::Connected);
-        assert_eq!(server.requests().len(), 3, "asked until it answered");
+        assert_eq!(server.requests().len(), 4, "asked until it answered");
         assert!(!another_user.is_finished());
 
         renewals.send_replace(AuthProgress::Idle);

@@ -52,7 +52,7 @@ use tracing::{debug, warn};
 
 use crate::live::{
     ApiResponse, ApiTransport, BodyStream, HasCode, RawObject, ResourceSpec, TransportError,
-    WatchEvent, WatchFailure, code_for_status, retry_after,
+    WatchEvent, WatchFailure, asked_again, code_for_status, retry_after,
 };
 
 use super::backoff::{self, Backoff};
@@ -808,6 +808,7 @@ impl Watcher {
                 (Code::WatchMetadataUnsupported, *http_status)
             }
         };
+        let code = asked_again(code);
         if matches!(failure, Failure::MetadataUnsupported { .. }) {
             warn!(
                 resource = %self.resource.plural,

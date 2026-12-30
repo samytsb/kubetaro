@@ -69,7 +69,7 @@ use kube_core::params::{DeleteParams, Preconditions, PropagationPolicy};
 use serde::Deserialize;
 
 use crate::edit::refusal_status;
-use crate::live::{ApiTransport, HasCode, ResourceSpec, code_for_status, params_of};
+use crate::live::{ApiTransport, ResourceSpec, code_for_status, params_of};
 use crate::model::text::clean_message;
 
 /// The whole request has this deadline (`delete.no_answer` after it).
@@ -210,7 +210,7 @@ async fn delete_unbounded(transport: &dyn ApiTransport, request: &DeleteRequest)
             let code = if error.may_have_reached_server() {
                 Code::DeleteNoAnswer
             } else {
-                error.code()
+                error.code_of_change(Code::DeleteFailed)
             };
             return failed(code, request, None, Params::new());
         }

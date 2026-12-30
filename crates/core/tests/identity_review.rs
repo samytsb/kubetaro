@@ -203,7 +203,7 @@ async fn the_server_version_is_read() {
     assert_eq!(
         error,
         IdentityError::Status {
-            code: Code::WatchError,
+            code: Code::ReadFailed,
             http_status: 404
         }
     );

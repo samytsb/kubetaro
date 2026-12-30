@@ -280,6 +280,23 @@ fn a_refused_check_shows_why_in_the_editor_and_keeps_the_draft() {
     assert!(!html.contains("edit.no_change"));
 }
 
+/// A check or an edit that the network cut is not sent again by itself.
+#[test]
+fn a_check_that_the_network_cut_promises_no_new_try() {
+    let mut ui = yaml_ui(Some(&POD_YAML.replace("replicas: 1", "replicas: 3")));
+    set_problem(
+        &mut ui,
+        EditProblem {
+            code: Code::WatchUnreachable,
+            params: Params::new(),
+            causes: Vec::new(),
+        },
+    );
+    let html = render(with_yaml(live_fixture(pod_detail())), ui);
+    assert!(html.contains(">Serveur injoignable</p>"), "{html}");
+    assert!(!html.contains("Nouvelle tentative"));
+}
+
 /// An answer whose editor went (the object deleted, its read failed, the tab left) is
 /// the banner of a failed write: the message, the causes of the server, the command of
 /// a 403 once with "Copier la commande", the code; no action line (it speaks of the

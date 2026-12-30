@@ -315,9 +315,10 @@ impl ChangeRecorder {
     }
 
     /// A Pod was added (`is_new`: not known, or another one under the same name) or
-    /// modified.
+    /// modified, beside what `state` holds.
     pub fn note_pod(
         &mut self,
+        state: &State,
         key: &ObjectKey,
         pod: &Pod,
         is_new: bool,
@@ -343,7 +344,7 @@ impl ChangeRecorder {
                 }
             }
         }
-        let Some((owner, problem)) = owner_and_problem(key, pod, now) else {
+        let Some((owner, problem)) = owner_and_problem(state, key, pod, now) else {
             return;
         };
         match self.failures.note(&owner.key, &key.name) {

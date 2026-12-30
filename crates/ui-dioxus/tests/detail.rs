@@ -980,22 +980,25 @@ fn an_events_tab_says_none_only_once_they_were_read() {
                 "Impossible de lire les Events\u{a0}: accès refusé",
             ),
             (
-                failed(Code::WatchError),
-                "Impossible de lire les Events (watch.error)",
+                failed(Code::ReadFailed),
+                "Impossible de lire les Events (read.failed)",
             ),
         ] {
             let html = tab(detail.clone(), read, 0);
             assert!(html.contains(&format!(">{said}<")), "{read:?}: {html}");
             assert_eq!(html.contains(&format!(">{none}<")), said == none);
+            let again = usize::from(read == failed(Code::ReadFailed));
+            assert_eq!(count(&html, ">Réessayer<"), again, "{read:?}");
         }
     }
-    let html = tab(pod_detail(), failed(Code::WatchError), 1);
-    let said = html.find(">Impossible de lire les Events (watch.error)<");
+    let html = tab(pod_detail(), failed(Code::ReadFailed), 1);
+    let said = html.find(">Impossible de lire les Events (read.failed)<");
     let row = html.find("class=\"evs all\"");
     assert!(
         said.expect("why") < row.expect("the events known"),
         "{html}"
     );
+    assert_eq!(count(&html, ">Réessayer<"), 1);
 }
 
 #[test]
@@ -1131,6 +1134,111 @@ fn the_yaml_tab_is_read_only_and_copies_its_own_element() {
     assert!(html.contains(&command_of("kd-yaml-command", command)));
     assert_eq!(count(&html, "kubectl auth can-i"), 1, "said once");
     assert!(!html.contains("Vérifier les droits"));
+    assert!(!html.contains(">Réessayer<"), "the right comes first");
+}
+
+/// Nothing asks again for a YAML or a log that failed: the sentence, what the cluster answered,
+/// and the button that does, never "a new try by itself".
+#[test]
+fn what_is_read_once_and_failed_says_so_and_offers_to_try_again() {
+    let key = detail_pod();
+    let mut fixture = detail_fixture(pod_detail());
+    fixture.data.yaml = Some(std::sync::Arc::new(YamlAnswer::Failed {
+        key: key.clone(),
+        code: Code::ReadFailed,
+        params: params(&[
+            (param::KIND, "Pod"),
+            (param::NAMESPACE, "payments"),
+            (param::NAME, "api-0"),
+            (param::STATUS, "500"),
+        ]),
+    }));
+    let yaml = render(fixture, detail_ui(key, DetailTab::Yaml));
+    assert!(yaml.contains(">Échec de la lecture de Pod payments/api-0 (HTTP 500)<"));
+
+    let logs = logs_page(
+        LogState::Failed {
+            code: Code::ReadFailed,
+            params: params(&[
+                (param::STATUS, "400"),
+                (param::MESSAGE, "container <app> is not available"),
+            ]),
+        },
+        Vec::new(),
+        |_| {},
+    );
+    assert!(logs.contains(">Échec de la lecture (HTTP 400)<"));
+    assert!(logs.contains(">container &#60;app&#62; is not available<"));
+    for html in [yaml, logs] {
+        assert_eq!(count(&html, ">Réessayer<"), 1);
+        assert!(html.contains(">read.failed<"));
+        assert!(!html.contains("surveillance"));
+        assert!(!html.contains("Nouvelle tentative"));
+    }
+}
+
+/// Whatever cut it, a YAML or a log is read once: the button for what may come at another try,
+/// nothing that says it comes by itself. A right that misses or an object that is gone has none.
+#[test]
+fn what_may_be_read_at_another_try_has_its_button_and_no_promise() {
+    let yaml = |code: Code| {
+        let key = detail_pod();
+        let mut fixture = detail_fixture(pod_detail());
+        let params = Params::new();
+        let failed = YamlAnswer::Failed {
+            key: key.clone(),
+            code,
+            params,
+        };
+        fixture.data.yaml = Some(std::sync::Arc::new(failed));
+        render(fixture, detail_ui(key, DetailTab::Yaml))
+    };
+    let log = |code: Code| {
+        let params = Params::new();
+        logs_page(LogState::Failed { code, params }, Vec::new(), |_| {})
+    };
+    for (code, again) in [
+        (Code::ReadFailed, true),
+        (Code::WatchUnreachable, true),
+        (Code::WatchThrottled, true),
+        (Code::AuthUnauthorized, true),
+        (Code::DetailOffline, true),
+        (Code::DetailNotFound, false),
+        (Code::RbacForbidden, false),
+        (Code::LogsNoPreviousContainer, false),
+    ] {
+        for html in [yaml(code), log(code)] {
+            assert!(html.contains(&format!(">{code}<")), "{code}");
+            let buttons = count(&html, ">Réessayer<");
+            assert_eq!(buttons, usize::from(again), "{code}: {html}");
+            for promise in ["Nouvelle tentative", "elles-mêmes"] {
+                assert!(!html.contains(promise), "{code}: {promise}");
+            }
+        }
+    }
+}
+
+/// What the API server says of a kubelet that does not answer is on the line of the cut.
+#[test]
+fn a_log_that_the_cluster_cut_says_its_sentence() {
+    let html = logs_page(
+        LogState::Cut {
+            at: None,
+            code: Code::ReadFailed,
+            params: params(&[
+                (param::STATUS, "500"),
+                (param::MESSAGE, "remote error: <tls> internal error"),
+            ]),
+        },
+        Vec::new(),
+        |_| {},
+    );
+    assert!(html.contains(">Flux coupé<"), "{html}");
+    let said = "class=\"selectable log-action\">remote error: &#60;tls&#62; internal error<";
+    assert!(html.contains(said), "{html}");
+    assert!(html.contains(">read.failed<"));
+    assert_eq!(count(&html, ">Reprendre<"), 1);
+    assert_eq!(count(&html, ">Réessayer<"), 0);
 }
 
 #[test]
@@ -1228,6 +1336,7 @@ fn every_log_state_has_its_line() {
             LogState::Cut {
                 at: Some(fixture::NOW),
                 code: Code::WatchUnreachable,
+                params: Params::new(),
             },
             "Flux coupé à",
         ),
@@ -1269,6 +1378,7 @@ fn every_log_state_has_its_line() {
         LogState::Cut {
             at: None,
             code: Code::WatchUnreachable,
+            params: Params::new(),
         },
         Vec::new(),
         |_| {},
@@ -1321,6 +1431,7 @@ fn a_refused_log_read_names_the_permission() {
         |_| {},
     );
     assert!(html.contains(&command_of("kd-logs-command", command)));
+    assert!(!html.contains(">Réessayer<"), "the right comes first");
     assert_eq!(count(&html, "kubectl auth can-i"), 1, "said once");
 
     let html = logs_page(

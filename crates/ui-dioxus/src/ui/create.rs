@@ -381,7 +381,7 @@ fn problem_item(view: &View, index: usize, problem: &CreateProblem) -> Element {
         None
     } else {
         catalog
-            .action(*code, params, view.frame.now)
+            .action_once(*code, params, view.frame.now)
             .map(|action| display_safe(&action).into_owned())
     };
     let answer = params

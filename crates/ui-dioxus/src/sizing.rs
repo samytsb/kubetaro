@@ -563,7 +563,7 @@ impl Words<'_> {
             }
             code => {
                 let message = catalog.message(code, &params, self.now);
-                match catalog.action(code, &params, self.now) {
+                match catalog.action_once(code, &params, self.now) {
                     Some(action) => format!("{message}. {action}"),
                     None => message,
                 }

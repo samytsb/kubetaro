@@ -396,7 +396,7 @@ async fn the_kind_that_quotes_the_secrets_is_not_offered_and_not_fetched() {
     let outcome = crate::resources::fetch_object(&server, &kind, &key).await;
     assert!(matches!(
         outcome,
-        crate::resources::ObjectOutcome::Failed(_)
+        crate::resources::ObjectOutcome::Failed(..)
     ));
     assert!(server.requests().is_empty());
 }

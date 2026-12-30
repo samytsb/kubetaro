@@ -150,7 +150,10 @@ impl DetailTasks {
                 continue;
             }
             task.abort();
-            let update = StreamUpdate::Cut { code };
+            let update = StreamUpdate::Cut {
+                code,
+                params: Params::new(),
+            };
             let _ = self
                 .inputs
                 .send(EngineInput::Detail(DetailInput::Stream { stream, update }));
@@ -221,16 +224,10 @@ async fn fetch_yaml(
     key: &ObjectKey,
     eso_version: Option<&str>,
 ) -> YamlOutcome {
-    let scope_params = || {
-        params_of([
-            (param::KIND, Some(key.kind.as_str().to_string())),
-            (param::NAMESPACE, key.namespace.clone()),
-        ])
-    };
     let Some(resource) = resource_of(key.kind, eso_version) else {
         return YamlOutcome::Failed {
-            code: Code::WatchError,
-            params: scope_params(),
+            code: Code::ReadFailed,
+            params: object_params(key),
         };
     };
     if key.kind == Kind::Secret {
@@ -256,8 +253,8 @@ async fn fetch_yaml(
                     base: Some(base),
                 },
                 None => YamlOutcome::Failed {
-                    code: Code::WatchError,
-                    params: scope_params(),
+                    code: Code::ReadFailed,
+                    params: object_params(key),
                 },
             }
         }
@@ -276,11 +273,7 @@ pub(super) async fn secret_yaml(transport: &dyn ApiTransport, key: &ObjectKey) -
     let Some(read) = SecretRead::of(key) else {
         return YamlOutcome::Failed {
             code: Code::ProtectedInvalidTarget,
-            params: params_of([
-                (param::KIND, Some(key.kind.as_str().to_string())),
-                (param::NAMESPACE, key.namespace.clone()),
-                (param::NAME, Some(key.name.clone())),
-            ]),
+            params: object_params(key),
         };
     };
     match read_secret_yaml(transport, &read).await {
@@ -315,39 +308,44 @@ pub(super) fn add_yaml_check(
     }
 }
 
+/// The object `key` in the parameters of a code: its kind, its namespace and its name.
+fn object_params(key: &ObjectKey) -> Params {
+    params_of([
+        (param::KIND, Some(key.kind.as_str().to_string())),
+        (param::NAMESPACE, key.namespace.clone()),
+        (param::NAME, Some(key.name.clone())),
+    ])
+}
+
 /// The failure of a YAML GET of `key` on `resource` (`outcome` is not `Found`).
 fn yaml_failure(key: &ObjectKey, resource: &ResourceSpec, outcome: GetOutcome) -> YamlOutcome {
-    let scope_params = || {
-        params_of([
-            (param::KIND, Some(key.kind.as_str().to_string())),
-            (param::NAMESPACE, key.namespace.clone()),
-        ])
-    };
     match outcome {
         GetOutcome::Absent => YamlOutcome::Failed {
             code: Code::DetailNotFound,
+            params: object_params(key),
+        },
+        GetOutcome::Forbidden => YamlOutcome::Failed {
+            code: Code::RbacForbidden,
             params: params_of([
                 (param::KIND, Some(key.kind.as_str().to_string())),
                 (param::NAMESPACE, key.namespace.clone()),
-                (param::NAME, Some(key.name.clone())),
+                (param::VERB, Some("get".to_string())),
+                (param::RESOURCE, Some(resource.plural.clone())),
             ]),
         },
-        GetOutcome::Forbidden => {
-            let mut params = scope_params();
-            params.insert(param::VERB.to_string(), "get".to_string());
-            params.insert(param::RESOURCE.to_string(), resource.plural.clone());
+        GetOutcome::Failed(failure) => {
+            let mut params = object_params(key);
+            if let Some(status) = failure.http_status {
+                params.insert(param::STATUS.to_string(), status.to_string());
+            }
             YamlOutcome::Failed {
-                code: Code::RbacForbidden,
+                code: failure.code,
                 params,
             }
         }
-        GetOutcome::Failed(failure) => YamlOutcome::Failed {
-            code: failure.code,
-            params: scope_params(),
-        },
         GetOutcome::Found(_) => YamlOutcome::Failed {
-            code: Code::WatchError,
-            params: scope_params(),
+            code: Code::ReadFailed,
+            params: object_params(key),
         },
     }
 }
@@ -394,7 +392,11 @@ async fn run_stream(
                             }
                         }
                         Some(Err(error)) => {
-                            send(StreamUpdate::Cut { code: error.code() }).await;
+                            let cut = StreamUpdate::Cut {
+                                code: error.code(),
+                                params: Params::new(),
+                            };
+                            send(cut).await;
                             return;
                         }
                         None => {
@@ -420,8 +422,8 @@ async fn run_stream(
                 send(StreamUpdate::Failed { code, params }).await;
                 return;
             }
-            LogOpen::Interrupted { code } => {
-                send(StreamUpdate::Cut { code }).await;
+            LogOpen::Interrupted { code, params } => {
+                send(StreamUpdate::Cut { code, params }).await;
                 return;
             }
         }

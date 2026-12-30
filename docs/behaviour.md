@@ -305,6 +305,14 @@ reading that the network cuts leaves the answer on the screen, with its time, an
 by itself, every 30 s, three times at most. When it is cut each time while the app is still
 connected, what could be read of a page takes the place of what was there, with what misses. What
 the cluster refuses (403) is said.
+A failure without a code of its own is one of two. `watch.error`, "La surveillance des objets … a
+échoué" and "Nouvelle tentative automatique", is only for a watch, or for a list that the app asks
+for again by itself. `read.failed`, "Échec de la lecture" with the object and the HTTP status when
+they are known, is for what is read once (a YAML, a log, the Events of an object, the history of a
+release, a step of a "Pourquoi ?"): it promises no new try, and "Réessayer" or "Relire", where the
+page has one, asks again. What is read or sent once and that the network cuts (`watch.unreachable`)
+or that the API slows down (429) promises none either: the sentence of the code stands alone. A
+change that could not be sent has the code of its action.
 One watch that is lost, slow or refused (403) does not make the app offline. It is connected again
 by itself at the first object, list or stream that comes, never because a watch starts or stops
 (another namespace picked, a Pod opened).
@@ -1714,7 +1722,8 @@ whole seconds, so within one second the last one written comes first, also when 
 happened before. Until they are read, it shows the ones the app already
 knows (the warnings, and the events of an ExternalSecret). A read that failed keeps the ones known
 and says so over them: "Impossible de lire les Events : accès refusé" for a refusal, "Impossible de
-lire les Events (watch.error)" for anything else. "Aucun événement" is said only once they were read;
+lire les Events (read.failed)" for anything else, with "Réessayer", dimmed offline with the reason:
+it reads them again. "Aucun événement" is said only once they were read;
 before, "Les événements n'ont pas encore été lus". The key fields of a generic kind leave out what the detail shows elsewhere (its
 kind, in the line of facts; the sync and health of an Application in the
 line of facts; a condition in the Conditions section; the ports of a Service in its
@@ -1815,7 +1824,10 @@ tab: the chain of "Pourquoi ?" does not say it again there. An object
 opens whatever its name holds that a path can carry (`system:node`), though its delete is
 refused (L8).
 "Afficher les valeurs" and the YAML tab of a Secret each send one GET of it in full
-(the YAML tab once more after such a hide). Opening a Service, an Ingress or an HTTPRoute
+(the YAML tab once more after such a hide). A YAML that could not be read says so, with its code,
+and "Réessayer", dimmed offline with the reason, when another try may give it: the read failed, the
+network cut it, the API slowed it down or refused the credentials (401). A right that misses or an
+object that is gone has no such button. Opening a Service, an Ingress or an HTTPRoute
 also reads what stands on the way of a request (W2). Opening an object that is being deleted
 reads what keeps it (B6). Opening an autoscaler, an object of KEDA, a workload or a Pod that waits
 for room reads the road of its scale-up (A8).
@@ -1835,9 +1847,13 @@ keeps at least 120 px with a count of four digits, "4 / 1 428", in every languag
 state: "Horodatage", "Retour à la ligne" and "Suivre" drawn as their icon, on a wash while
 they are on (their name in their tooltip and for assistive technologies), "En pause" (on while the
 stream is paused; a click pauses or resumes it), and the download. The state line under the toolbar shows only what needs
-words: connecting, not started yet, paused, cut ("Reprendre"), the current run ended
-("Reprendre"), a failure with its action and code (a refusal: the `kubectl auth can-i`
-command that checks it, with "Copier la commande"), and the lines a full buffer dropped;
+words: connecting, not started yet, paused, cut ("Reprendre", with what the cluster said when it
+answered with an error, as for a kubelet it does not reach: "remote error: tls: internal error"), the
+current run ended ("Reprendre"), a failure with its action and code (a refusal: the `kubectl auth can-i`
+command that checks it, with "Copier la commande"; a log that the cluster does not give for
+another reason, as the one of a Pod its Node turned away: "Échec de la lecture (HTTP 400)", the
+sentence of the kubelet, `read.failed` and "Réessayer", as for a YAML, dimmed offline with the
+reason), and the lines a full buffer dropped;
 a live stream and a previous run read to its end draw none (a previous run always
 ends: no "Reprendre", nothing to follow or pause). The level of a line is read once,
 when it arrives: its own level first (a padded level column, ` WARN` after an `ERROR`,
@@ -2001,9 +2017,11 @@ to 5 minutes after its exit and forgets the back-off only after 10 minutes of ru
 so is one that is ready from its second end on, since without a readiness probe it is ready at
 each run: one problem, with one title and the earliest start it had, resolved once its last crash
 is 15 minutes old. An end that nobody saw (`Unknown`, what containerd says of each container of
-a Node that restarted) is not a crash. The Status of the Pod stays the one of the cluster; a
-failed Pod of a Job that a later Pod of the same Job completed is not failing); ExternalSecrets
-failing or late, SecretStores and ClusterSecretStores
+a Node that restarted) is not a crash, nor is one from before the kubelet said, with its Event
+`Rebooted`, that the Node had restarted, whatever the runtime calls it (`Error`, 137 or 255 with
+Docker): a container that loops ends again after it. The Status of the Pod stays the one of the
+cluster; a failed Pod of a Job that a later Pod of the same Job completed is not failing);
+ExternalSecrets failing or late, SecretStores and ClusterSecretStores
 not ready; Deployments with unavailable replicas, Nodes NotReady and pending claims
 from the bounded lists of the dashboard readings (a NotReady node is named cordoned or
 not); Argo CD Applications (Degraded,

@@ -17,6 +17,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
+use kd_api::codes::param;
 use kd_api::detail::{ContainerRole, ContainerStateView, ContainerView};
 use kd_api::incident::{
     INCIDENT_LOG_LINE_CHARS, INCIDENT_LOG_LINES, INCIDENT_MAX_EVENTS, INCIDENT_MAX_OBJECTS,
@@ -375,8 +376,12 @@ async fn read(opened: LogOpen, previous: bool) -> IncidentLog {
     let mut reader = match opened {
         LogOpen::Streaming(reader) => reader,
         LogOpen::WaitingToStart { reason } => return IncidentLog::NotStarted { reason },
-        LogOpen::Failed { code, params } => return IncidentLog::Failed { code, params },
-        LogOpen::Interrupted { code } => return broken(code),
+        // Without the sentence of the cluster: it may name the Node or the server, which never
+        // go into a report.
+        LogOpen::Failed { code, mut params } | LogOpen::Interrupted { code, mut params } => {
+            params.remove(param::MESSAGE);
+            return IncidentLog::Failed { code, params };
+        }
     };
     let keep = INCIDENT_LOG_LINES as usize;
     let mut last: VecDeque<RawLogLine> = VecDeque::new();
@@ -392,22 +397,19 @@ async fn read(opened: LogOpen, previous: bool) -> IncidentLog {
             }
             // The oldest lines come first: what was read ends before the failure, and would
             // be taken for it.
-            Err(error) => return broken(error.code()),
+            // Without the parameters of the error: they name the server.
+            Err(error) => {
+                return IncidentLog::Failed {
+                    code: error.code(),
+                    params: Params::new(),
+                };
+            }
         }
     }
     IncidentLog::Read {
         previous,
         lines: hidden_lines(&last),
         more,
-    }
-}
-
-/// The connection did not hold. Without the parameters of the error: they name the server,
-/// which never goes into a report.
-fn broken(code: Code) -> IncidentLog {
-    IncidentLog::Failed {
-        code,
-        params: Params::new(),
     }
 }
 

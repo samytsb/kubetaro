@@ -124,6 +124,10 @@ impl HasCode for IdentityError {
             IdentityError::KeyFile { path } => {
                 params_of([(param::PATH, Some(path.display().to_string()))])
             }
+            IdentityError::Status {
+                code: Code::ReadFailed,
+                http_status,
+            } => params_of([(param::STATUS, Some(http_status.to_string()))]),
             _ => Params::new(),
         }
     }

@@ -35,8 +35,10 @@
 //!   previous terminated container is not found is `logs.no_previous_container`; a 400
 //!   whose message says the container is waiting to start is
 //!   [`LogOpen::WaitingToStart`] (the caller asks again later). A transport error, a
-//!   429 or a server error is [`LogOpen::Interrupted`]: the caller offers "Reprendre".
-//!   Only the `message` of a 400 `Status` body is read, never logged.
+//!   429 or a server error (a kubelet that does not answer) is [`LogOpen::Interrupted`]: the
+//!   caller offers "Reprendre". Any other 4xx is `read.failed` (what the kubelet says of a
+//!   container it does not have). Both have the status and the `message` of the `Status`,
+//!   cleaned. Nothing else of the body leaves this module, and nothing of it is logged.
 //! - **Lines** are read as they arrive, one batch per chunk. A line longer than
 //!   [`MAX_LOG_LINE_BYTES`] is cut (marked `truncated`) and the rest of it is skipped
 //!   without being kept: memory stays bounded whatever the server sends. The kubelet
@@ -52,7 +54,7 @@
 //! told apart from a half-open connection without a heartbeat (the log endpoint has
 //! none). The stream ends when the server closes it, or when its future is dropped.
 //!
-//! Depends only on [`crate::live`] and `kd-api`.
+//! Depends only on [`crate::live`], [`crate::delete::status_message`] and `kd-api`.
 
 use bytes::Bytes;
 use http::{HeaderValue, StatusCode, header};
@@ -63,9 +65,12 @@ use kd_api::{Code, Kind, Params, UnixMillis};
 use kube_core::Request;
 use kube_core::subresource::LogParams;
 
-use crate::live::{ApiRequest, ApiTransport, BodyStream, HasCode, TransportError, params_of};
+use crate::delete::status_message;
+use crate::live::{
+    ApiRequest, ApiTransport, BodyStream, HasCode, TransportError, code_for_status, params_of,
+};
 
-/// Largest error body read to classify a 400 answer.
+/// Largest error body read to say what a refusal is.
 const MAX_ERROR_BODY_BYTES: usize = 64 * 1024;
 
 /// Longest waiting reason kept from a 400 message (`CreateContainerConfigError`).
@@ -182,6 +187,8 @@ pub enum LogOpen {
     Interrupted {
         /// The code.
         code: Code,
+        /// What the server answered, when it did: its status and its sentence.
+        params: Params,
     },
 }
 
@@ -189,13 +196,18 @@ pub enum LogOpen {
 pub async fn open_logs(transport: &dyn ApiTransport, request: &LogRequest) -> LogOpen {
     let Some(built) = request.build() else {
         return LogOpen::Failed {
-            code: Code::WatchError,
-            params: request.pod_params(),
+            code: Code::ReadFailed,
+            params: Params::new(),
         };
     };
     let response = match transport.send(built).await {
         Ok(response) => response,
-        Err(error) => return LogOpen::Interrupted { code: error.code() },
+        Err(error) => {
+            return LogOpen::Interrupted {
+                code: error.code(),
+                params: Params::new(),
+            };
+        }
     };
     let status = response.status();
     if status.is_success() {
@@ -215,39 +227,61 @@ pub async fn open_logs(transport: &dyn ApiTransport, request: &LogRequest) -> Lo
             code: Code::DetailNotFound,
             params: request.pod_params(),
         },
-        StatusCode::BAD_REQUEST => {
-            let message = error_message(response.into_body()).await;
-            classify_bad_request(&message, request)
+        _ => {
+            let body = response.into_body().collect_limited(MAX_ERROR_BODY_BYTES);
+            let body = body.await.unwrap_or_default();
+            match status {
+                StatusCode::BAD_REQUEST => classify_bad_request(&body, request),
+                StatusCode::TOO_MANY_REQUESTS => LogOpen::Interrupted {
+                    code: Code::WatchThrottled,
+                    params: said(status, &body),
+                },
+                _ if status.is_server_error() => LogOpen::Interrupted {
+                    code: Code::ReadFailed,
+                    params: said(status, &body),
+                },
+                _ => refused(status, &body, request),
+            }
         }
-        StatusCode::TOO_MANY_REQUESTS => LogOpen::Interrupted {
-            code: Code::WatchThrottled,
-        },
-        _ if status.is_server_error() => LogOpen::Interrupted {
-            code: Code::WatchError,
+    }
+}
+
+/// The `message` of a `Status` body (or the body itself when it is not JSON).
+fn error_message(body: &[u8]) -> String {
+    let message = serde_json::from_slice::<serde_json::Value>(body)
+        .ok()
+        .and_then(|status| status.get("message")?.as_str().map(str::to_string))
+        .unwrap_or_else(|| String::from_utf8_lossy(body).into_owned());
+    display_safe(&message).into_owned()
+}
+
+/// The status of an answer and its sentence. A body that is no `Status` is not said: it may hold
+/// anything, lines of the log too.
+fn said(status: StatusCode, body: &[u8]) -> Params {
+    params_of([
+        (param::STATUS, Some(status.as_u16().to_string())),
+        (param::MESSAGE, status_message(body)),
+    ])
+}
+
+/// A refusal that has no meaning of its own here.
+fn refused(status: StatusCode, body: &[u8], request: &LogRequest) -> LogOpen {
+    match code_for_status(status) {
+        Some(code) if code != Code::ReadFailed => LogOpen::Failed {
+            code,
+            params: request.pod_params(),
         },
         _ => LogOpen::Failed {
-            code: crate::live::code_for_status(status).unwrap_or(Code::WatchError),
-            params: request.pod_params(),
+            code: Code::ReadFailed,
+            params: said(status, body),
         },
     }
 }
 
-/// The `message` of a `Status` body (or the body itself when it is not JSON), lower
-/// case; empty when it cannot be read.
-async fn error_message(body: BodyStream) -> String {
-    let Ok(bytes) = body.collect_limited(MAX_ERROR_BODY_BYTES).await else {
-        return String::new();
-    };
-    let message = serde_json::from_slice::<serde_json::Value>(&bytes)
-        .ok()
-        .and_then(|status| status.get("message")?.as_str().map(str::to_string))
-        .unwrap_or_else(|| String::from_utf8_lossy(&bytes).into_owned());
-    display_safe(&message).into_owned()
-}
-
 /// The meaning of a 400 answer: no previous container, a container not started yet,
 /// or another error.
-fn classify_bad_request(message: &str, request: &LogRequest) -> LogOpen {
+fn classify_bad_request(body: &[u8], request: &LogRequest) -> LogOpen {
+    let message = error_message(body);
     let lower = message.to_lowercase();
     if lower.contains("previous terminated container") {
         return LogOpen::Failed {
@@ -270,10 +304,7 @@ fn classify_bad_request(message: &str, request: &LogRequest) -> LogOpen {
             reason: (!reason.is_empty()).then_some(reason),
         };
     }
-    LogOpen::Failed {
-        code: Code::WatchError,
-        params: request.pod_params(),
-    }
+    refused(StatusCode::BAD_REQUEST, body, request)
 }
 
 /// One line of a log stream.
@@ -619,7 +650,7 @@ mod tests {
     fn bad_requests_tell_waiting_and_previous_apart() {
         let request = request(LogStart::Tail(10));
         let waiting = classify_bad_request(
-            "container \"app\" in pod \"api-0\" is waiting to start: CreateContainerConfigError",
+            b"container \"app\" in pod \"api-0\" is waiting to start: CreateContainerConfigError",
             &request,
         );
         assert!(matches!(
@@ -627,7 +658,7 @@ mod tests {
             LogOpen::WaitingToStart { reason: Some(ref reason) } if reason == "CreateContainerConfigError"
         ));
         let previous = classify_bad_request(
-            "previous terminated container \"app\" in pod \"api-0\" not found",
+            b"previous terminated container \"app\" in pod \"api-0\" not found",
             &request,
         );
         assert!(matches!(
@@ -637,11 +668,11 @@ mod tests {
                 ..
             }
         ));
-        let other = classify_bad_request("something else", &request);
+        let other = classify_bad_request(b"something else", &request);
         assert!(matches!(
             other,
             LogOpen::Failed {
-                code: Code::WatchError,
+                code: Code::ReadFailed,
                 ..
             }
         ));

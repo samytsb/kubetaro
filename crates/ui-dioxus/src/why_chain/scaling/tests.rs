@@ -968,7 +968,7 @@ fn a_message_of_the_cluster_is_cleaned() {
 fn a_step_that_failed_is_a_note() {
     let mut scaling = keda_fails();
     scaling.unread = vec![ChainRead::Failed {
-        code: Code::WatchError,
+        code: Code::ReadFailed,
     }];
     let chain = draw(scaling);
     assert_eq!(chain.notes.len(), 1);

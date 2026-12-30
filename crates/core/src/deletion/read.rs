@@ -365,7 +365,7 @@ impl Reader<'_> {
                 serde_json::from_str(raw.json())
                     .map(Some)
                     .map_err(|_| ChainRead::Failed {
-                        code: Code::WatchError,
+                        code: Code::ReadFailed,
                     })
             }
             GetOutcome::Absent => Ok(None),
@@ -647,7 +647,7 @@ impl Reader<'_> {
             .collection_path(namespace)
             .ok()
             .and_then(|collection| Request::new(collection).list_metadata(&params).ok())
-            .ok_or_else(|| failed(Code::WatchError))?;
+            .ok_or_else(|| failed(Code::ReadFailed))?;
         let headers = request.headers_mut();
         headers.insert(
             http::header::ACCEPT,
@@ -670,7 +670,7 @@ impl Reader<'_> {
                 });
             }
             if !status.is_success() {
-                return Err(failed(code_for_status(status).unwrap_or(Code::WatchError)));
+                return Err(failed(code_for_status(status).unwrap_or(Code::ReadFailed)));
             }
             let content_type = response
                 .headers()
@@ -690,7 +690,7 @@ impl Reader<'_> {
         let body = tokio::time::timeout(LIST_DEADLINE, exchange)
             .await
             .unwrap_or(Err(failed(Code::WatchUnreachable)))?;
-        let list: WireList = serde_json::from_slice(&body).map_err(|_| failed(Code::WatchError))?;
+        let list: WireList = serde_json::from_slice(&body).map_err(|_| failed(Code::ReadFailed))?;
         if !media::is_metadata_list_kind(list.kind.as_deref()) {
             return Err(failed(Code::WatchMetadataUnsupported));
         }

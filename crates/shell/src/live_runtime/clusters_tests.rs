@@ -466,6 +466,15 @@ fn a_failure_stays_on_its_row_and_what_was_read_before_too() {
         Some("https://here.test")
     );
     assert_eq!(critical(&states["here"]), Some(1));
+    // It answers, and not who the user is: nothing was watched, and nothing asks it again.
+    server.always(
+        RouteMatch::post("/apis/authentication.k8s.io/v1/selfsubjectreviews"),
+        FakeResponse::kube_status(500, "InternalError", "etcd is gone"),
+    );
+    page.read(&["here"]);
+    let failed = failure(&page.rest(), "here");
+    assert_eq!(failed.code, Code::ReadFailed);
+    assert_eq!(failed.params.get("status").map(String::as_str), Some("500"));
 }
 
 #[test]

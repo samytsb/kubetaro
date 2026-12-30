@@ -1025,7 +1025,7 @@ fn refusal(view: &View, index: usize, reason: &GroupReason) -> Element {
         None
     } else {
         catalog
-            .action(reason.code, &reason.params, view.frame.now)
+            .action_once(reason.code, &reason.params, view.frame.now)
             .map(|next| display_safe(&next).into_owned())
     };
     let said = reason.params.get(param::MESSAGE).map(|message| {

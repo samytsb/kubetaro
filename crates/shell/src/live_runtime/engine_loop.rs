@@ -1359,7 +1359,7 @@ impl EngineLoop {
             EngineInput::Kinds(input) => {
                 let mut namespaces = false;
                 if let crate::kinds::KindInput::Detail { outcome, .. } = &input {
-                    if matches!(outcome, ObjectOutcome::Failed(code) if is_cut(*code)) {
+                    if matches!(outcome, ObjectOutcome::Failed(code, _) if is_cut(*code)) {
                         self.cuts.note(Page::Object, now);
                     } else {
                         self.cuts.forget(Page::Object);

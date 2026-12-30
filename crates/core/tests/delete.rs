@@ -274,6 +274,13 @@ async fn delete_answers_map_to_clear_codes() {
             },
             Code::AuthTlsFailed,
         ),
+        // Nothing was read either.
+        (
+            TransportError::InvalidRequest {
+                reason: "bad header".to_string(),
+            },
+            Code::DeleteFailed,
+        ),
     ];
     for (error, code) in failures {
         let server = FakeApiServer::new();

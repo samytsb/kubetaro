@@ -2248,7 +2248,7 @@ pub(super) fn labels_part(view: &View, metadata: &MetadataView) -> Element {
 // ------------------------------------------------------------------ Events
 
 /// The "Events" tab: every event, newest first, in the rows of "Latest events", after what kept
-/// the app from reading them all; without one, whether they were read.
+/// the app from reading them all, with "Réessayer"; without one, whether they were read.
 fn events_tab(view: &View, detail: &DetailView) -> Element {
     let catalog = view.catalog();
     let failure = match detail.events_read {
@@ -2260,6 +2260,8 @@ fn events_tab(view: &View, detail: &DetailView) -> Element {
         }
         EventsRead::NotYet | EventsRead::Done => None,
     };
+    let retry = matches!(detail.events_read, EventsRead::Failed { code } if super::may_come(code))
+        .then(|| super::ask_button(view, keys::ACTION_RETRY, crate::keys::retry_events));
     if detail.events.is_empty() {
         let text = failure.unwrap_or_else(|| {
             catalog.text(match detail.events_read {
@@ -2268,7 +2270,10 @@ fn events_tab(view: &View, detail: &DetailView) -> Element {
             })
         });
         return rsx! {
-            div { class: "detail-state", role: "status", "{text}" }
+            div { class: "detail-state", role: "status",
+                p { "{text}" }
+                {retry}
+            }
         };
     }
     let count_width = event_count_width(view, &detail.events);
@@ -2280,7 +2285,10 @@ fn events_tab(view: &View, detail: &DetailView) -> Element {
         .collect();
     rsx! {
         if let Some(failure) = failure {
-            p { class: "why-note", role: "status", "{failure}" }
+            p { class: "why-note check-line", role: "status",
+                span { "{failure}" }
+                {retry}
+            }
         }
         div { class: "evs all", {rows.into_iter()} }
     }
@@ -2316,15 +2324,21 @@ fn yaml_tab(view: &View, state: &DetailUi) -> Element {
                 .get(param::COMMAND)
                 .map(|command| display_safe(command).into_owned());
             let action = catalog
-                .action(*code, params, view.frame.now)
+                .action_once(*code, params, view.frame.now)
                 .filter(|_| command.is_none())
                 .map(|action| display_safe(&action).into_owned());
             let code_text = code.as_str();
+            // Nothing else asks for it again.
+            let retry = super::may_come(*code)
+                .then(|| super::ask_button(view, keys::ACTION_RETRY, crate::keys::retry_yaml));
             rsx! {
                 div { class: "detail-state failed", role: "status",
                     p { class: "fail-title", "{message}" }
                     if let Some(action) = action {
                         p { class: "selectable", "{action}" }
+                    }
+                    if let Some(retry) = retry {
+                        p { class: "check-line", {retry} }
                     }
                     if let Some(command) = command {
                         p { class: "check-line", {super::banner::can_i(view, YAML_COMMAND_ID, command)} }

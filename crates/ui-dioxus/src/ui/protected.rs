@@ -1696,7 +1696,7 @@ fn exec_banner(view: &View, banner: &ExecBanner) -> Element {
             None
         } else {
             catalog
-                .action(banner.code, &banner.params, now)
+                .action_once(banner.code, &banner.params, now)
                 .map(|action| display_safe(&action).into_owned())
         };
         (reason_text(view, banner.code, &banner.params), detail)

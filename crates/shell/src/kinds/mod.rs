@@ -796,6 +796,8 @@ impl KindHost {
         if self.detail.as_ref().map(|detail| &detail.key) == Some(key) {
             if let Some(detail) = &mut self.detail {
                 detail.dirty = true;
+                // Asked for again: what could not be read is.
+                detail.changed |= matches!(detail.events_read, EventsRead::Failed { .. });
             }
             return;
         }
@@ -974,10 +976,10 @@ impl KindHost {
                     return;
                 }
                 detail.reading = false;
-                detail.cut = matches!(outcome, ObjectOutcome::Failed(code) if is_cut(code));
+                detail.cut = matches!(outcome, ObjectOutcome::Failed(code, _) if is_cut(code));
                 detail.refused = matches!(
                     outcome,
-                    ObjectOutcome::Forbidden(_) | ObjectOutcome::Failed(Code::DetailTooLarge)
+                    ObjectOutcome::Forbidden(_) | ObjectOutcome::Failed(Code::DetailTooLarge, _)
                 );
                 detail.forbidden_at = matches!(outcome, ObjectOutcome::Forbidden(_))
                     .then(|| detail.forbidden_at.unwrap_or(detail.read_at));
@@ -1010,7 +1012,7 @@ impl KindHost {
                     // A refused or failed read keeps what was shown: the table row on a
                     // first read, the last object read on a later one.
                     ObjectOutcome::Forbidden(_) => {}
-                    ObjectOutcome::Failed(code) => {
+                    ObjectOutcome::Failed(code, _) => {
                         detail.events_read = EventsRead::Failed { code };
                     }
                 }
@@ -2218,8 +2220,8 @@ mod tests {
         for (events_now, why, shown) in [
             (
                 Vec::new(),
-                Some(Code::WatchError),
-                (0, failed(Code::WatchError)),
+                Some(Code::ReadFailed),
+                (0, failed(Code::ReadFailed)),
             ),
             (vec![event], None, (1, EventsRead::Done)),
             (
@@ -2437,7 +2439,7 @@ mod tests {
             kinds.tick(now, &engine, &channels);
             fetch_request(&kinds.take_actions()).is_some()
         };
-        answers(&mut kinds, ObjectOutcome::Failed(Code::WatchUnreachable));
+        answers(&mut kinds, not_read(Code::WatchUnreachable));
         let mut now = NOW + 60_000;
         assert!(!asks(&mut kinds, now), "nothing says that it is back");
         kinds.read_cut_again();
@@ -2448,9 +2450,13 @@ mod tests {
         kinds.read_cut_again();
         assert!(!asks(&mut kinds, now), "once");
         // What the cluster refuses is not asked again.
-        answers(&mut kinds, ObjectOutcome::Failed(Code::WatchError));
+        answers(&mut kinds, not_read(Code::ReadFailed));
         kinds.read_cut_again();
         assert!(!asks(&mut kinds, now + 60_000));
+    }
+
+    fn not_read(code: Code) -> ObjectOutcome {
+        ObjectOutcome::Failed(code, kd_api::Params::new())
     }
 
     /// Opens the table of the Services, with the one of [`service`] at `version`.
@@ -2502,11 +2508,11 @@ mod tests {
         // The cluster was busy.
         now += DETAIL_FOLLOW_MS;
         assert!(asks(&mut kinds, now));
-        answers(&mut kinds, ObjectOutcome::Failed(Code::WatchError));
+        answers(&mut kinds, not_read(Code::ReadFailed));
         assert!(!asks(&mut kinds, now));
         now += DETAIL_FOLLOW_MS;
         assert!(asks(&mut kinds, now));
-        answers(&mut kinds, ObjectOutcome::Failed(Code::WatchError));
+        answers(&mut kinds, not_read(Code::ReadFailed));
 
         // Offline: neither without a session, nor while no watch reaches the cluster.
         kinds.set_reached(false);
@@ -2514,7 +2520,7 @@ mod tests {
         assert!(!asks(&mut kinds, now));
         kinds.set_reached(true);
         assert!(asks(&mut kinds, now), "it is back");
-        answers(&mut kinds, ObjectOutcome::Failed(Code::WatchError));
+        answers(&mut kinds, not_read(Code::ReadFailed));
         kinds.set_connected(false);
         now += DETAIL_FOLLOW_MS;
         assert!(!asks(&mut kinds, now));
@@ -2532,7 +2538,7 @@ mod tests {
         for outcome in [
             ObjectOutcome::Absent,
             ObjectOutcome::Forbidden(kd_api::Params::new()),
-            ObjectOutcome::Failed(Code::DetailTooLarge),
+            not_read(Code::DetailTooLarge),
         ] {
             for read_before in [None, Some(object.clone())] {
                 let (mut kinds, engine, channels) = host();
@@ -2570,7 +2576,7 @@ mod tests {
         feed(&mut kinds, KindFeed::Status(failed));
         assert!(asks(&mut kinds));
         feed(&mut kinds, KindFeed::Status(KindStatus::Ok));
-        answers(&mut kinds, ObjectOutcome::Failed(Code::WatchError));
+        answers(&mut kinds, not_read(Code::ReadFailed));
         assert!(!asks(&mut kinds));
     }
 
@@ -2658,11 +2664,11 @@ mod tests {
     fn an_object_that_its_row_asked_for_is_not_asked_for_without_end() {
         for (outcome, again) in [
             (ObjectOutcome::Forbidden(kd_api::Params::new()), false),
-            (ObjectOutcome::Failed(Code::DetailTooLarge), false),
+            (not_read(Code::DetailTooLarge), false),
             (ObjectOutcome::Absent, false),
             // The network has its own pace (`read_cut_again`).
-            (ObjectOutcome::Failed(Code::WatchUnreachable), false),
-            (ObjectOutcome::Failed(Code::WatchError), true),
+            (not_read(Code::WatchUnreachable), false),
+            (not_read(Code::ReadFailed), true),
         ] {
             // Read once before its row changed, or never.
             for is_read in [true, false] {
@@ -2709,6 +2715,35 @@ mod tests {
         let secret = json!({"metadata": {"name": "db", "namespace": "shop", "uid": "uid-db"}});
         answers(&mut kinds, ObjectOutcome::Found(secret));
         assert_eq!(shown(&mut kinds, NOW + 62_000), Some(Freshness::Live));
+    }
+
+    #[test]
+    fn opened_again_a_detail_reads_the_events_that_failed() {
+        let (mut kinds, engine, channels) = host();
+        let (key, object) = service();
+        // Its table says when it changes: nothing else asks for it.
+        services_listed(&mut kinds, "7");
+        opened(&mut kinds, &engine, &key, None);
+        let mut now = NOW;
+        for (failed, read_again) in [(Some(Code::ReadFailed), true), (None, false)] {
+            kinds.apply(KindInput::Detail {
+                request: kinds.last_request,
+                outcome: ObjectOutcome::Found(object.clone()),
+                events: ObjectEvents {
+                    events: Vec::new(),
+                    failed,
+                },
+            });
+            for (asked, expected) in [(false, false), (true, read_again)] {
+                now += 60_000;
+                if asked {
+                    kinds.engine_command(&detail(&key), &engine, now);
+                }
+                kinds.tick(now, &engine, &channels);
+                let request = fetch_request(&kinds.take_actions());
+                assert_eq!(request.is_some(), expected, "{failed:?}, asked: {asked}");
+            }
+        }
     }
 
     /// It said 404 at the second read: what the first one gave stays, marked as deleted.

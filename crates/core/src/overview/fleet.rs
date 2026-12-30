@@ -41,8 +41,8 @@ use kd_api::{ObjectKey, UnixMillis};
 use super::pods::{PodClass, key_hash, pod_class};
 use super::probe::{NodeRow, ProbeOutcome, ProbeResult, ProbeValue};
 use crate::issues::{not_ready_since, pod_problem};
-use crate::model::Pod;
 use crate::model::pod::{PodPhase, PodRequests};
+use crate::model::{Pod, State};
 
 /// Shortest time between an epoch and the one a missing seat makes.
 const GROWTH_INTERVAL_MS: DurationMillis = 5_000;
@@ -293,8 +293,8 @@ fn trouble_of(class: PodClass) -> Option<PodTrouble> {
 }
 
 /// When the failure or the wait of a Pod began.
-fn since_of(pod: &Pod, trouble: PodTrouble, now: UnixMillis) -> Option<UnixMillis> {
-    let problem = pod_problem(pod, now);
+fn since_of(state: &State, pod: &Pod, trouble: PodTrouble, now: UnixMillis) -> Option<UnixMillis> {
+    let problem = pod_problem(state, pod, now);
     if trouble.is_failing() {
         return problem
             .and_then(|problem| problem.since)
@@ -329,8 +329,15 @@ fn small(count: u32) -> u16 {
 
 /// What the Pods do to the counts.
 impl FleetTracker {
-    /// A Pod was read, from the cache or from its watch.
-    pub(crate) fn observe(&mut self, key: &ObjectKey, pod: &Pod, row: &PodRow, now: UnixMillis) {
+    /// A Pod was read, from the cache or from its watch, beside what `state` holds.
+    pub(crate) fn observe(
+        &mut self,
+        state: &State,
+        key: &ObjectKey,
+        pod: &Pod,
+        row: &PodRow,
+        now: UnixMillis,
+    ) {
         let hash = key_hash(key);
         let class = pod_class(&row.status, row.severity, pod.phase.as_ref());
         if class == PodClass::Succeeded {
@@ -341,7 +348,7 @@ impl FleetTracker {
         let spot = Spot {
             namespace: self.namespace_index(key.namespace.as_deref().unwrap_or_default()),
             trouble,
-            since: trouble.and_then(|trouble| since_of(pod, trouble, now)),
+            since: trouble.and_then(|trouble| since_of(state, pod, trouble, now)),
             node: pod
                 .node_name
                 .as_ref()
@@ -1169,7 +1176,8 @@ mod tests {
                 crate::decode_pod::decode_pod(&pod.to_string(), &mut self.interner).expect("a Pod");
             let row = pod_row(&key, &pod);
             self.counters.observe(&key, &pod, &row);
-            self.fleet.observe(&key, &pod, &row, self.now);
+            self.fleet
+                .observe(&State::new(), &key, &pod, &row, self.now);
         }
 
         fn pod(&mut self, name: &str, node: &str) {

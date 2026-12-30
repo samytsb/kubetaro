@@ -43,8 +43,8 @@ use kd_catalog::keys;
 use super::banner::can_i;
 use super::{View, icons};
 use crate::keys::{
-    Effect, FocusTarget, focus_back, focus_region, follow_logs, go_to_match, log_area_resized,
-    log_scrolled, log_text_measured, log_wheel_up, set_log_level, set_previous_run, show_match,
+    Effect, FocusTarget, focus_back, follow_logs, go_to_match, log_area_resized, log_scrolled,
+    log_text_measured, log_wheel_up, resume_logs, set_log_level, set_previous_run, show_match,
     toggle_follow, toggle_wrap,
 };
 use crate::logs::{
@@ -1002,7 +1002,8 @@ fn pod_notes(view: &View, workload: &ObjectKey, state: &LogState, pods: &LogPods
 }
 
 /// The state line: the catalog sentence of the state, "Resume" on a cut stream or an
-/// ended one of the current run, the action and code of a failure, what a workload adds
+/// ended one of the current run, what the cluster answered, the action and code of a
+/// failure, "Réessayer" when another try may give it, what a workload adds
 /// about its Pods, and the lines dropped by a full buffer. The normal states draw no
 /// line (frame A6): a live stream, a previous run being read or read to its end; unless
 /// lines were dropped, or a Pod needs a word.
@@ -1055,11 +1056,17 @@ fn state_line(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
         LogState::Failed { code, .. } if command.is_some() => (None, Some(code.as_str())),
         LogState::Failed { code, params } => (
             catalog
-                .action(*code, params, now)
+                .action_once(*code, params, now)
+                .or_else(|| params.get(param::MESSAGE).cloned())
                 .map(|action| display_safe(&action).into_owned()),
             Some(code.as_str()),
         ),
-        LogState::Cut { code, .. } => (None, Some(code.as_str())),
+        LogState::Cut { code, params, .. } => (
+            params
+                .get(param::MESSAGE)
+                .map(|said| display_safe(said).into_owned()),
+            Some(code.as_str()),
+        ),
         _ => (None, None),
     };
     // A previous run that ended has nothing more to read: no "Resume".
@@ -1067,6 +1074,10 @@ fn state_line(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
         || (matches!(shown, LogState::Ended) && !previous)
         || pods.resume)
         .then(|| catalog.text(keys::LOGS_RESUME));
+    // Only what the host answered: a session that did not start yet starts by itself.
+    let unread =
+        matches!(&buffer.state, Some(LogState::Failed { code, .. }) if super::may_come(*code));
+    let retry = unread.then(|| super::ask_button(view, keys::ACTION_RETRY, resume_logs));
     let dropped =
         (buffer.dropped > 0).then(|| catalog.text_count(keys::LOGS_DROPPED, buffer.dropped, &[]));
     let class = state_class(&shown);
@@ -1112,22 +1123,11 @@ fn state_line(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
                 button {
                     class: "btn small resume",
                     r#type: "button",
-                    onclick: move |_| {
-                        resume_view
-                            .update(|ui| {
-                                let mut effects = vec![
-                                    Effect::Send {
-                                        table: ui.active_table(),
-                                        command: Command::ResumeLogs,
-                                    },
-                                ];
-                                effects.extend(focus_region(ui, Region::Detail));
-                                effects
-                            })
-                    },
+                    onclick: move |_| resume_view.update(resume_logs),
                     "{resume}"
                 }
             }
+            {retry}
             if let Some(dropped) = dropped {
                 span { class: "log-dropped", "{dropped}" }
             }

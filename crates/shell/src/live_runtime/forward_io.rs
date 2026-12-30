@@ -125,7 +125,7 @@ impl ForwardTasks {
                             ]),
                         )),
                         Ok(ObjectOutcome::Forbidden(params)) => Err((Code::RbacForbidden, params)),
-                        Ok(ObjectOutcome::Failed(code)) => Err((code, Params::new())),
+                        Ok(ObjectOutcome::Failed(code, params)) => Err((code, params)),
                     };
                     let _ = inputs.send(EngineInput::PortForward(ForwardInput::Resolved {
                         request,

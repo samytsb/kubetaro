@@ -102,7 +102,7 @@ enum ReadState {
     /// Stopped with the session (paused, or a refusal).
     Held,
     Ended,
-    Cut(Code),
+    Cut(Code, Params),
     Failed(Code, Params),
 }
 
@@ -169,7 +169,7 @@ impl PodReads {
             }
             PodsNow::Unknown => {
                 if self.pods.is_none() && is_due(Some(since), now, UNKNOWN_PODS_MS) {
-                    self.stop = Some(Stop::Failed(Code::WatchError, Params::new()));
+                    self.stop = Some(Stop::Failed(Code::ReadFailed, Params::new()));
                 }
                 return Vec::new();
             }
@@ -267,7 +267,7 @@ impl PodReads {
             }
             let ended_at = *read.ended_at.get_or_insert(now);
             if is_due(Some(ended_at), now, ENDED_GRACE_MS) {
-                read.state = ReadState::Cut(Code::WatchUnreachable);
+                read.state = ReadState::Cut(Code::WatchUnreachable, Params::new());
             }
         }
     }
@@ -361,7 +361,7 @@ impl PodReads {
             .filter_map(|read| {
                 let pod = pods.iter().find(|pod| read.is(pod));
                 let again = match &read.state {
-                    ReadState::Held | ReadState::Cut(_) | ReadState::Failed(..) => true,
+                    ReadState::Held | ReadState::Cut(..) | ReadState::Failed(..) => true,
                     ReadState::Ended => pod.is_some_and(|pod| pod.running),
                     ReadState::Connecting | ReadState::Waiting(_) | ReadState::Streaming => false,
                 };
@@ -402,7 +402,7 @@ impl PodReads {
             StreamUpdate::Streaming => ReadState::Streaming,
             StreamUpdate::Waiting { reason } => ReadState::Waiting(reason),
             StreamUpdate::Ended => ReadState::Ended,
-            StreamUpdate::Cut { code } => ReadState::Cut(code),
+            StreamUpdate::Cut { code, params } => ReadState::Cut(code, params),
             StreamUpdate::Failed { code, params } => {
                 let everywhere = matches!(code, Code::RbacForbidden | Code::DetailOffline);
                 if everywhere && !any_read {
@@ -445,11 +445,15 @@ impl PodReads {
             return LogState::Connecting;
         }
         let cut = self.reads.iter().find_map(|read| match &read.state {
-            ReadState::Cut(code) => Some(*code),
+            ReadState::Cut(code, params) => Some(LogState::Cut {
+                at: last_at,
+                code: *code,
+                params: params.clone(),
+            }),
             _ => None,
         });
-        if let Some(code) = cut {
-            return LogState::Cut { at: last_at, code };
+        if let Some(cut) = cut {
+            return cut;
         }
         let waiting = self
             .reads
@@ -495,7 +499,7 @@ impl PodReads {
                 None => &mut counts.waiting,
                 Some(read) => match read.state {
                     ReadState::Waiting(_) => &mut counts.waiting,
-                    ReadState::Cut(_) => &mut counts.cut,
+                    ReadState::Cut(..) => &mut counts.cut,
                     ReadState::Failed(..) => &mut counts.unreadable,
                     ReadState::Connecting
                     | ReadState::Streaming
@@ -814,8 +818,11 @@ mod tests {
         assert_eq!(opened(&session.resume()).len(), 2);
         // Every stream cut (the connection was lost): the user resumes.
         for stream in [3, 4] {
-            let code = Code::WatchUnreachable;
-            session.reads.news(stream, StreamUpdate::Cut { code });
+            let cut = StreamUpdate::Cut {
+                code: Code::WatchUnreachable,
+                params: Params::new(),
+            };
+            session.reads.news(stream, cut);
         }
         assert!(session.sync(&pods, 900).is_empty());
         assert_eq!(session.counts().cut, 2);
@@ -870,6 +877,12 @@ mod tests {
         unknown.sync(PodsNow::Unknown, RUN, 0, &mut || 1);
         assert_eq!(unknown.state(None), LogState::Connecting);
         unknown.sync(PodsNow::Unknown, RUN, UNKNOWN_PODS_MS, &mut || 1);
-        assert!(matches!(unknown.state(None), LogState::Failed { .. }));
+        assert!(matches!(
+            unknown.state(None),
+            LogState::Failed {
+                code: Code::ReadFailed,
+                ..
+            }
+        ));
     }
 }

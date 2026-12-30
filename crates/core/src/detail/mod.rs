@@ -97,7 +97,7 @@ fn summary_of<'s>(
             let pod = state.pods.get(key)?;
             let display = display_status(pod);
             let mut summary = pod_summary(state, key, pod);
-            summary.crash_loop_until = crash_loop_until(pod, display.severity, now);
+            summary.crash_loop_until = crash_loop_until(state, pod, display.severity, now);
             let status = DetailStatus::Pod {
                 status: display.status,
                 severity: display.severity,
@@ -838,6 +838,35 @@ mod tests {
         let leaving = view(false, true, 14 * MINUTE);
         assert_eq!(until(&leaving), None);
         assert_eq!(until(&running), Some(15 * MINUTE + 5));
+    }
+
+    /// The container ended with its Node: the kubelet said after it that the machine started
+    /// again.
+    #[test]
+    fn a_pod_whose_node_restarted_is_in_no_crash_loop() {
+        let view = |node: &str| {
+            let mut state = State::new();
+            let mut api = pod("api-0");
+            api.phase = Some(crate::model::pod::PodPhase::Running);
+            api.node_name = Some(Sym::new("worker-1"));
+            api.containers = vec![spec("app")];
+            api.container_statuses = vec![status("app", true, 2, ContainerState::Running)];
+            let key = state.upsert_pod(api);
+            let name = format!("{node}.18865a3b5d0f3a11");
+            let mut event = crate::model::EventCompact::default();
+            event.meta.name = Sym::new(&name);
+            event.involved.kind = Sym::new("Node");
+            event.involved.name = Sym::new(node);
+            event.reason = Some(Sym::new("Rebooted"));
+            event.first_at = Some(5);
+            let at = ObjectKey::namespaced(Kind::Event, "default", &name);
+            state.events.insert(at, event);
+            detail_view(&state, &key, 60_000)
+        };
+        assert!(until(&view("worker-2")).is_some());
+        let restarted = view("worker-1");
+        assert_eq!(until(&restarted), None);
+        assert!(!restarted.tabs.contains(&DetailTab::Why));
     }
 
     fn until(view: &DetailView) -> Option<UnixMillis> {

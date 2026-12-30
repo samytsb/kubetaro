@@ -20,6 +20,7 @@ use kd_api::usage::{
 use kd_api::{Kind, ObjectKey, UnixMillis};
 
 use super::read::{MeasuredPod, UsageRead, UsageReading};
+use crate::live::asked_again;
 use crate::model::{Pod, State};
 
 /// Turns without an answer after which the last numbers are too old to be shown.
@@ -48,7 +49,7 @@ impl Side {
             }
             UsageRead::NotServed => UsageState::NotServed,
             UsageRead::Forbidden => UsageState::Forbidden,
-            UsageRead::Failed(code) => UsageState::Failed(*code),
+            UsageRead::Failed(code) => UsageState::Failed(asked_again(*code)),
         };
         match (self.state, self.at) {
             (UsageState::Ready, _) => false,
@@ -501,6 +502,15 @@ mod tests {
         assert_eq!(
             snapshot.pods_state,
             UsageState::Failed(Code::WatchUnreachable)
+        );
+        tracker.read(
+            &reading(10 * TURN, UsageRead::Failed(Code::ReadFailed)),
+            &state,
+        );
+        assert_eq!(
+            self::snapshot(&tracker, &state).pods_state,
+            UsageState::Failed(Code::WatchError),
+            "asked again by itself"
         );
         assert_eq!(snapshot.pods[&key].points.len(), 1, "no point was made up");
     }

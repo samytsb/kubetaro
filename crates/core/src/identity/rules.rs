@@ -180,7 +180,7 @@ pub async fn self_subject_rules_review(
     let request = post_json(SELF_SUBJECT_RULES_REVIEW_PATH, &body)?;
     match exchange(transport, request).await? {
         Reply::NotFound => Err(IdentityError::Status {
-            code: Code::WatchError,
+            code: Code::ReadFailed,
             http_status: 404,
         }),
         Reply::Body(body) => parse_rules_review(&body, namespace),

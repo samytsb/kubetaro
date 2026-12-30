@@ -347,7 +347,7 @@ async fn read_full_unbounded(
         StatusCode::NOT_FOUND => return Err(Refused::Absent),
         _ if !status.is_success() => {
             return Err(Refused::Failed(
-                code_for_status(status).unwrap_or(Code::WatchError),
+                code_for_status(status).unwrap_or(Code::ReadFailed),
             ));
         }
         _ => {}

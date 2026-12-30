@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use kd_api::Freshness;
-use kd_api::codes::param;
 use serde_json::{Value, json};
 
 use super::*;
@@ -595,6 +594,23 @@ async fn a_log_that_cannot_be_read_says_why_without_the_server() {
         params.get(param::RESOURCE).map(String::as_str),
         Some("pods/log")
     );
+
+    // The status is said; the sentence names the Node.
+    for status in [500, 422] {
+        let failed = FakeApiServer::new();
+        let message = "Get \"https://192.0.2.7:10250/containerLogs\": connect: connection refused";
+        failed.on(
+            RouteMatch::get(LOG),
+            FakeResponse::kube_status(status, "InternalError", message),
+        );
+        assert_eq!(
+            read(&failed, &request(false)).await,
+            IncidentLog::Failed {
+                code: Code::ReadFailed,
+                params: Params::from([(param::STATUS.to_string(), status.to_string())]),
+            }
+        );
+    }
 
     let gone = || TransportError::ConnectionLost {
         server: "https://api.prod.example.com:6443".to_string(),

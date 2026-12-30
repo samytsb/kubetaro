@@ -15,7 +15,7 @@ use kd_api::fleet::{FleetSnapshot, NodeSource, NodesUnread, PodCoverage, PodTrou
 use kd_api::issues::{Issue, IssueReason};
 use kd_api::overview::{NodeCounts, OverviewBucket, OverviewSummary, PodCounts, Reading};
 use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind, argo, cert_manager};
-use kd_api::{Freshness, Kind, OverviewRange};
+use kd_api::{Code, Freshness, Kind, OverviewRange};
 use kd_catalog::Catalog;
 use kd_tokens::room::Light;
 use kd_ui_dioxus::fixture::{self, fleet};
@@ -1636,6 +1636,30 @@ fn a_refused_reading_quotes_the_context_of_its_check() {
         ),
         "the context is quoted for the shell"
     );
+}
+
+#[test]
+fn a_failed_reading_names_what_was_not_read() {
+    let mut fixture = broken(40);
+    if let Some(summary) = fixture.data.overview_summary.as_mut() {
+        summary.kinds.services = Reading::Failed {
+            code: Code::WatchError,
+            at: fixture::NOW - MINUTE,
+        };
+    }
+    let html = render("services-failed", fixture, overview_ui());
+    let said = "Lecture impossible (La surveillance des objets services a échoué), nouvel essai…";
+    assert!(html.contains(said));
+
+    // The Nodes have their own sentence, over the ones seen by their Pods.
+    let mut seen = fleet::calm(40);
+    seen.source = NodeSource::SeenByPods {
+        why: NodesUnread::Failed(Code::WatchError),
+    };
+    let page = page_of(seen, Vec::new(), OverviewRange::Day);
+    let text = text_of(&render("nodes-failed", page, overview_ui()));
+    let said = "Nodes non lus (La surveillance des objets nodes a échoué).";
+    assert!(text.contains(said), "{text}");
 }
 
 /// An account that may not list the Events: no count of them, which would be a zero nobody

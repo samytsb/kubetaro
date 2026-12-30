@@ -260,6 +260,19 @@ fn a_403_shows_the_can_i_command_inline() {
 }
 
 #[test]
+fn values_that_the_network_cut_do_not_come_by_themselves() {
+    let cut = ValuesState::Failed {
+        code: Code::WatchUnreachable,
+        params: Params::new(),
+    };
+    let html = render(values_fixture(cut), secret_ui());
+    assert!(html.contains(">Serveur injoignable<"), "{html}");
+    assert!(html.contains("watch.unreachable"));
+    assert!(!html.contains("Nouvelle tentative"));
+    assert!(html.contains(">Afficher les valeurs</button>"));
+}
+
+#[test]
 fn a_changed_secret_hides_its_values_and_says_so() {
     let secret = secret_key();
     let mut fixture = shown_fixture(RevealedEncoding::Text, FAKE_VALUE);

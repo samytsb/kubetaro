@@ -501,7 +501,9 @@ def play_logs(window, cluster):
         cluster.wait("too-big is not turned away", lambda: cluster.get(
             "pod", "too-big", NS)["status"].get("phase") == "Failed")
         window.open_object("Pods", "too-big", "Logs")
-        window.see("watch.error")
+        window.see("read.failed")
+        window.see("Réessayer")
+        assert window.find("Nouvelle tentative automatique") is None, "nothing asks again by itself"
         assert window.find("Copier la commande") is None, "it is said as a missing right"
 
     with window.step("Read the two Pods of a Deployment together, then one of them"):

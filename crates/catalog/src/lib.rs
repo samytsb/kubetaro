@@ -312,6 +312,16 @@ impl Catalog {
         Some(template::render_first(templates, &value_of, self.locale))
     }
 
+    /// The action line of what is read or sent once. The one of a watch is left out: it promises
+    /// a new try that nothing makes here.
+    pub fn action_once(&self, code: Code, params: &Params, now: UnixMillis) -> Option<String> {
+        let of_a_watch = matches!(
+            code,
+            Code::WatchError | Code::WatchUnreachable | Code::WatchThrottled
+        );
+        (!of_a_watch).then(|| self.action(code, params, now))?
+    }
+
     /// The short label of a code (chain badges, edges), or its message when it has none.
     pub fn label(&self, code: Code, params: &Params, now: UnixMillis) -> String {
         let templates = code_text_for(self.locale, code, params).label;
@@ -1305,6 +1315,27 @@ mod tests {
             Some("Nouvelle tentative automatique")
         );
         assert_eq!(catalog.action(Code::ReasonSynced, &without, NOW), None);
+    }
+
+    /// What tries again by itself is a watch: nothing else promises it.
+    #[test]
+    fn what_is_asked_once_promises_no_new_try() {
+        let catalog = catalog();
+        let none = params(&[]);
+        for (code, promise) in [
+            (Code::WatchError, "Nouvelle tentative automatique"),
+            (Code::WatchUnreachable, "Nouvelle tentative automatique"),
+            (Code::WatchThrottled, "reprennent d'elles-mêmes"),
+        ] {
+            let action = catalog.action(code, &none, NOW).expect("of the watch");
+            assert!(action.contains(promise), "{code}: {action}");
+            assert_eq!(catalog.action_once(code, &none, NOW), None, "{code}");
+        }
+        for code in [Code::WatchProxyFailed, Code::AuthTlsFailed] {
+            let action = catalog.action(code, &none, NOW);
+            assert!(action.is_some(), "{code}");
+            assert_eq!(catalog.action_once(code, &none, NOW), action);
+        }
     }
 
     /// Nobody is sent to a kubelet message that is not there.

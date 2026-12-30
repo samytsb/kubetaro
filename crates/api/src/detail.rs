@@ -830,12 +830,16 @@ pub enum LogState {
     Cut {
         /// Time of the last line received before the cut.
         at: Option<UnixMillis>,
-        /// What cut it (`watch.unreachable`, `watch.error`).
+        /// What cut it (`watch.unreachable`, `read.failed`).
         code: Code,
+        /// What the cluster answered, when it did: its HTTP status and its sentence.
+        #[serde(default, skip_serializing_if = "Params::is_empty")]
+        params: Params,
     },
     /// The logs cannot be read: 403 (`rbac.forbidden` with the verb `get` and the
     /// resource `pods/log`), no previous container (`logs.no_previous_container`),
-    /// no connection (`detail.offline`), the Pod is gone (`detail.not_found`).
+    /// no connection (`detail.offline`), the Pod is gone (`detail.not_found`), or another
+    /// answer (`read.failed`, with its HTTP status and the sentence of the cluster).
     Failed {
         /// The code.
         code: Code,
@@ -1192,6 +1196,7 @@ mod tests {
         let state = LogState::Cut {
             at: Some(5),
             code: Code::WatchUnreachable,
+            params: Params::new(),
         };
         let json = serde_json::to_string(&state).unwrap_or_default();
         assert_eq!(json, r#"{"state":"cut","at":5,"code":"watch.unreachable"}"#);

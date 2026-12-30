@@ -258,6 +258,26 @@ fn yaml_and_logs_of_the_live_host_follow_the_plan() {
             "previous terminated container \"app\" in pod not found",
         ),
     );
+    // Its Node turned it away: no container to read.
+    server.always(
+        RouteMatch::get(&format!("{api}/pods/{}/log", name_of(&pods[2]))),
+        FakeResponse::kube_status(400, "BadRequest", "container \"app\" is not available"),
+    );
+    // Two objects the server fails to give.
+    let down = format!("/apis/apps/v1/namespaces/{namespace}/deployments/down");
+    for path in [
+        &down,
+        &format!(
+            "/api/v1/namespaces/{}/pods/{}",
+            namespace_of(&pods[2]),
+            name_of(&pods[2])
+        ),
+    ] {
+        server.always(
+            RouteMatch::get(path),
+            FakeResponse::kube_status(500, "InternalError", "etcd is gone"),
+        );
+    }
 
     let host = start_live(fixture.config(Some("token-context")), &server);
     wait_live(&host, |status| status.object_count(Kind::Pod) == pods.len());
@@ -418,6 +438,26 @@ fn yaml_and_logs_of_the_live_host_follow_the_plan() {
         assert_eq!(params.get(param::COMMAND), Some(&check));
     }
 
+    // One that failed: read once, so its name and the status, and no watch.
+    let down = ObjectKey::namespaced(
+        Kind::Resource(ResourceId::of("apps", "deployments")),
+        &namespace,
+        "down",
+    );
+    for (key, kind) in [(pod_key(&pods[2]), "Pod"), (down, "Deployment")] {
+        let Event::YamlFailed { code, params, .. } = yaml_answer(&host, &key) else {
+            panic!("a 500 fails");
+        };
+        assert_eq!(code, Code::ReadFailed);
+        let said = [param::KIND, param::NAMESPACE, param::NAME, param::STATUS]
+            .map(|name| params.get(name).map(String::as_str));
+        let namespace = key.namespace.as_deref();
+        assert_eq!(
+            said,
+            [Some(kind), namespace, Some(key.name.as_str()), Some("500")]
+        );
+    }
+
     // Logs: a cut, then "Reprendre" from the time of the last line.
     host.events().drain();
     send(&host, start_logs(&pods[0], false));
@@ -432,7 +472,8 @@ fn yaml_and_logs_of_the_live_host_follow_the_plan() {
         states(&first).last(),
         Some(LogState::Cut {
             at: Some(_),
-            code: Code::WatchError
+            code: Code::ReadFailed,
+            ..
         })
     ));
     send(&host, Command::ResumeLogs);
@@ -474,6 +515,27 @@ fn yaml_and_logs_of_the_live_host_follow_the_plan() {
     ));
     seen.extend(forbidden);
     seen.extend(previous);
+
+    // The current run of a Pod that its Node turned away: what the kubelet answered.
+    host.events().drain();
+    send(&host, start_logs(&pods[2], false));
+    let away = read_until(&host, ends_session);
+    let Some(LogState::Failed { code, params }) = states(&away).pop() else {
+        panic!("a 400 fails");
+    };
+    assert_eq!(code, Code::ReadFailed);
+    let said = [param::STATUS, param::MESSAGE].map(|name| params.get(name).map(String::as_str));
+    let sentence = "container \"app\" is not available";
+    assert_eq!(said, [Some("400"), Some(sentence)]);
+    // "Réessayer" reads them again.
+    send(&host, Command::ResumeLogs);
+    let again = read_until(&host, ends_session);
+    assert!(matches!(
+        states(&again).as_slice(),
+        [LogState::Connecting, LogState::Failed { .. }]
+    ));
+    seen.extend(away);
+    seen.extend(again);
 
     // The witness never reached the UI, in any event.
     let json = serde_json::to_string(&seen.iter().map(|message| &message.body).collect::<Vec<_>>())
@@ -576,7 +638,7 @@ fn the_detail_of_a_pod_has_every_event_of_it() {
     let reasons = ["Started", "Scheduled"].map(|reason| Some(reason.to_string()));
     assert_eq!(read(&pods[0]), (EventsRead::Done, reasons.to_vec()));
     let failed = EventsRead::Failed {
-        code: Code::WatchError,
+        code: Code::ReadFailed,
     };
     assert_eq!(read(&pods[1]), (failed, Vec::new()));
     host.shutdown().expect("host stops");

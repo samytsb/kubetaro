@@ -2724,6 +2724,41 @@ pub fn toggle_follow(ui: &mut UiState, nav: LogsNav<'_>) -> Vec<Effect> {
     Vec::new()
 }
 
+/// "Reprendre" of a log that ended or was cut, "Réessayer" of one that could not be read. The
+/// button goes away with what it says: the keyboard goes to the detail.
+pub fn resume_logs(ui: &mut UiState) -> Vec<Effect> {
+    let mut effects = vec![Effect::Send {
+        table: ui.active_table(),
+        command: Command::ResumeLogs,
+    }];
+    effects.extend(focus_region(ui, Region::Detail));
+    effects
+}
+
+/// "Réessayer" of a YAML that could not be read, whose button goes away as the one of
+/// [`resume_logs`].
+pub fn retry_yaml(ui: &mut UiState) -> Vec<Effect> {
+    let Some(key) = ui.detail.as_ref().map(|detail| detail.key.clone()) else {
+        return Vec::new();
+    };
+    let mut effects = vec![Effect::ReloadYaml(key)];
+    effects.extend(focus_region(ui, Region::Detail));
+    effects
+}
+
+/// "Réessayer" of the Events that could not be read: a detail opened again reads them.
+pub fn retry_events(ui: &mut UiState) -> Vec<Effect> {
+    let Some(key) = ui.detail.as_ref().map(|detail| detail.key.clone()) else {
+        return Vec::new();
+    };
+    let mut effects = vec![Effect::Send {
+        table: ui.active_table(),
+        command: Command::OpenDetail { key },
+    }];
+    effects.extend(focus_region(ui, Region::Detail));
+    effects
+}
+
 /// "Reprendre ↓ (n)" or "Suivre": back to the end of the lines, following it.
 pub fn follow_logs(ui: &mut UiState, nav: LogsNav<'_>) -> Vec<Effect> {
     let Some(logs) = ui.detail.as_mut().map(|detail| &mut detail.logs) else {
