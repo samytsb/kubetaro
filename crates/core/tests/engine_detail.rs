@@ -369,6 +369,42 @@ fn an_open_pod_shows_the_events_read_with_the_newer_ones_of_the_watch() {
     assert!(engine.detail_events_to_read(now).is_some());
 }
 
+/// The kubelet writes whole seconds and the scheduler a fraction. The name of an Event ends with
+/// the time it was made at: within one second, it says which one came last.
+#[test]
+fn the_events_of_one_second_are_the_newest_first_too() {
+    let (mut engine, handles) = memory_engine(1_024);
+    let mut now = session_end();
+    engine.apply_delta(&change_pod(now, PodState::Running), now);
+    let event = |reason: &str, made_at: &str, seconds: i64| {
+        let mut event = pod_event(reason, "Normal", seconds);
+        event["metadata"]["name"] = format!("{}.{made_at}", S1_PODS[0]).into();
+        event
+    };
+    let mut scheduled = event("Scheduled", "18a1f0b2c3d40001", 4);
+    let at = scheduled["lastTimestamp"].take();
+    let at = at.as_str().expect("a time").replace('Z', ".400000Z");
+    scheduled["eventTime"] = at.into();
+    let whole = [
+        scheduled,
+        event("Pulled", "18a1f0b2c3d40002", 4),
+        event("Created", "18a1f0b2c3d40003", 4),
+        event("Started", "18a1f0b2c3d40004", 5),
+    ];
+    send(&mut engine, Command::OpenDetail { key: s1_pod() });
+    engine.tick(now);
+    assert_eq!(engine.detail_events_to_read(now), None, "just opened");
+    now += DETAIL_REST_MS;
+    let ask = engine.detail_events_to_read(now).expect("a read");
+    engine.apply_detail_events(&ask, read_of(&whole, None));
+    engine.tick(now);
+    let view = details(&handles).pop().expect("a view");
+    let reasons: Vec<&str> = (view.events.iter())
+        .filter_map(|event| event.reason.as_deref())
+        .collect();
+    assert_eq!(reasons, ["Started", "Created", "Pulled", "Scheduled"]);
+}
+
 /// The kubelet names a static Pod by the hash of its file in the Events about it, as its mirror
 /// says in an annotation: the uid of the mirror finds none of them.
 #[test]

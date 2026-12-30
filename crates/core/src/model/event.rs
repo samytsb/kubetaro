@@ -1,5 +1,7 @@
 //! Compact core/v1 Events.
 
+use std::cmp::Ordering;
+
 use kd_api::{Kind, ObjectKey, UnixMillis};
 use serde::{Deserialize, Serialize};
 
@@ -80,6 +82,14 @@ impl EventCompact {
         self.last_at
             .or(self.first_at)
             .unwrap_or(self.meta.created_at)
+    }
+
+    /// The order of a list of Events, the newest first. The kubelet writes whole seconds and
+    /// the scheduler a fraction: within one second the name decides, which ends with the time
+    /// the Event was made at, in hexadecimal.
+    pub fn newest_first(&self, other: &Self) -> Ordering {
+        let place = |event: &Self| event.sort_time().div_euclid(1_000);
+        (place(other), other.meta.name.as_str()).cmp(&(place(self), self.meta.name.as_str()))
     }
 }
 

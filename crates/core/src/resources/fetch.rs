@@ -728,7 +728,8 @@ async fn list_events(
             }
         }
     }
-    (read.events).sort_by_key(|event| std::cmp::Reverse(event.sort_time()));
+    read.events
+        .sort_by(|first, second| first.newest_first(second));
     read
 }
 
