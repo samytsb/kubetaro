@@ -606,7 +606,8 @@ def offline(window, cluster):
 
         # The sentence of each answer, and the time when it was read.
         answers = {
-            RIGHTS: "peuvent lire les Secrets",
+            # In every namespace, of one account or more.
+            RIGHTS: re.compile(r"(groupes?|ServiceAccounts?) peu(t|vent) lire les Secrets d'au moins un namespace"),
             TALK: "Les NetworkPolicies laissent front joindre web, sur le port 8080/TCP seulement",
         }
         times = {}
