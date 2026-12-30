@@ -607,8 +607,9 @@ def compare_clusters(many, two, relay):
         many.see(question)
 
     def read_two():
-        """What the other cluster answered is on the page."""
-        if many.heading() != COMPARE or answer not in many.said():
+        """What the other cluster answered is on the page, and it is not being read again."""
+        read = re.compile(rf"^Côté droit, {TWO}, {LEFT} · lu à ")
+        if many.find(read, role="combo box") is None or answer not in many.said():
             ask_two()
             many.click("Lire et comparer", role="push button", whole=False)
             many.see(answer, timeout=60)
