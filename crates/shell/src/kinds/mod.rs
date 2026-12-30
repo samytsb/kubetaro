@@ -975,6 +975,7 @@ impl KindHost {
                     outcome,
                     ObjectOutcome::Forbidden(_) | ObjectOutcome::Failed(Code::DetailTooLarge)
                 );
+                let is_found = matches!(outcome, ObjectOutcome::Found(_));
                 match outcome {
                     ObjectOutcome::Found(object) => {
                         let is_other = matches!(&detail.object, Some(Ok(read)) if *read != object);
@@ -1008,7 +1009,10 @@ impl KindHost {
                     }
                 }
                 detail.answered = true;
-                self.compare_with_rows();
+                // Any other answer leaves the older object: asking at once would not end.
+                if is_found {
+                    self.compare_with_rows();
+                }
             }
         }
     }
@@ -1016,15 +1020,22 @@ impl KindHost {
     /// The object of the open detail and the list of its kind are often asked for together:
     /// when the list is the newer one, its row does not say again what changed in between.
     fn compare_with_rows(&mut self) {
-        let Some(detail) = &mut self.detail else {
-            return;
-        };
-        let Some(Ok(object)) = &detail.object else {
-            return;
-        };
-        detail.changed |= (self.caches.values())
-            .filter_map(|cache| cache.rows.get(&detail.key))
-            .any(|row| is_older(object, row));
+        let is_behind = self.is_behind_its_row();
+        if let Some(detail) = &mut self.detail {
+            detail.changed |= is_behind;
+        }
+    }
+
+    /// Whether what was read of the object of the open detail is older than its row.
+    fn is_behind_its_row(&self) -> bool {
+        self.detail.as_ref().is_some_and(|detail| {
+            let Some(Ok(object)) = &detail.object else {
+                return false;
+            };
+            (self.caches.values())
+                .filter_map(|cache| cache.rows.get(&detail.key))
+                .any(|row| is_older(object, row))
+        })
     }
 
     /// Whether a row says when the object of the open detail changes: the one it has in a
@@ -1223,10 +1234,10 @@ impl KindHost {
     }
 
     /// Reads the object of the open detail again once its row changed, not more often than
-    /// [`DETAIL_READ_AGAIN_MS`]; without a row that says so, every [`DETAIL_FOLLOW_MS`]. One
-    /// read at a time. What was read stays shown meanwhile.
+    /// [`DETAIL_READ_AGAIN_MS`]; without a row that says so, or when its read failed, every
+    /// [`DETAIL_FOLLOW_MS`]. One read at a time. What was read stays shown meanwhile.
     fn read_detail_again(&mut self, now: UnixMillis) {
-        let is_followed = self.has_live_row();
+        let is_followed = self.has_live_row() && !self.is_behind_its_row();
         let Some(detail) = &mut self.detail else {
             return;
         };
@@ -1239,7 +1250,8 @@ impl KindHost {
         let has_waited = |wait: i64| !(read_at..read_at + wait).contains(&now);
         let is_over = detail.gone || detail.refused || matches!(detail.object, Some(Err(())));
         // What the network cut is asked for again at its own pace (`read_cut_again`).
-        let is_blind = !is_followed && !is_over && !detail.cut && self.reached;
+        let is_wanted = !is_followed || detail.object.is_none();
+        let is_blind = is_wanted && !is_over && !detail.cut && self.reached;
         let is_due = detail.changed && has_waited(DETAIL_READ_AGAIN_MS)
             || is_blind && has_waited(DETAIL_FOLLOW_MS);
         if !is_due || !self.connected {
@@ -2627,6 +2639,39 @@ mod tests {
                     again,
                     "{read} {listed} {list_first}"
                 );
+            }
+        }
+    }
+
+    /// The read that follows its row does not give it: what is on screen stays, and only what
+    /// may pass is asked again.
+    #[test]
+    fn an_object_that_its_row_asked_for_is_not_asked_for_without_end() {
+        for (outcome, again) in [
+            (ObjectOutcome::Forbidden(kd_api::Params::new()), false),
+            (ObjectOutcome::Failed(Code::DetailTooLarge), false),
+            (ObjectOutcome::Absent, false),
+            // The network has its own pace (`read_cut_again`).
+            (ObjectOutcome::Failed(Code::WatchUnreachable), false),
+            (ObjectOutcome::Failed(Code::WatchError), true),
+        ] {
+            // Read once before its row changed, or never.
+            for is_read in [true, false] {
+                let (mut kinds, engine, channels) = host();
+                let (key, mut object) = service();
+                object["metadata"]["resourceVersion"] = json!("99");
+                let asks = |kinds: &mut KindHost, now: UnixMillis| {
+                    kinds.tick(now, &engine, &channels);
+                    fetch_request(&kinds.take_actions()).is_some()
+                };
+                opened(&mut kinds, &engine, &key, is_read.then_some(object));
+                services_listed(&mut kinds, "104");
+                let mut now = NOW + DETAIL_READ_AGAIN_MS;
+                assert_eq!(asks(&mut kinds, now), is_read, "{outcome:?}");
+                answers(&mut kinds, outcome.clone());
+                now += DETAIL_FOLLOW_MS;
+                assert!(!asks(&mut kinds, now - 1), "{outcome:?} {is_read}");
+                assert_eq!(asks(&mut kinds, now), again, "{outcome:?} {is_read}");
             }
         }
     }

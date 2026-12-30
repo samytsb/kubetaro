@@ -234,9 +234,10 @@ The app sends these requests for as long as a context is connected, on any scree
 - **While the object is open.** The same two requests (the `GET` and the list of its Events) are
   sent again when the watch of its list says that it changed, 2 s apart at least. When no such
   watch runs (a Secret opened over another screen, a kind that has no list, or whose list is
-  refused), they are sent every 10 s instead: about 12 a minute, one after the other, and still in
-  metadata form for a Secret. They stop when you leave the object, when it is gone (404), when it
-  is refused (403), and while the app is offline.
+  refused or too big to watch), or when the `GET` failed, they are sent every 10 s instead: about
+  12 a minute, one after the other, and still in metadata form for a Secret. They stop when you
+  leave the object, when it is gone (404), when it is refused (403) or too large, and while the app
+  is offline.
 - **Opening a Deployment** also reads its versions: one `GET` of the Deployment, then one
   `LIST` of the ReplicaSets of its namespace that match its own selector
   (`labelSelector=…&limit=100`, then the next pages). Both are sent again when the

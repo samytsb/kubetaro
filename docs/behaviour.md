@@ -1800,10 +1800,11 @@ both. "Pourquoi ?", the problems, the assistant and the
 incident report do not use them. The object of the
 generic browser open in the detail is read again when its row changes in the watch of its
 list (one GET and its Events, one at a time, every 2 s at most), so that every tab follows
-it; what was read stays shown meanwhile. While no running list has its row (a Secret opened
-over another screen, a kind that has no list, or whose list is refused), it is read again the
-same way every 10 s, and what follows a row follows that read: the values of a Secret go when it
-changes. Not while offline, nor once it is gone or refused, and it stops with the detail. A Secret
+it; what was read stays shown meanwhile. While no watch has its row (a Secret opened
+over another screen, a kind that has no list, or whose list is refused or too big to watch), it is
+read again the same way every 10 s, and what follows a row follows that read: the values of a Secret
+go when it changes. So is an object that a failed read left unread, or older than its
+row. Not while offline, nor once it is gone, refused or too large, and it stops with the detail. A Secret
 is always read in metadata form. Gone from the list, the detail says when, and keeps its
 last content, greyed, as the one of a Pod does. An object
 opens whatever its name holds that a path can carry (`system:node`), though its delete is
