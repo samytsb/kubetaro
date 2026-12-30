@@ -3093,7 +3093,7 @@ of one Gateway of several is "À surveiller", since requests still come in by an
 The first one is the cause, in this order: what stops every request, then what bothers it.
 The others are in "Autres pistes". What rests on a list of Pods that is not live is a "Cause
 probable", as serious as with a live one, with the same red dot, unless the EndpointSlices, which
-were just read, prove it.
+were just read, prove it: "La liste des Pods n'est peut-être pas à jour" is then not said.
 Nothing records since when a Service is in that state: no time is given, and "Ce qui a changé
 juste avant" (J5) is not offered.
 

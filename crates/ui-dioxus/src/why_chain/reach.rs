@@ -383,6 +383,17 @@ fn selects(service: &ServiceHop) -> bool {
     service.exists && service.backing == Backing::Selector
 }
 
+/// Whether what is broken is that no Pod answers behind the Service.
+fn is_about_pods(found: &ReachBreak) -> bool {
+    matches!(
+        found.what,
+        BreakKind::NoPodSelected
+            | BreakKind::ScaledToZero { .. }
+            | BreakKind::NoPodCreated { .. }
+            | BreakKind::NoPodReady
+    )
+}
+
 /// The way being drawn.
 struct Way<'a> {
     catalog: &'a Catalog,
@@ -1231,9 +1242,22 @@ impl Way<'_> {
         if let Some(hop) = hop.filter(|hop| hop.exists) {
             notes.extend(self.service_notes(hop));
         }
-        let stale =
-            |hop: &ServiceHop| selects(hop) && hop.pods.read == ChainRead::Listed && !hop.pods.live;
-        if self.reach.services.iter().any(stale) {
+        // Nothing rests on that list where the EndpointSlices prove what is wrong with the Pods.
+        let is_proven = |index: usize| {
+            let breaks = self.reach.breaks.iter();
+            let mut breaks = breaks.filter(|found| found.service == Some(index));
+            breaks
+                .clone()
+                .any(|found| found.certain && is_about_pods(found))
+                && breaks.all(|found| found.certain)
+        };
+        let stale = |(index, hop): (usize, &ServiceHop)| {
+            selects(hop)
+                && hop.pods.read == ChainRead::Listed
+                && !hop.pods.live
+                && !is_proven(index)
+        };
+        if self.reach.services.iter().enumerate().any(stale) {
             notes.push(WhyNote::plain(catalog.text(reach_keys::PODS_STALE)));
         }
         if let Some(hop) = self.untracked() {

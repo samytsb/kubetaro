@@ -576,6 +576,8 @@ def offline(window, cluster):
             # first: a read that fails must not take the place of the chain.
             time.sleep(35)
             second.see(sentence, "Cause racine", f"Service {HERE}/nobody")
+            # The EndpointSlices prove it, whatever the age of the list of Pods.
+            says_not(second, "La liste des Pods n'est peut-être pas à jour")
             assert read_at() == before, f"read at {before}, and offline at {read_at()}"
 
         with second.step("without a network the overview keeps what it read too (L3)"):

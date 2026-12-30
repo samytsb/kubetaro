@@ -500,7 +500,13 @@ fn a_list_of_pods_that_is_late_makes_a_probable_cause() {
     assert_eq!(chain.header.gravity, Some(Gravity::Critical));
     let lead = cause(&chain);
     assert_eq!((lead.tone, lead.tags[0].class), (Tone::Probable, "prob"));
-    assert!(notes(&chain)[0].starts_with("La liste des Pods"));
+    let is_old = |chain: &WhyChain| {
+        let notes = notes(chain);
+        notes
+            .iter()
+            .any(|note| note.starts_with("La liste des Pods"))
+    };
+    assert!(is_old(&chain));
     // Behind another cause, it is as serious too.
     let first = proven(BreakKind::TargetPortUnknown {
         port: 80,
@@ -510,6 +516,17 @@ fn a_list_of_pods_that_is_late_makes_a_probable_cause() {
     let others = chain.others.expect("the other lead");
     assert_eq!(others.rows[0].severity, "crit");
     assert!(others.rows[0].probable.is_some());
+    // The EndpointSlices prove it: nothing on the page is a lead.
+    let chain = draw(to_service(
+        late.clone(),
+        vec![proven(BreakKind::NoPodSelected)],
+    ));
+    assert!(!chain.header.probable && !is_old(&chain));
+    assert_eq!(cause(&chain).tags[0].class, "root");
+    // What they do not prove still rests on the list.
+    for breaks in [Vec::new(), vec![proven(BreakKind::NoEndpoint)]] {
+        assert!(is_old(&draw(to_service(late.clone(), breaks))));
+    }
     let mut unknown = hop("web");
     unknown.pods = Default::default();
     let chain = draw(to_service(unknown, Vec::new()));
