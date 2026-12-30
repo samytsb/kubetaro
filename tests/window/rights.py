@@ -784,6 +784,10 @@ def another_user(window, cluster, login):
 
     with window.step("a release of Helm that this account may list and not read"):
         cluster.apply(RELEASE, NAMESPACE)
+        user = f"system:serviceaccount:{NAMESPACE}:fourth"
+        # Before the page asks: a list that is refused is only asked for again after a minute.
+        cluster.wait("fourth may not list the Secrets", lambda: can(cluster, user, "list", "secrets"))
+        assert not can(cluster, user, "get", "secrets"), "fourth may read the release"
         window.go("Releases")
         window.row("shop", timeout=60)
         window.open_object("Releases", "shop")
