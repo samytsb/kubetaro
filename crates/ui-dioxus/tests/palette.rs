@@ -1061,14 +1061,14 @@ fn palette_keys_move_jump_to_the_actions_run_and_show_in_list() {
     );
     let mut view = kd_ui_dioxus::fixture::screen_two_external_secrets();
     // Not in the list yet (filtered out): the filter and the namespace are cleared once.
-    let effects = resolve_show_pending(&mut ui, &view, true);
+    let effects = resolve_show_pending(&mut ui, &view, true, false);
     assert!(sent(&effects).contains(&Command::SetFilter {
         table: TableId::ExternalSecrets,
         text: String::new(),
         words: Default::default(),
     }));
     assert!(
-        resolve_show_pending(&mut ui, &view, true).is_empty(),
+        resolve_show_pending(&mut ui, &view, true, false).is_empty(),
         "once"
     );
     // The row arrives: it is selected and its chain asked for, as a click does.
@@ -1085,7 +1085,7 @@ fn palette_keys_move_jump_to_the_actions_run_and_show_in_list() {
         labels: Default::default(),
         deleted: false,
     });
-    let effects = resolve_show_pending(&mut ui, &view, false);
+    let effects = resolve_show_pending(&mut ui, &view, false, false);
     assert!(ui.show_pending.is_none());
     let commands = sent(&effects);
     assert!(commands.contains(&Command::Select {
@@ -1239,6 +1239,35 @@ fn a_node_opened_by_a_link_keeps_the_namespace_picked() {
         |command: &Command| matches!(command, Command::SetFilter { text, .. } if text.is_empty());
     assert!(sent(&effects).iter().any(cleared), "{effects:?}");
     assert_eq!(ui.namespace.single(), Some("web"));
+}
+
+/// A kind listed in the namespaces picked alone does not count what the others hold: the one of
+/// the object comes beside them. Every namespace may be refused.
+#[test]
+fn a_list_read_in_the_namespaces_picked_takes_the_one_of_the_object() {
+    let deployments = ResourceId::of("apps", "deployments");
+    let web = NamespaceFilter::one("web");
+    let mut fixture = kd_ui_dioxus::fixture::screen_two();
+    let deployment = kd_ui_dioxus::fixture::upgrade::kinds();
+    assert!(deployment.get(deployments).is_some());
+    fixture.kinds = Arc::new(deployment);
+    let mut view = KindView::closed();
+    view.kind = Some(deployments);
+    view.scope = web.clone();
+    view.table.namespace = web.clone();
+    fixture.kind_view = Arc::new(view);
+
+    let mut ui = with_clock(UiState::default(), Instant::now());
+    ui.namespace = web;
+    let own = ObjectKey::namespaced(Kind::Resource(deployments), "payments", "api");
+    let list = Some(Screen::Kind(deployments));
+    open_object(&mut ui, list, own, DetailTab::Overview);
+    let frame = Source::fixture(fixture).frame();
+    let effects = resolve_in_frame(&mut ui, &frame);
+    let both = NamespaceFilter::from_names(["payments".to_string(), "web".to_string()]);
+    assert_eq!(namespace_in(&effects), (Some(both.clone()), true));
+    assert_eq!(ui.namespace, both);
+    assert_eq!(resolve_in_frame(&mut ui, &frame), [], "once");
 }
 
 #[test]

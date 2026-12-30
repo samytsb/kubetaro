@@ -1425,7 +1425,9 @@ Everything that opens an object (the palette, the Issues screen, a node of a cha
 link of "Liés" or of a message, the dashboard) opens its detail in the place of the list
 of its kind when it has one: Escape then shows that list, its row selected once the list
 holds it (the filter text, the namespace and the saved view are cleared once if they hide
-it, never those the user sets meanwhile); without such a list the detail takes the place of the screen shown, and Escape goes
+it, never those the user sets meanwhile; a kind listed in each namespace picked alone, V3,
+gets the one of the object beside them, since the list of every namespace may be refused);
+without such a list the detail takes the place of the screen shown, and Escape goes
 back to it, and so does a Secret (its list would read the Secrets of every namespace; its
 detail reads that Secret alone). A detail opened by a click on a row ignores clicks for
 500 ms, so the second click of a double click on the row cannot press what the detail

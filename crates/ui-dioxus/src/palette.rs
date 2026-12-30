@@ -947,10 +947,16 @@ pub fn show_in_list(ui: &mut UiState, key: ObjectKey, screen: Screen) -> Vec<Eff
 /// Selects the row of a pending "Voir dans la liste" (or of an object opened in its
 /// drawer from elsewhere) once `view`, the list shown, holds it. `filtered`: the list
 /// hides some rows (a filter text, a namespace or a saved view); they are cleared once,
-/// so that the row can show, unless the user has limited the list since. Dropped after
+/// so that the row can show, unless the user has limited the list since. `alone`: the list was
+/// read in each namespace picked alone (V3), and what the others hold is not known. Dropped after
 /// [`crate::state::SHOW_PENDING_TIMEOUT`], or once another screen or the drawer of
 /// another object is shown.
-pub fn resolve_show_pending(ui: &mut UiState, view: &dyn NavTable, filtered: bool) -> Vec<Effect> {
+pub fn resolve_show_pending(
+    ui: &mut UiState,
+    view: &dyn NavTable,
+    filtered: bool,
+    alone: bool,
+) -> Vec<Effect> {
     let Some(pending) = ui.show_pending.clone() else {
         return Vec::new();
     };
@@ -993,9 +999,16 @@ pub fn resolve_show_pending(ui: &mut UiState, view: &dyn NavTable, filtered: boo
     });
     // The namespace is the one of every list, and it is saved: it stays unless it hides the row.
     // It never hides an object that is in none.
-    let namespace = pending.key.namespace.as_deref();
-    if namespace.is_some_and(|namespace| !ui.namespace.allows(Some(namespace))) {
-        effects.extend(crate::lists::set_namespace(ui, NamespaceFilter::all()));
+    if let Some(namespace) = pending.key.namespace.as_deref()
+        && !ui.namespace.allows(Some(namespace))
+    {
+        let mut shown = NamespaceFilter::all();
+        // The list of every namespace may be refused: the one of the object comes beside them.
+        if alone {
+            shown = ui.namespace.clone();
+            shown.insert(namespace);
+        }
+        effects.extend(crate::lists::set_namespace(ui, shown));
     }
     effects
 }
@@ -1004,23 +1017,30 @@ pub fn resolve_show_pending(ui: &mut UiState, view: &dyn NavTable, filtered: boo
 pub fn resolve_in_frame(ui: &mut UiState, frame: &Frame) -> Vec<Effect> {
     // An object without a list of its own (a Secret) opens over another one, whose filters do
     // not speak of it.
-    let own = (ui.show_pending.as_ref())
-        .is_some_and(|pending| list_screen(&pending.key, &frame.kinds) == Some(pending.screen));
+    let Some(pending) = ui.show_pending.as_ref() else {
+        return Vec::new();
+    };
+    let own = list_screen(&pending.key, &frame.kinds) == Some(pending.screen);
+    let namespace = pending.key.namespace.clone();
     match ui.screen.table() {
         TableId::Pods => {
             let view = frame.pods.as_ref();
-            resolve_show_pending(ui, view, own && hides_rows(view))
+            resolve_show_pending(ui, view, own && hides_rows(view), false)
         }
         TableId::ExternalSecrets => {
             let view = frame.external_secrets.as_ref();
-            resolve_show_pending(ui, view, own && hides_rows(view))
+            resolve_show_pending(ui, view, own && hides_rows(view), false)
         }
         TableId::Resources => {
             let kind_view = frame.kind_view.as_ref();
             // The table of another kind, until the host has opened this one.
             let same_kind = kind_view.kind.is_some() && kind_view.kind == ui.screen.kind();
             let view = &kind_view.table;
-            resolve_show_pending(ui, view, own && same_kind && hides_rows(view))
+            // Its count is the one of the namespaces it was read in.
+            let namespace = namespace.as_deref();
+            let alone = !kind_view.scope.allows(namespace) && !ui.namespace.allows(namespace);
+            let filtered = own && same_kind && (alone || hides_rows(view));
+            resolve_show_pending(ui, view, filtered, alone)
         }
     }
 }
