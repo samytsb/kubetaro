@@ -31,9 +31,8 @@
 .rul-broken .block .icon { color: var(--text); }
 .rul-obj { margin: 10px 0 0; font-size: 12.5px; font-stretch: 91%; color: var(--text-3); }
 /* The tables: who breaks a rule, the rules a workload breaks, the parts of a rule. */
-/* The first cells have the room of the ring of a name, on the left of the column. */
-.rul-t { width: calc(100% + 6px); margin-left: -6px; }
-.rul-t th:first-child { padding-left: 6px; }
+/* The ring of a name is drawn out of its cell; a name too long is cut by its own button. */
+.rul-t th:has(> .scn-go) { overflow: visible; }
 .rul-t td, .rul-t tbody th { height: 34px; border-bottom: 1px solid var(--r-slab-line-soft); }
 .rul-t tbody tr:last-child > * { border-bottom: 0; }
 .rul-t tr:has(> .says) > :not(.says) { padding-block: 8px; }

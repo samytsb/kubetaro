@@ -378,6 +378,15 @@ fn the_button_of_a_row_is_not_cut_to_nothing() {
     );
 }
 
+/// A name that opens has a ring that goes out of its cell. The cell lets it out: the table is not
+/// moved for it, and its lines start where the text does.
+#[test]
+fn the_ring_of_a_name_goes_out_of_its_cell() {
+    let cell = cut(APP_CSS, "\n.rul-t th:has(> .scn-go) {", "}");
+    assert!(cell.contains("overflow: visible"), "{cell}");
+    assert!(!APP_CSS.contains(".rul-t { width: calc("));
+}
+
 /// The line between two rows is the one of the second. With `:has(+ …)` a row that became the
 /// last one could keep its line: the engine has to look at it again when another goes away.
 #[test]
