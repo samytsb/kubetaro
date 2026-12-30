@@ -600,6 +600,7 @@ def play(window, cluster):
             rules(window)
             reread(window, "the page does not say that the models block",
                    lambda: all_say(window, MODELS, "Bloque"), 60)
+            window.shot("the models block")
         finally:
             for name in MODELS:
                 patch(cluster, VALIDATING, name, {"validationActions": ["Audit"]})
@@ -731,12 +732,14 @@ def play(window, cluster):
                 titles = {title for title, _ in listed(window)}
                 return titles and all(title.startswith(NAMESPACE) for title in titles)
             window.wait_for("another namespace shows", only_ours)
+            window.shot("who breaks the rules in one namespace")
             # Nothing runs in this one.
             keep_namespace(window, "default")
             window.wait_for("a workload of another namespace stays", lambda: not listed(window))
             window.tab("Règles")
             row = window.wait_for("the rule went with the namespace", lambda: rule(window, TEAM))
             assert "bare" not in row.said(), "the row names a workload of another namespace"
+            window.shot("the rules in a namespace where nothing runs")
         finally:
             every_namespace(window)
 
