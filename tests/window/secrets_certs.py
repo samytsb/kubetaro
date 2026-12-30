@@ -565,3 +565,22 @@ spec:
             assert "-witness" not in window.said(), "the chain says who signs in"
     finally:
         cluster.kubectl("-n", CERTS, "delete", "certificate", "outside", "--ignore-not-found", check=False)
+
+    # The very last: nothing is issued without the controller. Its webhook lives beside it, and takes what
+    # is created here.
+    controller = "deployment/cert-manager"
+    try:
+        with window.step("a Certificate that has no Ready condition yet is not ready (I3)"):
+            cluster.kubectl("-n", "cert-manager", "scale", controller, "--replicas=0")
+            cluster.wait("the controller still runs", lambda: not cluster.kubectl(
+                "-n", "cert-manager", "get", "pods", "-l", "app.kubernetes.io/component=controller", "-o", "name"))
+            cluster.apply(certificate("untouched", "{name: absent, kind: Issuer}"), CERTS)
+            whole_list(window, "Certificates")
+            view_shows(window, "Pas prêts", there="untouched", away="web")
+            window.shot("a Certificate without a condition in its list")
+            open_object(window, "Certificates", "untouched", "Pourquoi")
+            window.see("Critique", "untouched n'est pas prêt", "Prêt · inconnu")
+            assert not condition(cluster, "certificate", "untouched", CERTS), "it has a condition: this proves nothing"
+    finally:
+        cluster.kubectl("-n", CERTS, "delete", "certificate", "untouched", "--ignore-not-found", check=False)
+        cluster.kubectl("-n", "cert-manager", "scale", controller, "--replicas=1", check=False)
