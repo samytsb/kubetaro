@@ -580,11 +580,16 @@ class Window:
         if not node.in_sight():
             node = self._scroll_to(node)
         x, y = node.end(side) if side else node.centre()
-        run("xdotool", "mousemove", "--sync", str(x), str(y))
+        self._mouse(x, y)
         time.sleep(0.15)
         run("xdotool", "click", "--repeat", str(times), "--delay", "80", str(button))
         time.sleep(SETTLE)
         return node
+
+    @staticmethod
+    def _mouse(x, y):
+        """The mouse is there once xdotool ends. Its `--sync` waits for a move, 15 s when there is none to make."""
+        run("xdotool", "mousemove", str(x), str(y))
 
     def _scroll_to(self, node):
         """The element, once the list around it shows it."""
@@ -609,7 +614,7 @@ class Window:
     def point(self, node):
         """The mouse rests on `node`."""
         x, y = node.centre()
-        run("xdotool", "mousemove", "--sync", str(x), str(y))
+        self._mouse(x, y)
         time.sleep(SETTLE)
 
     def key(self, *keys):

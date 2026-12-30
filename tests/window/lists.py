@@ -232,7 +232,7 @@ def brightness():
 
 def rest():
     """The mouse waits on the top bar: a line of a menu that opens under it would take the place of the keyboard."""
-    run("xdotool", "mousemove", "--sync", "1000", "24")
+    run("xdotool", "mousemove", "1000", "24")
 
 
 def token_of(namespaces):
