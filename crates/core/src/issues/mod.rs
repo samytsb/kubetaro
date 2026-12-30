@@ -34,7 +34,7 @@ mod sources;
 mod tracker;
 mod volumes;
 
-pub(crate) use pods::{CRASH_LOOP_WINDOW_MS, deployment_of, is_crash_looping};
+pub(crate) use pods::{CRASH_LOOP_WINDOW_MS, deployment_of, runs_between_crashes};
 
 use std::collections::BTreeMap;
 

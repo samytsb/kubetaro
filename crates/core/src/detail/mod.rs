@@ -832,7 +832,9 @@ mod tests {
         assert_eq!((status.as_str(), *severity), ("Running", Severity::Warning));
         assert!(why(&running));
         assert!(!why(&view(false, false, 16 * MINUTE)), "an old crash");
-        assert!(!why(&view(true, false, 14 * MINUTE)), "it is ready");
+        // Without a readiness probe it is ready at each run.
+        assert!(why(&view(true, false, 14 * MINUTE)));
+        assert!(!why(&view(true, false, 16 * MINUTE)), "an old crash");
         let leaving = view(false, true, 14 * MINUTE);
         assert_eq!(until(&leaving), None);
         assert_eq!(until(&running), Some(15 * MINUTE + 5));

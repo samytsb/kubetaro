@@ -3,7 +3,11 @@
 use kd_api::issues::{
     Affected, Issue, IssueArea, IssueFacts, IssueId, IssueObject, IssueReason, IssueSeverity,
 };
+use kd_api::overview::KindReadings;
 use kd_api::{Kind, ObjectKey};
+use kd_core::issues::IssueTracker;
+use kd_core::model::{State, StateFixture};
+use serde_json::json;
 
 use super::*;
 use IssueReason::{
@@ -171,6 +175,55 @@ fn a_pod_in_and_out_of_failure_rings_once() {
     // Half an hour without a problem: the next one is another.
     assert_eq!(desk.rings(&[], QUIET_MS + MINUTE), SILENCE);
     assert_eq!(desk.rings(&[crash("api")], 5 * MINUTE), [["api"]]);
+}
+
+/// A Pod whose container, without a readiness probe, is started again 20 seconds after each
+/// crash: `at` after the last one.
+fn crash_looping(at: i64, crashed: i64) -> State {
+    let state = if at < 20 * SECOND {
+        json!({"waiting": {"reason": "CrashLoopBackOff"}})
+    } else {
+        json!("running")
+    };
+    let pod: StateFixture = serde_json::from_value(json!({
+        "pods": [{
+            "meta": {"name": "api-0", "namespace": "checkout", "created_at": 1},
+            "phase": "Running",
+            "container_statuses": [{
+                "name": "api",
+                "ready": state == "running",
+                "restart_count": 4,
+                "state": state,
+                "last_terminated": {"reason": "Error", "exit_code": 1, "finished_at": crashed},
+            }],
+        }],
+        "freshness": [{"kind": "Pod", "freshness": {"state": "live"}}],
+    }))
+    .expect("a state");
+    pod.into_state()
+}
+
+/// Its Pod is ready as long as it runs, and never fails for a whole minute.
+#[test]
+fn a_crash_loop_rings_once_and_not_at_each_restart() {
+    for run in [2 * MINUTE, 9 * MINUTE] {
+        let mut desk = Desk::after_learning(&[]);
+        let start = desk.now;
+        let mut tracker = IssueTracker::new(start);
+        let mut rings = 0;
+        while desk.now < start + 60 * MINUTE {
+            let at = (desk.now - start) % run;
+            let state = crash_looping(at, desk.now - at);
+            tracker.note_all();
+            tracker.recompute(&state, &KindReadings::default(), desk.now);
+            let open = tracker.open_issues().to_vec();
+            // Open from the second time it is found.
+            let found = usize::from(desk.now > start);
+            assert_eq!(open.len(), found, "{at} ms after a crash");
+            rings += desk.rings(&open, LOOK_EVERY_MS).len();
+        }
+        assert_eq!(rings, 1, "a run of {run} ms");
+    }
 }
 
 #[test]

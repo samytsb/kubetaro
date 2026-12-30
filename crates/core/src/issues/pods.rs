@@ -6,10 +6,11 @@
 //!   is `Evicted`; a `Pending` Pod with `PodScheduled=False` (`Unschedulable`) is
 //!   unschedulable. A Pod that is being deleted, or that succeeded, is not failing.
 //! - A crash loop between two back-offs is still a crash loop: a restarted container that
-//!   runs again, not ready, or that just ended in error again, and whose run before ended in
-//!   `OOMKilled` or with an error less than [`CRASH_LOOP_WINDOW_MS`] ago keeps its Pod in the
+//!   runs again, or that just ended in error again, and whose run before ended in `OOMKilled`
+//!   or with an error less than [`CRASH_LOOP_WINDOW_MS`] ago keeps its Pod in the
 //!   `CrashLoopBackOff` group, so that the issue neither "resolves" nor changes its title each
-//!   time the kubelet starts the container again. The window is the kubelet's own: it
+//!   time the kubelet starts the container again. One that is ready counts from its second end:
+//!   without a readiness probe it is ready at each run. The window is the kubelet's own: it
 //!   restarts the container at most 5 min after its exit (its longest back-off), and
 //!   forgets the back-off only once the container ran 10 min.
 //! - The group of a Pod is its controller owner (else its first owner): a ReplicaSet
@@ -75,7 +76,7 @@ const KUBELET_MAX_BACK_OFF_MS: i64 = 5 * 60 * 1_000;
 /// longest back-off).
 const KUBELET_BACK_OFF_RESET_MS: i64 = 2 * KUBELET_MAX_BACK_OFF_MS;
 
-/// How long after its last error a restarted container that runs again (not ready)
+/// How long after its last error a restarted container that runs again
 /// still counts as crash-looping: the longest wait of the kubelet before the restart,
 /// plus the run after which it forgets the back-off (15 min). In the steady state of a
 /// crash loop the container starts again 5 min after its exit: a shorter window would
@@ -92,9 +93,18 @@ fn rank(reason: IssueReason) -> u8 {
     }
 }
 
+/// Whether a container runs between two crashes: it was started again less than
+/// [`CRASH_LOOP_WINDOW_MS`] after a run that ended in error, and is not ready, or ended twice.
+/// Without a readiness probe a container is ready at each run.
+pub(crate) fn runs_between_crashes(status: &ContainerStatus, now: UnixMillis) -> bool {
+    matches!(status.state, ContainerState::Running)
+        && (!status.ready || status.restart_count > 1)
+        && is_crash_looping(status, now)
+}
+
 /// Whether a container restarted after a run that ended in error less than
 /// [`CRASH_LOOP_WINDOW_MS`] ago.
-pub(crate) fn is_crash_looping(status: &ContainerStatus, now: UnixMillis) -> bool {
+fn is_crash_looping(status: &ContainerStatus, now: UnixMillis) -> bool {
     status.restart_count > 0
         && status.last_terminated.as_ref().is_some_and(|last| {
             let error = last.exit_code != 0 || last.reason.as_deref() == Some("OOMKilled");
@@ -160,10 +170,7 @@ pub(crate) fn pod_problem(pod: &Pod, now: UnixMillis) -> Option<PodProblem> {
                     }
                 })
             }
-            // Between two back-offs: running again after an error, not ready yet.
-            ContainerState::Running => {
-                (!status.ready && is_crash_looping(status, now)).then(crash_loop)
-            }
+            ContainerState::Running => runs_between_crashes(status, now).then(crash_loop),
             ContainerState::Unknown => None,
         };
         let Some((reason, state, message)) = found else {
@@ -180,12 +187,14 @@ pub(crate) fn pod_problem(pod: &Pod, now: UnixMillis) -> Option<PodProblem> {
         let ended = (reason == IssueReason::CrashLoopBackOff)
             .then(|| status.last_terminated.as_ref()?.finished_at)
             .flatten();
+        // A ready one says nothing of when its Pod stopped being ready.
+        let not_ready = (!status.ready).then(|| not_ready_since(pod)).flatten();
         worst = Some(PodProblem {
             reason,
             state,
             message: message.and_then(|message| issue_message(message.as_str())),
             message_at: None,
-            since: [not_ready_since(pod), ended].into_iter().flatten().min(),
+            since: [not_ready, ended].into_iter().flatten().min(),
         });
     }
     if worst.is_some() {

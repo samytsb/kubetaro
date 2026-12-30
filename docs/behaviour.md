@@ -1639,7 +1639,7 @@ ApplicationSet "Applications" (G14). "Pourquoi" is there only while the object f
 ExternalSecret, an Application or a Certificate: a Pod or an ExternalSecret that the
 app rates failing, or whose chain held by the app has a cause; an Application or a
 Certificate whose "Why?" has a cause. A Pod between two crashes fails too: one of its containers
-runs again, not ready, less than 15 minutes after a crash, as in its "Why?" and in the problems.
+runs again less than 15 minutes after a crash, as in its "Why?" and in the problems (I3).
 The tab and its dot stay then, while the Status keeps the word of the cluster, "Running". It then
 carries a red dot, named "En échec". A
 Service, an Ingress and an HTTPRoute always have it, since only following a request says
@@ -1980,10 +1980,12 @@ image pull, CreateContainerConfigError and the other start errors, OOMKilled and
 Error, Evicted, Unschedulable; a ReplicaSet named `<deployment>-<hash>` whose Pods
 carry that `pod-template-hash` is folded into its Deployment; a Pod without owner and a
 static Pod, owned by its Node, are each their own group; a container running again
-between two back-offs, not ready, or one that just ended in error again, whose run before
+between two back-offs, or one that just ended in error again, whose run before
 failed less than 15 minutes ago, is still in its crash loop (the kubelet starts it again up
-to 5 minutes after its exit and forgets the back-off only after 10 minutes of running): one
-problem, with one title and the earliest start it had; a failed Pod of a Job that
+to 5 minutes after its exit and forgets the back-off only after 10 minutes of running), and
+so is one that is ready from its second end on, since without a readiness probe it is ready at
+each run: one problem, with one title and the earliest start it had, resolved once its last crash
+is 15 minutes old. The Status of the Pod stays the one of the cluster; a failed Pod of a Job that
 a later Pod of the same Job completed is not failing); ExternalSecrets failing or late,
 SecretStores and ClusterSecretStores
 not ready; Deployments with unavailable replicas, Nodes NotReady and pending claims

@@ -8,7 +8,7 @@ use kd_api::codes::param;
 use kd_api::rows::Severity;
 use kd_api::{Code, Freshness, Kind, ObjectKey, Params, Scope, UnixMillis};
 
-use crate::issues::{CRASH_LOOP_WINDOW_MS, is_crash_looping};
+use crate::issues::{CRASH_LOOP_WINDOW_MS, runs_between_crashes};
 use crate::model::pod::{ContainerState, ContainerStatus, LastTerminated, Pod};
 use crate::model::{ConditionStatus, OwnerRef, State, Sym, display_status};
 
@@ -54,7 +54,7 @@ pub(crate) struct PodFacts {
     pub state: Option<String>,
     /// The Pod fails: it does more than wait, or run without being ready outside of a crash loop.
     pub failing: bool,
-    /// The Pod is healthy (`Running` and ready, or `Completed`).
+    /// The Pod is healthy (`Running` and ready outside of a crash loop, or `Completed`).
     pub healthy: bool,
     /// The message of a container that cannot pull its image, if any.
     pub image_pull_message: Option<String>,
@@ -63,10 +63,10 @@ pub(crate) struct PodFacts {
 /// Reads the facts of a Pod at `now`.
 pub(crate) fn pod_facts(state: &State, key: &ObjectKey, pod: &Pod, now: UnixMillis) -> PodFacts {
     let display = display_status(pod);
-    let healthy = display.severity == Severity::Healthy;
     let fails = display.severity == Severity::Failing;
     // The list says "Running": the kubelet has just started the container again.
     let rerun = between_two_crashes(pod, display.severity, now).next();
+    let healthy = display.severity == Severity::Healthy && rerun.is_none();
     let image_pull = waiting_with(pod, IMAGE_PULL_REASONS);
     let image_pull_message = image_pull.and_then(|status| raw_text(waiting_message(status)));
     let mut facts = PodFacts {
@@ -141,22 +141,20 @@ impl PodFacts {
     }
 }
 
-/// The containers (init containers first) that run again, not ready, soon after a crash, and
-/// that crash: their Pod is still in its crash loop, as in the problems. None for a Pod that is
-/// deleted, or whose Status of `severity` already says that it is well or that it fails.
+/// The containers (init containers first) that run again soon after a crash, and that crash:
+/// their Pod is still in its crash loop, as in the problems. None for a Pod that is deleted, or
+/// whose Status of `severity` already says that it fails.
 fn between_two_crashes(
     pod: &Pod,
     severity: Severity,
     now: UnixMillis,
 ) -> impl Iterator<Item = (&ContainerStatus, &LastTerminated)> {
-    let says = matches!(severity, Severity::Healthy | Severity::Failing);
-    let looks = !says && pod.meta.deleted_at.is_none();
+    let looks = severity != Severity::Failing && pod.meta.deleted_at.is_none();
     pod.init_container_statuses
         .iter()
         .chain(pod.container_statuses.iter())
         .filter(move |_| looks)
-        .filter(|status| matches!(status.state, ContainerState::Running) && !status.ready)
-        .filter(move |status| is_crash_looping(status, now))
+        .filter(move |status| runs_between_crashes(status, now))
         .filter_map(|status| Some((status, status.last_terminated.as_ref()?)))
 }
 
