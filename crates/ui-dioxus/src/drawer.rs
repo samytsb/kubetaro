@@ -146,8 +146,8 @@ pub fn send_due_now(ui: &mut UiState) -> Vec<Effect> {
 }
 
 /// Shows the list `list` of `key` when it is not the list shown (as its sidebar entry
-/// does), and selects the row of `key` once the list holds it, without clearing its
-/// filters ([`crate::palette::resolve_show_pending`]). Nothing without a list.
+/// does), and selects the row of `key` once the list holds it; what hides that row is
+/// cleared once ([`crate::palette::resolve_in_frame`]). Nothing without a list.
 pub fn show_list_of(ui: &mut UiState, list: Option<Screen>, key: &ObjectKey) -> Vec<Effect> {
     let Some(screen) = list else {
         return Vec::new();
@@ -161,7 +161,7 @@ pub fn show_list_of(ui: &mut UiState, list: Option<Screen>, key: &ObjectKey) -> 
         key: key.clone(),
         screen,
         since: ui.clock.now(),
-        cleared: true,
+        cleared: false,
     });
     effects
 }
