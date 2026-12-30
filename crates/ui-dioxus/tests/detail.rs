@@ -938,8 +938,8 @@ fn an_events_tab_says_none_only_once_they_were_read() {
                 "Impossible de lire les Events\u{a0}: accès refusé",
             ),
             (
-                failed(Code::WatchError),
-                "Impossible de lire les Events (watch.error)",
+                failed(Code::ReadFailed),
+                "Impossible de lire les Events (read.failed)",
             ),
         ] {
             let html = tab(detail.clone(), read, 0);
@@ -947,8 +947,8 @@ fn an_events_tab_says_none_only_once_they_were_read() {
             assert_eq!(html.contains(&format!(">{none}<")), said == none);
         }
     }
-    let html = tab(pod_detail(), failed(Code::WatchError), 1);
-    let said = html.find(">Impossible de lire les Events (watch.error)<");
+    let html = tab(pod_detail(), failed(Code::ReadFailed), 1);
+    let said = html.find(">Impossible de lire les Events (read.failed)<");
     let row = html.find("class=\"evs all\"");
     assert!(
         said.expect("why") < row.expect("the events known"),
@@ -1067,6 +1067,47 @@ fn the_yaml_tab_is_read_only_and_copies_its_own_element() {
     assert!(html.contains(&command_of("kd-yaml-command", command)));
     assert_eq!(count(&html, "kubectl auth can-i"), 1, "said once");
     assert!(!html.contains("Vérifier les droits"));
+    assert!(!html.contains(">Réessayer<"), "the right comes first");
+}
+
+/// Nothing asks again for a YAML or a log that failed: the sentence, what the cluster answered,
+/// and the button that does, never "a new try by itself".
+#[test]
+fn what_is_read_once_and_failed_says_so_and_offers_to_try_again() {
+    let key = detail_pod();
+    let mut fixture = detail_fixture(pod_detail());
+    fixture.data.yaml = Some(std::sync::Arc::new(YamlAnswer::Failed {
+        key: key.clone(),
+        code: Code::ReadFailed,
+        params: params(&[
+            (param::KIND, "Pod"),
+            (param::NAMESPACE, "payments"),
+            (param::NAME, "api-0"),
+            (param::STATUS, "500"),
+        ]),
+    }));
+    let yaml = render(fixture, detail_ui(key, DetailTab::Yaml));
+    assert!(yaml.contains(">Échec de la lecture de Pod payments/api-0 (HTTP 500)<"));
+
+    let logs = logs_page(
+        LogState::Failed {
+            code: Code::ReadFailed,
+            params: params(&[
+                (param::STATUS, "400"),
+                (param::MESSAGE, "container <app> is not available"),
+            ]),
+        },
+        Vec::new(),
+        |_| {},
+    );
+    assert!(logs.contains(">Échec de la lecture (HTTP 400)<"));
+    assert!(logs.contains(">container &#60;app&#62; is not available<"));
+    for html in [yaml, logs] {
+        assert_eq!(count(&html, ">Réessayer<"), 1);
+        assert!(html.contains(">read.failed<"));
+        assert!(!html.contains("surveillance"));
+        assert!(!html.contains("Nouvelle tentative"));
+    }
 }
 
 #[test]
@@ -1257,6 +1298,7 @@ fn a_refused_log_read_names_the_permission() {
         |_| {},
     );
     assert!(html.contains(&command_of("kd-logs-command", command)));
+    assert!(!html.contains(">Réessayer<"), "the right comes first");
     assert_eq!(count(&html, "kubectl auth can-i"), 1, "said once");
 
     let html = logs_page(

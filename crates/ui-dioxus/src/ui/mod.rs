@@ -1728,13 +1728,23 @@ fn read_again(
     }
 }
 
-/// "Recharger" of an editor: what it reads takes the place of the draft. Offline it is dimmed
-/// with the reason, and the draft stays. Never `disabled`, so that it keeps the focus.
+/// "Recharger" of an editor: what it reads takes the place of the draft. Offline the draft
+/// stays.
 fn reload_button(
     view: &View,
     reload: impl Fn(&mut UiState) -> Vec<Effect> + Copy + 'static,
 ) -> Element {
-    let label = view.catalog().text(kd_catalog::keys::EDIT_RELOAD);
+    ask_button(view, kd_catalog::keys::EDIT_RELOAD, reload)
+}
+
+/// A button that asks the cluster for something, with its words (`key`): offline it is dimmed
+/// with the reason. Never `disabled`, so that it keeps the focus.
+fn ask_button(
+    view: &View,
+    key: &str,
+    ask: impl Fn(&mut UiState) -> Vec<Effect> + Copy + 'static,
+) -> Element {
+    let label = view.catalog().text(key);
     let offline = offline_reason(view);
     let dimmed = offline.is_some();
     let click_view = view.clone();
@@ -1746,7 +1756,7 @@ fn reload_button(
             "aria-disabled": if dimmed { "true" },
             onclick: move |_| {
                 if !dimmed {
-                    click_view.update(reload);
+                    click_view.update(ask);
                 }
             },
             "{label}"
@@ -3890,6 +3900,64 @@ mod tests {
                 let window = Window::open(fixture, ui);
                 let html = dioxus_ssr::render(&window.dom);
                 dimmed_offline(button_of(&html, label), offline);
+            }
+        }
+    }
+
+    /// "Réessayer" of a YAML and of a log asks once, leaves the keyboard to the detail, as it
+    /// goes away with what it read again, and says why not offline.
+    #[test]
+    fn what_failed_is_read_again_by_its_button() {
+        use crate::fixture::{detail_fixture, detail_pod, detail_ui, pod_detail, with_logs};
+        use kd_api::detail::{DetailTab, LogState};
+        type Page = (
+            DetailTab,
+            fn(&mut UiState) -> Vec<Effect>,
+            fn(&Command) -> bool,
+        );
+        let pages: [Page; 2] = [
+            (
+                DetailTab::Yaml,
+                crate::keys::retry_yaml,
+                |sent| matches!(sent, Command::RequestYaml { key } if *key == detail_pod()),
+            ),
+            (DetailTab::Logs, crate::keys::resume_logs, |sent| {
+                *sent == Command::ResumeLogs
+            }),
+        ];
+        for offline in [false, true] {
+            for (tab, again, asks) in pages {
+                let (code, params) = (Code::ReadFailed, kd_api::Params::new());
+                let mut fixture = detail_fixture(pod_detail());
+                fixture.status.connection = crate::fixture::healthy_connection();
+                fixture.status.connection.unreachable = offline;
+                with_logs(
+                    &fixture,
+                    LogState::Failed {
+                        code,
+                        params: params.clone(),
+                    },
+                    Vec::new(),
+                );
+                let key = detail_pod();
+                let failed = crate::source::YamlAnswer::Failed { key, code, params };
+                fixture.data.yaml = Some(std::sync::Arc::new(failed));
+                let mut window = Window::open(fixture, detail_ui(detail_pod(), tab));
+                let html = dioxus_ssr::render(&window.dom);
+                dimmed_offline(button_of(&html, "Réessayer"), offline);
+                let mut effects = Vec::new();
+                let (sent, _) = window.act(|view| {
+                    view.update(|ui| {
+                        effects = again(ui);
+                        effects.clone()
+                    });
+                });
+                let asked = sent.iter().filter(|command| asks(command)).count();
+                assert_eq!(asked, 1, "{sent:?}");
+                assert!(
+                    matches!(effects.last(), Some(Effect::Focus(_))),
+                    "{effects:?}"
+                );
             }
         }
     }

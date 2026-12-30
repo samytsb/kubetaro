@@ -1808,7 +1808,8 @@ last content, greyed, as the one of a Pod does. An object
 opens whatever its name holds that a path can carry (`system:node`), though its delete is
 refused (L8).
 "Afficher les valeurs" and the YAML tab of a Secret each send one GET of it in full
-(the YAML tab once more after such a hide). Opening a Service, an Ingress or an HTTPRoute
+(the YAML tab once more after such a hide). A YAML that could not be read says so, with
+`read.failed` and "Réessayer", dimmed offline with the reason. Opening a Service, an Ingress or an HTTPRoute
 also reads what stands on the way of a request (W2). Opening an object that is being deleted
 reads what keeps it (B6). Opening an autoscaler, an object of KEDA, a workload or a Pod that waits
 for room reads the road of its scale-up (A8).
@@ -1830,7 +1831,10 @@ they are on (their name in their tooltip and for assistive technologies), "En pa
 stream is paused; a click pauses or resumes it), and the download. The state line under the toolbar shows only what needs
 words: connecting, not started yet, paused, cut ("Reprendre"), the current run ended
 ("Reprendre"), a failure with its action and code (a refusal: the `kubectl auth can-i`
-command that checks it, with "Copier la commande"), and the lines a full buffer dropped;
+command that checks it, with "Copier la commande"; a log that the cluster does not give for
+another reason, as the one of a Pod its Node turned away: "Échec de la lecture (HTTP 400)", the
+sentence of the kubelet, `read.failed` and "Réessayer", dimmed offline with the reason), and the
+lines a full buffer dropped;
 a live stream and a previous run read to its end draw none (a previous run always
 ends: no "Reprendre", nothing to follow or pause). The level of a line is read once,
 when it arrives: its own level first (a padded level column, ` WARN` after an `ERROR`,

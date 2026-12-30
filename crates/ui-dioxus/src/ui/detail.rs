@@ -2314,11 +2314,17 @@ fn yaml_tab(view: &View, state: &DetailUi) -> Element {
                 .filter(|_| command.is_none())
                 .map(|action| display_safe(&action).into_owned());
             let code_text = code.as_str();
+            // Nothing else asks for it again.
+            let retry = (*code == Code::ReadFailed)
+                .then(|| super::ask_button(view, keys::ACTION_RETRY, crate::keys::retry_yaml));
             rsx! {
                 div { class: "detail-state failed", role: "status",
                     p { class: "fail-title", "{message}" }
                     if let Some(action) = action {
                         p { class: "selectable", "{action}" }
+                    }
+                    if let Some(retry) = retry {
+                        p { class: "check-line", {retry} }
                     }
                     if let Some(command) = command {
                         p { class: "check-line", {super::banner::can_i(view, YAML_COMMAND_ID, command)} }
