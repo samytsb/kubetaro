@@ -22,8 +22,9 @@ mod problems;
 mod table;
 
 use dioxus::prelude::*;
+use kd_api::codes::param;
 use kd_api::overview::{OverviewBucket, OverviewSeries, OverviewWarning, Reading};
-use kd_api::{Kind, ObjectKey, UnixMillis};
+use kd_api::{Kind, ObjectKey, Params, UnixMillis};
 use kd_catalog::keys as ui_keys;
 use kd_catalog::kinds::keys as kind_keys;
 use kd_catalog::overview::keys;
@@ -487,13 +488,11 @@ fn reading_state<T>(view: &View, reading: &Reading<T>, resource: &str) -> Option
             kind_keys::FORBIDDEN,
             &[("verb", "list"), ("resource", resource)],
         )),
-        Reading::Failed { code, .. } => Some(catalog.text_with(
-            kind_keys::FAILED,
-            &[(
-                "code",
-                &catalog.label(*code, &kd_api::Params::new(), view.frame.now),
-            )],
-        )),
+        Reading::Failed { code, .. } => {
+            let params = Params::from([(param::KIND.to_string(), resource.to_string())]);
+            let why = catalog.label(*code, &params, view.frame.now);
+            Some(catalog.text_with(kind_keys::FAILED, &[("code", &why)]))
+        }
     }
 }
 
