@@ -616,7 +616,9 @@ what differs, and a value whose type alone changes with its quotes: `"8080"`, th
 editor with the toast "Modification appliquée : Secret api-token" and the tab reads
 the object again. A failure (409, 403, 404, 422, no answer) closes the popup and shows
 why in the editor, the draft kept. "Annuler" leaves edit mode and drops the draft.
-Only a 403 that says who cannot do what is a missing right. A quota, the security level of a
+A refusal names what was refused: "Modification de Deployment payments/api refusée (403)" for a
+change, "Lecture de …" for the reading before it, or for one that shows something. Only a 403 that
+says who cannot do what is a missing right. A quota, the security level of a
 namespace, an admission policy or a webhook, as the one of Gatekeeper, may say no with a 403 too.
 In every change of the app it is read like one that says no with a 400: what the cluster answers,
 with the name of the rule, and no `kubectl auth can-i` command. A shell and a debug container (T5,
@@ -1726,8 +1728,8 @@ time), and "Revenir à cette version…" opens the popup of L8 (it ignores click
 after the detail opened, and is dimmed with the reason of "Revenir en arrière…"). Two
 amber lines come first when they apply: Argo CD manages the Deployment, so it would undo a
 rollback; its rollout is paused, so Kubernetes rolls nothing back (the buttons are dimmed).
-A refused read is a banner in the section, with its `kubectl auth can-i` command and
-"Copier la commande".
+A refused read is a banner in the section ("Lecture de ReplicaSets dans payments refusée (403)"),
+with its `kubectl auth can-i` command and "Copier la commande".
 
 *Secret values.* The "Clés" section of a Secret (one the engine holds, or one opened
 from the generic Secrets page) has one button in its heading: "Afficher les valeurs".

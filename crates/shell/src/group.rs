@@ -552,6 +552,7 @@ fn names_its_object(code: Code) -> bool {
             | CodeFamily::Cordon
             | CodeFamily::Suspend
             | CodeFamily::Trigger
+            | CodeFamily::Read
             | CodeFamily::Write
     )
 }

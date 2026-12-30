@@ -195,10 +195,7 @@ async fn replica_sets(
         );
         let mut page = read_json(transport, object, &path, MAX_PAGE_BYTES)
             .await
-            .map_err(|refused| Refused {
-                step: WriteStep::List,
-                ..refused
-            })?;
+            .map_err(|refused| refused.of_the_list("ReplicaSets"))?;
         if let Some(Value::Array(items)) = page.get_mut("items").map(Value::take) {
             kept.extend(items.into_iter().filter(|item| controlled_by(item, uid)));
         }

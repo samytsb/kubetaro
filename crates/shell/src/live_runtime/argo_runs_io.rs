@@ -55,7 +55,7 @@ impl ArgoRunsTasks {
         let task = tokio::spawn(async move {
             let namespace = rollout.namespace.as_deref();
             let command = |code: Code, params: &mut Params, verb: &str, plural: &str| {
-                if code == Code::WriteForbidden {
+                if code == Code::ReadForbidden {
                     add_can_i(params, verb, &rollout.group, plural, namespace, &session);
                 }
             };
@@ -164,7 +164,7 @@ fn refusal(
 ) -> (Option<u16>, Code, Params) {
     let OrderRefused { refused, on_status } = refused;
     let mut params = refused.params;
-    if refused.code == Code::WriteForbidden {
+    if matches!(refused.code, Code::ReadForbidden | Code::WriteForbidden) {
         let verb = match refused.step {
             WriteStep::Read | WriteStep::List => "get",
             WriteStep::Write => "patch",

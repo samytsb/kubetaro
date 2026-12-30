@@ -367,7 +367,7 @@ fn the_analyses_say_which_metric_failed_and_never_a_value() {
     assert!(!other.contains("class=\"arx-m bad\""));
     let none = RolloutRuns {
         refused: Some(RunsRefused {
-            code: Code::WriteForbidden,
+            code: Code::ReadForbidden,
             params: Default::default(),
         }),
         ..RolloutRuns::default()

@@ -541,10 +541,10 @@ async fn analyses_that_cannot_be_read_do_not_hide_the_versions() {
     let server = reading(FakeResponse::kube_status(403, "Forbidden", "no"));
     let read = read_runs(&server, &object(), true).await.expect("read");
     assert_eq!(read.versions.len(), 2);
-    assert_eq!(
-        read.refused.map(|refused| refused.code),
-        Some(Code::WriteForbidden)
-    );
+    let refused = read.refused.expect("refused");
+    assert_eq!(refused.code, Code::ReadForbidden);
+    let named = [param::KIND, param::NAME].map(|name| refused.params.get(name));
+    assert_eq!(named, [Some(&"AnalysisRuns".to_string()), None]);
     // Not served by the cluster: nothing is asked.
     let server = reading(FakeResponse::json(200, "{}"));
     let read = read_runs(&server, &object(), false).await.expect("read");

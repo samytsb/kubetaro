@@ -353,8 +353,13 @@ async fn a_list_refused_names_the_replica_sets() {
         FakeResponse::json(403, &status.to_string()),
     );
     let refused = read_history(&server, &object()).await.expect_err("refused");
-    assert_eq!(refused.code, Code::WriteForbidden);
+    assert_eq!(refused.code, Code::ReadForbidden);
     assert_eq!(refused.step, WriteStep::List);
+    // The Deployment was read: only its ReplicaSets were refused.
+    let param = |name: &str| refused.params.get(name).map(String::as_str);
+    assert_eq!(param(param::KIND), Some("ReplicaSets"));
+    assert_eq!(param(param::NAMESPACE), Some("payments"));
+    assert_eq!(param(param::NAME), None);
 }
 
 #[tokio::test]

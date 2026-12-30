@@ -122,7 +122,7 @@ fn refusal(
     session: &ClusterSession,
 ) -> (Option<u16>, Code, Params) {
     let mut params = refused.params;
-    if refused.code == Code::WriteForbidden {
+    if matches!(refused.code, Code::ReadForbidden | Code::WriteForbidden) {
         let (verb, plural) = match refused.step {
             WriteStep::Read => ("get", "deployments"),
             WriteStep::List => ("list", "replicasets"),

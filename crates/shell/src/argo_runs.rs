@@ -382,7 +382,7 @@ mod tests {
         };
         assert_eq!(answers(2, Code::WatchUnreachable), (0, false, true));
         // The cluster answered: it is said.
-        assert_eq!(answers(3, Code::WriteForbidden), (1, false, false));
+        assert_eq!(answers(3, Code::ReadForbidden), (1, false, false));
 
         // Nothing was read: the page says why, and it is read again.
         let mut host = reading();

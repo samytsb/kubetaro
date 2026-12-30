@@ -466,7 +466,7 @@ fn the_answers_are_a_toast_or_the_banner_of_a_403_with_its_command() {
     // can be tried again.
     let read = Event::ActionUnavailable {
         action: sync.clone(),
-        code: Code::WriteForbidden,
+        code: Code::ReadForbidden,
         params: params.clone(),
     };
     let change = Event::WriteFailed {
@@ -476,7 +476,11 @@ fn the_answers_are_a_toast_or_the_banner_of_a_403_with_its_command() {
         params,
         causes: Vec::new(),
     };
-    for event in [read, change] {
+    let refused = [
+        (read, "Lecture", "read.forbidden"),
+        (change, "Modification", "write.forbidden"),
+    ];
+    for (event, what, code) in refused {
         let mut fixture = fixture_of(&application());
         fixture.data.protected.confirmation = Some(Box::new(sync_confirmation(21, false, None)));
         fixture.data.protected.apply(event);
@@ -486,12 +490,14 @@ fn the_answers_are_a_toast_or_the_banner_of_a_403_with_its_command() {
         in_order(
             banner,
             &[
-                "Modification de Application argocd/shop refusée (403)",
-                "write.forbidden",
+                &format!("{what} de Application argocd/shop refusée (403)"),
+                code,
                 &command,
                 "Copier la commande",
             ],
         );
+        let banner = banner.split("</section>").next().expect("its end");
+        assert_eq!(banner.matches(&esc(&command)).count(), 1, "{banner}");
         assert!(!button(&html, "Synchroniser…").contains("disabled"));
     }
 

@@ -1528,6 +1528,29 @@
   "code.rbac.rules_incomplete.message": [
     "Permissões conhecidas em parte: o servidor não listou tudo"
   ],
+  "code.read.failed.message": [
+    "Falha ao ler {kind} {namespace}/{name} (HTTP {status})",
+    "Falha ao ler {kind} {name} (HTTP {status})",
+    "Falha ao ler {kind} em {namespace} (HTTP {status})",
+    "Falha ao ler {kind} {namespace}/{name}",
+    "Falha ao ler {kind} {name}",
+    "Falha ao ler {kind} em {namespace}",
+    "Falha na leitura (HTTP {status})",
+    "Falha na leitura"
+  ],
+  "code.read.forbidden.action": [
+    "Verificar as permissões: {command}",
+    "Verificar as permissões com kubectl auth can-i"
+  ],
+  "code.read.forbidden.message": [
+    "Leitura negada (403): {kind} {namespace}/{name} para {user}",
+    "Leitura negada (403): {kind} {name} para {user}",
+    "Leitura negada (403): {kind} em {namespace} para {user}",
+    "Leitura negada (403): {kind} {namespace}/{name}",
+    "Leitura negada (403): {kind} {name}",
+    "Leitura negada (403): {kind} em {namespace}",
+    "Leitura negada (403)"
+  ],
   "code.reason.create_container_config_error.label": [
     "CreateContainerConfigError"
   ],

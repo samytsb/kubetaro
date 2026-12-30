@@ -1528,6 +1528,29 @@
   "code.rbac.rules_incomplete.message": [
     "Permisos conocidos en parte: el servidor no los listó todos"
   ],
+  "code.read.failed.message": [
+    "Falló la lectura de {kind} {namespace}/{name} (HTTP {status})",
+    "Falló la lectura de {kind} {name} (HTTP {status})",
+    "Falló la lectura de {kind} en {namespace} (HTTP {status})",
+    "Falló la lectura de {kind} {namespace}/{name}",
+    "Falló la lectura de {kind} {name}",
+    "Falló la lectura de {kind} en {namespace}",
+    "Falló la lectura (HTTP {status})",
+    "Falló la lectura"
+  ],
+  "code.read.forbidden.action": [
+    "Comprueba los permisos: {command}",
+    "Comprueba los permisos con kubectl auth can-i"
+  ],
+  "code.read.forbidden.message": [
+    "Lectura denegada (403): {kind} {namespace}/{name} para {user}",
+    "Lectura denegada (403): {kind} {name} para {user}",
+    "Lectura denegada (403): {kind} en {namespace} para {user}",
+    "Lectura denegada (403): {kind} {namespace}/{name}",
+    "Lectura denegada (403): {kind} {name}",
+    "Lectura denegada (403): {kind} en {namespace}",
+    "Lectura denegada (403)"
+  ],
   "code.reason.create_container_config_error.label": [
     "CreateContainerConfigError"
   ],

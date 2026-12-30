@@ -1528,6 +1528,29 @@
   "code.rbac.rules_incomplete.message": [
     "Berechtigungen nur teilweise bekannt: Der Server hat nicht alles aufgelistet"
   ],
+  "code.read.failed.message": [
+    "Lesen von {kind} {namespace}/{name} fehlgeschlagen (HTTP {status})",
+    "Lesen von {kind} {name} fehlgeschlagen (HTTP {status})",
+    "Lesen von {kind} in {namespace} fehlgeschlagen (HTTP {status})",
+    "Lesen von {kind} {namespace}/{name} fehlgeschlagen",
+    "Lesen von {kind} {name} fehlgeschlagen",
+    "Lesen von {kind} in {namespace} fehlgeschlagen",
+    "Lesen fehlgeschlagen (HTTP {status})",
+    "Lesen fehlgeschlagen"
+  ],
+  "code.read.forbidden.action": [
+    "Berechtigungen prüfen: {command}",
+    "Berechtigungen mit kubectl auth can-i prüfen"
+  ],
+  "code.read.forbidden.message": [
+    "Lesen verweigert (403): {kind} {namespace}/{name} für {user}",
+    "Lesen verweigert (403): {kind} {name} für {user}",
+    "Lesen verweigert (403): {kind} in {namespace} für {user}",
+    "Lesen verweigert (403): {kind} {namespace}/{name}",
+    "Lesen verweigert (403): {kind} {name}",
+    "Lesen verweigert (403): {kind} in {namespace}",
+    "Lesen verweigert (403)"
+  ],
   "code.reason.create_container_config_error.label": [
     "CreateContainerConfigError"
   ],

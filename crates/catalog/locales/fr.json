@@ -1528,6 +1528,29 @@
   "code.rbac.rules_incomplete.message": [
     "Droits connus en partie : le serveur n'a pas tout listé"
   ],
+  "code.read.failed.message": [
+    "Échec de la lecture de {kind} {namespace}/{name} (HTTP {status})",
+    "Échec de la lecture de {kind} {name} (HTTP {status})",
+    "Échec de la lecture de {kind} dans {namespace} (HTTP {status})",
+    "Échec de la lecture de {kind} {namespace}/{name}",
+    "Échec de la lecture de {kind} {name}",
+    "Échec de la lecture de {kind} dans {namespace}",
+    "Échec de la lecture (HTTP {status})",
+    "Échec de la lecture"
+  ],
+  "code.read.forbidden.action": [
+    "Vérifier les droits : {command}",
+    "Vérifier les droits avec kubectl auth can-i"
+  ],
+  "code.read.forbidden.message": [
+    "Lecture de {kind} {namespace}/{name} refusée (403) pour {user}",
+    "Lecture de {kind} {name} refusée (403) pour {user}",
+    "Lecture de {kind} dans {namespace} refusée (403) pour {user}",
+    "Lecture de {kind} {namespace}/{name} refusée (403)",
+    "Lecture de {kind} {name} refusée (403)",
+    "Lecture de {kind} dans {namespace} refusée (403)",
+    "Lecture refusée (403)"
+  ],
   "code.reason.create_container_config_error.label": [
     "CreateContainerConfigError"
   ],

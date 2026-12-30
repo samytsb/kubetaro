@@ -550,12 +550,17 @@ async fn a_read_that_fails_changes_nothing() {
     for (response, code) in [
         (
             FakeResponse::kube_status(403, "Forbidden", "is forbidden"),
-            Code::WriteForbidden,
+            Code::ReadForbidden,
         ),
         (
             FakeResponse::kube_status(404, "NotFound", "not found"),
             Code::WriteNotFound,
         ),
+        (
+            FakeResponse::kube_status(500, "InternalError", "etcd is slow"),
+            Code::ReadFailed,
+        ),
+        (FakeResponse::json(200, "not json"), Code::ReadFailed),
     ] {
         for (object, path, change) in [
             (application(), APPLICATION, sync(false)),

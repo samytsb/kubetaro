@@ -193,12 +193,12 @@ fn offline_nothing_is_read_and_a_new_session_reads_again() {
     assert_ne!(id, lost);
     host.apply(RolloutInput {
         id,
-        result: Err((Code::WriteForbidden, Params::new())),
+        result: Err((Code::ReadForbidden, Params::new())),
     });
     assert_eq!(
         sent(&mut host),
         [RolloutState::Failed {
-            code: Code::WriteForbidden,
+            code: Code::ReadForbidden,
             params: Params::new()
         }]
     );

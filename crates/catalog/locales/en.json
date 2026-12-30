@@ -1528,6 +1528,29 @@
   "code.rbac.rules_incomplete.message": [
     "Permissions partly known: the server didn't list them all"
   ],
+  "code.read.failed.message": [
+    "Reading {kind} {namespace}/{name} failed (HTTP {status})",
+    "Reading {kind} {name} failed (HTTP {status})",
+    "Reading {kind} in {namespace} failed (HTTP {status})",
+    "Reading {kind} {namespace}/{name} failed",
+    "Reading {kind} {name} failed",
+    "Reading {kind} in {namespace} failed",
+    "The read failed (HTTP {status})",
+    "The read failed"
+  ],
+  "code.read.forbidden.action": [
+    "Check the permission: {command}",
+    "Check the permission with kubectl auth can-i"
+  ],
+  "code.read.forbidden.message": [
+    "Read denied (403): {kind} {namespace}/{name} for {user}",
+    "Read denied (403): {kind} {name} for {user}",
+    "Read denied (403): {kind} in {namespace} for {user}",
+    "Read denied (403): {kind} {namespace}/{name}",
+    "Read denied (403): {kind} {name}",
+    "Read denied (403): {kind} in {namespace}",
+    "Read denied (403)"
+  ],
   "code.reason.create_container_config_error.label": [
     "CreateContainerConfigError"
   ],

@@ -296,15 +296,15 @@ pub fn code_params(code: Code) -> ParamSpec {
         Code::EditFailed => (&[], &[KIND, NAMESPACE, NAME, STATUS, MESSAGE]),
         // The scale or the restart of one workload, the cordon of a Node (no
         // namespace), the suspend or the trigger of a CronJob. `command` is `kubectl
-        // auth can-i patch <plural.group> --namespace=… --context=…` (a trigger: `get
-        // cronjobs.batch` or `create jobs.batch`; a `write.*`: `get`, `patch` or `update`);
-        // `message` the server's
-        // `Status.message`, display-safe and cut at 300 characters.
+        // auth can-i patch <plural.group> --namespace=… --context=…` (a trigger: `create
+        // jobs.batch`; a `read.*`: `get` or `list`; a `write.*`: `patch` or `update`);
+        // `message` the server's `Status.message`, display-safe and cut at 300 characters.
         Code::ScaleForbidden
         | Code::RestartForbidden
         | Code::CordonForbidden
         | Code::SuspendForbidden
         | Code::TriggerForbidden
+        | Code::ReadForbidden
         | Code::WriteForbidden => (&[], &[KIND, NAMESPACE, NAME, USER, COMMAND, MESSAGE]),
         Code::ScaleNotFound
         | Code::ScaleNoAnswer
@@ -359,6 +359,7 @@ pub fn code_params(code: Code) -> ParamSpec {
         | Code::CordonFailed
         | Code::SuspendFailed
         | Code::TriggerFailed
+        | Code::ReadFailed
         | Code::WriteFailed => (&[], &[KIND, NAMESPACE, NAME, STATUS, MESSAGE]),
         // The objects of a text to create. `version` is the `apiVersion` written, `count`
         // the most one text creates; `command` is `kubectl auth can-i create
