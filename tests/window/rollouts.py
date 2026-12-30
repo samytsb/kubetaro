@@ -567,7 +567,8 @@ def slow(window, cluster):
             settled(window)
             window.see("3 Pods prêts sur 3")
     finally:
-        cluster.kubectl("-n", NS, "delete", f"{KIND}/{SLOW}", f"service/{SLOW}", "--ignore-not-found")
+        cluster.kubectl("-n", NS, "delete", f"{KIND}/{SLOW}", f"service/{SLOW}", "--ignore-not-found",
+                        check=False)
 
 
 def takes_turns(window, cluster):

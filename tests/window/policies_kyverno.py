@@ -606,6 +606,7 @@ def play(window, cluster):
 
     old = {name: f"{name}-old" for name in MODELS}
     # Around the step, as for the exceptions below: its picture is the one of rules that are still there.
+    # Nothing catches an error there: a clean-up that fails would end the scenario.
     try:
         with window.step("the five models of the old family, from their files: listed, and they refuse too"):
             # They are the files of the app itself: the form opens the same ones.
@@ -625,7 +626,7 @@ def play(window, cluster):
             for thing in RESPECTS:
                 assert tried(cluster, thing, NAMESPACE) == "", "what respects the rules is refused"
     finally:
-        cluster.kubectl("delete", CLUSTER_POLICIES, *old.values(), "--ignore-not-found")
+        cluster.kubectl("delete", CLUSTER_POLICIES, *old.values(), "--ignore-not-found", check=False)
 
     with window.step("a rule that changes objects: under its fold, without a mode (X12, X16)"):
         rules(window)
@@ -895,7 +896,7 @@ def play(window, cluster):
             assert made["metadata"]["annotations"]["kubernetes.io/description"] == REASON, made["metadata"]
             window.see("tout le namespace", f"« {REASON} »", timeout=60)
     finally:
-        cluster.kubectl("-n", NAMESPACE, "delete", EXCEPTIONS, whole, "--ignore-not-found")
+        cluster.kubectl("-n", NAMESPACE, "delete", EXCEPTIONS, whole, "--ignore-not-found", check=False)
 
     everything = "kd-win-everything"
     try:
@@ -914,7 +915,7 @@ def play(window, cluster):
                        f"3 objets n'ont pas été vérifiés : l'exception {NAMESPACE}/{everything} les a laissés de côté.",
                        timeout=60)
     finally:
-        cluster.kubectl("-n", NAMESPACE, "delete", EXCEPTIONS, everything, "--ignore-not-found")
+        cluster.kubectl("-n", NAMESPACE, "delete", EXCEPTIONS, everything, "--ignore-not-found", check=False)
 
     name, elsewhere = "kd-win-late", f"{NAMESPACE}-other"
     try:
@@ -938,6 +939,6 @@ def play(window, cluster):
             window.see(f"Dans les rapports lus, 1 objet n'a pas été vérifié : l'exception {NAMESPACE}/{name} "
                        "l'a laissé de côté, alors que sa date est passée.", f"{elsewhere}/{name}", timeout=60)
     finally:
-        cluster.kubectl("-n", NAMESPACE, "delete", EXCEPTIONS, name, "--ignore-not-found")
-        cluster.kubectl("-n", NAMESPACE, "delete", "deployment", "late", "--ignore-not-found")
-        cluster.kubectl("delete", "namespace", elsewhere, "--ignore-not-found", "--wait=false")
+        cluster.kubectl("-n", NAMESPACE, "delete", EXCEPTIONS, name, "--ignore-not-found", check=False)
+        cluster.kubectl("-n", NAMESPACE, "delete", "deployment", "late", "--ignore-not-found", check=False)
+        cluster.kubectl("delete", "namespace", elsewhere, "--ignore-not-found", "--wait=false", check=False)

@@ -364,7 +364,8 @@ stringData: {{password: {REPAIRED}}}
         window.go("Pods")
         says(window, "api", "Running")
 
-    # Around the step, here and below: its picture is the one of an object that is still there.
+    # Around the step, here and below: its picture is the one of an object that is still there. Nothing
+    # catches an error there: a clean-up that fails would end the scenario.
     try:
         with window.step("read a Secret that no ExternalSecret writes: its keys are counted, not named"):
             cluster.apply(f"""
@@ -385,7 +386,7 @@ stringData: {{one-key: {ALONE}}}
             window.wait_for("the page of the Secret stays", lambda: not window.object())
             assert "selected" in window.row("alone").states, "it is not the current row"
     finally:
-        cluster.kubectl("-n", SOURCE, "delete", "secret", "alone", "--ignore-not-found")
+        cluster.kubectl("-n", SOURCE, "delete", "secret", "alone", "--ignore-not-found", check=False)
 
     # The app looks for this folder when it starts.
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home, second_app(
@@ -418,7 +419,7 @@ stringData: {{one-key: {ALONE}}}
                      if node.role == "link" and node.tip.startswith("Ouvrir ExternalSecret ")]
             assert named == readers[:12], named
     finally:
-        cluster.kubectl("delete", "namespace", MANY, "--wait=false", "--ignore-not-found")
+        cluster.kubectl("delete", "namespace", MANY, "--wait=false", "--ignore-not-found", check=False)
 
     # --- cert-manager ---------------------------------------------------------------------------
 
@@ -534,7 +535,7 @@ spec:
             assert "-witness" not in window.said(), "an event says who signs in"
     finally:
         for kind, name in (("issuer", "acme"), ("secret", "acme-key")):
-            cluster.kubectl("-n", CERTS, "delete", kind, name, "--ignore-not-found")
+            cluster.kubectl("-n", CERTS, "delete", kind, name, "--ignore-not-found", check=False)
 
     try:
         with window.step("a request that an issuer of somebody else refuses: its message hides the address"):
@@ -553,4 +554,4 @@ spec:
             window.see("n'est pas prête", f"{CERTS}/outside-1", "pki.kd-it.invalid/sign")
             assert "-witness" not in window.said(), "the chain says who signs in"
     finally:
-        cluster.kubectl("-n", CERTS, "delete", "certificate", "outside", "--ignore-not-found")
+        cluster.kubectl("-n", CERTS, "delete", "certificate", "outside", "--ignore-not-found", check=False)
