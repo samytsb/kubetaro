@@ -20,9 +20,10 @@ use kd_api::detail::{
     DetailView,
 };
 use kd_api::pod_files::{
-    CopyKind, FileEntry, FileKind, Folder, FolderState, FolderView, LinkTo, MAX_COPY_BYTES,
-    SendProblem, child_path, clean_path, is_kernel_folder, last_name, parent_path,
+    CopyKind, FileEntry, FileKind, FilesEnd, Folder, FolderState, FolderView, LinkTo,
+    MAX_COPY_BYTES, SendProblem, child_path, clean_path, is_kernel_folder, last_name, parent_path,
 };
+use kd_api::pod_shell::ShellEnd;
 use kd_catalog::Catalog;
 use kd_catalog::pod_files::keys;
 use kd_shell::pod_files::PodFiles;
@@ -606,6 +607,17 @@ pub fn first_container(detail: &DetailView) -> Option<String> {
     Some(first.name.clone())
 }
 
+/// Whether the detail says that nothing runs in `container`: the cluster would only refuse.
+fn does_not_run(detail: &DetailView, container: &str) -> bool {
+    containers(detail).iter().any(|view| {
+        view.name == container
+            && matches!(
+                view.state,
+                ContainerStateView::Waiting { .. } | ContainerStateView::Terminated { .. }
+            )
+    })
+}
+
 /// Makes the host hold the folder the tab shows, and nothing once the tab is left; then asks
 /// for the copy the tab wants. Called after each change of the UI and each answer of the host.
 pub fn sync(
@@ -656,6 +668,19 @@ fn follow(
     });
     if !held || std::mem::take(&mut files.again) {
         files.again = false;
+        if detail.is_some_and(|detail| does_not_run(detail, &container)) {
+            if host.folder().is_some() {
+                host.forget();
+            }
+            // Asked for once it runs.
+            files.take(Some(FolderView {
+                pod: shown.key.clone(),
+                container,
+                path: files.path.clone(),
+                state: FolderState::Failed(FilesEnd::Cluster(ShellEnd::NotRunning)),
+            }));
+            return;
+        }
         host.open(&shown.key, &container, &files.path);
     }
     files.take(host.folder());

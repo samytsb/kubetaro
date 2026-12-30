@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use kd_api::detail::{ContainerRole, ContainerStateView, DEFAULT_CONTAINER, DetailTab};
 use kd_api::pod_files::{CopyState, FilesEnd};
+use kd_api::pod_shell::ShellEnd;
 
 use super::*;
 use crate::fixture::{detail_pod, detail_ui, pod_detail};
@@ -243,6 +244,39 @@ fn the_tab_starts_in_the_container_kubectl_picks_unless_it_does_not_run() {
             "{containers:?} {named:?}"
         );
     }
+}
+
+#[test]
+fn nothing_is_asked_of_a_container_that_does_not_run() {
+    let not_running = FolderState::Failed(FilesEnd::Cluster(ShellEnd::NotRunning));
+    let pod = |runs: bool| pod_of(&[("app", ContainerRole::Regular, runs)]);
+    let mut ui = detail_ui(detail_pod(), DetailTab::Files);
+    ask(&mut ui);
+    let host = PodFiles::default();
+    let said = |ui: &UiState| files_of(ui).shown.as_ref().map(|view| view.state.clone());
+    follow(&host, &mut ui, Some(&pod(false)), None);
+    assert_eq!(host.folder(), None);
+    assert_eq!(said(&ui), Some(not_running.clone()));
+    read_again(&mut ui);
+    follow(&host, &mut ui, Some(&pod(false)), None);
+    assert_eq!(host.folder(), None);
+    // It runs: the folder that was asked for is read.
+    follow(&host, &mut ui, Some(&pod(true)), None);
+    assert_eq!(said(&ui), Some(FolderState::Reading));
+    assert_eq!(
+        host.folder().map(|view| view.container),
+        Some(String::from("app"))
+    );
+
+    // It stops: what was read stays until it is read again.
+    let mut ui = reading("/srv");
+    let shown = read("/srv", folder());
+    host.draw_folder(shown.clone());
+    follow(&host, &mut ui, Some(&pod(false)), None);
+    assert_eq!(files_of(&ui).shown, Some(shown));
+    read_again(&mut ui);
+    follow(&host, &mut ui, Some(&pod(false)), None);
+    assert_eq!((host.folder(), said(&ui)), (None, Some(not_running)));
 }
 
 #[test]

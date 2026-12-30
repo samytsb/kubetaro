@@ -2998,7 +2998,8 @@ place of the one before.
 **F2. Nothing runs unasked.** Reading a folder runs a command in the container, and the
 audit log of the cluster may keep its path. So the arrows that pass over the tab run
 nothing: it then shows "Lire les fichiers `f`" with that sentence. A click on the tab, `f` or
-Enter reads. Nothing is read again by itself, except the folder a file was just sent to. Offline
+Enter reads. Nothing is read again by itself, except the folder a file was just sent to. A folder
+asked for in a container that does not run is read once it does. Offline
 the folder on screen stays: "Relire le dossier" is dimmed with the reason, and `r` says it.
 
 **F3. The folder.** One row per entry: its name, its size, when it changed, its owner and
@@ -3019,7 +3020,9 @@ container starts at its own `/`. Leaving the tab forgets what was read and keeps
 **F5. When it cannot.** One sentence in the place of the list, never an empty one, with
 "Réessayer": the image has no shell, or no `stat`; the account may not (403, with what the
 cluster said, or the rights of the folder); nothing is at that path, or it is not a folder;
-the container does not run; the connection is lost. Without `tar`, files are still copied one
+the container does not run; the connection is lost. When the detail says that the container waits
+or ended, the cluster is not asked, and a folder read before stays until "Relire le dossier"
+(`r`). Without `tar`, files are still copied one
 by one, and "Télécharger le dossier" is off and says why.
 
 **F6. To this computer.** The icon at the end of a row, ⌘S and "Télécharger le dossier" copy
