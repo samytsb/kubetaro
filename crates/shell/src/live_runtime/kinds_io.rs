@@ -28,6 +28,7 @@ use tokio::task::AbortHandle;
 
 use super::detail_io::add_yaml_check;
 use super::discovery::follow_kinds;
+use super::secret_values_io::add_can_i;
 use super::{ClusterSession, EngineInput};
 use crate::detail::{DetailInput, YamlOutcome};
 use crate::helm_content::ReleaseInput;
@@ -154,10 +155,16 @@ impl KindTasks {
                 revision,
             } => {
                 self.cancel_release();
-                let transport = Arc::clone(&self.session.transport);
+                let session = self.session.clone();
                 let inputs = self.inputs.clone();
                 let task = tokio::spawn(async move {
-                    let outcome = read_content(&*transport, &release, revision).await;
+                    let mut outcome = read_content(&*session.transport, &release, revision).await;
+                    if let ContentOutcome::Failed { code, params } = &mut outcome
+                        && *code == Code::RevealForbidden
+                        && let Some(namespace) = &release.namespace
+                    {
+                        add_can_i(params, namespace, &session);
+                    }
                     // One line: what happened, never a name nor a text.
                     let said = match &outcome {
                         ContentOutcome::Read(_) => "read",

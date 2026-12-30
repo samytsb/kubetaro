@@ -793,8 +793,10 @@ def another_user(window, cluster, login):
         window.open_object("Releases", "shop")
         window.click("Afficher le contenu", role="push button")
         window.see(f"Lecture du Secret {NAMESPACE}/sh.helm.release.v1.shop.v1 refusée (403)",
-                   "kubectl auth can-i get secrets")
-        assert "witness" not in window.said(), "it was read"
+                   f"kubectl auth can-i get secrets --namespace={NAMESPACE} --context=kind-kd-it")
+        said = window.said()
+        assert "Vérifier les droits avec" not in said, "the command is there twice"
+        assert "witness" not in said, "it was read"
 
 
 def play(window, cluster):
