@@ -520,6 +520,7 @@ def report(window):
         # Escape leaves the notes first.
         window.key("Escape")
         assert window.dialog(REPORT), "Escape closed the report from its notes"
+        window.shot("a report in full with its notes, without its events")
         text = copy()
         assert "rolled back, team told" in text.split("starting the shop")[0], text
         assert "### Événements" not in text and "### Logs" in text, text
