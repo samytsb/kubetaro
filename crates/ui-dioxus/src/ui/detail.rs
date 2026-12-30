@@ -115,6 +115,12 @@ pub fn shown_detail<'a>(view: &'a View, state: &DetailUi) -> Option<&'a DetailVi
         .filter(|detail| detail.key == state.key)
 }
 
+/// Whether the bar under the header says that the object of the detail is gone.
+pub fn is_deleted(view: &View) -> bool {
+    let detail = (view.ui.detail.as_ref()).and_then(|state| shown_detail(view, state));
+    detail.is_some_and(|detail| matches!(detail.presence, DetailPresence::Deleted { .. }))
+}
+
 /// The chain the app already holds for the object of the detail (the last chain the
 /// core sent, when it starts there): the banner, the Why dot and `y` read only this
 /// one. Nothing is asked for.

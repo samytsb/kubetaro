@@ -629,10 +629,12 @@ fn shown_with(
         }
     });
     let has_trace = !chain.lines.is_empty() && chain.quiet.is_none();
+    // The bar under the header of the detail says when its object went.
+    let is_said = surface == Surface::Detail && chain.deleted && super::detail::is_deleted(view);
+    let outcome = chain.outcome.as_ref().filter(|_| !is_said);
     // The "Why" rule, the live indicator and the outcome show whenever the chain is not
     // quiet, even without a node (a start not found has none).
-    let has_section =
-        chain.quiet.is_none() && (has_trace || chain.outcome.is_some() || live.is_some());
+    let has_section = chain.quiet.is_none() && (has_trace || outcome.is_some() || live.is_some());
     rsx! {
         div {
             class: scroll_class,
@@ -658,7 +660,7 @@ fn shown_with(
                 if let Some(updated) = &chain.updated {
                     p { class: "updated", role: "status", "{updated}" }
                 }
-                if let Some(outcome) = &chain.outcome {
+                if let Some(outcome) = outcome {
                     p { class: if chain.deleted { "outcome deleted" } else { "outcome" }, "{outcome}" }
                 }
                 if has_trace {

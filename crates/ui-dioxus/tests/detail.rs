@@ -1025,6 +1025,28 @@ fn the_relations_tab_draws_the_chain_of_the_object() {
     );
 }
 
+/// The bar under the header says it on every tab: the chain does not say it again.
+#[test]
+fn the_why_tab_of_a_deleted_object_says_it_once() {
+    let at = fixture::NOW - 60_000;
+    let mut chain = fixture::s1_pod_chain();
+    chain.outcome = kd_api::chain::ChainOutcome::StartDeleted { at };
+    let start = chain.start.clone();
+    let mut detail = pod_detail();
+    detail.key = start.clone();
+    detail.presence = DetailPresence::Deleted { at };
+    let mut fixture = detail_fixture(detail);
+    fixture.data.chain = Some(Box::new(chain));
+    let mut ui = detail_ui(start.clone(), DetailTab::Why);
+    ui.chain.start = Some(start.clone());
+    ui.chain.request_sent = true;
+    let html = render(fixture, ui);
+    assert!(html.contains("class=\"trace deleted"), "{html}");
+    let said = format!(">{} supprimé à ", start.name);
+    assert_eq!(html.matches(&said).count(), 1, "{html}");
+    assert!(html.contains("class=\"detail-deleted\""));
+}
+
 #[test]
 fn the_yaml_tab_is_read_only_and_copies_its_own_element() {
     let mut fixture = detail_fixture(pod_detail());

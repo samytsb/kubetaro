@@ -1797,7 +1797,8 @@ incident report do not use them. The object of the
 generic browser open in the detail is read again when its row changes in the watch of its
 list (one GET and its Events, one at a time, every 2 s at most), so that every tab follows
 it; what was read stays shown meanwhile. Gone from the list, the detail says when, and keeps its
-last content, greyed, as the one of a Pod does. An object
+last content, greyed, as the one of a Pod does. It says it once, under its header, whatever the
+tab: the chain of "Pourquoi ?" does not say it again there. An object
 opens whatever its name holds that a path can carry (`system:node`), though its delete is
 refused (L8).
 "Afficher les valeurs" and the YAML tab of a Secret each send one GET of it in full
