@@ -242,7 +242,7 @@ fn a_node_offers_the_cordon_or_the_uncordon_that_applies_then_the_drain() {
     let params = Params::from([(param::CONTEXT.to_string(), CONTEXT.to_string())]);
     let reason = esc(&catalog().message(Code::ProtectedOffline, &params, NOW));
     let tag = button_tag(&html, "Cordonner…");
-    assert!(tag.contains("disabled"), "{tag}");
+    assert!(tag.contains("aria-disabled=\"true\""), "{tag}");
     assert!(
         tag.contains("aria-describedby=\"detail-cordon-reason\""),
         "{tag}"

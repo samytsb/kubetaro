@@ -2973,8 +2973,7 @@ impl Pump {
         subscribe_compliance(source, &self.state, &mut self.data, &frame);
         subscribe_upgrade(source, &self.state, &mut self.data, &frame);
         subscribe_compare(source, &mut self.state, &mut self.data, &frame);
-        // An action refused before its popup: its button, which was pressed, is disabled with the
-        // reason.
+        // An action refused before its popup gives the focus back as a popup that closes does.
         let refused = {
             let data = self.data.peek();
             let unavailable = &data.protected.unavailable;
@@ -3276,9 +3275,10 @@ mod tests {
     use std::pin::{Pin, pin};
     use std::task::{Context, Poll, Waker};
 
+    use dioxus::core::{AttributeValue, ElementId, Mutation};
     use dioxus::html::geometry::PixelsRect;
     use dioxus::html::geometry::euclid::{Point2D, Size2D};
-    use dioxus::html::{MountedResult, RenderedElementBacking};
+    use dioxus::html::{MountedResult, PlatformEventData, RenderedElementBacking};
     use kd_api::{Code, Command, ObjectKey};
 
     use super::*;
@@ -3578,6 +3578,8 @@ mod tests {
         dom: VirtualDom,
         app: AppContext,
         held: std::sync::Arc<crate::source::Fixture>,
+        /// The controls first drawn `aria-disabled`.
+        dimmed: Vec<ElementId>,
     }
 
     impl Window {
@@ -3591,8 +3593,34 @@ mod tests {
                 downloads: Some(std::path::PathBuf::from("/Users/kd/Downloads")),
             };
             let mut dom = VirtualDom::new(App).with_root_context(app.clone());
-            dom.rebuild_in_place();
-            Window { dom, app, held }
+            let drawn = dom.rebuild_to_vec().edits.into_iter();
+            let dimmed = drawn.filter_map(|edit| match edit {
+                Mutation::SetAttribute {
+                    name: "aria-disabled",
+                    value: AttributeValue::Text(value),
+                    id,
+                    ..
+                } if value == "true" => Some(id),
+                _ => None,
+            });
+            Window {
+                dimmed: dimmed.collect(),
+                dom,
+                app,
+                held,
+            }
+        }
+
+        /// Clicks on `element` as the webview does.
+        fn click(&mut self, element: ElementId) {
+            use dioxus::html::{SerializedHtmlEventConverter, SerializedMouseData};
+            dioxus::html::set_event_converter(Box::new(SerializedHtmlEventConverter));
+            let data = PlatformEventData::new(Box::new(SerializedMouseData::default()));
+            let data: Rc<dyn std::any::Any> = Rc::new(data);
+            self.dom
+                .runtime()
+                .handle_event("click", dioxus::core::Event::new(data, true), element);
+            self.dom.process_events();
         }
 
         /// Acts on the window as its handlers do, with the view of this moment; returns what
@@ -3862,6 +3890,203 @@ mod tests {
                 let window = Window::open(fixture, ui);
                 let html = dioxus_ssr::render(&window.dom);
                 dimmed_offline(button_of(&html, label), offline);
+            }
+        }
+    }
+
+    /// The pages with a button that starts an action, and its label.
+    fn pages_with_an_action() -> Vec<(&'static str, crate::source::Fixture, UiState)> {
+        use crate::edit::EditUi;
+        use crate::fixture::{argo, argo_rollout, deletion, detail_pod, detail_ui, helm_change};
+        use crate::fixture::{pod_chain_ui, pod_detail, resource_detail, s1_pod_chain};
+        use crate::fixture::{screen_two, screen_two_with_chain, sizing};
+        use crate::protected::fixture::{application, deployment, live_fixture};
+        use kd_api::detail::{DetailSummary, DetailTab, PortView};
+        use kd_api::edit::EditDraft;
+        use kd_api::port_forward::{ForwardKind, SavedForward, SavedTarget};
+        use std::sync::Arc;
+
+        let pod = |tab| (live_fixture(pod_detail()), detail_ui(detail_pod(), tab));
+        let mut pages = Vec::new();
+        for label in ["Shell", "Éditer", "Supprimer…"] {
+            let (fixture, ui) = pod(DetailTab::Overview);
+            pages.push((label, fixture, ui));
+        }
+
+        // What the line of the actions has no room for.
+        let (fixture, mut ui) = pod(DetailTab::Overview);
+        ui.window.width = 900.0;
+        ui.detail.as_mut().expect("the Pod").menu = true;
+        pages.push(("Redirection de port…", fixture, ui));
+
+        let text = "kind: Pod\n";
+        for (label, edits) in [("Éditer", false), ("Vérifier…", true)] {
+            let (mut fixture, mut ui) = pod(DetailTab::Yaml);
+            fixture.data.yaml = Some(Arc::new(crate::source::YamlAnswer::Ready {
+                key: detail_pod(),
+                text: kd_api::YamlText::new(text.to_string()),
+                metadata_only: false,
+            }));
+            let detail = ui.detail.as_mut().expect("the Pod");
+            detail.yaml_requested = true;
+            detail.edit = edits.then(|| EditUi {
+                base: Some(Arc::new(kd_api::YamlText::new(text.to_string()))),
+                draft: Arc::new(EditDraft::new(format!("{text}spec: {{}}\n"))),
+                ..EditUi::default()
+            });
+            pages.push((label, fixture, ui));
+        }
+
+        let mut ui = UiState::default();
+        ui.protected.create = Some(crate::create::CreateUi {
+            draft: EditDraft::new(text.to_string()).into(),
+            ..crate::create::CreateUi::default()
+        });
+        pages.push(("Vérifier…", live_fixture(pod_detail()), ui));
+
+        let mut fixture = screen_two();
+        fixture.kinds = Arc::new(kd_api::resources::KindList {
+            discovered_at: Some(fixture.now),
+            ..(*fixture.kinds).clone()
+        });
+        fixture.status.saved_forwards = vec![SavedForward {
+            target: SavedTarget {
+                object: ObjectKey::namespaced(kd_api::Kind::Pod, "payments", "api-0"),
+                remote_port: 80,
+            },
+            kind: ForwardKind::Pod,
+            local_port: 8080,
+            pinned: false,
+            gone: false,
+        }];
+        let mut ui = UiState::default();
+        ui.show_screen(Screen::PortForwards);
+        pages.push(("Démarrer…", fixture, ui));
+
+        let key = ObjectKey::namespaced(
+            kd_api::Kind::Resource(kd_api::resources::ResourceId::of("", "services")),
+            "payments",
+            "api",
+        );
+        let mut detail = resource_detail(key.clone(), Vec::new(), None);
+        if let DetailSummary::Resource(summary) = &mut detail.summary {
+            summary.ports = vec![PortView {
+                name: None,
+                port: 80,
+                target_port: None,
+                protocol: "TCP".to_string(),
+                node_port: None,
+                container: None,
+            }];
+        }
+        let ui = detail_ui(key, DetailTab::Overview);
+        pages.push(("Rediriger…", live_fixture(detail), ui));
+
+        let mut ui = UiState::default();
+        let fixture = screen_two();
+        let row = fixture.pods.rows.first().expect("a Pod").key.clone();
+        ui.row_menu = Some(crate::row_menu::RowMenu::new(
+            row,
+            kd_api::view::TableId::Pods,
+        ));
+        pages.push(("Supprimer…", fixture, ui));
+
+        let chain = s1_pod_chain();
+        let mut ui = pod_chain_ui(&chain.start);
+        ui.detail.as_mut().expect("the Pod").why_menu = true;
+        pages.push(("Ouvrir un shell", screen_two_with_chain(chain), ui));
+
+        let kept = deletion::application_held();
+        let mut detail = resource_detail(kept.object.clone(), Vec::new(), None);
+        detail.metadata.deleting_at = Some(kept.due_at);
+        let mut fixture = live_fixture(detail);
+        deletion::serve(&mut fixture);
+        let mut ui = detail_ui(kept.object.clone(), DetailTab::Why);
+        ui.detail.as_mut().expect("the Application").leaving = true;
+        ui.why.toggle_leads(&kept.object);
+        fixture.data.deletion = Some(deletion::data(kept));
+        pages.push(("Retirer ce finalizer…", fixture, ui));
+
+        let mut ui = detail_ui(application(), DetailTab::History);
+        ui.detail.as_mut().expect("the Application").argo.version = Some(12);
+        let fixture = argo::fixture(argo::depth());
+        pages.push(("Revenir à cette version…", fixture, ui));
+
+        let ui = detail_ui(argo_rollout::rollout(), DetailTab::Overview);
+        let fixture = argo_rollout::fixture(argo_rollout::aborted(), None);
+        pages.push(("Réessayer…", fixture, ui));
+
+        let old = kd_api::rollout::RolloutRevision {
+            revision: 2,
+            changes: vec![kd_api::edit::EditChange {
+                path: "spec.replicas".to_string(),
+                kind: kd_api::edit::EditChangeKind::Changed,
+                before: Some("3".to_string()),
+                after: Some("2".to_string()),
+                masked: false,
+            }],
+            ..kd_api::rollout::RolloutRevision::default()
+        };
+        let mut placed = old.clone();
+        (placed.revision, placed.current) = (3, true);
+        let mut fixture = live_fixture(resource_detail(deployment(), Vec::new(), None));
+        crate::rollout::apply(
+            &mut fixture.data.rollout,
+            kd_api::Event::RolloutUpdated {
+                deployment: deployment(),
+                state: kd_api::rollout::RolloutState::Read {
+                    history: kd_api::rollout::RolloutHistory {
+                        revisions: vec![placed, old],
+                        ..kd_api::rollout::RolloutHistory::default()
+                    },
+                },
+            },
+        );
+        let ui = detail_ui(deployment(), DetailTab::Overview);
+        pages.push(("Revenir à cette version…", fixture, ui));
+
+        let step =
+            kd_api::helm_change::ChangeStep::Reviewed(Arc::new(helm_change::upgrade_review()));
+        let (fixture, ui) = helm_change::page(helm_change::upgrade(step), |_| {});
+        let program = kd_api::helm_change::HelmProgram::Found;
+        fixture.releases.draw_program(program);
+        pages.push(("Mettre à jour…", fixture, ui));
+
+        let ui = sizing::opened_ui("checkout-api");
+        let fixture = sizing::sizing_fixture(sizing::opened("checkout-api"));
+        pages.push(("Éditer…", fixture, ui));
+        pages
+    }
+
+    /// The button of an action that cannot run is dimmed and keeps the focus, wherever it is, and
+    /// a click on what is dimmed does nothing.
+    #[test]
+    fn the_button_of_an_action_that_cannot_run_keeps_the_focus_and_does_nothing() {
+        for blocked in [false, true] {
+            for (label, mut fixture, ui) in pages_with_an_action() {
+                let connection = &mut fixture.status.connection;
+                *connection = crate::fixture::healthy_connection();
+                if blocked {
+                    connection.unreachable = true;
+                    connection.identity = kd_api::connection::IdentityStatus::Unconfirmed;
+                }
+                let mut window = Window::open(fixture, ui);
+                let html = dioxus_ssr::render(&window.dom);
+                let tag = button_of(&html, label);
+                let dimmed = tag.contains("aria-disabled=\"true\"");
+                assert_eq!(dimmed, blocked, "{label}: {tag}");
+                assert!(!tag.contains(" disabled"), "{label}: {tag}");
+                let state: Signal<UiState> = window.dom.in_scope(ScopeId::APP, consume_context);
+                let before = state.peek().clone();
+                let sent = window.held.sent_commands().len();
+                for element in std::mem::take(&mut window.dimmed) {
+                    window.click(element);
+                }
+                assert_eq!(window.held.sent_commands().len(), sent, "{label}");
+                assert!(
+                    *state.peek() == before,
+                    "{label}: a click changed the window"
+                );
             }
         }
     }

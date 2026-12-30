@@ -188,7 +188,7 @@
 /* "Supprimer…", last of the menu of a row, after a separator (lists.css). */
 .pmenu-sep { height: var(--border); margin: var(--space-1) var(--space-2); background: var(--line); }
 .pmenu-item.danger, .pmenu-item.danger .icon { color: var(--critical-text); }
-.pmenu-item.danger:disabled, .pmenu-item.danger:disabled .icon { color: var(--text-3); }
+.pmenu-item.danger:is(:disabled, [aria-disabled="true"]), .pmenu-item.danger:is(:disabled, [aria-disabled="true"]) .icon { color: var(--text-3); }
 /* The menu: over the rows of a table, its top set from the row (under it, over it near
    the bottom), its right edge under the "⋮"; under the "⋮" of an issue. */
 .pmenu.rowmenu { bottom: auto; right: var(--space-3); }

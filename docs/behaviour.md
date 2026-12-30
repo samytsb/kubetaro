@@ -520,9 +520,10 @@ protected action: it asks for no confirmation. What reads a page or a list again
 `r`, "Rafraîchir") is a read too; offline it is dimmed with the reason of the actions, and its key
 says it in a toast. So is every button that asks the cluster for the next step of an action:
 "Continuer…" of the replicas of an object or of a group and of the form of a policy or of an
-exception, the modes of a rule, "Exception…" and "Retirer…", "Démarrer" and "Relancer…" of a
-port-forward, "Télécharger" (with ⌘S) and "Envoyer un fichier…" of the Files tab. A button dimmed
-this way keeps the focus, a click or Enter does nothing, and a form keeps what was typed.
+exception, the modes of a rule, "Exception…" and "Retirer…", "Vérifier…" of an edit and of a
+creation, "Démarrer", "Démarrer…" and "Relancer…" of a port-forward, "Télécharger" (with ⌘S) and
+"Envoyer un fichier…" of the Files tab. A button dimmed this way, or with the reason its action is
+refused for, keeps the focus, a click or Enter does nothing, and a form keeps what was typed.
 "Réessayer" of a reading that failed and "Relire" of "Tous mes clusters" are never dimmed: they are
 how to try again.
 
@@ -1572,12 +1573,12 @@ Under a detail the list and its bar are not drawn; the checks stay for the way b
 element is still in the page and falls back on `.app` (never `<body>`); an overlay
 that closes without saying where the focus goes (the palette, the sheet, a menu, a
 detail, a dialog, the table of the dashboard) gives it back to the region of the state. When
-two elements ask for the focus, the last one that asked has it. A button dimmed only while
-what it started runs keeps the focus and ignores the clicks (`aria-disabled`, never
-`disabled`: the webview takes the keyboard from a disabled button). A button that
-goes away as it is clicked gives it away first: the × of a token and "Effacer le filtre" to the
-rows, "Envoyer" and "Arrêter" of the assistant to its field, any other (the × of a toast, "En lire
-20 de plus", "Réessayer") to its page. The issue pane docked and
+two elements ask for the focus, the last one that asked has it. A button dimmed with a reason
+of L8, or only while what it started runs, keeps the focus and ignores the clicks
+(`aria-disabled`, never `disabled`: the webview takes the keyboard from a disabled button). A
+button that goes away as it is clicked gives it away first: the × of a token and "Effacer le
+filtre" to the rows, "Envoyer" and "Arrêter" of the assistant to its field, any other (the × of a
+toast, "En lire 20 de plus", "Réessayer") to its page. The issue pane docked and
 over the issues is one element whose class changes at the breakpoint: a resize
 across 1 280 px keeps the focus in it (and asks for it again). A list drawn again (back
 from a detail, back from another screen) scrolls back to the offset of its

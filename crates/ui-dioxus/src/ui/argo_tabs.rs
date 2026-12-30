@@ -866,10 +866,13 @@ fn back_button(view: &View, key: &ObjectKey, id: u64, disabled: bool, note: &str
                 button {
                     class: "{class}",
                     r#type: "button",
-                    disabled: disabled,
+                    "aria-disabled": if disabled { "true" },
                     "aria-label": "{spoken}",
                     "aria-describedby": BACK_NOTE_ID,
                     onclick: move |_| {
+                        if disabled {
+                            return;
+                        }
                         let command = tabs::request_click(&click_view.state.peek(), &key, id);
                         if let Some(command) = command {
                             super::protected::send(&click_view.app.source, &click_view.frame, command);

@@ -758,8 +758,8 @@ button:disabled { cursor: default; }
   height: 28px; padding: 0 var(--space-2); gap: 6px; border-radius: var(--r-radius-row); background: transparent; box-shadow: none;
   font-size: 12.8px; font-weight: 440; font-stretch: 91%; white-space: nowrap;
 }
-.dactions .btn:hover:not(:disabled) { background: var(--hover-wash); }
-.dactions .btn:disabled { background: transparent; opacity: 0.45; }
+.dactions .btn:hover:not(:disabled, [aria-disabled="true"]) { background: var(--hover-wash); }
+.dactions .btn:is(:disabled, [aria-disabled="true"]) { background: transparent; opacity: 0.45; }
 /* A button of the action bar of an object with the hidden reason it is disabled with
    (its tooltip is on this wrapper) */
 .dact { display: inline-flex; align-items: center; }
@@ -1346,8 +1346,8 @@ p.warns { color: var(--warning-text); }
    wash on hover; disabled, the dimmed `.btn`. The solid danger button stays the
    confirmation popup's. */
 .btn.delete, .btn.delete .icon { color: var(--critical-text); }
-.btn.delete:hover:not(:disabled) { background: var(--critical-wash); }
-.btn.delete:disabled, .btn.delete:disabled .icon { color: var(--text-3); }
+.btn.delete:hover:not(:disabled, [aria-disabled="true"]) { background: var(--critical-wash); }
+.btn.delete:is(:disabled, [aria-disabled="true"]), .btn.delete:is(:disabled, [aria-disabled="true"]) .icon { color: var(--text-3); }
 .protected-reason { font-size: var(--fs-sm); color: var(--text-2); }
 
 /* Read by assistive technologies only (the description of a disabled control whose

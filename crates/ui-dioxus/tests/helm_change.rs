@@ -308,7 +308,7 @@ fn a_roll_back_shows_the_revisions_and_what_changes() {
     });
     assert!(html.contains("Vers quelle révision"));
     assert!(html.contains("Recharger"));
-    assert!(button(&html, "Revenir à la révision 12…").contains("disabled"));
+    assert!(button(&html, "Revenir à la révision 12…").contains("aria-disabled=\"true\""));
 }
 
 #[test]
@@ -373,8 +373,8 @@ fn a_change_that_runs_dims_the_actions() {
         overview(ChangeGoal::Upgrade, OperationState::Running)
     });
     assert!(html.contains("Mise à jour vers la révision 15"));
-    assert!(button(&html, "Mettre à jour…").contains("disabled"));
-    assert!(button(&html, "Revenir en arrière…").contains("disabled"));
+    assert!(button(&html, "Mettre à jour…").contains("aria-disabled=\"true\""));
+    assert!(button(&html, "Revenir en arrière…").contains("aria-disabled=\"true\""));
     assert_eq!(html.contains("Arrêter…"), cfg!(unix));
     // `helm rollback` cannot be stopped.
     let html = render("helm-rolling-back", || {

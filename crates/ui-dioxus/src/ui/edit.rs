@@ -64,9 +64,12 @@ pub fn edit_button(view: &View, key: &ObjectKey, metadata_only: bool) -> Element
             button {
                 class: "btn small",
                 r#type: "button",
-                disabled: disabled,
+                "aria-disabled": if disabled { "true" },
                 "aria-describedby": described,
                 onclick: move |_| {
+                    if disabled {
+                        return;
+                    }
                     let key = target.clone();
                     click_view
                         .update(move |ui| {
@@ -98,7 +101,7 @@ pub fn editor(view: &View, state: &DetailUi, edit: &EditUi, text: &YamlText) -> 
         catalog.text(keys::EDIT_CHECK)
     };
     let reason = block_text(view, &state.key);
-    let disabled = reason.is_some();
+    let dimmed = checking || reason.is_some();
     let described = reason.as_ref().map(|_| EDIT_REASON_ID);
     let title = reason.clone();
     let shown = if edit.base.is_some() {
@@ -142,11 +145,12 @@ pub fn editor(view: &View, state: &DetailUi, edit: &EditUi, text: &YamlText) -> 
                     button {
                         class: "btn small primary",
                         r#type: "button",
-                        disabled: disabled,
-                        // Dimmed while it runs, and it keeps the focus.
-                        "aria-disabled": if checking { "true" },
+                        "aria-disabled": if dimmed { "true" },
                         "aria-describedby": described,
                         onclick: move |_| {
+                            if dimmed {
+                                return;
+                            }
                             let answers = check_view.host_data.peek().protected.answers;
                             check_view.update(move |ui| crate::edit::check(ui, answers))
                         },

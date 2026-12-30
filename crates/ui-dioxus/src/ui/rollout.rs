@@ -215,10 +215,13 @@ fn back(
                 button {
                     class: "{class}",
                     r#type: "button",
-                    disabled: disabled,
+                    "aria-disabled": if disabled { "true" },
                     "aria-label": "{spoken}",
                     "aria-describedby": described,
                     onclick: move |_| {
+                        if disabled {
+                            return;
+                        }
                         let command = request_click(&click_view.state.peek(), &click_key, revision);
                         if let Some(command) = command {
                             super::protected::send(&click_view.app.source, &click_view.frame, command);

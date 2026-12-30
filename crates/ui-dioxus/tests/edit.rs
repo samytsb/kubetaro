@@ -192,7 +192,7 @@ fn the_yaml_tab_edits_in_a_text_field_with_its_line_numbers() {
     let html = render(fixture, ui);
     let bar = &html[html.find("class=\"yaml-bar\"").expect("the bar of the tab")..];
     let edit = button_tag(bar, "Éditer</button>");
-    assert!(edit.contains("disabled"), "{edit}");
+    assert!(edit.contains("aria-disabled=\"true\""), "{edit}");
 }
 
 #[test]
@@ -473,7 +473,7 @@ fn with_an_unconfirmed_identity_edit_is_disabled_with_its_reason() {
     let reason_id = kd_ui_dioxus::ui::actions::DETAIL_EDIT_REASON_ID;
     let tag = open_tag(&html, &format!("aria-describedby=\"{reason_id}\""));
     assert!(
-        tag.starts_with("<button") && tag.contains("disabled"),
+        tag.starts_with("<button") && tag.contains("aria-disabled=\"true\""),
         "{tag}"
     );
     assert!(html.contains(&format!(
@@ -488,7 +488,7 @@ fn with_an_unconfirmed_identity_edit_is_disabled_with_its_reason() {
     let draft = POD_YAML.replace("replicas: 1", "replicas: 3");
     let html = render(fixture(), yaml_ui(Some(&draft)));
     let check = button_tag(&html, ">Vérifier…</button>");
-    assert!(check.contains("disabled"), "{check}");
+    assert!(check.contains("aria-disabled=\"true\""), "{check}");
     assert!(
         check.contains(&format!("aria-describedby=\"{reason_id}\"")),
         "{check}"

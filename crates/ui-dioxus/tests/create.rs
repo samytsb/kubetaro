@@ -284,7 +284,7 @@ fn the_editor_opens_empty_and_checks_a_text() {
     fixture.status.connection.state = ConnectionState::Offline;
     let html = page("create-offline", fixture, ui);
     let check = button(editor(&html), "Vérifier…");
-    assert!(check.contains("disabled") && check.contains("create-check-reason"));
+    assert!(check.contains("aria-disabled=\"true\"") && check.contains("create-check-reason"));
 }
 
 #[test]

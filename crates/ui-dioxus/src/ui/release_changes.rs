@@ -231,8 +231,8 @@ fn go_button(view: &View, state: &DetailUi, change: &ChangeUi, label: String) ->
     })
 }
 
-/// The main button of the page; `reason`: why it is disabled. `waits`: `helm` runs, the button
-/// is dimmed, does nothing, and keeps the focus.
+/// The main button of the page, dimmed for the `reason` or while `helm` runs (`waits`). It then
+/// does nothing, and keeps the focus.
 fn primary(
     class: &str,
     label: String,
@@ -240,7 +240,7 @@ fn primary(
     reason: Option<String>,
     act: impl Fn() + 'static,
 ) -> Element {
-    let disabled = reason.is_some();
+    let dimmed = waits || reason.is_some();
     let described = reason.as_ref().map(|_| REASON_ID);
     let title = reason.clone();
     rsx! {
@@ -248,11 +248,10 @@ fn primary(
             button {
                 class: "{class}",
                 r#type: "button",
-                disabled: disabled,
-                "aria-disabled": if waits { "true" },
+                "aria-disabled": if dimmed { "true" },
                 "aria-describedby": described,
                 onclick: move |_| {
-                    if !waits {
+                    if !dimmed {
                         act();
                     }
                 },

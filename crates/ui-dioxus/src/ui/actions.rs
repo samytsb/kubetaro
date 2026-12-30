@@ -401,9 +401,12 @@ pub(super) fn folded_item(
                 class: class,
                 r#type: "button",
                 role: "menuitem",
-                disabled: disabled,
+                "aria-disabled": if disabled { "true" },
                 "aria-describedby": described,
                 onclick: move |_| {
+                    if disabled {
+                        return;
+                    }
                     let key = target.clone();
                     if super::compliance_orders::clicked(&click_view, &key, action) {
                         return;
@@ -460,10 +463,13 @@ fn button(view: &View, key: &ObjectKey, action: ObjectAction, reason: Option<Str
             button {
                 class: "{class}",
                 r#type: "button",
-                disabled: disabled,
+                "aria-disabled": if disabled { "true" },
                 "aria-expanded": expanded,
                 "aria-describedby": described,
                 onclick: move |_| {
+                    if disabled {
+                        return;
+                    }
                     let key = target.clone();
                     if super::compliance_orders::clicked(&click_view, &key, action) {
                         return;

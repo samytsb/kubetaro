@@ -195,7 +195,7 @@ fn a_deployment_offers_scale_and_restart_before_edit_and_delete() {
         ("Redémarrer…", "detail-restart-reason"),
     ] {
         let tag = button_tag(&html, label);
-        assert!(tag.contains("disabled"), "{label}: {tag}");
+        assert!(tag.contains("aria-disabled=\"true\""), "{label}: {tag}");
         assert!(tag.contains(&format!("aria-describedby=\"{id}\"")), "{tag}");
         assert!(html.contains(&format!(
             "<span id=\"{id}\" class=\"protected-reason vh\">{reason}</span>"
@@ -251,7 +251,7 @@ fn the_actions_that_do_not_fit_go_into_the_menu_of_the_detail() {
     // Offline, an action of the menu keeps its reason.
     let (_, menu) = page(1100.0, ConnectionState::Offline);
     let tag = button_tag(&menu, "Redémarrer…");
-    assert!(tag.contains("disabled"), "{tag}");
+    assert!(tag.contains("aria-disabled=\"true\""), "{tag}");
     assert!(
         tag.contains("aria-describedby=\"detail-restart-reason\""),
         "{tag}"

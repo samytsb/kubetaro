@@ -829,9 +829,12 @@ fn edit(view: &View, row: &Row) -> Element {
         button {
             class: "btn small",
             r#type: "button",
-            disabled: disabled,
+            "aria-disabled": if disabled { "true" },
             title: reason,
             onclick: move |_| {
+                if disabled {
+                    return;
+                }
                 let Some(workload) = workload.clone() else {
                     return;
                 };
