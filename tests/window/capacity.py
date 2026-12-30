@@ -440,6 +440,22 @@ def usage(window, cluster):
         window.key("t")
         window.wait_for("the table stays", lambda: window.find("En tableau", whole=False))
 
+    with window.step("until its Node applies a new size, a Pod is measured against the limit it runs with (M1)"):
+        offered = cluster.get("node", NODE)["status"]["allocatable"]["cpu"]
+        open_object(window, "Pods", "load", "Vue d'ensemble")
+        try:
+            asks_for(cluster, offered, offered)
+            window.wait_for("the new size does not wait", lambda: window.find(
+                re.compile(r"^PodResizePending oui Deferred\b")), timeout=90)
+            # What it asks for is the new size. It is still at its limit, the one of before.
+            window.wait_for("the curve does not have both", lambda: window.find(
+                re.compile(r"^CPU : Utilisé : \d+m, Demandé : (?!50m,).+?, Limite : 100m\. ")))
+            window.see(re.compile(r"\b([5-9]\d|1[0-4]\d) % de la limite"))
+            window.shot("a new size that waits, and the limit in place")
+        finally:
+            asks_for(cluster, "50m", "100m")
+        window.gone("PodResizePending", timeout=120)
+
     with window.step("a new size that its Node puts off is in amber, one that never fits in red"):
         # All the CPU that the Node offers fits an empty Node: its other Pods are what is in the way.
         offered = cluster.get("node", NODE)["status"]["allocatable"]["cpu"]
