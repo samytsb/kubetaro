@@ -1003,6 +1003,8 @@ def without_a_network(window, cluster):
             second.wait_for(lambda: f"the restart stays dimmed: {dimmed(second, 'Redémarrer…')!r}",
                             lambda: offered(second, "Redémarrer…"))
             assert restarted(cluster, "web") == before, "the restart was sent after all"
+            second.wait_for("the foot still says it", lambda: not unreachable(), timeout=60)
+            second.gone("watches périmées", timeout=60)
 
 
 # --- the Pod that does not end ---------------------------------------------------------------------
