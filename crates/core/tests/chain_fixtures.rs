@@ -12,7 +12,7 @@ use std::path::Path;
 use kd_api::chain::{Certainty, ChainNode, NodeRole, StatusCount, TrackSeverity};
 use kd_api::codes::param;
 use kd_api::rows::Severity;
-use kd_api::{ChainDocument, Code, Kind, ObjectKey, Params};
+use kd_api::{ChainDocument, Code, Freshness, Kind, ObjectKey, Params, Scope};
 use kd_core::chain::compute_chain;
 use kd_core::decode_pod::decode_pod;
 use kd_core::model::{Interner, State, StateFixture, display_status};
@@ -545,6 +545,29 @@ fn a_pod_that_runs_between_two_crashes_still_fails_for_the_last_one() {
     assert_eq!(document.tracks[0].severity, TrackSeverity::Warning);
 }
 
+/// Nothing writes the Secrets of a cluster without External Secrets: one that is missing is the
+/// cause. Where they are served, or before anybody knows, an ExternalSecret may say otherwise.
+#[test]
+fn a_secret_missing_where_no_external_secret_can_be_is_the_cause() {
+    run_case("external-secrets-not-served");
+    let (fixture, expected) = load_case("external-secrets-not-served");
+    let now = fixture.now;
+    let mut state = fixture.into_state();
+    state.unserved.clear();
+    let certainty = |state: &State| {
+        let document = compute_chain(state, &expected.start, now);
+        assert_eq!(document.tracks[0].rule, Code::RuleSecretMissing);
+        document.tracks[0].certainty
+    };
+    assert_eq!(certainty(&state), Certainty::Probable, "nobody knows yet");
+    let scope = Scope {
+        kind: Kind::ExternalSecret,
+        namespace: Some("payments".to_string()),
+    };
+    state.set_freshness(scope, Freshness::Forbidden { at: now });
+    assert_eq!(certainty(&state), Certainty::Probable, "refused");
+}
+
 /// "See the kubelet message" is only said with one to see: without it, the state is named.
 #[test]
 fn a_cause_that_is_not_tracked_gives_a_message_or_names_the_state() {
@@ -625,6 +648,7 @@ fn every_fixture_pair_has_a_test() {
         "namespace-named-secret",
         "negative-run-as-non-root-forbidden",
         "external-secrets-forbidden",
+        "external-secrets-not-served",
         "key-name-with-dot",
         "absent-untracked-scope",
         "es-unknown",

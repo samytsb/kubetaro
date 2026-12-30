@@ -2039,7 +2039,10 @@ SecretStore aws-sm-checkout"; a cause that is no issue of its own reads the rule
 sentence of the chain, as the cause banner and the "Pourquoi ?" do), its severity the
 worst, its start the earliest, its affected objects the union of the members' and the
 objects of the chain between them. A probable cause never merges: the pane says "Cause
-probable". A store not ready with no failing dependant stays its own issue. Title
+probable". A missing Secret is a certain cause where the ExternalSecrets are read live, or where the
+discovery says that the cluster does not serve them, since nothing else writes it; it is probable
+while nobody knows, or when their list is refused. A store not ready with no failing dependant stays
+its own issue. Title
 sentences, one per reason, are in kd-catalog (`issues.title.*`); kinds and states stay
 in English.
 

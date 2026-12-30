@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, select};
 use kd_api::codes::param;
-use kd_api::connection::{AccessLimit, ConnectionEvent, ConnectionState};
+use kd_api::connection::{AccessLimit, ConnectionEvent, ConnectionState, EsoApiState};
 use kd_api::detail::LogTarget;
 use kd_api::protected::ProtectedAction;
 use kd_api::time::is_due;
@@ -1375,6 +1375,7 @@ impl EngineLoop {
                     self.scaling.kind_feed(feed, now);
                 }
                 self.kinds.apply(input);
+                self.note_external_secrets();
                 if namespaces {
                     let deleting = self.kinds.deleting_namespaces();
                     self.engine.note_deleting_namespaces(deleting);
@@ -1774,6 +1775,7 @@ impl EngineLoop {
             }
             ConnectionUpdate::EsoApi(state) => {
                 self.connection.eso_api = Some(state);
+                self.note_external_secrets();
                 None
             }
             ConnectionUpdate::EsoRelease(release) => {
@@ -1795,6 +1797,14 @@ impl EngineLoop {
         if let Some(change) = event {
             self.send_event(Event::Connection { change });
         }
+    }
+
+    /// Tells the engine whether the cluster has External Secrets. What the connection found is
+    /// old once they are installed: the kinds are read again then.
+    fn note_external_secrets(&mut self) {
+        let absent = self.connection.eso_api == Some(EsoApiState::Absent)
+            && self.kinds.kinds().by_kind(Kind::ExternalSecret).is_none();
+        self.engine.note_served(Kind::ExternalSecret, !absent);
     }
 
     /// Replaces the engine with one on `store`, keeping the UI handles, the filters,
@@ -1847,6 +1857,7 @@ impl EngineLoop {
             .filter(|key| !self.kinds.answers_detail(key, &self.engine))
             .cloned();
         self.engine = engine;
+        self.note_external_secrets();
         self.claim = claim;
         self.store_check.rearm(now);
         self.news.learn_again();
@@ -2129,7 +2140,7 @@ mod tests {
     use kd_api::connection::{AccessLimitReason, ConnectionFailure, IdentityStatus};
     use kd_api::detail::DetailPresence;
     use kd_api::group::{GroupAction, GroupEnd, GroupReport};
-    use kd_api::resources::ResourceId;
+    use kd_api::resources::{KindList, ResourceId, ResourceKind};
     use kd_api::view::CheckChange;
     use kd_core::live::TransportError;
     use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
@@ -3903,6 +3914,59 @@ mod tests {
         engine_loop.apply_input(connection(failed()), now);
         assert!(answered(&events_of(&mut engine_loop, now)));
         assert_eq!(fetched(&mut io), 0);
+    }
+
+    /// A Secret that is missing where nothing can write it is the cause for sure (R9): only a
+    /// cluster that said it has no External Secrets is one.
+    #[test]
+    fn the_engine_knows_that_the_cluster_has_no_external_secrets() {
+        let (mut engine_loop, _io) = loop_of(Some("lab"));
+        let now = system_now();
+        let none = |engine_loop: &EngineLoop| {
+            engine_loop
+                .engine
+                .state()
+                .unserved
+                .contains(&Kind::ExternalSecret)
+        };
+        let say = |engine_loop: &mut EngineLoop, input: EngineInput| {
+            engine_loop.apply_input(input, now);
+            none(engine_loop)
+        };
+        let api = |state| EngineInput::Connection(ConnectionUpdate::EsoApi(state));
+        assert!(!none(&engine_loop), "nobody asked yet");
+        assert!(!say(&mut engine_loop, api(EsoApiState::Unknown)));
+        assert!(say(&mut engine_loop, api(EsoApiState::Absent)));
+        // Another partition for the same cluster.
+        assert!(say(&mut engine_loop, EngineInput::Rebuild { store: None }));
+        // Installed since the connection.
+        let kinds = |plurals: &[(&str, &str, Kind)]| {
+            let mut list = KindList {
+                kinds: kd_core::kinds::builtin_kinds(),
+                ..KindList::default()
+            };
+            let pod = list.by_kind(Kind::Pod).expect("the Pods").clone();
+            for (group, plural, kind) in plurals {
+                list.kinds.push(ResourceKind {
+                    group: group.to_string(),
+                    plural: plural.to_string(),
+                    kind: *kind,
+                    ..pod.clone()
+                });
+            }
+            EngineInput::Kinds(crate::kinds::KindInput::Kinds(list))
+        };
+        let installed = [(
+            "external-secrets.io",
+            "externalsecrets",
+            Kind::ExternalSecret,
+        )];
+        assert!(!say(&mut engine_loop, kinds(&installed)));
+        assert!(say(&mut engine_loop, kinds(&[])));
+        let served = EsoApiState::Served {
+            version: "v1".to_string(),
+        };
+        assert!(!say(&mut engine_loop, api(served)));
     }
 
     #[test]

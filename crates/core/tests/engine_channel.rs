@@ -7,7 +7,7 @@ mod engine_support;
 
 use std::sync::Arc;
 
-use kd_api::chain::ChainOutcome;
+use kd_api::chain::{Certainty, ChainOutcome};
 use kd_api::rows::{ExternalSecretRow, PodRow};
 use kd_api::view::TableId;
 use kd_api::{
@@ -379,6 +379,44 @@ fn a_deleted_start_keeps_its_last_chain() {
     assert_eq!(after.outcome, ChainOutcome::StartDeleted { at: deleted_at });
     assert_eq!(after.tracks, before.tracks);
     assert_eq!(after.nodes, before.nodes);
+}
+
+/// The Secret is missing, and only the discovery tells whether something may write it.
+#[test]
+fn a_chain_is_computed_again_when_the_cluster_says_what_it_serves() {
+    let (mut engine, handles) = memory_engine(kd_core::engine::DEFAULT_EVENT_CAPACITY);
+    let start = ObjectKey::namespaced(Kind::Pod, "payments", S1_PODS[0]);
+    let failing = pod("payments", S1_PODS[0], None, -3_600, PodState::MissingKey);
+    let at = session_end();
+    let of = |kind: Kind, namespace: Option<&str>, op: DeltaOp| Delta {
+        kind,
+        namespace: namespace.map(str::to_string),
+        ..delta(1, at, op, None)
+    };
+    engine.replay(&[
+        of(Kind::Pod, None, DeltaOp::InitStarted),
+        delta(2, at, DeltaOp::InitApplied, Some(failing)),
+        of(Kind::Pod, None, DeltaOp::InitDone),
+        of(Kind::Secret, Some("payments"), DeltaOp::InitStarted),
+        of(Kind::Secret, Some("payments"), DeltaOp::InitDone),
+    ]);
+    request_chain(&mut engine, start);
+    let mut now = at + 1_000;
+    let mut certainty = |engine: &mut Engine| {
+        now += 2 * RECOMPUTE_INTERVAL_MS;
+        engine.tick(now);
+        let chain = chains_sent(&handles).pop()?;
+        assert_eq!(chain.tracks[0].rule, Code::RuleSecretMissing);
+        Some(chain.tracks[0].certainty)
+    };
+    assert_eq!(certainty(&mut engine), Some(Certainty::Probable));
+    engine.note_served(Kind::ExternalSecret, false);
+    assert_eq!(certainty(&mut engine), Some(Certainty::Certain));
+    engine.note_served(Kind::ExternalSecret, false);
+    assert_eq!(certainty(&mut engine), None, "known already");
+    // Installed since.
+    engine.note_served(Kind::ExternalSecret, true);
+    assert_eq!(certainty(&mut engine), Some(Certainty::Probable));
 }
 
 /// An action names its object by key. From a drawer over a list of the generic
