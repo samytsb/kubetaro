@@ -6,6 +6,8 @@
 
 use dioxus::prelude::*;
 
+use kd_api::Code;
+use kd_api::codes::param;
 use kd_api::edit::EditDraft;
 use kd_api::helm_change::{
     ChangeGoal, ChangeProblem, ChangeStep, HelmProgram, KeptChart, OperationState,
@@ -256,6 +258,34 @@ fn a_refused_simulation_keeps_what_was_typed() {
     assert!(check.contains("aria-disabled=\"true\""), "{check}");
     assert!(!check.contains(" disabled"), "it keeps the focus: {check}");
     assert!(html.contains("readonly"));
+}
+
+/// The account may not read the Secret of the release: the page says what to check, once.
+#[test]
+fn a_refused_secret_shows_the_command_to_check() {
+    let command = "kubectl auth can-i get secrets --namespace=shop --context=staging";
+    let refused = ChangeProblem::Unread {
+        code: Code::RevealForbidden,
+        params: [
+            (param::NAMESPACE, "shop"),
+            (param::NAME, "sh.helm.release.v1.web.v14"),
+            (param::COMMAND, command),
+        ]
+        .map(|(name, value)| (name.to_string(), value.to_string()))
+        .into(),
+    };
+    for (name, change) in [
+        ("helm-upgrade-unread", upgrade as fn(ChangeStep) -> _),
+        ("helm-rollback-unread", rollback),
+    ] {
+        let html = render(name, || {
+            with_helm(page(change(ChangeStep::Failed(refused.clone())), |_| {}))
+        });
+        assert!(html.contains("Lecture du Secret shop/sh.helm.release.v1.web.v14 refusée (403)"));
+        assert_eq!(html.matches(command).count(), 1, "{name}");
+        button(&html, "Copier la commande");
+        button(&html, "Recharger");
+    }
 }
 
 #[test]

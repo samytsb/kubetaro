@@ -2809,7 +2809,9 @@ A change is prepared from the last revision. When another one comes meanwhile, t
 starts again from it, unless something was typed: then the next step says so, and
 "Recharger" starts again, dimmed offline as in L8. The last check is made after the popup: the
 last revision must still be the one shown, and no operation of Helm pending. Otherwise nothing
-is sent, and the page comes back with what was typed and the reason.
+is sent, and the page comes back with what was typed and the reason. A 403 on the Secrets of
+the release, at the start or at the last check, comes with its `kubectl auth can-i` command to
+copy.
 
 **H6. Preparing an upgrade.** At the left, the values the user gave to the last revision, as
 text; not the defaults of the chart. What is on screen is what is applied, whole
