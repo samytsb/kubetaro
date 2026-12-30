@@ -389,6 +389,7 @@ fn set_issues_search(ui: &mut UiState, _table: TableId, text: String) -> Vec<Eff
 /// The filter of a list typed: the core filters its rows ([`kd_api::search`]).
 fn set_table_filter(ui: &mut UiState, table: TableId, text: String) -> Vec<Effect> {
     ui.table_mut(table).filter_draft = text.clone();
+    ui.keep_limits();
     vec![Effect::Send {
         table,
         command: crate::lists::filter_command(table, text, ui.language),
@@ -1171,6 +1172,36 @@ mod tests {
         assert!(!back.contains("class=\"x clear\""));
         assert!(back.contains("class=\"tok ns\""));
         assert!(!back.contains("class=\"ns-menu on-slab\""));
+    }
+
+    /// The list of an object that a link opened may take seconds, or never hold it: what the user
+    /// types or picks over it meanwhile is not cleared for its row.
+    #[test]
+    fn what_the_user_limits_while_a_row_is_awaited_stays() {
+        let gone = ObjectKey::namespaced(Kind::Pod, "payments", "gone-0");
+        let mut pods = fixture::screen_two_pods();
+        pods.rows = Default::default();
+        pods.unfiltered_count = 62;
+        pods.filter = "api".to_string();
+        let shown = crate::source::Fixture {
+            pods: Arc::new(pods),
+            ..fixture::screen_two()
+        };
+        let frame = Source::fixture(shown).frame();
+        let limits: [fn(&mut UiState) -> Vec<Effect>; 3] = [
+            |ui| set_table_filter(ui, TableId::Pods, "api".to_string()),
+            |ui| set_view(ui, TableId::Pods, ListView::Pending),
+            |ui| crate::lists::toggle_namespace_row(ui, Some("web")),
+        ];
+        for (index, limit) in limits.into_iter().enumerate() {
+            let mut ui = UiState::default();
+            let (list, tab) = (Some(Screen::Pods), kd_api::detail::DetailTab::Overview);
+            let _ = crate::drawer::open_object(&mut ui, list, gone.clone(), tab);
+            let _ = crate::keys::close_detail(&mut ui);
+            assert!(!limit(&mut ui).is_empty());
+            let effects = crate::palette::resolve_in_frame(&mut ui, &frame);
+            assert_eq!(effects, [], "limit {index}");
+        }
     }
 
     /// The button of an empty list takes away what its title names, and nothing else.

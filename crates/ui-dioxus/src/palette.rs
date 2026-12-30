@@ -947,7 +947,7 @@ pub fn show_in_list(ui: &mut UiState, key: ObjectKey, screen: Screen) -> Vec<Eff
 /// Selects the row of a pending "Voir dans la liste" (or of an object opened in its
 /// drawer from elsewhere) once `view`, the list shown, holds it. `filtered`: the list
 /// hides some rows (a filter text, a namespace or a saved view); they are cleared once,
-/// so that the row can show, unless the pending selection says not to. Dropped after
+/// so that the row can show, unless the user has limited the list since. Dropped after
 /// [`crate::state::SHOW_PENDING_TIMEOUT`], or once another screen or the drawer of
 /// another object is shown.
 pub fn resolve_show_pending(ui: &mut UiState, view: &dyn NavTable, filtered: bool) -> Vec<Effect> {
