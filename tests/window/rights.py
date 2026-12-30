@@ -671,7 +671,7 @@ def what_it_tries(small, cluster):
 # --- the app stays open, and somebody else signs in -----------------------------------------------------
 
 # A name as people make them: a refusal that names it takes two lines in a small window.
-LONG = "payments-continuous-deployment-read-only-service-account-of-the-team"
+LONG = "payments-continuous-deployment-read-only-service-account-of-the-platform-engineering-team"
 # `first`, `third` and `fifth` read what is in the namespace. The two others list its Pods and open none.
 SIGNED_IN = "".join([
     *(account(name) for name in ("first", LONG, "third", "fourth", "fifth")),
