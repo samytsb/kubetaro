@@ -94,6 +94,46 @@ fn a_reading_before_the_list_of_the_pods_shows_their_requests_with_the_list() {
     assert_ne!(engine.usage_revision(), revision, "the window is told");
 }
 
+/// A new size that waits is not the one the container runs with: at its real limit it is not idle.
+#[test]
+fn a_pod_at_its_limit_stays_near_it_while_its_new_size_waits() {
+    let (mut engine, handles) = memory_engine(64);
+    let now = session_start();
+    engine.apply_usage_reading(&UsageReading {
+        at: now,
+        every: Duration::from_secs(30),
+        nodes: UsageRead::Forbidden,
+        pods: UsageRead::Read(vec![MeasuredPod {
+            namespace: "shop".to_string(),
+            name: "load".to_string(),
+            containers: vec![(
+                "app".to_string(),
+                Amount {
+                    cpu_milli: 101,
+                    memory_mib: 1,
+                },
+            )],
+        }]),
+    });
+    let mut load = pod("shop", "load", None, 0, PodState::Running);
+    let size = |cpu: &str| json!({"requests": {"cpu": cpu}, "limits": {"cpu": cpu}});
+    load["spec"]["containers"][0]["resources"] = size("4");
+    load["status"]["containerStatuses"][0]["resources"] = size("100m");
+    load["status"]["conditions"] =
+        json!([{"type": "PodResizePending", "status": "True", "reason": "Deferred"}]);
+    list_of(&mut engine, load, now);
+
+    let usage = handles.usage.load();
+    let load = &usage.pods[&ObjectKey::namespaced(Kind::Pod, "shop", "load")];
+    for (what, meters) in [
+        ("the Pod", &load.meters),
+        ("its container", &load.containers[0].meters),
+    ] {
+        assert_eq!(meters.cpu.limit, Some(100), "{what}");
+        assert!(meters.cpu.is_near_limit(), "{what}");
+    }
+}
+
 /// What a Node offers comes from the list of the Nodes, and what is asked of it from the whole
 /// list of the Pods: neither waits for the reading after the one that came before them.
 #[test]

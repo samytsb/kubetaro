@@ -396,7 +396,7 @@ pub struct WireCondition {
 }
 
 /// One `containerStatuses[]`, `initContainerStatuses[]` or `ephemeralContainerStatuses[]`
-/// entry. Image names, IDs, resources and volume mounts are skipped.
+/// entry. Image names, IDs and volume mounts are skipped.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct WireContainerStatus {
@@ -417,6 +417,8 @@ pub struct WireContainerStatus {
     /// `lastState`.
     #[serde(deserialize_with = "null_as_default")]
     pub last_state: WireLastState,
+    /// `resources`: what its Node applied (Kubernetes 1.33 and later).
+    pub resources: Option<WireResources>,
 }
 
 /// `state` of a container status.

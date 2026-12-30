@@ -2481,7 +2481,9 @@ It stays the source of the present and of the columns of the lists, whatever the
 runs beside it. The past before the app was opened comes from the Prometheus of the cluster,
 once the user picked one (M6 to M10).
 A new connection to another cluster starts again from nothing. What an object asks for and
-its limit are in the object itself, and need no metrics-server. A Pod whose containers do
+its limit are in the object itself, and need no metrics-server. While a new size of a Pod waits
+for its Node or is being applied (`PodResizePending`, `PodResizeInProgress`), the limit is the one
+its containers run with, and what it asks for is the new one. A Pod whose containers do
 not all have a limit has none; neither has a workload with such a Pod. A reading that
 fails keeps the last numbers for five turns, then they are not shown any more. Nothing
 that was not measured is drawn as a zero: a time without a reading is a hole in the curve.

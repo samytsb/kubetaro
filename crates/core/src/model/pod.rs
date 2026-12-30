@@ -130,7 +130,8 @@ pub struct ContainerSpec {
 }
 
 /// The CPU and memory of `resources` of a container. `None`: not written, or not
-/// understood. A limit of 0 is no limit, as for the kubelet.
+/// understood. A limit of 0 is no limit, as for the kubelet. While a new size of the Pod is not
+/// applied, the limits are those the container runs with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ContainerResources {
