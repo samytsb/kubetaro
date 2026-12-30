@@ -884,7 +884,9 @@ def failing_pod_gone(window, cluster):
             cluster.wait("the container of leaving does not run", lambda: runs("leaving"))
             window.open_object("Pods", "leaving", "Pourquoi")
             why = ("Le Secret est absent", f"Secret {NAMESPACE}/nowhere")
-            window.see(*why)
+            # This cluster has no External Secrets: nothing else could write the Secret, so the cause is sure.
+            window.see("Critique", "Cause racine", *why)
+            window.gone("Cause probable")
             delete("leaving")
             window.see(re.compile(r"leaving supprimé à \d\d:\d\d"), *why)
 
