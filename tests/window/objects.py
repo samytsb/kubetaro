@@ -1019,9 +1019,9 @@ def without_a_network(window, cluster):
             relay.cut()
             second.wait_for("the folder can be read again without a network",
                             lambda: reason in dimmed(second, "Relire le dossier"), timeout=90)
-            before = second.said().count(reason)
             second.key("r")
-            second.wait_for("the key `r` says nothing", lambda: second.said().count(reason) > before)
+            # The notice itself: the buttons say the reason too, and the badge of an old page moves some of them.
+            second.wait_for("the key `r` says nothing", lambda: second.find(reason, role="status bar"))
             second.row("etc")
 
         with second.step("the network goes while a draft waits to be read again: the draft stays (L8)"):
