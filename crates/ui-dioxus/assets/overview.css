@@ -202,6 +202,7 @@
 .lead-svg .band.k-pending .ground { fill-opacity: 0.07; }
 .lead-svg .band.k-pending .thread { stroke-dasharray: 2 2.5; }
 .lead-svg .band.k-pending path.end { stroke: var(--c); stroke-width: 1.4; }
+.lead-svg .band.k-pending circle.end { fill: none; stroke: var(--c); stroke-width: 1.5; }
 .lead-svg .lone .thread { stroke-width: 2; stroke-opacity: 1; stroke-linecap: round; stroke-linejoin: round; }
 .lead-svg .lone .k-pending .thread { stroke-dasharray: 5 4; }
 .lead-svg.scoped .threads { opacity: 0.3; }

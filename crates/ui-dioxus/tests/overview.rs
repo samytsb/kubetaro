@@ -1177,6 +1177,30 @@ fn unwell_for(hours: usize, pending: u32, closed: bool) -> Fixture {
     fixture
 }
 
+/// Hollow is waiting: the line of a Pod that waits ends in a ring, the one of a Pod that fails in
+/// a disc.
+#[test]
+fn the_line_of_a_pod_that_waits_ends_in_a_ring() {
+    let mut fixture = unwell_for(3, 2, false);
+    let series = fixture.data.overview_series.as_mut().expect("a history");
+    for pods in series
+        .buckets
+        .iter_mut()
+        .filter_map(|bucket| bucket.pods.as_mut())
+    {
+        *pods = PodCounts {
+            running: pods.running,
+            pending: pods.pending,
+            ..PodCounts::default()
+        };
+    }
+    let html = render("two-wait", fixture, overview_ui());
+    let band = between(&html, "class=\"band k-pending", "</g>");
+    assert_eq!(count(band, "<circle class=\"end\""), 2, "{band}");
+    let ring = between(APP_CSS, ".lead-svg .band.k-pending circle.end {", "}");
+    assert!(ring.contains("fill: none;") && ring.contains("stroke: var(--c);"));
+}
+
 /// With 27 to 32 Pods there is one line, at 20: no other can say the scale. It is at the height
 /// of the legend, right under it or lower.
 #[test]
