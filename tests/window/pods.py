@@ -5,6 +5,7 @@ Everything is in a namespace of its own:
 - `box` serves the folder /work over HTTP: the shells, the files, a port of a Pod, the usage;
 - `levels` writes a known set of lines, then `tick N` every second, and `wide` long ones: the logs;
 - `again` stopped once: the logs of a run before, and of a container that stops;
+- `too-big` asks for more than its Node has: the Node turns it away, and there is no log to read;
 - `talk`, a Deployment of two Pods that say their name, and its Service.
 
 The app is opened once more on them, for what it only does when it starts.
@@ -24,6 +25,7 @@ from second import second_app
 from window import clipboard, put_clipboard, run
 
 NS = "kd-win-pods"
+NODE = "kd-it-control-plane"
 # On the title bar of the window: nothing of the page is pointed at.
 AWAY = ("720", "10")
 # The titles of the popups of an action and of a forward.
@@ -125,6 +127,16 @@ spec:
           while [ ! -e /kept/stop ]; do sleep 1; done
           rm /kept/stop
 ---
+apiVersion: v1
+kind: Pod
+metadata: {name: too-big}
+spec:
+  nodeName: NODE
+  containers:
+    - name: main
+      image: IMAGE
+      resources: {requests: {cpu: "1000"}}
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata: {name: talk}
@@ -154,7 +166,7 @@ apiVersion: v1
 kind: Service
 metadata: {name: talk}
 spec: {selector: {app: talk}, ports: [{name: http, port: 80, targetPort: http}]}
-""".replace("IMAGE", BUSYBOX)
+""".replace("IMAGE", BUSYBOX).replace("NODE", NODE)
 
 # What `box` asks for and its limits, as the app writes them. The two Pods of `talk` come to the same.
 ASKED = {"CPU": "Demandé : 10m, Limite : 100m", "Mémoire": "Demandé : 16 Mi, Limite : 64 Mi"}
@@ -483,6 +495,12 @@ def play_logs(window, cluster):
         window.click("Reprendre", role="push button")
         window.see(f"this is run {run + 1}")
         window.gone("Flux terminé")
+
+    # The kubelet answers 400: this container is not one that it has.
+    with window.step("Logs that cannot be read, and not for a missing right: no command to check one"):
+        window.open_object("Pods", "too-big", "Logs")
+        window.see("watch.error")
+        assert window.find("Copier la commande") is None, "it is said as a missing right"
 
     with window.step("Read the two Pods of a Deployment together, then one of them"):
         pods = set(talking(cluster))
@@ -1093,6 +1111,8 @@ def play(window, cluster):
         kubectl(cluster, "wait", "--for=condition=Ready", "pod/box", "pod/levels", "pod/wide", "--timeout=150s")
         cluster.ready("deployment", "talk", NS)
         cluster.wait("again does not come back", lambda: (runs(cluster, "again") or 0) > 1)
+        cluster.wait("too-big is not turned away", lambda: cluster.get(
+            "pod", "too-big", NS)["status"].get("phase") == "Failed")
         # Once: the namespace holds for every list.
         show_list(window, "Pods")
 
