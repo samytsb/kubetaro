@@ -163,10 +163,10 @@ pane of the Issues screen draw one component (`ui::why`) from one model
   or when it expires. Its expiry and renewal come from its row, else from its summary
   (a detail opened over another list). A table of the chain that could not be read
   (403, a failure, not served, still read) is a dashed node, never the cause; the
-  `kubectl auth can-i` command of a 403 is its raw message. A Certificate ready, far
-  from its expiry and whose renewal is not overdue has one quiet line. Its key/value
-  block holds the issuer, the Secret, the common name, the DNS names, the validity, the
-  renewal and the revision;
+  `kubectl auth can-i` command of a 403, with its context, is its raw message. A
+  Certificate ready, far from its expiry and whose renewal is not overdue has one quiet
+  line. Its key/value block holds the issuer, the Secret, the common name, the DNS names,
+  the validity, the renewal and the revision;
 - the way of a request, for a Service, an Ingress and an HTTPRoute: rules W1 to W7;
 - what keeps an object that is being deleted, whatever its kind: rules B1 to B9;
 - the road of a scale-up, for an autoscaler, an object of KEDA, a workload they drive and a Pod
@@ -1628,7 +1628,7 @@ object recovers). The other kinds have no Why tab: their owners, children and th
 relations of their group are in "Liés" (D5). Overview and Events send nothing by themselves: they
 show what opening the detail read (D6);
 YAML GETs the object once while its tab is open (a refusal comes with the `kubectl auth can-i`
-command that checks it; a Secret in full; on a 403 the
+command that checks it and "Copier la commande"; a Secret in full; on a 403 the
 metadata the app already holds, with no other GET, and the note "Metadata seulement :
 ce compte ne peut pas lire les valeurs de ce Secret (403)"; for a Secret whose values
 were shown, once more when the host hides them because the Secret changed or the
@@ -3100,7 +3100,8 @@ Gateway (a Service, for a mesh), are named and not followed. A rule that matches
 query parameter shows its name, never the value it must have.
 
 **W6. What could not be read.** A refused step (403) names the right that is missing and its
-`kubectl auth can-i` command, once, even when several Services miss it; it proves nothing, and
+`kubectl auth can-i` command, once, even when several Services miss it. The command names the
+context and has "Copier la commande", as the one of a refused list. The step proves nothing, and
 the other steps are still shown. It is not asked again while the same detail stays open. The
 headline then says "rien ne bloque dans ce qui a pu être lu", never more. The same goes for a
 read that failed, for the Pods of a namespace the app does not follow, for the Services past the
@@ -3181,8 +3182,8 @@ that change drops what was read at once, with the actions it offered, and the ob
 again without waiting for the 30 s. Leaving the detail stops everything; offline, nothing is read and
 what was read stays, with "lu à HH:MM" (L3). Only names, kinds, dates, finalizers and conditions are kept: a Secret
 and a ConfigMap are read in metadata form. A step that is refused (403) names the missing right
-and its `kubectl auth can-i` command, hides nothing else and is not asked again while the detail
-stays open.
+and its `kubectl auth can-i` command, as in W6, hides nothing else and is not asked again while the
+detail stays open.
 
 **B7. Taking a finalizer away.** "Copier la commande" copies the `kubectl patch` of that one
 finalizer, with its context: it is never run, and `kubectl` refuses it when the list changed.
@@ -3302,8 +3303,8 @@ is read and what was read stays, with "lu à HH:MM" (L3). A list the cluster hol
 what was looked for is not in what was read: "Seuls les 500 premiers ReplicaSets ont été lus : la
 raison est peut-être dans un autre." Of the lists about new Nodes, it then says that whether
 something adds one could not be read, unless what was read says it. A step that is refused (403) names the missing right and its
-`kubectl auth can-i` command, proves nothing, hides nothing else and is not asked again while the
-detail stays open.
+`kubectl auth can-i` command, as in W6, proves nothing, hides nothing else and is not asked again
+while the detail stays open.
 
 **A9. What it never says.** The app does not ask a metric itself: it shows what the autoscaler read
 last. It does not guess when the next Pod comes, nor what a right target would be. The assistant
@@ -4623,8 +4624,9 @@ track of 32 px, 16 px from the edge; the name starts at 42 px. A
   room to spare.
 - On a generic list a column that holds only numbers is at the right, its header too,
   whatever the type the server gives it; so are the dates, those in a colour as well. A
-  "<none>" among them changes nothing. Without a row, the headers are where the first one puts
-  them.
+  "<none>" among them changes nothing. A column of ports is at the left whatever it holds, like
+  the other texts: a port is a name, and "80, 443" may follow "80". Without a row, the headers
+  are where the first one puts them.
 - On a generic list the word a row is severe by (the status of a Job, a Node or an
   ApplicationSet, the phase of a Rollout) has the colour of its dot, and is never cut. The
   "Status" of a custom kind may be a sentence: it gives way like any other text.

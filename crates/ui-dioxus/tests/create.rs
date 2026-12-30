@@ -314,8 +314,8 @@ fn every_problem_says_its_line_and_what_to_do() {
         shown,
         &[
             "3 problèmes, rien n'a été créé",
-            "Ligne 1<",
-            &format!("Création de Deployment shop/api refusée (403) pour {IDENTITY}"),
+            "Ligne 1</span> Création",
+            &format!(" de Deployment shop/api refusée (403) pour {IDENTITY}"),
             CAN_I,
             "Copier la commande",
             "Ligne 20<",

@@ -398,9 +398,14 @@ fn a_workload_at_0_and_a_refused_step() {
             "rien ne bloque dans ce qui a pu être lu",
             "À vérifier : une NetworkPolicy limite ce qui entre dans ces Pods (deny-all)",
             "Voir qui peut entrer",
-            "kubectl auth can-i list endpointslices.discovery.k8s.io --namespace shop",
+            "list est refusé sur endpointslices.discovery.k8s.io.",
+            "kubectl auth can-i list endpointslices.discovery.k8s.io --namespace shop --context=",
         ],
     );
+    // In mono, and it can be taken away.
+    let command = "<code id=\"kd-why-command-1\" class=\"mono selectable\">kubectl auth can-i ";
+    assert!(html.contains(command), "{html}");
+    assert_eq!(html.matches(">Copier la commande</button>").count(), 1);
 }
 
 #[test]

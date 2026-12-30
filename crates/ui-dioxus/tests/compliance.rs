@@ -382,9 +382,17 @@ fn the_button_of_a_row_is_not_cut_to_nothing() {
 /// last one could keep its line: the engine has to look at it again when another goes away.
 #[test]
 fn the_last_row_of_a_section_has_no_line_to_hide() {
-    assert!(APP_CSS.contains("\n.scn-row + .scn-row::after {"));
-    let looks_ahead = |line: &&str| line.contains(".scn-row") && line.contains(":has(+");
-    assert_eq!(APP_CSS.lines().find(looks_ahead), None);
+    for row in [
+        "scn-row", "tlk-row", "rgt-row", "cmp-row", "upg-row", "rsz-row", "chg-row", "clu-row",
+        "pf-row", "helm-rev", "wrow", "irow",
+    ] {
+        let line = format!("\n.{row} + .{row}::after {{ content: \"\"; }}");
+        assert!(APP_CSS.contains(&line), "{row}");
+        let looks_ahead = format!(".{row}:has(+");
+        let last = format!(".{row}:not(:has(+");
+        let line = |line: &&str| line.contains(&looks_ahead) || line.contains(&last);
+        assert_eq!(APP_CSS.lines().find(line), None);
+    }
 }
 
 /// What the reports left out may break the rule: it is said on its page, and before it blocks.
@@ -645,4 +653,27 @@ fn an_exception_that_would_do_nothing_is_not_offered() {
     assert!(reason.contains("Kyverno"), "{reason}");
     assert!(!drawer(&html).contains(">Exception…<"), "nor on a row");
     assert_eq!(ui.screen, Screen::Compliance);
+}
+
+/// What a screen reader has of `html`: its text, with nothing put between two pieces.
+fn read(html: &str) -> String {
+    let pieces = html.split('<');
+    let pieces = pieces.map(|piece| piece.split_once('>').map_or(piece, |(_, text)| text));
+    let text = pieces.collect::<String>();
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A margin is no space: read aloud, "nightly-exportCronJob" is one word.
+#[test]
+fn the_name_of_a_rule_or_of_an_object_is_a_word_of_its_own() {
+    let mut ui = compliance_ui();
+    let rules = page("compliance-read", &report(), &ui);
+    ui.compliance.tab = ComplianceTab::Who;
+    let who = page("compliance-read-who", &report(), &ui);
+    let page = [read(center(&rules)), read(center(&who))].concat();
+    for words in ["Pas respectées 6", "nightly-export CronJob"] {
+        assert!(page.contains(words), "{words} in {page}");
+    }
+    let glued = [&rules, &who].map(|html| html.matches("</b><span class=\"t\">").count());
+    assert_eq!(glued, [0, 0], "no name against what follows it");
 }

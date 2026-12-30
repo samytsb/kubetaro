@@ -698,6 +698,7 @@ fn ask(view: &View, question: &Question) -> Element {
                 span { "{cluster}" }
                 span { class: "own",
                     b { "{question.cluster}" }
+                    " "
                     span { class: "host", title: "{question.server}", "{question.server}" }
                 }
                 label { r#for: NAMESPACE_ID, "{namespace}" }
@@ -1009,8 +1010,10 @@ fn row(view: &View, row: &Row, current: Option<&str>) -> Element {
             span { class: "cmp-chev", {icons::chevron_right(13)} }
             span { class: "cmp-name", title: "{title}",
                 b { "{row.name}" }
+                " "
                 span { class: "k", "{row.kind}" }
                 if let Some(tag) = &row.tag {
+                    " "
                     span { class: "cmp-tag", "{tag}" }
                 }
             }
@@ -1107,6 +1110,7 @@ fn lone(view: &View, line: &Lone, current: Option<&str>) -> Element {
             span {}
             span { class: "cmp-name", title: "{line.name} {line.kind}",
                 b { "{line.name}" }
+                " "
                 span { class: "k", "{line.kind}" }
             }
             span {}
@@ -1151,6 +1155,7 @@ fn fold(view: &View, fold: &Fold, current: Option<&str>) -> Element {
             span { class: "cmp-chev", {icons::chevron_right(13)} }
             span { class: "t", title: "{fold.title}, {fold.about}",
                 b { "{fold.title}" }
+                " "
                 span { class: "m", "{fold.about}" }
             }
         }

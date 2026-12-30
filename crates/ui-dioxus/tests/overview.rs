@@ -513,6 +513,28 @@ fn a_long_title_stays_beside_the_picture() {
     }
 }
 
+/// A title on two lines is several texts, and WebKit drops the space where a line ends: a screen
+/// reader has the sentence of the tooltip apart (O1).
+#[test]
+fn a_screen_reader_has_the_whole_title() {
+    let (fleet, mut issues) = fleet::with_issues(40);
+    issues.truncate(1);
+    for (name, object) in [
+        ("title-long", "customer-notification-dispatcher-credentials"),
+        ("title-hyphen", "payments-api"),
+    ] {
+        let mut issues = issues.clone();
+        let reason = IssueReason::ImagePull;
+        issues.insert(0, fleet::issue(reason, "Deployment", "ns-billing", object));
+        let fixture = page_of(fleet.clone(), issues, OverviewRange::Day);
+        let html = render(name, fixture, overview_ui());
+        let title = between(&html, "<h2 ", "</h2>");
+        let tip = between(title, " title=\"", "\"");
+        assert!(tip.contains(object), "{tip}");
+        assert_eq!(between(title, "aria-label=\"", "\""), tip);
+    }
+}
+
 /// The light says nothing of the cluster (O7): by night the page is the same, but for the
 /// name of the light and its button.
 #[test]

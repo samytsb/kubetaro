@@ -4299,7 +4299,7 @@
   "reach.failed": "{step}: could not be read ({code}), another try in a moment",
   "reach.fine": "{name}: nothing blocks on the way that was checked",
   "reach.fine_partly": "{name}: nothing blocks in what could be read",
-  "reach.forbidden": "{step}: not checked, {verb} is refused on {resource}. To check the right: {command}",
+  "reach.forbidden": "Not checked: {verb} is refused on {resource}.",
   "reach.gateway_class_missing": "The GatewayClass {class} does not exist",
   "reach.gateway_class_missing_why": "No controller takes a Gateway of a class that does not exist",
   "reach.gateway_missing": "The Gateway {gateway} does not exist",

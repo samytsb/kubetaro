@@ -1689,7 +1689,6 @@ fn exec_banner(view: &View, banner: &ExecBanner) -> Element {
         .map(|(index, cause)| super::edit::cause_line(index, cause))
         .collect();
     let code_text = banner.code.as_str();
-    let code_class = super::banner::code_class(detail.is_some());
     let copy_label = catalog.text(keys::ACTION_COPY_COMMAND);
     let close_label = catalog.text(keys::ACTION_CLOSE);
     let copied = command.as_deref().and_then(|command| {
@@ -1704,9 +1703,10 @@ fn exec_banner(view: &View, banner: &ExecBanner) -> Element {
                 p { class: "banner-title", "{title}" }
                 p { class: "banner-detail",
                     if let Some(detail) = detail {
-                        "{detail}"
+                        span { "{detail}" }
                     }
-                    code { class: code_class, "{code_text}" }
+                    " "
+                    code { class: "banner-code", "{code_text}" }
                 }
                 if let Some(message) = server_message {
                     p { class: "banner-detail server-message",

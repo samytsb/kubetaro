@@ -65,7 +65,7 @@ use crate::chain::{
     ChainFocus, ChainItem, conclusion_key, is_absent, is_missing, kind_label, main_items,
     main_track, node, node_tags, node_tone, other_tracks, qualified_name, start_node,
 };
-use crate::text::display_safe;
+use crate::text::{display_safe, with_context};
 
 mod deletion;
 mod reach;
@@ -333,6 +333,8 @@ pub struct WhyNote {
     pub text: String,
     /// The cluster values in it: the copy puts them in code ([`cluster_copy`]).
     pub cluster: Vec<String>,
+    /// The command that checks the right a refused step misses, to copy.
+    pub command: Option<String>,
     /// The Service whose page "Who can talk to whom" the end of the line opens (rule W4).
     pub service: Option<ObjectKey>,
 }
@@ -343,6 +345,7 @@ impl WhyNote {
         WhyNote {
             text,
             cluster: Vec::new(),
+            command: None,
             service: None,
         }
     }
@@ -1243,7 +1246,14 @@ fn summary_copy(
             })
             .collect()
     };
-    let note_copy = |note: &WhyNote| CopyLine::Note(cluster_copy(&note.text, &note.cluster));
+    let note_copy = |note: &WhyNote| {
+        let mut line = cluster_copy(&note.text, &note.cluster);
+        if let Some(command) = &note.command {
+            line.push_text(" ");
+            line.push_code(command.clone());
+        }
+        CopyLine::Note(line)
+    };
     let mut lines = copy_lines(all_lines);
     // The aside: its title, its line, its steps (numbered after the chain).
     if let Some(aside) = &chain.aside {
@@ -2472,6 +2482,7 @@ fn argo_condition_note(catalog: &Catalog, node: &WhyNode) -> WhyNote {
     WhyNote {
         text,
         cluster,
+        command: None,
         service: None,
     }
 }
@@ -2617,6 +2628,7 @@ fn unread_node(
     kind: &str,
     read: &ChainRead,
     namespace: &str,
+    context: Option<&str>,
 ) -> Option<WhyNode> {
     let (state, sentence, raw, resource) = match read {
         ChainRead::Listed => return None,
@@ -2641,7 +2653,7 @@ fn unread_node(
                     kd_catalog::kinds::keys::FORBIDDEN,
                     &[("verb", verb.as_str()), ("resource", resource.as_str())],
                 ),
-                Some(command),
+                Some(with_context(command, context)),
                 resource.clone(),
             )
         }
@@ -2942,6 +2954,7 @@ pub fn cert_chain(
             "CertificateRequest",
             &chain.requests_read,
             &namespace,
+            context,
         );
     }
     let order = chain.and_then(|chain| chain.order.as_ref());
@@ -2992,7 +3005,14 @@ pub fn cert_chain(
         && !request_ready
         && let Some(chain) = chain
     {
-        order_node = unread_node(catalog, ORDER_ID, "Order", &chain.orders_read, &namespace);
+        order_node = unread_node(
+            catalog,
+            ORDER_ID,
+            "Order",
+            &chain.orders_read,
+            &namespace,
+            context,
+        );
     }
     let mut challenge_nodes: Vec<WhyNode> = chain
         .map(|chain| chain.challenges.as_slice())
@@ -3063,6 +3083,7 @@ pub fn cert_chain(
                 "Challenge",
                 &chain.challenges_read,
                 &namespace,
+                context,
             )
         })
     {
@@ -3282,6 +3303,7 @@ pub fn cert_chain(
             WhyNote {
                 text,
                 cluster,
+                command: None,
                 service: None,
             }
         });
@@ -3600,7 +3622,7 @@ mod tests {
                 renews: Some(fixture::NOW + expires_in - 30 * DAY),
             },
             expanded,
-            None,
+            Some("kind-dev"),
             fixture::NOW,
         ))
     }
@@ -4321,7 +4343,8 @@ mod tests {
         assert_eq!(unread.tone, Tone::Probable);
         assert!(
             unread.raw.as_ref().unwrap().message
-                == "kubectl auth can-i list certificaterequests.cert-manager.io -n web"
+                == "kubectl auth can-i list certificaterequests.cert-manager.io -n web \
+                    --context=kind-dev"
         );
         assert_ne!(why.cause().map(|node| node.id), Some(1), "never the cause");
 
@@ -4761,7 +4784,7 @@ mod tests {
         assert!(order.absent);
         assert!(
             why.markdown()
-                .contains("kubectl auth can-i list orders.acme.cert-manager.io -n web")
+                .contains("can-i list orders.acme.cert-manager.io -n web --context=kind-dev")
         );
         // An Order that fails with its reason is the cause; a pending Challenge that
         // says why stays above it.

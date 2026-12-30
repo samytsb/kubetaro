@@ -457,7 +457,7 @@ fn draw_line(view: &View, index: usize, line: &Line, current: Option<&str>) -> E
             rsx! {
                 div { key: "section-{index}", class: "rsz-sec rsz-grid",
                     h2 {
-                        "{title}"
+                        "{title} "
                         span { class: "c", "{count}" }
                     }
                     span { class: if *end { "rsz-num" } else { "" }, "{column}" }
@@ -515,8 +515,10 @@ fn row(view: &View, row: &Row, on: bool) -> Element {
             span { class: "rsz-chev", {icons::chevron_right(13)} }
             span { class: "rsz-name", title: "{title}",
                 b { "{row.name}" }
+                " "
                 span { class: "k", "{row.kind}" }
                 if row.scaled {
+                    " "
                     span { class: "rsz-tag", title: "HorizontalPodAutoscaler", "HPA" }
                 }
             }
@@ -720,6 +722,7 @@ fn draw_container(view: &View, container: &ContainerRow) -> Element {
                 th { class: "n", scope: "rowgroup", rowspan: "2", title: "{container.name}",
                     span { "{container.name}" }
                     if let Some(added) = added {
+                        " "
                         span { class: "rsz-tag", "{added}" }
                     }
                 }

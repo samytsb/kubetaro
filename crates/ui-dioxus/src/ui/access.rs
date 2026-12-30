@@ -679,6 +679,7 @@ pub(super) fn gaps(view: &View, gaps: &[GapText], prefix: &str) -> Element {
                         p {
                             if index == 0 {
                                 b { "{title}" }
+                                " "
                             }
                             "{text}"
                         }

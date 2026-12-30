@@ -83,10 +83,11 @@ pub(super) fn body(banner: &Banner, command_id: &'static str) -> Element {
             if banner.detail.is_some() || code.is_some() {
                 p { class: "banner-detail",
                     if let Some(detail) = &banner.detail {
-                        "{detail}"
+                        span { "{detail}" }
                     }
                     if let Some(code) = code {
-                        code { class: code_class(banner.detail.is_some()), "{code}" }
+                        " "
+                        code { class: "banner-code", "{code}" }
                     }
                 }
             }
@@ -127,15 +128,6 @@ pub(super) fn body(banner: &Banner, command_id: &'static str) -> Element {
                 }
             }
         }
-    }
-}
-
-/// The class of the code of a banner: on the line of what to do (`beside`), or alone on it.
-pub(super) fn code_class(beside: bool) -> &'static str {
-    if beside {
-        "banner-code"
-    } else {
-        "banner-code alone"
     }
 }
 
@@ -369,6 +361,31 @@ pub(super) fn copied_text(view: &View, id: &str, text: &str) -> Option<String> {
 pub(super) fn copy_command(view: &View, id: &str, text: &str) {
     let (shown, text) = (id.to_string(), text.to_string());
     copy_element(view, id, move |view| note_copied(view, &shown, &text));
+}
+
+/// The command that checks a right, in the element `id`, "Copy the command", then the note that
+/// it was copied.
+pub(super) fn can_i(view: &View, id: &str, command: String) -> Element {
+    let copy_label = view.catalog().text(keys::ACTION_COPY_COMMAND);
+    let copied = copied_text(view, id, &command);
+    let click_view = view.clone();
+    let (click_id, text) = (id.to_string(), command.clone());
+    rsx! {
+        // One piece of the line, which wraps. The note stays out of it: it comes after the
+        // click, and would send the button to the next line under the pointer.
+        span { class: "can-i",
+            code { id: "{id}", class: "mono selectable", "{command}" }
+            button {
+                class: "btn small",
+                r#type: "button",
+                onclick: move |_| copy_command(&click_view, &click_id, &text),
+                "{copy_label}"
+            }
+        }
+        if let Some(copied) = copied {
+            span { class: "copied", role: "status", "{copied}" }
+        }
+    }
 }
 
 /// Puts `text` in the clipboard, then does `done`, which says so; a copy that fails says that

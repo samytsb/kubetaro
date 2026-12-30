@@ -35,10 +35,11 @@
 .tlk-sec { display: flex; align-items: baseline; gap: 10px; margin: 26px 18px 5px; padding: 0 0 7px; border-bottom: var(--border) solid var(--line); font-size: 13.5px; font-weight: 560; font-stretch: 95%; color: var(--text); }
 .tlk-sec span { min-width: 0; font-size: 12.5px; font-weight: 440; font-stretch: 91%; color: var(--text-3); overflow-wrap: anywhere; }
 .tlk-row { position: relative; min-height: 34px; margin: 0 6px; padding: 0 12px; border-radius: var(--r-radius-row); display: grid; align-items: center; column-gap: 14px; grid-template-columns: var(--tlk-cols); font-size: 12.5px; font-stretch: 89%; color: var(--text-2); white-space: nowrap; cursor: pointer; }
-.tlk-row::after { content: ""; position: absolute; left: 43px; right: 12px; bottom: 0; height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.tlk-row::after { position: absolute; left: 43px; right: 12px; top: calc(-1 * var(--border)); height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.tlk-row + .tlk-row::after { content: ""; }
 .tlk-row:hover { background: var(--hover-wash); }
 .tlk-row.on { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
-.tlk-row.on::after, .tlk-row:has(+ .tlk-row.on)::after, .tlk-row:not(:has(+ .tlk-row))::after { display: none; }
+.tlk-row.on::after, .tlk-row.on + .tlk-row::after { display: none; }
 .tlk-row.wait { pointer-events: none; }
 .tlk-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tlk-row .ic { display: flex; overflow: visible; color: var(--text-3); }
@@ -77,7 +78,7 @@
 
 /* ---------- What to know ---------- */
 .tlk-box { margin: 14px 18px 0; padding: 10px 14px; border-radius: var(--r-radius-table); background: var(--warning-wash); font-size: 12.5px; font-stretch: 91%; line-height: 1.5; color: var(--text-2); overflow-wrap: anywhere; }
-.tlk-box b { margin-right: 6px; font-weight: 540; color: var(--warning-text); }
+.tlk-box b { margin-right: 3px; font-weight: 540; color: var(--warning-text); }
 /* That nothing is sent is the first thing to know of them. */
 .tlk .rgt-limits p:first-child { color: var(--text-2); }
 

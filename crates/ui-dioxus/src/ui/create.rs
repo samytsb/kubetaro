@@ -404,6 +404,7 @@ fn problem_item(view: &View, index: usize, problem: &CreateProblem) -> Element {
             p { class: "why",
                 if let Some(line) = line {
                     span { class: "line", "{line}" }
+                    " "
                 }
                 "{message}"
             }

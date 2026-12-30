@@ -174,7 +174,7 @@
 }
 .side.has-focus .nav-ring { visibility: visible; }
 /* A title has the space between two sections over it: the ring is around its line. */
-.nav-title > .nav-ring { top: 7px; }
+.nav-title > .nav-ring { top: 7px; bottom: 4px; }
 .side .nav:focus-visible, .side .nav-title:focus-visible { outline-offset: 1px; z-index: 1; }
 
 /* ---------- Sidebar foot: the assistant, the connection, the language button, "⋯" ---------- */

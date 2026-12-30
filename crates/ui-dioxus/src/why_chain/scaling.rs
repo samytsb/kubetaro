@@ -82,7 +82,7 @@ pub fn scaling_chain(
             let place = Where::of(input.key.namespace.as_deref());
             whole
                 .notes
-                .extend(unread_note(catalog, &step_of(read, &name), read, place));
+                .extend(unread_note(catalog, &name, read, place, context));
             whole.reveal_key = reveal_key_of(&[&input.key.name, "unread"]);
             whole.copy = summary_copy(catalog, &whole, &[], &[], context);
             WhyState::Shown(Box::new(whole))
@@ -91,20 +91,11 @@ pub fn scaling_chain(
             let drawn = Drawn {
                 catalog,
                 scaling,
+                context,
                 now,
             };
-            WhyState::Shown(Box::new(drawn.chain(expanded, others_open, context)))
+            WhyState::Shown(Box::new(drawn.chain(expanded, others_open)))
         }
-    }
-}
-
-/// What a note calls a step that was not read: what was asked for, else the object.
-fn step_of(read: &ChainRead, name: &str) -> String {
-    match read {
-        ChainRead::Forbidden { resource, .. } | ChainRead::Unavailable { resource } => {
-            safe(resource)
-        }
-        _ => name.to_string(),
     }
 }
 
@@ -149,11 +140,13 @@ enum Level {
 struct Drawn<'a> {
     catalog: &'a Catalog,
     scaling: &'a Scaling,
+    /// The context in use.
+    context: Option<&'a str>,
     now: UnixMillis,
 }
 
 impl Drawn<'_> {
-    fn chain(&self, expanded: bool, others_open: bool, context: Option<&str>) -> WhyChain {
+    fn chain(&self, expanded: bool, others_open: bool) -> WhyChain {
         let catalog = self.catalog;
         let scaling = self.scaling;
         let main = scaling.cause();
@@ -212,7 +205,7 @@ impl Drawn<'_> {
             &root.as_ref().map(cause_text).unwrap_or_default(),
             headline.key,
         ]);
-        whole.copy = summary_copy(catalog, &whole, &every, &[], context);
+        whole.copy = summary_copy(catalog, &whole, &every, &[], self.context);
         whole.copy.lists.extend(self.copied());
         whole
     }
@@ -509,8 +502,7 @@ impl Drawn<'_> {
                 }
                 _ => Where::of(self.scaling.start.namespace.as_deref()),
             };
-            let step = step_of(read, &safe(self.name()));
-            unread_note(self.catalog, &step, read, place)
+            unread_note(self.catalog, &safe(self.name()), read, place, self.context)
         });
         paused.into_iter().chain(cut).chain(unread).collect()
     }

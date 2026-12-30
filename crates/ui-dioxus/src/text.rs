@@ -309,6 +309,14 @@ pub fn wrapped_line_count(text: &str, width: usize) -> usize {
 /// (`kd_api::text::display_safe`). Text without them is returned as is.
 pub use kd_api::text::display_safe;
 
+/// `command`, a `kubectl` one, on `context`: run without it, `kubectl` answers for its own.
+pub fn with_context(command: String, context: Option<&str>) -> String {
+    match context.and_then(kd_api::text::shell_word) {
+        Some(context) => format!("{command} --context={context}"),
+        None => command,
+    }
+}
+
 /// The lowercase form used to match a search text.
 pub fn search_form(text: &str) -> String {
     text.to_lowercase()

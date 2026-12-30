@@ -424,6 +424,9 @@ fn a_road_that_could_not_be_read_says_the_right_to_ask_for() {
     let html = chain(&page("scaling-refused", fixture, on_why(&start)));
     assert!(html.contains("horizontalpodautoscalers.autoscaling"));
     assert!(marks(&html).is_empty());
+    // A title of several pieces has its whole sentence as its name.
+    let name = "aria-label=\"Pourquoi checkout scale ou ne scale pas\"";
+    assert!(html.contains(name), "{html}");
     // Before the first answer.
     let html = chain(&page(
         "scaling-reading",

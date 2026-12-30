@@ -48,6 +48,7 @@ use std::sync::Arc;
 
 use dioxus::prelude::*;
 use kd_api::chain::ChainDocument;
+use kd_api::codes::param;
 use kd_api::deletion::DeletionState;
 use kd_api::detail::{
     ConditionState, ConditionView, ContainerRole, ContainerStateView, ContainerView, DetailEvent,
@@ -193,6 +194,10 @@ pub fn qualified(key: &ObjectKey) -> String {
 /// The font size of the name of a detail (the role `object-name`).
 const NAME_FONT_SIZE: f64 = 20.0;
 
+/// How much wider than [`Face::Strong`], the face of the tables, the name of a detail is drawn:
+/// heavier and not as narrow (the role `object-name`). A name in lower case takes 1.05 to 1.07.
+const NAME_WIDER: f64 = 1.08;
+
 /// What the line of the name holds beside the name, its badge and its actions: its paddings,
 /// the way back, "⋯" and the gaps between them (`.dtop`, app.css), and a few pixels kept so
 /// that a rounding never lets the browser cut the name a second time.
@@ -220,9 +225,10 @@ fn top(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Element {
         crate::table::status_width(badge) + BADGE_CHROME
     });
     let room = page_width(view) - TOP_CHROME - badge_width;
-    let name_width = face_width(&name, NAME_FONT_SIZE, Face::Strong);
+    let size = NAME_FONT_SIZE * NAME_WIDER;
+    let name_width = face_width(&name, size, Face::Strong);
     let bar = super::actions::bar(view, &key, logs_shown, room, name_width);
-    let shown = middle_fit(&name, bar.name_room, NAME_FONT_SIZE, Face::Strong).into_owned();
+    let shown = middle_fit(&name, bar.name_room, size, Face::Strong).into_owned();
     let actions = super::actions::buttons(view, &key, &bar);
     // On a line too short for "Change the mode", its menu opens under the "⋯".
     let modes = (state.mode_menu && bar.folds(ObjectAction::PolicyMode))
@@ -2267,6 +2273,9 @@ fn events_tab(view: &View, detail: &DetailView) -> Element {
 
 // ------------------------------------------------------------------ YAML
 
+/// The element of the command of a refused read of the YAML.
+const YAML_COMMAND_ID: &str = "kd-yaml-command";
+
 /// The "YAML" tab: loading, the text (read only, mono, line numbers, "Copier"), or why
 /// it failed.
 fn yaml_tab(view: &View, state: &DetailUi) -> Element {
@@ -2287,8 +2296,13 @@ fn yaml_tab(view: &View, state: &DetailUi) -> Element {
         Some(YamlAnswer::Failed { code, params, .. }) => {
             let message =
                 display_safe(&catalog.message(*code, params, view.frame.now)).into_owned();
+            // The command that checks a refused read says what to do on its own.
+            let command = params
+                .get(param::COMMAND)
+                .map(|command| display_safe(command).into_owned());
             let action = catalog
                 .action(*code, params, view.frame.now)
+                .filter(|_| command.is_none())
                 .map(|action| display_safe(&action).into_owned());
             let code_text = code.as_str();
             rsx! {
@@ -2296,6 +2310,9 @@ fn yaml_tab(view: &View, state: &DetailUi) -> Element {
                     p { class: "fail-title", "{message}" }
                     if let Some(action) = action {
                         p { class: "selectable", "{action}" }
+                    }
+                    if let Some(command) = command {
+                        p { class: "check-line", {super::banner::can_i(view, YAML_COMMAND_ID, command)} }
                     }
                     p { class: "fail-code mono", "{code_text}" }
                 }
@@ -2676,5 +2693,15 @@ mod tests {
         // Whole when it fits.
         let whole = fit_related(width(name) + 1.0, name, None);
         assert_eq!(whole.name, name);
+    }
+
+    /// Counted narrower than it is drawn, the name of a detail is cut in its middle, then by the
+    /// browser at its end. Its width in the font of the app: 20 px, weight 590, width 95, -0.02em.
+    #[test]
+    fn the_name_of_a_detail_is_counted_as_wide_as_it_is_drawn() {
+        const DRAWN: f64 = 243.6;
+        let name = "checkout-api-7f9c4d-x2k8q";
+        let counted = face_width(name, NAME_FONT_SIZE * NAME_WIDER, Face::Strong);
+        assert!((DRAWN..DRAWN * 1.05).contains(&counted), "{counted} px");
     }
 }

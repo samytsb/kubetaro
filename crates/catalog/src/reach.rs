@@ -230,8 +230,7 @@ pub mod keys {
     /// "Also attached to {names}: not a Gateway, not followed": the parents of the HTTPRoute
     /// that are not a Gateway.
     pub const OTHER_PARENTS: &str = "reach.other_parents";
-    /// "{step}: not checked, {verb} is refused on {resource}. To check the right: {command}":
-    /// a step the cluster refused.
+    /// "Not checked: {verb} is refused on {resource}.": a step the cluster refused.
     pub const FORBIDDEN: &str = "reach.forbidden";
     /// "{step}: could not be read ({code}), another try in a moment": a step that could not
     /// be read.

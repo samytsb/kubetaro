@@ -452,3 +452,21 @@ fn a_cluster_without_a_scanner_has_no_tab() {
         assert_eq!(text(drawer(&html)).contains("Scans"), there);
     }
 }
+
+/// What a screen reader has of `html`: its text, with nothing put between two pieces.
+fn read(html: &str) -> String {
+    let pieces = html.split('<');
+    let pieces = pieces.map(|piece| piece.split_once('>').map_or(piece, |(_, text)| text));
+    let text = pieces.collect::<String>();
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A margin is no space: read aloud, "Avec un correctif8" is one word.
+#[test]
+fn a_title_and_its_count_are_two_words() {
+    let html = page("scans-read", &report(), &scans_ui());
+    let page = read(center(&html));
+    for words in ["Avec un correctif 8", "Sans rapport 2", "9d ancien"] {
+        assert!(page.contains(words), "{words} in {page}");
+    }
+}

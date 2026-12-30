@@ -303,10 +303,11 @@ button:disabled { cursor: default; }
   position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 150px 92px; align-items: center; gap: 10px;
   height: var(--picker-row-h); margin: 0 6px; padding: 0 10px; border-radius: var(--r-radius-control); cursor: pointer;
 }
-.wrow::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.wrow::after { position: absolute; left: 10px; right: 10px; top: calc(-1 * var(--border)); height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.wrow + .wrow::after { content: ""; }
 .wrow:hover { background: var(--hover-wash); }
 .wrow.on { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
-.wrow.on::after, .wrow:has(+ .wrow.on)::after, .wrow:has(+ .wgrp)::after, .wrow:last-child::after { display: none; }
+.wrow.on::after, .wrow.on + .wrow::after { display: none; }
 /* Greyed: the cells only (the hover and selection grounds of the row stay whole). */
 .wrow.off > * { opacity: 0.55; }
 .wrow .who { min-width: 0; display: flex; flex-direction: column; }
@@ -723,8 +724,9 @@ button:disabled { cursor: default; }
 }
 .banner-actions { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
 .banner-actions .btn { height: var(--r-size-control); padding: 0 11px; border-radius: var(--r-radius-control); font-size: 12.5px; }
-.banner .banner-code { margin-left: var(--space-2); background: transparent; padding: 0; color: var(--text-2); font-size: 11.5px; }
-.banner .banner-code.alone { margin-left: 0; }
+/* The gap is on the side of the text: the code may start a line. */
+.banner-detail > span { margin-right: 5px; }
+.banner .banner-code { background: transparent; padding: 0; color: var(--text-2); font-size: 11.5px; }
 
 /* Access lines above a table: "Vue limitée à N namespaces (droits)", the cap line */
 .access { flex: none; display: flex; flex-direction: column; gap: var(--space-1); margin-bottom: var(--space-2); }
@@ -761,7 +763,7 @@ button:disabled { cursor: default; }
 .oname { grid-area: name; display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .oname h2 {
   min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: 20px; font-weight: 590; letter-spacing: -0.02em; line-height: 30px; color: var(--text);
+  font-size: 20px; font-weight: 590; font-stretch: 95%; letter-spacing: -0.02em; line-height: 30px; color: var(--text);
 }
 .oname .pbadge { flex: none; height: 22px; margin: 0; box-shadow: none; }
 .ometa {
@@ -961,6 +963,8 @@ button:disabled { cursor: default; }
    the state at the right in its tone; under the name when both do not fit */
 /* The first name stands as near its title as in the other parts. */
 .rels { display: flex; flex-direction: column; margin-top: -5px; }
+/* Under a sentence there is no title whose space it takes back. */
+.muted + .rels { margin-top: 6px; }
 .rel { display: flex; align-items: center; gap: 10px; height: 30px; min-width: 0; font-size: 12.5px; font-stretch: 89%; }
 .rel .kd { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); }
 .rel .rlink, .rel .rname { flex: 0 0 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 540; }
@@ -1156,7 +1160,7 @@ p.warns { color: var(--warning-text); }
 .log-state.warning > i { background: var(--warning); }
 .log-state.critical { margin: var(--space-2) var(--space-6) 0; padding: 6px var(--space-3); border-radius: var(--r-radius-table); background: var(--critical-wash); color: var(--critical-text); }
 .log-state.critical > i { background: var(--critical); }
-.log-state .log-action { color: var(--text); font-family: var(--mono); overflow-wrap: anywhere; }
+.log-state .log-action { color: var(--text); overflow-wrap: anywhere; }
 .log-state .log-code { color: var(--text-3); font-size: var(--fs-xs); }
 .log-state .log-note { color: var(--text-2); }
 /* The dot before a note ends the text before it: a line never starts with it */
@@ -1213,13 +1217,18 @@ p.warns { color: var(--warning-text); }
 .icon-btn:disabled { color: var(--text-3); opacity: 0.5; cursor: default; }
 
 /* ---- generic browser: generic table, kind banner, relations ---- */
-/* As high as its sentences: they wrap beside the icon. */
-.kind-banner { gap: 2px var(--space-2); flex-wrap: wrap; height: auto; min-height: 34px; padding: 7px var(--space-3) 7px 34px; }
-.kind-banner > .icon { position: absolute; left: var(--space-3); top: 10px; }
+/* As high as its sentences: they wrap beside the icon. Each is as high as a button, so that the
+   icon stays level with the first one, with a button beside it or not. */
+.kind-banner { gap: 0 var(--space-2); flex-wrap: wrap; height: auto; min-height: 36px; padding: 4px var(--space-3) 4px 34px; }
+.kind-banner > span:not(.can-i) { padding: 5px 0; }
+.kind-banner > .icon { position: absolute; left: var(--space-3); top: 11px; }
 .kind-banner .btn { margin-left: auto; }
 .kind-banner code + .btn { margin-left: 0; }
 /* A command and its button go to the next line together. */
 .can-i { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-2); }
+.can-i code { min-width: 0; font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
+/* A line that holds one, and the note that it was copied. */
+.check-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-2); }
 .relations { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .relation {
   display: flex; align-items: center; gap: var(--space-2); padding: 6px var(--space-2); border-radius: var(--r-radius-row); color: var(--text-2);
@@ -1236,8 +1245,9 @@ p.warns { color: var(--warning-text); }
 .center.pf-page { padding: 14px 6px 24px; overflow-y: auto; overscroll-behavior: contain; outline: none; }
 .pf-list { display: flex; flex-direction: column; }
 .pf-row { position: relative; flex: none; display: flex; flex-direction: column; border-radius: var(--r-radius-row); font-size: 12.5px; font-stretch: 89%; }
-.pf-row::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
-.pf-row:last-child::after, .pf-row.open::after, .pf-row.cursor::after, .pf-row:has(+ .pf-row.open)::after, .pf-row:has(+ .pf-row.cursor)::after { display: none; }
+.pf-row::after { position: absolute; left: 12px; right: 12px; top: calc(-1 * var(--border)); height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.pf-row + .pf-row::after { content: ""; }
+.pf-row:is(.open, .cursor)::after, .pf-row:is(.open, .cursor) + .pf-row::after { display: none; }
 .pf-row:hover { background: var(--hover-wash); }
 /* The unfolded row: its ground spans the row and its panel. */
 .pf-row.open, .pf-row.open:hover { background: var(--r-slab-wash); }
@@ -1246,7 +1256,7 @@ p.warns { color: var(--warning-text); }
 .pf-line-row { display: flex; align-items: center; height: var(--row-h); padding-right: 6px; }
 .pf-main {
   flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 10px;
-  padding: 0 0 0 var(--space-3); border: 0; border-radius: var(--r-radius-row); background: transparent;
+  padding: 0 6px 0 var(--space-3); border: 0; border-radius: var(--r-radius-row); background: transparent;
   font-size: inherit; font-stretch: inherit; text-align: left; white-space: nowrap; color: var(--text); cursor: pointer;
 }
 .pf-main:focus-visible { outline: none; box-shadow: inset 0 0 0 var(--focus-ring-width) var(--focus-ring); }
@@ -1361,8 +1371,9 @@ p.warns { color: var(--warning-text); }
   position: relative; display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-2); min-height: 32px; padding: 0 var(--space-2);
   border: 0; border-radius: var(--r-radius-row); background: transparent; font-size: 12.5px; text-align: left; color: var(--text-2); cursor: pointer;
 }
-.helm-rev::after { content: ""; position: absolute; left: var(--space-2); right: var(--space-2); bottom: 0; height: var(--border); background: var(--r-slab-line-soft); }
-.helm-rev:last-child::after, .helm-rev[aria-pressed="true"]::after, .helm-rev:has(+ .helm-rev[aria-pressed="true"])::after { display: none; }
+.helm-rev::after { position: absolute; left: var(--space-2); right: var(--space-2); top: calc(-1 * var(--border)); height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.helm-rev + .helm-rev::after { content: ""; }
+.helm-rev[aria-pressed="true"]::after, .helm-rev[aria-pressed="true"] + .helm-rev::after { display: none; }
 .helm-rev:hover { background: var(--hover-wash); }
 .helm-rev[aria-pressed="true"] { background: var(--r-slab-wash-2); }
 .helm-rev .n { font-family: var(--mono); font-size: 12px; color: var(--text); font-variant-numeric: tabular-nums; }

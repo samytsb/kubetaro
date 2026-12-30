@@ -336,7 +336,7 @@ fn the_versions_are_read_refused_or_none() {
         section(&html),
         &[
             "Les versions ne peuvent pas être lues",
-            "write.forbidden",
+            " <code class=\"banner-code\">write.forbidden<",
             &command,
             "Copier la commande",
         ],

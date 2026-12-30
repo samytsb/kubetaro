@@ -67,7 +67,9 @@ pub fn reach_chain(
             let mut whole = empty_chain(input.key, heading);
             let kind = start_kind(input.key);
             let place = Where::of(input.key.namespace.as_deref());
-            whole.notes.extend(unread_note(catalog, kind, read, place));
+            whole
+                .notes
+                .extend(unread_note(catalog, kind, read, place, context));
             whole.reveal_key = reveal_key_of(&[&input.key.name, "unread"]);
             whole.copy = summary_copy(catalog, &whole, &[], &[], context);
             WhyState::Shown(Box::new(whole))
@@ -77,9 +79,10 @@ pub fn reach_chain(
                 catalog,
                 reach,
                 events: input.events,
+                context,
                 now,
             };
-            WhyState::Shown(Box::new(way.chain(expanded, others_open, context)))
+            WhyState::Shown(Box::new(way.chain(expanded, others_open)))
         }
     }
 }
@@ -144,6 +147,7 @@ impl From<Said> for WhyNote {
         WhyNote {
             text: said.text,
             cluster: said.cluster,
+            command: None,
             service: None,
         }
     }
@@ -247,12 +251,14 @@ impl<'a> Where<'a> {
 }
 
 /// The note of a step that could not be read: the right that is missing and the command that
-/// checks it, or why it failed. `None` for a step that was read, or never asked for.
+/// checks it on `context`, or why `step` failed. `None` for a step that was read, or never asked
+/// for.
 pub(super) fn unread_note(
     catalog: &Catalog,
     step: &str,
     read: &ChainRead,
     place: Where<'_>,
+    context: Option<&str>,
 ) -> Option<WhyNote> {
     match read {
         ChainRead::Listed | ChainRead::Loading => None,
@@ -275,15 +281,11 @@ pub(super) fn unread_note(
                     &[("verb", verb), ("resource", resource)],
                 ),
             };
-            let values = [
-                ("step", step),
-                ("verb", verb),
-                ("resource", resource),
-                ("command", &command),
-            ];
+            let values = [("verb", verb.as_str()), ("resource", resource.as_str())];
             Some(WhyNote {
                 text: catalog.text_with(reach_keys::FORBIDDEN, &values),
-                cluster: vec![command.clone(), resource.clone()],
+                cluster: vec![resource.clone()],
+                command: Some(with_context(command, context)),
                 service: None,
             })
         }
@@ -386,11 +388,13 @@ struct Way<'a> {
     catalog: &'a Catalog,
     reach: &'a Reach,
     events: &'a [DetailEvent],
+    /// The context in use.
+    context: Option<&'a str>,
     now: UnixMillis,
 }
 
 impl Way<'_> {
-    fn chain(&self, expanded: bool, others_open: bool, context: Option<&str>) -> WhyChain {
+    fn chain(&self, expanded: bool, others_open: bool) -> WhyChain {
         let catalog = self.catalog;
         // A weak lead is never the cause: the whole way is drawn.
         let main = self
@@ -436,7 +440,7 @@ impl Way<'_> {
                 .map(|segment| segment.text.as_str())
                 .collect::<String>(),
         ]);
-        whole.copy = summary_copy(catalog, &whole, &every, &[], context);
+        whole.copy = summary_copy(catalog, &whole, &every, &[], self.context);
         whole
     }
 
@@ -1297,43 +1301,35 @@ impl Way<'_> {
 
     /// The steps that could not be read, in the order of the way.
     fn unread(&self) -> Vec<WhyNote> {
-        let catalog = self.catalog;
+        let note = |step: &str, read: &ChainRead, place: Where<'_>| {
+            unread_note(self.catalog, step, read, place, self.context)
+        };
         let place = Where::of(self.reach.start.namespace.as_deref());
         let mut notes: Vec<Option<WhyNote>> = self.unread_gateways();
         if let Some(ingress) = &self.reach.ingress {
             if let Some(read) = &ingress.class_read {
-                notes.push(unread_note(catalog, "IngressClass", read, Where::Cluster));
+                notes.push(note("IngressClass", read, Where::Cluster));
             }
             for tls in &ingress.tls {
-                notes.push(unread_note(catalog, "Secret", &tls.read, place));
+                notes.push(note("Secret", &tls.read, place));
             }
         }
         for hop in &self.reach.services {
             let place = Where::of(hop.key.namespace.as_deref());
             if let Some(read) = &hop.grants_read {
-                notes.push(unread_note(catalog, "ReferenceGrant", read, place));
+                notes.push(note("ReferenceGrant", read, place));
             }
-            notes.push(unread_note(catalog, "Service", &hop.read, place));
+            notes.push(note("Service", &hop.read, place));
             if !hop.exists {
                 continue;
             }
-            notes.push(unread_note(
-                catalog,
-                "EndpointSlice",
-                &hop.slices.read,
-                place,
-            ));
+            notes.push(note("EndpointSlice", &hop.slices.read, place));
             if selects(hop) {
-                notes.push(unread_note(catalog, "Pod", &hop.pods.read, place));
-                notes.push(unread_note(
-                    catalog,
-                    "NetworkPolicy",
-                    &hop.policies.read,
-                    place,
-                ));
+                notes.push(note("Pod", &hop.pods.read, place));
+                notes.push(note("NetworkPolicy", &hop.policies.read, place));
             }
             if let Some(read) = &hop.workloads_read {
-                notes.push(unread_note(catalog, "Deployment, StatefulSet", read, place));
+                notes.push(note("Deployment, StatefulSet", read, place));
             }
         }
         notes.into_iter().flatten().collect()

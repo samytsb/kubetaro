@@ -4299,7 +4299,7 @@
   "reach.failed": "{step}: falha na leitura ({code}), nova tentativa em instantes",
   "reach.fine": "{name}: nada bloqueia no caminho verificado",
   "reach.fine_partly": "{name}: nada bloqueia no que pôde ser lido",
-  "reach.forbidden": "{step}: não verificado, {verb} é negado em {resource}. Para verificar a permissão: {command}",
+  "reach.forbidden": "Não verificado: {verb} é negado em {resource}.",
   "reach.gateway_class_missing": "A GatewayClass {class} não existe",
   "reach.gateway_class_missing_why": "Nenhum controlador assume um Gateway cuja classe não existe",
   "reach.gateway_missing": "O Gateway {gateway} não existe",

@@ -73,6 +73,14 @@ fn logs_page(state: LogState, lines: Vec<LogLine>, change: impl FnOnce(&mut UiSt
     render(fixture, ui)
 }
 
+/// A command to copy, in the element `id`: in mono, with its button on the same piece of line.
+fn command_of(id: &str, command: &str) -> String {
+    format!(
+        "<span class=\"can-i\"><code id=\"{id}\" class=\"mono selectable\">{command}</code>\
+         <button class=\"btn small\" type=\"button\">Copier la commande</button></span>"
+    )
+}
+
 fn params(pairs: &[(&str, &str)]) -> Params {
     let mut params = Params::new();
     for (name, value) in pairs {
@@ -863,10 +871,29 @@ fn the_yaml_tab_is_read_only_and_copies_its_own_element() {
             (param::NAMESPACE, "payments"),
         ]),
     }));
-    let html = render(fixture, detail_ui(key, DetailTab::Yaml));
+    let html = render(fixture, detail_ui(key.clone(), DetailTab::Yaml));
     assert!(html.contains("detail-state failed"));
     assert!(html.contains("get secrets"));
     assert!(html.contains(">rbac.forbidden<"));
+    assert!(!html.contains(">Copier la commande<"), "none is known");
+
+    // The command that checks it is drawn as the one of the logs.
+    let command = "kubectl auth can-i get secrets --namespace=payments --context=prod";
+    let mut fixture = detail_fixture(secret_detail(KeyList::Unknown));
+    fixture.data.yaml = Some(std::sync::Arc::new(YamlAnswer::Failed {
+        key: key.clone(),
+        code: Code::RbacForbidden,
+        params: params(&[
+            (param::VERB, "get"),
+            (param::RESOURCE, "secrets"),
+            (param::NAMESPACE, "payments"),
+            (param::COMMAND, command),
+        ]),
+    }));
+    let html = render(fixture, detail_ui(key, DetailTab::Yaml));
+    assert!(html.contains(&command_of("kd-yaml-command", command)));
+    assert_eq!(count(&html, "kubectl auth can-i"), 1, "said once");
+    assert!(!html.contains("Vérifier les droits"));
 }
 
 #[test]
@@ -1056,11 +1083,8 @@ fn a_refused_log_read_names_the_permission() {
         Vec::new(),
         |_| {},
     );
-    assert!(html.contains(&format!(
-        "<code id=\"kd-logs-command\" class=\"selectable log-action\">{command}</code>"
-    )));
+    assert!(html.contains(&command_of("kd-logs-command", command)));
     assert_eq!(count(&html, "kubectl auth can-i"), 1, "said once");
-    assert_eq!(count(&html, ">Copier la commande</button>"), 1);
 
     let html = logs_page(
         LogState::Failed {
