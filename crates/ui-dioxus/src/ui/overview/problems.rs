@@ -20,7 +20,7 @@ use crate::overview::lead::{Ended, ended};
 use crate::overview::marks::Mark;
 use crate::overview::{Entry, Stop, Target};
 use crate::state::Screen;
-use crate::text::display_safe;
+use crate::text::{Face, display_safe, face_width, middle_fit};
 
 /// The highest a row of an open issue gets, and one of what ended.
 const ROW: (f32, f32) = (76.0, 62.0);
@@ -155,6 +155,10 @@ fn open(page: &Page<'_>, rows: &[(usize, &Issue)], count: u64, still: bool) -> E
     let other = if more { button } else { 0.0 };
     let height = row_height(&page.deck, rows.len(), other, ROW.0);
     let at = page.marked(Stop::Problems);
+    let (big, small) = page.deck.size.pick((13.0, 12.0), (14.0, 12.5));
+    // Less the column of the number, and what the letters are wider here than in the tables
+    // of the widths.
+    let room = f64::from(page.deck.problems.w - 30.0) * 0.97;
     let lines = rows.iter().enumerate().map(|(place, (index, issue))| {
         let row = Row::of(page, *index, issue);
         let mark = of_issue(issue);
@@ -172,8 +176,14 @@ fn open(page: &Page<'_>, rows: &[(usize, &Issue)], count: u64, still: bool) -> E
             object,
             since,
             lasted,
-            ..
         } = row;
+        let name = display_safe(&issue.cause.key.name);
+        let title = cut_title(&title, &name, room, big);
+        let beside = since.as_ref().map_or(0.0, |since| {
+            let since = face_width(since, small, Face::Cell);
+            since + face_width(&lasted, small, Face::Strong) + 20.0
+        });
+        let object = middle_fit(&object, room - beside, small, Face::Cell);
         rsx! {
             li { key: "{index}", height: "{height}px",
                 button {
@@ -213,6 +223,15 @@ fn open(page: &Page<'_>, rows: &[(usize, &Issue)], count: u64, still: bool) -> E
         }
         {all}
     }
+}
+
+/// `title` within `room`: `name` gives way in its middle first, so that what is wrong with it
+/// stays in sight.
+fn cut_title(title: &str, name: &str, room: f64, size: f64) -> String {
+    let over = face_width(title, size, Face::Strong) - room;
+    let own = face_width(name, size, Face::Strong);
+    let title = title.replacen(name, &middle_fit(name, own - over, size, Face::Strong), 1);
+    middle_fit(&title, room, size, Face::Strong).into_owned()
 }
 
 /// "Voir les 40 problèmes": more than have a row, so never one.

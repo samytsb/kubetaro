@@ -443,6 +443,60 @@ fn the_problems_have_the_numbers_of_the_chart() {
     );
 }
 
+/// A long name gives way in its middle: what is wrong with the object and the end of its name
+/// stay in sight.
+#[test]
+fn a_problem_with_a_long_name_says_what_is_wrong() {
+    let row = |name: &str, window: WindowSize| {
+        let reason = IssueReason::ContainerFailed;
+        let mut issue = fleet::issue(reason, "Pod", "kd-win-rollouts", name);
+        issue.cause.state = Some("Error".to_string());
+        let fixture = page_of(fleet::snapshot(40), vec![issue], OverviewRange::Day);
+        let mut ui = overview_ui();
+        ui.window = window;
+        let html = render("long-problem", fixture, ui);
+        let row = between(&html, "id=\"stop-problems\"", "</section>");
+        between(row, "<li ", "</li>").to_string()
+    };
+    let wrong = format!(" échoue sans cesse{NBSP}: Error");
+    let long = "d783ec0c-d27c-45f4-803a-47d5fd158acf.answers.1";
+    let (mut titles, mut objects) = (Vec::new(), Vec::new());
+    for window in [
+        WIDE,
+        overview_ui().window,
+        WindowSize {
+            width: 1280.0,
+            height: 800.0,
+        },
+        SMALL,
+    ] {
+        let row = row(long, window);
+        let title = between(&row, "class=\"pb-t\">", "<");
+        assert!(title.ends_with(&format!("wers.1{wrong}")), "{title}");
+        let object = between(&row, "class=\"pb-o\">", "<");
+        assert!(object.ends_with("wers.1"), "{object}");
+        // The whole of both for the pointer and a screen reader.
+        let say = format!("1. {long}{wrong}, kd-win-rollouts/{long}, depuis ");
+        for name in ["title", "aria-label"] {
+            assert!(row.contains(&format!("{name}=\"{say}")), "{row}");
+        }
+        titles.push(title.contains('…'));
+        objects.push(object.contains('…'));
+    }
+    assert!(titles[1..].iter().all(|cut| *cut), "{titles:?}");
+    assert!(objects[1..].iter().all(|cut| *cut), "{objects:?}");
+
+    let row = row("api-0", overview_ui().window);
+    assert!(
+        row.contains(&format!("class=\"pb-t\">api-0{wrong}<")),
+        "{row}"
+    );
+    assert!(
+        row.contains("class=\"pb-o\">kd-win-rollouts/api-0<"),
+        "{row}"
+    );
+}
+
 /// An account that may list no Pod: the page says what could not be read, with its check. It
 /// never says that all is well, and it counts nothing.
 #[test]
