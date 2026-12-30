@@ -785,7 +785,8 @@ def offline(other, relay, counter):
         finally:
             counter.set()
         other.see(uncounted)
-        assert "sans trace d'utilisation" not in other.said(), "it says that nobody calls what was not counted"
+        # The network is what is missing, not an answer of the cluster.
+        other.gone("Le cluster ne l'a pas donné", timeout=5)
         other.shot("offline, the calls that nobody counted")
         # The answer stays with its time, and the button says why it cannot be read again.
         another_minute()
