@@ -12,6 +12,7 @@
 mod kind_support;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 use kd_api::argo_rollout::{
     Plan, ROLLOUTS, RolloutDepth, RolloutFacts, RolloutOrder, RolloutPhase, RolloutRuns,
@@ -401,7 +402,9 @@ fn a_canary_takes_each_order_and_the_cluster_follows() {
         api.says("{.status.currentPodHash}")
     );
 
-    // A restart replaces each Pod, with the same version.
+    // A restart replaces each Pod, with the same version. Its time is in seconds, and the
+    // controller keeps the Pods created in that very second.
+    std::thread::sleep(Duration::from_secs(1));
     let before = api.pods();
     let facts = api.order(&mut session, RolloutOrder::Restart);
     assert_eq!((facts.pods, facts.weight), (4, None));
