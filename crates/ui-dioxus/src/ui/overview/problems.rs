@@ -75,6 +75,7 @@ impl<'a> List<'a> {
             _ if page.view.data.issues.is_none() => List::Waiting,
             None => List::Waiting,
             Some(now) if now.failing() > 0 => List::Unnamed,
+            Some(_) if !page.answered() => List::Waiting,
             // At a moment too: the row that is pointed at stays under the pointer.
             Some(_) => {
                 let mut runs = ended(&page.points);

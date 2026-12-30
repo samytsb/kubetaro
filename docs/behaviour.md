@@ -2282,7 +2282,8 @@ one of the sidebar and of the list.
 What the page says when it has no answer: "Lecture du cluster…" until the first Pods are
 read, and "Lecture en cours…" at a chart whose reading has not answered; "Tout va bien",
 "Vérifié à HH:MM" and the totals when no issue is open and no Pod fails, with "Voir les
-Pods" and "Voir les Events" as its buttons; the number of failing Pods as the title, and no
+Pods" and "Voir les Events" as its buttons, once the Pods, the Events and the kinds the issues are
+read from have all answered (what the cache kept does not wait); the number of failing Pods as the title, and no
 cause, while Pods fail that no issue names yet, and "Problèmes" says so in one sentence; the last cached state with its time when the
 host is offline (the pill says "Hors ligne · cache local"); at a figure whose reading was
 refused, the refusal and its `kubectl auth can-i` command with "Copier la commande". A

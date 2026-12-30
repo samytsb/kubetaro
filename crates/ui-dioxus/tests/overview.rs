@@ -13,7 +13,7 @@ use dioxus::prelude::*;
 use kd_api::connection::IdentityStatus;
 use kd_api::fleet::{FleetSnapshot, NodeSource, NodesUnread, PodCoverage, PodTrouble};
 use kd_api::issues::{Issue, IssueReason};
-use kd_api::overview::{NodeCounts, OverviewBucket, PodCounts, Reading};
+use kd_api::overview::{NodeCounts, OverviewBucket, OverviewSummary, PodCounts, Reading};
 use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind};
 use kd_api::{Freshness, Kind, OverviewRange};
 use kd_catalog::Catalog;
@@ -1425,6 +1425,37 @@ fn a_period_without_a_count_of_the_nodes_does_not_say_zero() {
     assert_eq!(nodes_lane(&html).trim_start_matches('>'), name);
 }
 
+/// "Tout va bien" is said of what was read: not before every source of the problems answered.
+#[test]
+fn all_is_well_once_every_source_of_the_problems_has_answered() {
+    type Change = fn(&mut OverviewSummary);
+    let page = |name: &str, change: Change| {
+        let mut fixture = page_of(fleet::calm(40), Vec::new(), OverviewRange::Day);
+        change(fixture.data.overview_summary.as_mut().expect("a summary"));
+        text_of(&render(name, fixture, overview_ui()))
+    };
+    let calm = ["Tout va bien", "Vérifié à", "0 problème"];
+    let text = page("answered", |_| {});
+    for words in calm {
+        assert!(text.contains(words), "{words}: {text}");
+    }
+    let waits: [(&str, Change); 2] = [
+        ("waits-deployments", |own| {
+            own.kinds.deployments = Reading::Pending;
+        }),
+        ("waits-claims", |own| {
+            own.kinds.persistent_volume_claims = Reading::Pending;
+        }),
+    ];
+    for (name, change) in waits {
+        let text = page(name, change);
+        for words in calm {
+            assert!(!text.contains(words), "{name}, {words}: {text}");
+        }
+        assert!(text.contains("Lecture du cluster…"), "{name}: {text}");
+    }
+}
+
 #[test]
 fn a_refused_reading_quotes_the_context_of_its_check() {
     let mut fixture = broken(40);
@@ -1484,14 +1515,18 @@ fn an_offline_start_shows_the_cache_and_old_readings() {
     calm.source = NodeSource::SeenByPods {
         why: NodesUnread::Offline,
     };
-    let html = render(
-        "offline-calm",
-        page_of(calm, Vec::new(), OverviewRange::Day),
-        overview_ui(),
-    );
-    assert!(html.contains(">Tout va bien<"));
-    assert!(html.contains("class=\"hero-kept\">cache 07:12<"));
-    assert!(!html.contains("Vérifié à"), "{}", text_of(&html));
+    // Nothing is being read: what was not read before does not come.
+    for (name, unread) in [("offline-calm", false), ("offline-unread", true)] {
+        let mut fixture = page_of(calm.clone(), Vec::new(), OverviewRange::Day);
+        if unread {
+            let summary = fixture.data.overview_summary.as_mut().expect("a summary");
+            summary.kinds.deployments = Reading::Pending;
+        }
+        let html = render(name, fixture, overview_ui());
+        assert!(html.contains(">Tout va bien<"), "{name}");
+        assert!(html.contains("class=\"hero-kept\">cache 07:12<"));
+        assert!(!html.contains("Vérifié à"), "{}", text_of(&html));
+    }
 }
 
 #[test]

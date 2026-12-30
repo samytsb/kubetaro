@@ -406,11 +406,18 @@ impl<'a> Page<'a> {
         }
         match self.now {
             Some(now) if now.failing() > 0 => Story::Failing(now.failing()),
-            // The list of the issues comes with the Pods: until then nothing says that all
-            // is well.
-            Some(_) if self.view.data.issues.is_some() => Story::Calm,
+            Some(_) if self.answered() => Story::Calm,
             _ => Story::Waiting,
         }
+    }
+
+    /// Every source of the problems has answered: until then nothing says that all is well.
+    /// What is kept from before is not being read, and has its own time.
+    pub fn answered(&self) -> bool {
+        let issues = self.view.data.issues.as_deref();
+        let kept = |summary: &OverviewSummary| summary.pods.freshness.dated_at().is_some();
+        !crate::issues::unanswered(issues, self.summary)
+            || issues.is_some() && self.summary.is_some_and(kept)
     }
 
     /// What `lane` counts in `bucket`, in words: "1 440 redémarrages". The syncs say what failed
