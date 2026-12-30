@@ -49,8 +49,8 @@ use kd_api::group::GroupAction;
 use kd_api::protected::{
     ConfirmationRequest, ExecFacts, ExecShellChoice, MAX_REPLICAS, ProtectedAction, is_node,
 };
-use kd_api::resources::ResourceId;
-use kd_api::{Code, Command, Event, Kind, ObjectKey, Params, TableId, UnixMillis};
+use kd_api::resources::{KindList, ResourceId};
+use kd_api::{Code, Command, Event, Kind, ObjectKey, Params, UnixMillis};
 
 use kd_catalog::Locale;
 
@@ -60,7 +60,7 @@ use crate::debug_shell::{DebugAsk, Stage as DebugStage};
 use crate::group::{GroupData, GroupScale, GroupStep, GroupUi};
 use crate::keys::{Effect, KeyInput, KeyName};
 use crate::source::Frame;
-use crate::state::{CLICK_GUARD, UiState};
+use crate::state::{CLICK_GUARD, Region, UiState};
 
 /// How long a toast stays on screen.
 pub const TOAST_MILLIS: i64 = 5_000;
@@ -1531,10 +1531,15 @@ fn job_key(namespace: &str, job: &str) -> ObjectKey {
 }
 
 /// The host created the Job of a trigger: when the drawer still shows its CronJob, the
-/// drawer opens the Job (Escape goes back to the CronJob). Taken once; nothing else
-/// moves. The editor of the YAML of the CronJob, if open, stays with its draft: the
-/// toast names the Job (this move skips the question "Abandonner les modifications ?").
-pub fn open_triggered_job(ui: &mut UiState, data: &mut ProtectedData) -> Vec<Effect> {
+/// Job opens as a related object does, over the list of the Jobs (⌘[ goes back to the
+/// CronJob). Taken once; nothing else moves. The editor of the YAML of the CronJob, if
+/// open, stays with its draft: the toast names the Job (this move skips the question
+/// "Abandonner les modifications ?").
+pub fn open_triggered_job(
+    ui: &mut UiState,
+    data: &mut ProtectedData,
+    kinds: &KindList,
+) -> Vec<Effect> {
     let Some((cron_job, job)) = data.triggered.take() else {
         return Vec::new();
     };
@@ -1543,7 +1548,18 @@ pub fn open_triggered_job(ui: &mut UiState, data: &mut ProtectedData) -> Vec<Eff
     {
         return Vec::new();
     }
-    crate::keys::open_drawer(ui, TableId::Resources, job, DetailTab::Overview, false)
+    // No key asked for it: what stands beside the page keeps the keyboard.
+    let in_sidebar = ui.focus == Region::Sidebar;
+    let beside = in_sidebar || ui.assistant.focused || ui.picker.open;
+    let list = crate::palette::list_screen(&job, kinds);
+    let mut effects = crate::drawer::open_object(ui, list, job, DetailTab::Overview);
+    if beside {
+        effects.retain(|effect| !matches!(effect, Effect::Focus(_)));
+    }
+    if in_sidebar {
+        ui.focus = Region::Sidebar;
+    }
+    effects
 }
 
 /// "Mettre à l'échelle…" of `object`: its dialog opens, empty until the replicas the app
@@ -1943,6 +1959,8 @@ pub fn move_chooser(ui: &mut ProtectedUi, step: isize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::Screen;
+    use kd_api::TableId;
 
     #[test]
     fn no_action_is_offered_while_no_watch_reaches_the_cluster() {
@@ -2364,24 +2382,60 @@ mod tests {
                 ..
             }) if job == TRIGGERED_JOB
         ));
+        let kinds = crate::fixture::access::kinds();
+        let list_of = |plural: &str| Screen::Kind(ResourceId::of("batch", plural));
         let mut ui = crate::fixture::detail_ui(cron_job(), DetailTab::Overview);
-        let effects = open_triggered_job(&mut ui, &mut data);
+        ui.screen = list_of("cronjobs");
+        let mut beside = ui.clone();
+        let effects = open_triggered_job(&mut ui, &mut data, &kinds);
         assert_eq!(ui.detail.as_ref().map(|detail| &detail.key), Some(&job));
-        assert!(effects.iter().any(|effect| matches!(
-            effect,
-            Effect::Send {
-                command: Command::OpenDetail { key },
-                ..
-            } if key == &job
-        )));
+        // Over the list of the Jobs, whose watch says when it changes (V4).
+        assert_eq!(ui.screen, list_of("jobs"));
+        let sent: Vec<&Command> = (effects.iter())
+            .filter_map(|effect| match effect {
+                Effect::Send { command, .. } => Some(command),
+                _ => None,
+            })
+            .collect();
+        let kind = ResourceId::of("batch", "jobs");
+        assert_eq!(
+            sent,
+            [
+                &Command::CloseDetail,
+                &Command::OpenKind { kind },
+                &Command::OpenDetail { key: job.clone() }
+            ]
+        );
+        let pending = ui.show_pending.as_ref().map(|pending| &pending.key);
+        assert_eq!(pending, Some(&job), "its row is selected");
+        assert_eq!(ui.focus, Region::Detail);
         assert!(data.triggered.is_none(), "taken once");
-        assert!(open_triggered_job(&mut ui, &mut data).is_empty());
+        assert!(open_triggered_job(&mut ui, &mut data, &kinds).is_empty());
+        // ⌘[ goes back to its CronJob, Escape to the list.
+        let mut back = ui.clone();
+        crate::keys::go_back(&mut back);
+        assert_eq!(back.screen, list_of("cronjobs"));
+        assert_eq!(
+            back.detail.as_ref().map(|detail| &detail.key),
+            Some(&cron_job())
+        );
+        crate::keys::close_detail(&mut ui);
+        assert_eq!((ui.screen, ui.detail), (list_of("jobs"), None));
+        // The question of the assistant keeps the keyboard.
+        beside.assistant.focused = true;
+        data.apply(applied());
+        let effects = open_triggered_job(&mut beside, &mut data, &kinds);
+        assert!(beside.detail.is_some_and(|detail| detail.key == job));
+        assert!(
+            !(effects.iter()).any(|effect| matches!(effect, Effect::Focus(_))),
+            "{effects:?}"
+        );
         // The drawer shows another object: nothing moves.
         let mut data = ProtectedData::default();
         data.apply(applied());
         let other = crate::protected::fixture::node();
         let mut ui = crate::fixture::detail_ui(other.clone(), DetailTab::Overview);
-        assert!(open_triggered_job(&mut ui, &mut data).is_empty());
+        assert!(open_triggered_job(&mut ui, &mut data, &kinds).is_empty());
         assert_eq!(ui.detail.as_ref().map(|detail| &detail.key), Some(&other));
         // The YAML of the CronJob is being edited: the editor and its draft stay (only
         // the toast names the Job; the question "Abandonner les modifications ?" is
@@ -2391,7 +2445,7 @@ mod tests {
         let mut ui = crate::fixture::detail_ui(cron_job(), DetailTab::Overview);
         let _ = crate::edit::start(&mut ui, TableId::Resources, cron_job());
         assert!(crate::edit::editor(&ui).is_some());
-        assert!(open_triggered_job(&mut ui, &mut data).is_empty());
+        assert!(open_triggered_job(&mut ui, &mut data, &kinds).is_empty());
         assert_eq!(
             ui.detail.as_ref().map(|detail| &detail.key),
             Some(&cron_job())

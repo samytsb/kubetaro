@@ -1234,9 +1234,9 @@ and sends its action button once. Plain data in `protected.rs`, components in
   object and what the action does (a plain well), the Job of a trigger ("Nouveau
   Job"), the Argo CD note of a suspend, the command of a drain ("Commande", the danger
   button). `WriteApplied` is a toast ("Cordonné : Node worker-1", "Job … créé depuis
-  CronJob backup"); after a trigger, the drawer of the CronJob opens the new Job
-  (`protected::open_triggered_job`, at the next wake-up), unless its YAML is being
-  edited. A drain answers with the
+  CronJob backup"); after a trigger, the new Job opens over the list of the Jobs when the
+  drawer still shows its CronJob (`protected::open_triggered_job`, at the next wake-up),
+  unless its YAML is being edited. A drain answers with the
   exec events: `ExecLaunched` of a Node is "Drainage ouvert dans Terminal".
 - **Disabled.** While the identity is not confirmed, and offline for any action but
   the shell and the drain, every button is drawn disabled with the reason; `s`, `⌘E` and `⌘⌫` say the

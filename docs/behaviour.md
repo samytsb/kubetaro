@@ -766,8 +766,10 @@ son détail, puis réessayez", nothing sent).
   post one Job: its template unchanged, its labels and annotations,
   `cronjob.kubernetes.io/instantiate: manual`, and an ownerReference to the CronJob.
   The toast says "Job backup-manual-… créé depuis CronJob backup"; when the drawer
-  still shows the CronJob, it opens the new Job (Escape goes back), unless the YAML of
-  the CronJob is being edited: the editor and its draft stay.
+  still shows the CronJob, the new Job opens as any related object does (V4): over the
+  list of the Jobs, whose watch keeps its page up to date, and ⌘[ goes back to the
+  CronJob. Not while the YAML of the CronJob is being edited: the editor and its draft
+  stay.
 - The popup of a drain says "Drainer Node worker-1" (no namespace line), the command
   "kubectl drain worker-1 --ignore-daemonsets --delete-emptydir-data", and that
   kubectl cordons the Node and evicts its Pods (DaemonSet Pods stay, emptyDir data is
@@ -1422,8 +1424,8 @@ lands on the row of the object shown. On the other tabs they are the keys of tha
 a detail opened from Issues, the dashboard or the port-forwards they do nothing. The
 detail is the region of ⌘4, of ⌘2 (it stands in the place of the list) and of Tab.
 Everything that opens an object (the palette, the Issues screen, a node of a chain, a
-link of "Liés" or of a message, the dashboard) opens its detail in the place of the list
-of its kind when it has one: Escape then shows that list, its row selected once the list
+link of "Liés" or of a message, the dashboard, a CronJob for the Job it was asked to run)
+opens its detail in the place of the list of its kind when it has one: Escape then shows that list, its row selected once the list
 holds it (the filter text, the namespace and the saved view are cleared once if they hide
 it); without such a list the detail takes the place of the screen shown, and Escape goes
 back to it, and so does a Secret (its list would read the Secrets of every namespace; its

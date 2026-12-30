@@ -677,7 +677,7 @@ fn the_pod_opens_on_its_own_why() {
         opened_tab(&ui, &deployment("web", 3).key),
         DetailTab::Overview
     );
-    let effects = open_drawer(&mut ui, TableId::Pods, target.clone(), tab, true);
+    let effects = open_drawer(&mut ui, TableId::Pods, target.clone(), tab);
     assert_eq!(
         ui.detail.as_ref().map(|detail| (&detail.key, detail.tab)),
         Some((&target, DetailTab::Why))

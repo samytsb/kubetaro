@@ -3251,7 +3251,6 @@ Pour vérifier :\n```\nkubectl --context=kind-kwok-bench get externalsecret db -
         kd_api::view::TableId::Pods,
         fixture::screen_two_pods().selected.expect("a selected Pod"),
         kd_api::detail::DetailTab::Overview,
-        true,
     );
     let html = render_with(
         fixture::screen_two(),

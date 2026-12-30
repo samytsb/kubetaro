@@ -1209,7 +1209,6 @@ mod tests {
             kd_api::view::TableId::Pods,
             pod.clone(),
             kd_api::detail::DetailTab::Overview,
-            true,
         );
         let (mut dom, shown, change) = harness(ui);
         let content = rerender(&mut dom);
