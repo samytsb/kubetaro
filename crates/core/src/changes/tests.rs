@@ -124,7 +124,8 @@ impl Cluster {
     fn give(&mut self, pod: Pod, seen: Seen) {
         let key = pod.meta.key(Kind::Pod);
         let is_new = !self.state.pods.contains_key(&key);
-        self.recorder.note_pod(&key, &pod, is_new, seen, self.now);
+        self.recorder
+            .note_pod(&self.state, &key, &pod, is_new, seen, self.now);
         self.state.upsert_pod(pod);
     }
 

@@ -14,7 +14,8 @@ use kd_api::resources::cert_manager::certificates;
 use kd_api::{Code, Freshness, Kind, ObjectKey, UnixMillis};
 
 use super::*;
-use crate::model::StateFixture;
+use crate::model::event::{EventCompact, EventType, InvolvedObject};
+use crate::model::{Meta, StateFixture, Sym};
 
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
@@ -1508,6 +1509,56 @@ fn a_container_that_runs_well_again_is_no_crash_loop() {
         assert_eq!(found(7, ready, "reason: Completed, exit_code: 0"), 0);
         // Nobody saw this end: the Node restarted, and all its containers with it.
         assert_eq!(found(7, ready, "reason: Unknown, exit_code: 255"), 0);
+    }
+}
+
+/// Docker and CRI-O call the end of a Node an error of its containers. The kubelet says that
+/// its machine started again: only what ended since tells of a crash loop.
+#[test]
+fn what_ended_before_its_node_restarted_is_no_crash_loop() {
+    let found = |end: &str, node: &str, rebooted_at: UnixMillis| {
+        let finished = NOW - 2 * MINUTE;
+        let container = format!(
+            "running\n        ready: true\n        last_terminated: {{{end}, finished_at: {finished}}}"
+        );
+        let mut state = api_pod(7, &container, true, NOW - MINUTE);
+        for pod in state.pods.values_mut() {
+            pod.node_name = Some(Sym::new("worker-1"));
+        }
+        let name = format!("{node}.18865a3b5d0f3a11");
+        let event = EventCompact {
+            meta: Meta {
+                name: Sym::new(&name),
+                namespace: Some(Sym::new("default")),
+                ..Meta::default()
+            },
+            involved: InvolvedObject {
+                kind: Sym::new("Node"),
+                name: Sym::new(node),
+                ..InvolvedObject::default()
+            },
+            event_type: EventType::Warning,
+            reason: Some(Sym::new("Rebooted")),
+            count: 1,
+            first_at: Some(rebooted_at),
+            ..EventCompact::default()
+        };
+        let key = ObjectKey::namespaced(Kind::Event, "default", &name);
+        state.events.insert(key, event);
+        issues(&state, &KindReadings::default(), NOW).len()
+    };
+    for end in [
+        "reason: Error, exit_code: 255",
+        "reason: Error, exit_code: 137",
+    ] {
+        assert_eq!(found(end, "worker-1", NOW - MINUTE), 0, "{end}");
+        assert_eq!(found(end, "worker-1", NOW - 3 * MINUTE), 1, "{end}: since");
+        assert_eq!(found(end, "worker-2", NOW - MINUTE), 1, "{end}: another");
+        assert_eq!(
+            found(end, "worker-1.lab", NOW - MINUTE),
+            1,
+            "{end}: another"
+        );
     }
 }
 

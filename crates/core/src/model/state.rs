@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use kd_api::{Freshness, Kind, ObjectKey, Scope};
+use kd_api::{Freshness, Kind, ObjectKey, Scope, UnixMillis};
 
 use super::eso::{ExternalSecret, SecretStore};
 use super::event::{EVENTS_PER_OBJECT, EventCompact};
@@ -223,5 +223,24 @@ impl State {
         events.sort_by(|first, second| first.newest_first(second));
         events.truncate(EVENTS_PER_OBJECT);
         events
+    }
+
+    /// When the kubelet found last that the machine of the Node `name` had started again, as far
+    /// as the Events held tell.
+    pub(crate) fn node_rebooted_at(&self, name: &str) -> Option<UnixMillis> {
+        // An Event is named after its object, and is in `default` when that one has no namespace.
+        let first = ObjectKey::namespaced(Kind::Event, "default", &format!("{name}."));
+        self.events
+            .range(&first..)
+            .take_while(|(key, _)| {
+                key.namespace == first.namespace && key.name.starts_with(&first.name)
+            })
+            .filter(|(_, event)| {
+                event.involved.kind.as_str() == "Node"
+                    && event.involved.name.as_str() == name
+                    && event.reason.as_deref() == Some("Rebooted")
+            })
+            .filter_map(|(_, event)| event.first_at)
+            .max()
     }
 }

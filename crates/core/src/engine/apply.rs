@@ -473,12 +473,14 @@ impl Engine {
                 let is_new = replaced || !self.state.pods.contains_key(&key);
                 self.changes
                     .recorder
-                    .note_pod(&key, &pod, is_new, seen, now);
+                    .note_pod(&self.state, &key, &pod, is_new, seen, now);
                 let mut row = pod_row(&key, &pod);
                 row.meters = row.meters.with_used(self.usage.tracker.used(&key));
                 let restarts = self.overview.sampler.pods_mut().observe(&key, &pod, &row);
                 self.overview.sampler.note_restarts(restarts);
-                self.fleet.tracker.observe(&key, &pod, &row, now);
+                self.fleet
+                    .tracker
+                    .observe(&self.state, &key, &pod, &row, now);
                 self.pods.upsert(row, scope, replaced);
                 self.persistence.upsert(pod.clone());
                 if let Some(detail) = self.detail.as_mut() {

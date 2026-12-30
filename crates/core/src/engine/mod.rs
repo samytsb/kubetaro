@@ -713,7 +713,7 @@ impl Engine {
         for (key, pod) in &self.state.pods {
             let row = pod_row(key, pod);
             self.overview.sampler.pods_mut().load(key, pod, &row);
-            self.fleet.tracker.observe(key, pod, &row, now);
+            self.fleet.tracker.observe(&self.state, key, pod, &row, now);
             self.changes.recorder.restore_pod(key, pod, now);
             // The first rows of the table: none is checked yet.
             self.pods.upsert(row, &scope_of(key), false);
