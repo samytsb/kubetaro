@@ -5,6 +5,7 @@
 use dioxus::prelude::*;
 use kd_api::chain::ChainDocument;
 use kd_api::detail::{DetailStatus, DetailSummary, DetailTab};
+use kd_api::resources::SummaryField;
 use kd_api::rows::{ReadyCount, Severity};
 use kd_api::scaling::{NewNodes, NodeCause, NodeScaler, Scaling, ScalingState, may_scale};
 use kd_api::view::TableId;
@@ -440,6 +441,31 @@ fn overview(name: &str, key: &ObjectKey, state: Option<ScalingState>) -> String 
     let mut ui = detail_ui(key.clone(), DetailTab::Overview);
     ui.detail.as_mut().expect("a detail").failing = false;
     page(name, detail(key, state), ui)
+}
+
+/// One replica now, three asked for: each word agrees with its own number.
+#[test]
+fn the_replicas_of_an_autoscaler_agree_with_their_numbers() {
+    let key = at_maximum().start;
+    let mut fixture = detail(&key, None);
+    let shown = fixture.data.detail.as_mut().expect("a detail");
+    if let DetailSummary::Resource(summary) = &mut shown.summary {
+        let numbers = [
+            ("min", "1"),
+            ("max", "5"),
+            ("current", "1"),
+            ("desired", "3"),
+        ];
+        summary.fields = numbers
+            .map(|(name, value)| SummaryField {
+                label: format!("kinds.field.hpa_{name}_replicas"),
+                value: value.to_string(),
+            })
+            .into();
+    }
+    let ui = detail_ui(key, DetailTab::Overview);
+    let html = page("scaling-replicas", fixture, ui);
+    in_order(&html, &["1 actuel, 3 voulus (entre 1 et 5)"]);
 }
 
 fn has_tab(html: &str) -> bool {

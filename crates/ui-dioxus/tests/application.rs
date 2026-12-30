@@ -282,6 +282,10 @@ fn the_history_says_what_a_version_was() {
     }
     let back = button(&html, "Revenir à cette version…");
     assert!(back.contains("btn primary") && !back.contains("disabled"));
+    let mut one = depth();
+    one.kept = 1;
+    let html = history("application-history-kept-one", one, Some(12));
+    assert!(html.contains("Argo CD garde au plus 1 synchronisation réussie."));
     // The one in place, chosen first, has no way back.
     let html = history("application-history-in-place", depth(), None);
     assert!(html.contains("Version 14") && html.contains("C'est la version en place."));

@@ -89,7 +89,7 @@ pub fn list_page(view: &View, kind: ResourceId) -> Element {
             } else {
                 div { class: "fresh", role: "status",
                     {icons::sync(14)}
-                    span { {catalog.text_with(kind_keys::LOADING, &[("count", "0")])} }
+                    span { {catalog.text_count(kind_keys::LOADING, 0, &[])} }
                 }
             }
         }
@@ -117,10 +117,7 @@ pub(in crate::ui) fn banner(
         // The line of its status alone.
         _ if kind_view.unread() => {}
         KindMode::Loading { received } => lines.push((
-            catalog.text_with(
-                kind_keys::LOADING,
-                &[("count", &catalog.count(u64::from(*received)))],
-            ),
+            catalog.text_count(kind_keys::LOADING, u64::from(*received), &[]),
             None,
         )),
         KindMode::Snapshot {

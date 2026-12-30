@@ -548,7 +548,7 @@ pub fn serve(fixture: &mut Fixture) {
             "autoscaling",
             "horizontalpodautoscalers",
             true,
-            KindCategory::Workloads,
+            KindCategory::Config,
         ),
         kind(
             scaled_objects(),

@@ -597,8 +597,7 @@ pub(super) fn history(view: &View, state: &DetailUi, detail: &DetailView) -> Ele
         return rsx! {};
     };
     let catalog = view.catalog();
-    let kept = catalog.count(u64::from(depth.kept));
-    let kept = catalog.text_with(keys::KEPT, &[("count", &kept)]);
+    let kept = catalog.text_count(keys::KEPT, u64::from(depth.kept), &[]);
     let auto = depth.auto_sync.then(|| {
         say(
             catalog.text(keys::AUTO),

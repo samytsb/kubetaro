@@ -858,9 +858,9 @@ pub mod keys {
     pub const ASSISTANT_TOOL_OBJECT_EVENTS: &str = "assistant.tool.object_events";
     /// "Lu : événements d'avertissement dans {scope}": a tool line.
     pub const ASSISTANT_TOOL_SCOPE_EVENTS: &str = "assistant.tool.scope_events";
-    /// "Lu : {count} dernières lignes de log de {name} ({container})": a tool line.
+    /// "Lu : {count} dernières lignes de log de {name} ({container})" (counted): a tool line.
     pub const ASSISTANT_TOOL_LOGS: &str = "assistant.tool.logs";
-    /// The log line of a tool that read the run before the last restart.
+    /// The log line of a tool that read the run before the last restart (counted).
     pub const ASSISTANT_TOOL_LOGS_PREVIOUS: &str = "assistant.tool.logs_previous";
     /// "Lu : chaîne « Pourquoi ? » de {kind} {name}": a tool line.
     pub const ASSISTANT_TOOL_WHY: &str = "assistant.tool.why";

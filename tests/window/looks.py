@@ -38,7 +38,7 @@ WORDS = {
 }
 # What a page says while it waits for the cluster: a picture of that shows nothing.
 READING = (
-    "kinds.loading", "table.loading", "issues.loading", "overview.reading_pending", "rights.reading",
+    "kinds.loading.other", "table.loading", "issues.loading", "overview.reading_pending", "rights.reading",
     "sizing.reading", "talk.reading", "upgrade.reading", "upgrade.reading_calls",
     "upgrade.reading_manifests", "compare.reading", "scans.reading", "clusters.reading", "yaml.loading",
     "rollout.reading", "why.read_loading", "kinds.summary.loading", "debug_shell.reading",

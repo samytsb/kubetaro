@@ -62,5 +62,7 @@ pub const KEYS: &[&str] = &[
     "kinds.config.quota_title",
     "kinds.config.hpa_replicas_title",
     "kinds.config.hpa_replicas",
+    "kinds.config.hpa_current",
+    "kinds.config.hpa_desired",
     "kinds.config.pdb_blocking",
 ];

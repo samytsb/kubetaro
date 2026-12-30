@@ -33,7 +33,7 @@ pub mod keys {
     pub const SNAPSHOT: &str = "kinds.snapshot";
     /// "La liste s'arrête à {count} lignes."
     pub const SNAPSHOT_TRUNCATED: &str = "kinds.snapshot_truncated";
-    /// "Chargement… {count} lignes".
+    /// "Chargement… {count} lignes" (counted).
     pub const LOADING: &str = "kinds.loading";
     /// 406 banner: name, namespace and age only.
     pub const FALLBACK: &str = "kinds.fallback";
@@ -164,7 +164,8 @@ mod tests {
         for locale in crate::Locale::ALL {
             for key in all_keys() {
                 assert!(
-                    crate::strings::lookup(locale, key).is_some(),
+                    crate::strings::is_counted(key)
+                        || crate::strings::lookup(locale, key).is_some(),
                     "{locale}: {key}"
                 );
             }
