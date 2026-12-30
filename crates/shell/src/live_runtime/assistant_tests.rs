@@ -1586,6 +1586,84 @@ fn refused_events_are_not_told_as_none_to_the_assistant() {
     host.shutdown().expect("host stops");
 }
 
+/// The scheduler writes a fraction of a second and the kubelet none: within one second the last
+/// Event written is told first, of an object and of a namespace.
+#[test]
+fn the_events_of_one_second_are_told_the_last_written_first() {
+    // Not while another test reads the captured logs (it counts the turns logged).
+    let _turn = capture_turn();
+    let fixture = Fixture::new();
+    let server = pods_cluster("jane", &[crashing_pod()]);
+    let event = |name: &str, version: &str, reason: &str, time: &str, at: &str| {
+        json!({
+            "metadata": {"name": name, "namespace": "payments", "resourceVersion": version},
+            "involvedObject": {"kind": "Pod", "namespace": "payments", "name": "api",
+                "uid": crashing_pod()["metadata"]["uid"]},
+            "type": "Warning", "reason": reason, "message": "said", "count": 1, time: at,
+        })
+    };
+    let events = [
+        event(
+            "api.1",
+            "5",
+            "FailedScheduling",
+            "eventTime",
+            "2026-12-07T08:10:05.400000Z",
+        ),
+        event(
+            "api.2",
+            "9",
+            "BackOff",
+            "lastTimestamp",
+            "2026-12-07T08:10:05Z",
+        ),
+    ];
+    server.always(
+        RouteMatch::get("/api/v1/events")
+            .query("limit", "500")
+            .query("fieldSelector", "type=Warning"),
+        FakeResponse::json(200, &list_body("EventList", "v1", &events)),
+    );
+    server.always(
+        RouteMatch::get("/api/v1/namespaces/payments/events"),
+        FakeResponse::json(200, &list_body("EventList", "v1", &events)),
+    );
+    let calls = [
+        r#"{"kind":"Pod","namespace":"payments","name":"api"}"#,
+        r#"{"namespace":"payments"}"#,
+    ];
+    let mut chunks: Vec<String> = (0..)
+        .zip(calls)
+        .map(|(index, arguments)| {
+            let id = format!("call_{index}");
+            sse(&tool_call(index, &id, "get_events", arguments))
+        })
+        .collect();
+    chunks.push(sse(&finish("tool_calls")));
+    chunks.push("data: [DONE]\n\n".to_string());
+    server.on(RouteMatch::post(CHAT_PATH), streamed(chunks));
+    serve_the_answer(&server);
+    let mut config = fixture.config(Some("token-context"));
+    config.preferences = Some(preferences(&fixture, true));
+    config.key_store = Arc::new(MemoryKeyStore::holding(
+        ApiKey::new(KEY).expect("a valid key"),
+    ));
+    let host = start_live(config, &server);
+    wait_live(&host, |status| {
+        status.object_count(Kind::Pod) == 1 && status.object_count(Kind::Event) == 2
+    });
+    let mut seen: Vec<EventMessage> = Vec::new();
+    ask(&host, &mut seen, 1, QUESTION, None);
+    let bodies = llm_bodies(&server);
+    let results = tool_results(bodies.last().expect("the model was told"));
+    assert_eq!(results.len(), calls.len(), "{results:?}");
+    for result in &results {
+        let place = |reason: &str| result.find(reason).expect("the event");
+        assert!(place("BackOff") < place("FailedScheduling"), "{result}");
+    }
+    host.shutdown().expect("host stops");
+}
+
 /// A system without a key store: the key the user keeps in memory answers the question,
 /// though the preferences say that none is saved, and nothing of it is written.
 #[test]

@@ -19,7 +19,6 @@
 //! - The events wait in an outbox flushed each tick; consecutive texts of one round are
 //!   joined into one event.
 
-use std::cmp::Reverse;
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 
@@ -876,7 +875,7 @@ fn scope_events(held: &Held<'_>, namespace: Option<&str>) -> HeldAnswer {
     if events.is_empty() && held.engine.state().events_refused(namespace) {
         return HeldAnswer::Refused(Refusal::events(namespace));
     }
-    events.sort_by_key(|event| Reverse(event.last_at.or(event.first_at)));
+    events.sort_by(|first, second| first.newest_first(second));
     let scope = namespace.map_or_else(
         || "the whole context".to_string(),
         |namespace| format!("namespace {namespace}"),
@@ -1002,7 +1001,7 @@ fn resolve_object(
                 && event.involved.namespace.as_ref().map(Sym::as_str) == key.namespace.as_deref()
         })
         .collect();
-    events.sort_by_key(|event| Reverse(event.last_at.or(event.first_at)));
+    events.sort_by(|first, second| first.newest_first(second));
     let held_events = events
         .into_iter()
         .take(Caps::SCOPE_EVENTS)

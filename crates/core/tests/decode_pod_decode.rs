@@ -7,6 +7,7 @@ use kd_api::{Code, Kind};
 use kd_core::decode_pod::{decode_pod, decode_pod_list};
 use kd_core::model::condition::ConditionStatus;
 use kd_core::model::{DecodeError, Interner, Pod, Sym, Undecoded};
+use serde_json::{Value, json};
 
 const FULL_POD: &str = "pods/full-pod.yaml";
 const FULL_POD_EXPECTED: &str = "pods/full-pod.expected.yaml";
@@ -90,6 +91,65 @@ fn a_condition_that_is_bad_when_true_keeps_its_message() {
         said("PodResizePending").as_deref(),
         Some("Node didn't have enough capacity: cpu")
     );
+}
+
+/// Until its Node applies a new size, a container runs with the limit of its status. What it asks
+/// for is the one of the spec, which the scheduler counts.
+#[test]
+fn a_size_that_is_not_applied_yet_is_not_the_limit() {
+    let pod = |condition: Option<(&str, &str)>, status: Value| {
+        let size =
+            |cpu: &str| json!({"requests": {"cpu": cpu}, "limits": {"cpu": cpu, "memory": "64Mi"}});
+        let mut own = json!({"name": "main", "resources": status});
+        if status.is_null() {
+            own = json!({"name": "main"});
+        }
+        let conditions: Vec<Value> = (condition.iter())
+            .map(|(name, status)| json!({"type": name, "status": status, "reason": "Deferred"}))
+            .collect();
+        let json = json!({
+            "metadata": {"name": "load"},
+            "spec": {
+                "containers": [{"name": "main", "resources": size("4")},
+                    {"name": "other", "resources": size("4")}],
+                "initContainers": [{"name": "proxy", "restartPolicy": "Always", "resources": size("4")}],
+            },
+            "status": {
+                "conditions": conditions,
+                // Not in the order of the spec.
+                "containerStatuses": [{"name": "other", "resources": size("4")}, own],
+                "initContainerStatuses": [{"name": "proxy", "resources": size("200m")}],
+            },
+        });
+        decode_pod(&json.to_string(), &mut Interner::new()).expect("a Pod")
+    };
+    let applied = json!({"requests": {"cpu": "100m"}, "limits": {"cpu": "100m"}});
+    for condition in ["PodResizePending", "PodResizeInProgress"] {
+        let pod = pod(Some((condition, "True")), applied.clone());
+        let [main, other] = &pod.containers[..] else {
+            panic!("two containers");
+        };
+        assert_eq!(main.resources.cpu_limit, Some(100), "{condition}");
+        assert_eq!(main.resources.cpu_request, Some(4_000), "{condition}");
+        assert_eq!(main.resources.memory_limit, None, "it runs without one");
+        assert_eq!(other.resources.cpu_limit, Some(4_000));
+        assert_eq!(pod.init_containers[0].resources.cpu_limit, Some(200));
+        assert_eq!(pod.requests.map(|asked| asked.cpu_milli), Some(12_000));
+    }
+    // Nothing waits, or the cluster is too old to say what is applied.
+    for (condition, status) in [
+        (None, applied.clone()),
+        (Some(("PodResizePending", "False")), applied),
+        (Some(("PodResizePending", "True")), Value::Null),
+    ] {
+        let pod = pod(condition, status);
+        let main = &pod.containers[0].resources;
+        assert_eq!(
+            (main.cpu_limit, main.memory_limit),
+            (Some(4_000), Some(64)),
+            "{condition:?}"
+        );
+    }
 }
 
 #[test]

@@ -29,7 +29,7 @@ use kd_api::{Code, Kind, ObjectKey, Params, UnixMillis};
 use crate::assistant::redact::redact_numbered;
 use crate::detail::container_views;
 use crate::live::{ApiTransport, HasCode};
-use crate::model::event::EventType;
+use crate::model::event::{EventCompact, EventType};
 use crate::model::pod::PodPhase;
 use crate::model::{Pod, State};
 use crate::pod_logs::{LogOpen, LogRequest, LogStart, RawLogLine, open_logs};
@@ -183,11 +183,14 @@ fn events(
         .chain(pods.iter().map(|(key, _)| (key, "Pod".to_string())))
         .map(|(key, kind)| (kind, key.namespace.clone(), key.name.clone()))
         .collect();
-    let mut same: HashMap<(Named, String), (IncidentEvent, HashSet<String>)> = HashMap::new();
-    for event in state.events.values() {
-        if event.event_type != EventType::Warning {
-            continue;
-        }
+    let mut warnings: Vec<&EventCompact> = (state.events.values())
+        .filter(|event| event.event_type == EventType::Warning)
+        .collect();
+    warnings.sort_by(|first, second| first.newest_first(second));
+    // The first one met is the newest: its name, its message and its place are those told.
+    let mut same: Vec<(IncidentEvent, HashSet<String>)> = Vec::new();
+    let mut places: HashMap<(Named, String), usize> = HashMap::new();
+    for event in warnings {
         let kind = event.involved.kind.to_string();
         let namespace = event
             .involved
@@ -225,45 +228,29 @@ fn events(
             ),
             said,
         );
-        let (known, names) = same.entry(key).or_insert_with(|| {
+        let place = *places.entry(key).or_insert_with(|| {
             let new = IncidentEvent {
                 kind,
                 namespace,
                 name: name.clone(),
                 objects: 0,
                 reason,
-                message: message.clone(),
+                message,
                 count: 0,
                 first_at,
                 last_at,
             };
-            (new, HashSet::new())
+            same.push((new, HashSet::new()));
+            same.len() - 1
         });
+        let (known, names) = &mut same[place];
         known.count = known.count.saturating_add(count);
         known.first_at = known.first_at.min(first_at);
-        // The names decide between two of the same time, whatever the order of the state.
-        if (last_at, &known.name) > (known.last_at, &name) {
-            known.last_at = last_at;
-            known.name.clone_from(&name);
-            known.message = message;
-        }
+        known.last_at = known.last_at.max(last_at);
         names.insert(name);
         known.objects = u32::try_from(names.len()).unwrap_or(u32::MAX);
     }
-    let mut events: Vec<IncidentEvent> = same.into_values().map(|(event, _)| event).collect();
-    events.sort_by(|a, b| {
-        let rest = |event: &IncidentEvent| {
-            (
-                event.kind.clone(),
-                event.name.clone(),
-                event.reason.clone(),
-                event.message.clone(),
-            )
-        };
-        b.last_at
-            .cmp(&a.last_at)
-            .then_with(|| rest(a).cmp(&rest(b)))
-    });
+    let mut events: Vec<IncidentEvent> = same.into_iter().map(|(event, _)| event).collect();
     let more = events.len().saturating_sub(INCIDENT_MAX_EVENTS);
     events.truncate(INCIDENT_MAX_EVENTS);
     (events, u32::try_from(more).unwrap_or(u32::MAX))

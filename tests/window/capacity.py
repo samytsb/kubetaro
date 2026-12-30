@@ -164,6 +164,16 @@ spec:
 """,
 ])
 
+# No scheduler takes it: it never has a Node.
+NOWHERE = f"""
+apiVersion: v1
+kind: Pod
+metadata: {{name: nowhere}}
+spec:
+  schedulerName: nobody
+  containers: [{{name: main, image: "{BUSYBOX}"}}]
+"""
+
 REFUSED = """
 apiVersion: v1
 kind: ResourceQuota
@@ -435,13 +445,27 @@ def usage(window, cluster):
         offered = cluster.get("node", NODE)["status"]["allocatable"]["cpu"]
         open_object(window, "Pods", "load", "Vue d'ensemble")
         try:
-            for size, reason in ((offered, "Deferred"), ("1000", "Infeasible")):
-                asks_for(cluster, size, size)
-                # The click brings the line in sight: the tree does not have the colour of its dot.
-                window.click(re.compile(rf"^PodResizePending oui {reason}\b"), timeout=90)
-                window.shot(f"a new size that is {reason}")
+            asks_for(cluster, offered, offered)
+            # The click brings the line in sight: the tree does not have the colour of its dot.
+            window.click(re.compile(r"^PodResizePending oui Deferred\b"), timeout=90)
+            window.shot("a new size that is Deferred")
         finally:
             asks_for(cluster, "50m", "100m")
+        # The API server refuses a size over the whole Node before a kubelet reads it: what a kubelet says
+        # of one is written by hand, in a Pod that none has, so that it stays.
+        try:
+            cluster.apply(NOWHERE, NS)
+            cluster.kubectl("-n", NS, "patch", "pod", "nowhere", "--subresource=status", "--type=merge", "-p",
+                            json.dumps({"status": {"conditions": [{
+                                "type": "PodResizePending", "status": "True", "reason": "Infeasible",
+                                "lastTransitionTime": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                "message": "Node didn't have enough capacity: cpu, requested: 1000000, capacity: 4000",
+                            }]}}))
+            open_object(window, "Pods", "nowhere", "Vue d'ensemble")
+            window.click(re.compile(r"^PodResizePending oui Infeasible\b"))
+            window.shot("a new size that is Infeasible")
+        finally:
+            cluster.kubectl("-n", NS, "delete", "pod", "nowhere", "--ignore-not-found")
 
     with window.step("read what the Node uses of what it offers"):
         offered = cluster.get("node", NODE)["status"]["allocatable"]["cpu"]

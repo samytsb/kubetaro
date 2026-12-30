@@ -47,12 +47,14 @@
 //! another form fails with `watch.metadata_unsupported` and stops that probe for the
 //! rest of the session: it is never asked again, so never read as a full list.
 //!
-//! [`ProbeSchedule`] gives the order: a first pass over every built-in probe, then each
-//! served CRD once (as soon as discovery found it), then a rotation where Nodes and
-//! claims come every minute, Deployments every two minutes, the served CRDs in turn
-//! every two minutes (each one every four minutes when both are served) and each other
-//! kind every six minutes (every nine when a CRD takes its slot), at the default pace of
-//! one probe every 15 s: 4 requests per minute plus the extra pages of big lists. The CRD
+//! [`ProbeSchedule`] gives the order: a first pass over every built-in probe, with each
+//! served CRD once right after the Nodes, the Deployments and the claims (or as soon as
+//! discovery found it: no page says that all is well before the kinds of the issues have
+//! answered), then a rotation where Nodes and claims come every minute, Deployments every
+//! two minutes, the served CRDs in turn every two minutes (each one every four minutes when
+//! both are served) and each other kind every six minutes (every nine when a CRD takes its
+//! slot), at the default pace of one probe every 15 s: 4 requests per minute plus the extra
+//! pages of big lists. The CRD
 //! slot of a cluster that serves none goes to the other kinds, so its rotation is the
 //! same as before the CRD readings. A refused kind (403) is asked again after ten turns
 //! only.
@@ -204,10 +206,14 @@ pub enum Probe {
 
 impl Probe {
     /// The readings of a CRD: asked only when the cluster serves it ([`ServedCrds`]),
-    /// after [`Probe::ALL`] in the first pass, in turn in the CRD slot of the rotation.
+    /// after the first [`Probe::OF_ISSUES`] of the first pass, in turn in the CRD slot of the
+    /// rotation.
     pub const CRDS: [Probe; 2] = [Probe::Applications, Probe::Certificates];
 
-    /// Every probe, in the order of the first pass.
+    /// How many of [`Probe::ALL`] the issues are read from: the first ones.
+    const OF_ISSUES: usize = 3;
+
+    /// Every built-in probe, in the order of the first pass.
     pub const ALL: [Probe; 12] = [
         Probe::Nodes,
         Probe::Deployments,
@@ -259,8 +265,12 @@ impl Probe {
     /// The group, version and plural of a CRD probe, as discovery lists the kind.
     fn crd(self) -> Option<(&'static str, &'static str, &'static str)> {
         match self {
-            Probe::Applications => Some((argo::GROUP, "v1alpha1", argo::APPLICATIONS)),
-            Probe::Certificates => Some((cert_manager::GROUP, "v1", cert_manager::CERTIFICATES)),
+            Probe::Applications => Some((argo::GROUP, argo::VERSION, argo::APPLICATIONS)),
+            Probe::Certificates => Some((
+                cert_manager::GROUP,
+                cert_manager::VERSION,
+                cert_manager::CERTIFICATES,
+            )),
             _ => None,
         }
     }
@@ -663,9 +673,10 @@ impl ProbeSchedule {
     /// the probe of this slot waits after a refusal, was stopped, or reads a CRD the
     /// cluster does not serve (the caller just waits for the next slot).
     pub fn next_served(&mut self, served: &ServedCrds) -> Option<Probe> {
-        if !self.in_first_pass() {
-            // A served CRD never read in this session comes first, outside the rotation:
-            // right after the first pass, or at the next slot once discovery found it.
+        if self.given >= Probe::OF_ISSUES {
+            // A served CRD never read in this session comes first, outside the first pass and
+            // the rotation: right after the built-in kinds that the issues are read from, or at
+            // the next slot once discovery found it.
             let first_read = Probe::CRDS.into_iter().find(|probe| {
                 served.serves(*probe)
                     && !self.crds_asked.contains(probe)
@@ -2392,15 +2403,19 @@ mod tests {
             .filter_map(|_| schedule.next_served(&ServedCrds::new()))
             .collect();
         assert!(asked.iter().all(|probe| !Probe::CRDS.contains(probe)));
-        // Both served: once right after the first pass, then in turn in their slot.
+        // Both served: once in the first pass, right after the built-in kinds that the problems
+        // are read from, then in turn in their slot.
         let both = served(&Probe::CRDS);
         let mut schedule = ProbeSchedule::new();
-        let first: Vec<Probe> = (0..Probe::ALL.len())
-            .filter_map(|_| schedule.next_served(&both))
+        let first: Vec<Probe> = (0..Probe::ALL.len() + Probe::CRDS.len())
+            .filter_map(|_| {
+                assert!(schedule.in_first_pass(), "at the pace of the first pass");
+                schedule.next_served(&both)
+            })
             .collect();
-        assert_eq!(first, Probe::ALL, "the built-in kinds first");
-        assert_eq!(schedule.next_served(&both), Some(Probe::Applications));
-        assert_eq!(schedule.next_served(&both), Some(Probe::Certificates));
+        let (of_problems, others) = Probe::ALL.split_at(3);
+        assert_eq!(first, [of_problems, &Probe::CRDS, others].concat());
+        assert!(!schedule.in_first_pass());
         let turns: Vec<Probe> = (0..32)
             .filter_map(|_| schedule.next_served(&both))
             .collect();
@@ -2411,7 +2426,16 @@ mod tests {
         );
         assert_eq!(count(Probe::Nodes), 8, "Nodes keep their pace");
         assert_eq!(count(Probe::Deployments), 4);
-        // Discovery found Certificates only, late: asked at the next slot.
+        // Discovery answered during the first pass: asked at the next slot.
+        let late = ServedCrds::new();
+        let mut schedule = ProbeSchedule::new();
+        for probe in &Probe::ALL[..5] {
+            assert_eq!(schedule.next_served(&late), Some(*probe));
+        }
+        late.set(Probe::Certificates, true);
+        assert_eq!(schedule.next_served(&late), Some(Probe::Certificates));
+        assert_eq!(schedule.next_served(&late), Some(Probe::ALL[5]));
+        // It found Certificates only, after it.
         let late = ServedCrds::new();
         let mut schedule = ProbeSchedule::new();
         for _ in 0..20 {

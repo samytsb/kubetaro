@@ -889,11 +889,11 @@ impl Question<'_> {
                         code => Refusal::new(format!("the read failed ({}).", code.as_str()), code),
                     })
                 });
-                let mut events = match read {
+                // The newest first.
+                let events = match read {
                     Ok(events) => events,
                     Err(refusal) => return Executed::refused(refusal, kind_name),
                 };
-                events.sort_by_key(|event| std::cmp::Reverse(event.last_at.or(event.first_at)));
                 events
                     .iter()
                     .take(Caps::SCOPE_EVENTS)

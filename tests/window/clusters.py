@@ -586,12 +586,17 @@ def every_cluster(many, two, marker):
 
 def compare_clusters(many, two, relay):
     answer = "1 objet diffère et 1 n'existe que d'un côté. 4 sont pareils."
+    question = f"Lire {TWO} une fois ?"
 
     def ask_two():
         """Compare, `kd-win-clusters-a` at the left, and the question about the other cluster."""
         switch_to(many, ONE)
         if many.heading() != COMPARE:
             from_palette(many, COMPARE)
+        if many.find(question, role="heading"):
+            # The field of its namespace has the keys: the ones that choose a side would be typed in it.
+            many.key("Escape")
+            many.gone(question)
         if many.find(re.compile(rf"^Côté gauche, .*{LEFT}"), role="combo box") is None:
             choose_side(many, "1", LEFT, LEFT)
         if many.find(starts(f"Côté droit, {TWO}"), role="combo box"):
@@ -599,7 +604,14 @@ def compare_clusters(many, two, relay):
             choose_side(many, "2", RIGHT, RIGHT)
             token(many, f"Côté droit, {RIGHT}")
         choose_side(many, "2", TWO, TWO)
-        many.see(f"Lire {TWO} une fois ?")
+        many.see(question)
+
+    def read_two():
+        """What the other cluster answered is on the page."""
+        if many.heading() != COMPARE or answer not in many.said():
+            ask_two()
+            many.click("Lire et comparer", role="push button", whole=False)
+            many.see(answer, timeout=60)
 
     with many.step("compare with another cluster: the page asks before it reads it"):
         ask_two()
@@ -608,7 +620,7 @@ def compare_clusters(many, two, relay):
         namespace = many.find("Namespace", role="entry")
         assert namespace and namespace.value == LEFT, f"the page does not propose {LEFT}: {namespace}"
         many.key("Escape")
-        many.gone(f"Lire {TWO} une fois ?")
+        many.gone(question)
         many.see(f"Avec quoi comparer {LEFT} ?")
 
     with many.step("read the other cluster once, and compare"):
@@ -625,10 +637,7 @@ def compare_clusters(many, two, relay):
         assert alone and re.search(r"absent.*présent", alone.name), alone
 
     with many.step("stop the reading of the other cluster: the last answer stays, and the page has the keys"):
-        if many.heading() != COMPARE or answer not in many.said():
-            ask_two()
-            many.click("Lire et comparer", role="push button", whole=False)
-            many.see(answer, timeout=60)
+        read_two()
         with silent(two):
             many.key("r")
             many.wait_for("it does not read", lambda: many.find("Annuler", role="push button"), timeout=30)
@@ -646,15 +655,13 @@ def compare_clusters(many, two, relay):
             many.wait_for("the line does not fold", lambda: many.find(door_line, role="list item") is None)
 
     with many.step("choose the cluster that was read once more: the page asks for its namespace again"):
-        if many.find(re.compile(rf"^Côté droit, {TWO}, .* · lu à "), role="combo box") is None:
-            ask_two()
-            many.click("Lire et comparer", role="push button", whole=False)
-            many.see("connexion fermée", timeout=60)
+        read_two()
         choose_side(many, "2", TWO, TWO)
         # Another of its namespaces is one more "Lire et comparer" (S7).
-        many.see(f"Lire {TWO} une fois ?")
+        many.see(question)
         assert many.find("Namespace", role="entry"), "the page does not let its namespace be changed"
         many.key("Escape")
+        many.gone(question)
 
     with many.step("a namespace that the other cluster does not have"):
         ask_two()
@@ -670,22 +677,29 @@ def compare_clusters(many, two, relay):
     def foot_says(text, timeout):
         many.wait_for(f"the foot does not say {text!r}", lambda: text in many.said(sidebar=True), timeout=timeout)
 
-    with many.step("without the network of the open cluster the other one is not read, and the page says why (S7)"):
-        ask_two()
-        many.click("Lire et comparer", role="push button", whole=False)
-        many.see(answer, timeout=60)
+    def refused():
+        """The other cluster was asked for while the open one has no network."""
+        if many.heading() == COMPARE and away in many.said():
+            return
+        relay.open()
+        foot_says("Connecté", 90)
+        read_two()
         relay.cut()
         foot_says("Hors ligne", 90)
         many.see(answer)
         choose_side(many, "2", TWO, TWO)
-        many.see(f"Lire {TWO} une fois ?")
+        many.see(question)
         many.click("Lire et comparer", role="push button", whole=False)
         many.see(away)
+
+    with many.step("without the network of the open cluster the other one is not read, and the page says why (S7)"):
+        refused()
         # The sentence stays until the network is back, over what was compared.
         time.sleep(3)
         many.see(away, answer)
 
     with many.step("the network is back: the sentence goes, and only a click reads the other cluster (S7)"):
+        refused()
         relay.open()
         foot_says("Connecté", 90)
         many.gone(away, timeout=60)

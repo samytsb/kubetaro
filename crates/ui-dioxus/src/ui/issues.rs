@@ -255,8 +255,8 @@ fn list_rows(view: &View, list: &IssueList) -> Element {
     let searching = !search.is_empty();
     // Nor does a page whose sources did not all answer.
     let summary = view.data.overview_summary.as_deref();
-    let partly =
-        read_in_part(view) || crate::issues::unanswered(view.data.issues.as_deref(), summary);
+    let partly = read_in_part(view)
+        || crate::issues::unanswered(view.data.issues.as_deref(), summary, &view.frame.kinds);
     // Nor does a tab whose issues are all in the other namespaces.
     let whole = view.data.issues.as_deref();
     let elsewhere = whole
@@ -524,7 +524,7 @@ fn read_in_part(view: &View) -> bool {
 /// is healthy" only when every source was read and no open problem is hidden.
 fn heading(view: &View) -> &'static str {
     let summary = view.data.overview_summary.as_deref();
-    if crate::issues::unanswered(view.data.issues.as_deref(), summary) {
+    if crate::issues::unanswered(view.data.issues.as_deref(), summary, &view.frame.kinds) {
         return keys::WHOLE_CLUSTER;
     }
     let open = |list: Option<&IssueList>| list.map(|list| list.counts.open());
@@ -632,7 +632,8 @@ fn target_available(view: &View, target: &Target) -> bool {
 
 /// "Recent events": the latest Warning Events (at most six); a click opens the object
 /// of an event (its Events tab, as the dashboard does); "All events" opens the Events
-/// list. An account that may not read them is told so, never that there is none.
+/// list. An account that may not read them is told so, never that there is none; nor is there
+/// none before they were read.
 fn events(view: &View) -> Element {
     let catalog = view.catalog();
     let title = catalog.text(ov_keys::EVENTS_TITLE);
@@ -643,8 +644,7 @@ fn events(view: &View) -> Element {
         .as_deref()
         .map(|summary| &summary.warnings);
     let latest: &[OverviewWarning] = warnings.map_or(&[], |warnings| &warnings.latest);
-    let refused =
-        warnings.is_some_and(|warnings| matches!(warnings.freshness, Freshness::Forbidden { .. }));
+    let freshness = warnings.map_or(&Freshness::Untracked, |warnings| &warnings.freshness);
     // The events of the namespaces picked for every list (a Node event has none).
     let namespace = &view.ui.namespace;
     let rows: Vec<Element> = latest
@@ -654,12 +654,10 @@ fn events(view: &View) -> Element {
         .enumerate()
         .map(|(index, warning)| event_row(view, index, warning))
         .collect();
-    let empty = rows.is_empty().then(|| {
-        if refused {
-            crate::issues::events_refused(catalog)
-        } else {
-            catalog.text(ov_keys::EVENTS_EMPTY)
-        }
+    let empty = rows.is_empty().then(|| match freshness {
+        Freshness::Forbidden { .. } => crate::issues::events_refused(catalog),
+        Freshness::Untracked => catalog.text(ov_keys::READING_PENDING),
+        _ => catalog.text(ov_keys::EVENTS_EMPTY),
     });
     let events_served = view
         .frame
@@ -1038,6 +1036,47 @@ mod tests {
         let refused = with(kd_api::Freshness::Forbidden { at: 0 });
         assert!(!refused.contains(none));
         assert!(refused.contains(">Impossible de lire les Events\u{a0}: accès refusé<"));
+    }
+
+    /// Nor is what was not read yet, before the first answer of the host and after it.
+    #[test]
+    fn unread_events_are_not_called_none() {
+        let mut waits = read_view();
+        let summary = waits.data.overview_summary.as_mut().expect("a summary");
+        summary.warnings.freshness = kd_api::Freshness::Untracked;
+        summary.warnings.latest.clear();
+        let mut silent = read_view();
+        silent.data.overview_summary = None;
+        for fixture in [waits, silent] {
+            let html = page(fixture, fixture::issues_ui());
+            assert!(!html.contains(">Aucun avertissement récent<"));
+            assert!(html.contains("<p class=\"pmuted\">Lecture en cours…</p>"));
+        }
+    }
+
+    /// The host sends the latest of each namespace: those of the one picked show, behind six
+    /// newer ones of another.
+    #[test]
+    fn the_events_of_the_namespace_picked_are_shown() {
+        let shown = |namespace: &str| {
+            let mut fixture = read_view();
+            let summary = fixture.data.overview_summary.as_mut().expect("a summary");
+            let mut own = summary.warnings.latest[0].clone();
+            let mut of = |namespace: &str, count: usize| {
+                own.namespace = Some(namespace.to_string());
+                vec![own.clone(); count]
+            };
+            summary.warnings.latest = [of("noisy", 6), of("calm", 3)].concat();
+            let mut ui = fixture::issues_ui();
+            ui.namespace = NamespaceFilter::one(namespace);
+            let html = page(fixture, ui);
+            let rows = html.matches("class=\"iev\"").count();
+            let none = html.contains(">Aucun avertissement récent<");
+            (rows + html.matches("class=\"iev pick\"").count(), none)
+        };
+        assert_eq!(shown("calm"), (3, false));
+        assert_eq!(shown("noisy"), (6, false));
+        assert_eq!(shown("other"), (0, true));
     }
 
     /// The end of a title says what is wrong. The table of the Pods has the whole panel; the
@@ -1803,13 +1842,40 @@ system:serviceaccount:checkout:eso-reader --context";
             let open = nothing_open(edit);
             assert!(!open.contains("<svg") && !open.contains(calm), "{open}");
         }
-        // A cluster without Argo CD nor cert-manager never answers for them.
+        // A cluster without Argo CD nor cert-manager (none is in its kinds) never answers for them.
         let without: Edit = |_, summary| {
             summary.kinds.applications = Reading::Pending;
             summary.kinds.certificates = Reading::Pending;
         };
         assert!(said(without).contains(">Tout le reste va bien<"));
         assert!(nothing_open(without).contains(calm));
+    }
+
+    /// The Applications and the Certificates are waited for where the cluster serves them.
+    #[test]
+    fn nothing_is_called_well_before_the_add_ons_of_the_cluster_were_read() {
+        use kd_api::overview::Reading;
+        let drawn = |add_ons: bool, open: bool| {
+            let mut fixture = read_view();
+            if add_ons {
+                fixture::serve_add_ons(&mut fixture);
+            }
+            let list = fixture.data.issues.as_mut().expect("the issues");
+            if !open {
+                list.open.clear();
+                list.counts = Default::default();
+            }
+            let summary = fixture.data.overview_summary.as_mut().expect("a summary");
+            summary.kinds.certificates = Reading::Pending;
+            page(fixture, fixture::issues_ui())
+        };
+        for (add_ons, well) in [(false, true), (true, false)] {
+            let html = drawn(add_ons, true);
+            assert_eq!(html.contains(">Tout le reste va bien<"), well, "{add_ons}");
+            let html = drawn(add_ons, false);
+            let calm = html.contains("Rien ne requiert votre attention pour l&#39;instant");
+            assert_eq!(calm, well, "{add_ons}");
+        }
     }
 
     /// A source that was refused may hold problems: the strip does not say that all is well.

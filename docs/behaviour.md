@@ -1705,8 +1705,8 @@ opens the Events tab; the count column as wide as its widest count in the langua
 shown; a message on one line, whole in its tooltip). The Events tab draws every event
 in the same rows, each message whole, wrapped, whatever the kind: those read when the detail
 opened (D6), and those a watch brought since. The newest is first in both; the kubelet writes
-whole seconds, so within one second the name of the event decides, which ends with the time it
-was made at. Until they are read, it shows the ones the app already
+whole seconds, so within one second the last one written comes first, also when it had already
+happened before. Until they are read, it shows the ones the app already
 knows (the warnings, and the events of an ExternalSecret). A read that failed keeps the ones known
 and says so over them: "Impossible de lire les Events : accès refusé" for a refusal, "Impossible de
 lire les Events (watch.error)" for anything else. "Aucun événement" is said only once they were read;
@@ -1957,9 +1957,9 @@ with a flat sparkline of the dashboard history (1.5 px, `--text-3`, in the criti
 colour only when worse than 24 h ago); a stat a reading cannot give shows "—", its
 reason in a styled tooltip; a click opens its list (Pods on "En échec", Nodes, Pods on
 "Redémarrages" sorted by restarts, External Secrets on "En échec"). Then "Événements
-récents": the six latest Warning Events (reason, `ns/name` · message, its full text in
-a styled tooltip, ×count, age); a click opens its object on its Events tab; "Tous les
-événements" opens the Events list.
+récents": the six latest Warning Events, of the namespaces picked however many the others have
+(reason, `ns/name` · message, its full text in a styled tooltip, ×count, age); a click opens
+its object on its Events tab; "Tous les événements" opens the Events list.
 
 **I2. Empty and quiet states.** No open issue: a check and "Rien ne requiert votre
 attention pour l'instant" above the healthy strip, and no pane; the other tabs say "Rien
@@ -1970,7 +1970,8 @@ picked, it says "Rien dans le namespace web", without a check. Before the first 
 the Pods not read yet): four skeleton rows, and nothing says that the rest is well (I1). A source refused with a 403 (a watch or a
 reading): one quiet line under the list ("Impossible de lire les Applications Argo CD :
 accès refusé"); its issues are missing. Refused Events are said the same way in "Événements
-récents", which never says then that there is no recent warning.
+récents", which never says then that there is no recent warning; until the Events are read, it says
+"Lecture en cours…".
 
 **I3. Where the issues come from.** The host computes the list from what it already
 holds, and from one small question to the Prometheus of the context when one is picked
@@ -2299,8 +2300,9 @@ one of the sidebar and of the list.
 
 What the page says when it has no answer: "Lecture du cluster…" until the first Pods are
 read and, while no Pod fails and no issue is open, until the Events and the kinds the issues
-are read from have answered too (what the cache kept does not wait); "Lecture en cours…" at a
-chart whose reading has not answered; "Tout va bien", "Vérifié à HH:MM" and the totals once
+are read from have answered too (the Applications of Argo CD and the Certificates of cert-manager
+among them where the cluster serves them; what the cache kept does not wait); "Lecture en
+cours…" at a chart whose reading has not answered; "Tout va bien", "Vérifié à HH:MM" and the totals once
 all have answered, when no issue is open and no Pod fails, with "Voir les Pods" and "Voir les
 Events" as its buttons; the number of failing Pods as the title, and no cause, while Pods
 fail that no issue names yet, and "Problèmes" says so in one sentence; the last cached state
@@ -2488,7 +2490,9 @@ It stays the source of the present and of the columns of the lists, whatever the
 runs beside it. The past before the app was opened comes from the Prometheus of the cluster,
 once the user picked one (M6 to M10).
 A new connection to another cluster starts again from nothing. What an object asks for and
-its limit are in the object itself, and need no metrics-server. A Pod whose containers do
+its limit are in the object itself, and need no metrics-server. While a new size of a Pod waits
+for its Node or is being applied (`PodResizePending`, `PodResizeInProgress`), the limit is the one
+its containers run with, and what it asks for is the new one. A Pod whose containers do
 not all have a limit has none; neither has a workload with such a Pod. A reading that
 fails keeps the last numbers for five turns, then they are not shown any more. Nothing
 that was not measured is drawn as a zero: a time without a reading is a hole in the curve.
@@ -4560,7 +4564,7 @@ newer one, close it and open it again.
 | "Résumé" | the state and the severity; since when and how long, or from when to when for a resolved one; the context, the namespace and the time zone; the cause, root or probable, that its pane names (I5); how many objects; the container that fails, its restarts and how it ended last |
 | "Pourquoi" | the chain, as `y` copies it (R9) |
 | "Ce qui a changé juste avant" | the changes of J5, the last first |
-| "Événements" | the warnings of the cluster about the objects of the problem, from one hour before it; the same one on several Pods is one line with their number |
+| "Événements" | the warnings of the cluster about the objects of the problem, from one hour before it, the last first, within one second too (D4); the same one on several Pods is one line with their number |
 | "Logs" | the last lines of the container that fails, of the run before when it was started again |
 | "CPU et mémoire" | of its Pod: the figure at the start, the highest and the last one, each with its time, and the limits. No curve |
 | "Ce que l'app n'a pas vu" | the times without a record (J4) and the sources that could not be read (I2) |

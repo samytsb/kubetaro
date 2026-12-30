@@ -60,8 +60,9 @@ use crate::time::{DurationMillis, UnixMillis};
 /// only when it changed).
 pub const OVERVIEW_SUMMARY_INTERVAL_MS: DurationMillis = 5_000;
 
-/// Most Warning Events in [`WarningsOverview::latest`].
-pub const OVERVIEW_MAX_WARNINGS: usize = 10;
+/// Most Warning Events of one namespace in [`WarningsOverview::latest`]: as many as the page
+/// shows, whatever the namespaces picked.
+pub const OVERVIEW_MAX_WARNINGS: usize = 6;
 
 /// Most ExternalSecrets in [`ExternalSecretsOverview::failing`].
 pub const OVERVIEW_MAX_FAILING: usize = 10;
@@ -576,7 +577,8 @@ pub struct OverviewWarning {
 pub struct WarningsOverview {
     /// Freshness of the Warning Event watch.
     pub freshness: Freshness,
-    /// The latest Warning Events, newest first, at most [`OVERVIEW_MAX_WARNINGS`].
+    /// The latest Warning Events, newest first, at most [`OVERVIEW_MAX_WARNINGS`] about the
+    /// objects of one namespace, and as many about those that have none.
     pub latest: Vec<OverviewWarning>,
 }
 

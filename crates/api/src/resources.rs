@@ -565,6 +565,9 @@ pub mod argo {
     /// The API group of Argo CD.
     pub const GROUP: &str = "argoproj.io";
 
+    /// The version of the Applications that the app reads.
+    pub const VERSION: &str = "v1alpha1";
+
     /// The plural of Applications.
     pub const APPLICATIONS: &str = "applications";
 
@@ -646,6 +649,9 @@ pub mod cert_manager {
 
     /// The API group of cert-manager.
     pub const GROUP: &str = "cert-manager.io";
+
+    /// The version of the Certificates that the app reads.
+    pub const VERSION: &str = "v1";
 
     /// The API group of the ACME orders and challenges of cert-manager.
     pub const ACME_GROUP: &str = "acme.cert-manager.io";

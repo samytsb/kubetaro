@@ -593,7 +593,9 @@ def between_crashes(window, cluster):
         open_pod(window, name, name)
         window.tab("Pourquoi")
         window.see(f"Pod {HERE}/{name}", "Cause racine", "CrashLoopBackOff", "s'est arrêté (Error, code 3)")
-        window.wait_for("its status is not the one of the cluster", lambda: "Running" in window.header())
+        # The status and the count of its restarts are one text.
+        window.wait_for("its status is not the one of the cluster", lambda: any(
+            text.startswith("Running") for text in window.header()))
 
     # Around the steps: their pictures are those of Pods that are still there.
     try:
