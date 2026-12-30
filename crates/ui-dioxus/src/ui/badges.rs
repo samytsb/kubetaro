@@ -83,7 +83,7 @@ pub(crate) fn generic_badges(
             continue;
         };
         let tone = crate::argo::status_tone(&column.name, &text)
-            .or_else(|| crate::cert_manager::ready_tone(&column.name, &text));
+            .or_else(|| crate::cert_manager::ready_tone(&column.name, &text, row.severity));
         if let Some(tone) = tone {
             // A `Ready` condition reads as its state ("Ready", "Not ready"), never as
             // the column name and the raw cell ("Ready True").

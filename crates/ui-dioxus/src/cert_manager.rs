@@ -7,6 +7,7 @@
 use kd_api::UnixMillis;
 use kd_api::resources::cert_manager::{SOON_MILLIS, URGENT_MILLIS, columns};
 use kd_api::resources::{CellValue, GenericRow, KindView};
+use kd_api::rows::Severity;
 
 use crate::table::StatusTone;
 
@@ -131,13 +132,15 @@ pub fn stats(kind_view: &KindView, now: UnixMillis) -> CertStats {
 }
 
 /// The tone of a `Ready` cell printing `True` or `False` (cert-manager, and the other
-/// CRDs that print their `Ready` condition so); `None` for any other column or text.
-pub fn ready_tone(column: &str, text: &str) -> Option<StatusTone> {
+/// CRDs that print their `Ready` condition so) in a row of `severity`: a request that waits
+/// is not ready and did not fail. `None` for any other column or text.
+pub fn ready_tone(column: &str, text: &str, severity: Severity) -> Option<StatusTone> {
     if !column.eq_ignore_ascii_case(columns::READY) {
         return None;
     }
     match text {
         "True" => Some(StatusTone::Good),
+        "False" if severity == Severity::Warning => Some(StatusTone::Warning),
         "False" => Some(StatusTone::Critical),
         "Unknown" => Some(StatusTone::Done),
         _ => None,
@@ -222,11 +225,19 @@ mod tests {
         assert_eq!(Expiry::of(Some(now + 7 * DAY), now), Expiry::Month);
         assert_eq!(Expiry::of(Some(now + 30 * DAY), now), Expiry::Later);
         assert_eq!(Expiry::Week.tone(), Some(StatusTone::Critical));
-        assert_eq!(ready_tone("Ready", "True"), Some(StatusTone::Good));
-        assert_eq!(ready_tone("Ready", "False"), Some(StatusTone::Critical));
+        let tone = |column, text| ready_tone(column, text, Severity::Unknown);
+        assert_eq!(tone("Ready", "True"), Some(StatusTone::Good));
         // A Deployment prints `Ready` as a count: no tone.
-        assert_eq!(ready_tone("Ready", "2/3"), None);
-        assert_eq!(ready_tone("Secret", "True"), None);
+        assert_eq!(tone("Ready", "2/3"), None);
+        assert_eq!(tone("Secret", "True"), None);
+        // A request that waits is not one that failed.
+        for (severity, expected) in [
+            (Severity::Warning, StatusTone::Warning),
+            (Severity::Failing, StatusTone::Critical),
+            (Severity::Unknown, StatusTone::Critical),
+        ] {
+            assert_eq!(ready_tone("Ready", "False", severity), Some(expected));
+        }
     }
 
     /// The entry of Certificates opens their generic table; another kind entry opens

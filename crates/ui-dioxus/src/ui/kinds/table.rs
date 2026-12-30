@@ -321,7 +321,7 @@ fn sort_column(column: &Shown) -> SortColumn {
 /// an Application, the `Ready` of cert-manager, the word a row is severe by).
 fn has_tone(kind_view: &KindView, column: &str) -> bool {
     crate::argo::status_tone(column, "").is_some()
-        || crate::cert_manager::ready_tone(column, "True").is_some()
+        || crate::cert_manager::ready_tone(column, "True", Severity::Unknown).is_some()
         || says_severity(kind_view, column)
 }
 
@@ -503,7 +503,7 @@ fn cell_value(
         Shown::Server(index, def) => {
             let mut text = cell_text(view, row.cells.get(*index), empty, now);
             let tone = crate::argo::status_tone(&def.name, &text)
-                .or_else(|| crate::cert_manager::ready_tone(&def.name, &text))
+                .or_else(|| crate::cert_manager::ready_tone(&def.name, &text, row.severity))
                 .or_else(|| expiry_tone(kind_view, def, row.cells.get(*index), now))
                 .or_else(|| {
                     let said = says_severity(kind_view, &def.name);

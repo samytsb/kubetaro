@@ -623,6 +623,48 @@ fn a_node_has_one_word_for_its_state() {
     }
 }
 
+/// A CertificateRequest that waits is to check and one that is denied failed, whether their list
+/// was opened or not.
+#[test]
+fn a_request_that_waits_is_not_one_that_failed() {
+    let id = ResourceId::of("cert-manager.io", "certificaterequests");
+    let key = ObjectKey::namespaced(Kind::Resource(id), "payments", "later-1");
+    for (severity, tone) in [(Severity::Warning, "warn"), (Severity::Failing, "bad")] {
+        let mut detail = fixture::resource_detail(key.clone(), Vec::new(), None);
+        if let DetailSummary::Resource(summary) = &mut detail.summary {
+            summary.kind_name = "CertificateRequest".to_string();
+            summary.severity = severity;
+            summary.conditions = vec![ConditionView {
+                condition_type: "Ready".to_string(),
+                status: ConditionState::False,
+                reason: None,
+                message: None,
+                last_transition_at: None,
+            }];
+        }
+        let mut table = table_of(id, &["Name", "Ready"], &key, &["later-1", "False"]);
+        let mut row = table.table.rows[0].clone();
+        row.severity = severity;
+        table.table.rows.set_mut(0, row);
+        for table in [KindView::closed(), table] {
+            let mut fixture = detail_fixture(detail.clone());
+            fixture.kinds = Arc::new(KindList {
+                kinds: vec![generic_kind(
+                    "cert-manager.io",
+                    "certificaterequests",
+                    "CertificateRequest",
+                )],
+                ..KindList::default()
+            });
+            let is_listed = table.kind.is_some();
+            fixture.kind_view = Arc::new(table);
+            let html = render(fixture, detail_ui(key.clone(), DetailTab::Overview));
+            let badge = format!("<span class=\"pbadge {tone}\"><i></i>Pas prêt</span>");
+            assert!(html.contains(&badge), "listed {is_listed}: {html}");
+        }
+    }
+}
+
 /// The state of a linked object is in the words of its own page, whatever the index of the host
 /// holds.
 #[test]
