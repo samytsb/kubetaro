@@ -161,18 +161,33 @@ pub fn refusal(status: StatusCode, message: Option<String>) -> ShellEnd {
     if says(&["executable file not found", "no such file or directory"]) {
         return ShellEnd::NoProgram;
     }
-    if status == StatusCode::NOT_FOUND
-        || says(&[
-            "container not found",
-            "in a completed pod",
-            "is not running",
-            "container is not created or running",
-            "does not have a host assigned",
-        ])
-    {
+    if status == StatusCode::NOT_FOUND || says(NOT_RUNNING) {
         return ShellEnd::NotRunning;
     }
     ShellEnd::Refused { message }
+}
+
+/// How the API server, the kubelet and the container runtimes say that nothing runs there.
+const NOT_RUNNING: &[&str] = &[
+    "container not found",
+    "in a completed pod",
+    "is not running",
+    "container is not created or running",
+    // containerd: `container is in CONTAINER_EXITED state`.
+    "container is in container_",
+    "does not have a host assigned",
+];
+
+/// Whether an answer that is not a `Status` says that the container does not run: the API
+/// server hands on the plain text of the kubelet. Nothing else of it is read, since a proxy
+/// may have written it.
+pub fn kubelet_says_not_running(status: StatusCode, body: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(body).to_lowercase();
+    matches!(
+        status,
+        StatusCode::BAD_REQUEST | StatusCode::INTERNAL_SERVER_ERROR
+    ) && !text.trim_start().starts_with('<')
+        && NOT_RUNNING.iter().any(|words| text.contains(words))
 }
 
 /// A text of the cluster without its secrets, safe to show, on one line and not too long.

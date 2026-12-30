@@ -331,7 +331,11 @@ async fn connect(transport: &dyn ApiTransport, path: &str) -> Result<ExecStream,
             .collect_limited(MAX_REFUSAL_BYTES)
             .await
             .unwrap_or_default();
-        return Err(protocol::refusal(status, status_message(&body)));
+        let said = status_message(&body);
+        if said.is_none() && protocol::kubelet_says_not_running(status, &body) {
+            return Err(ShellEnd::NotRunning);
+        }
+        return Err(protocol::refusal(status, said));
     }
     let headers = response.headers();
     let accepted = headers

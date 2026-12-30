@@ -289,6 +289,39 @@ async fn a_refusal_of_the_cluster_says_which_one() {
     );
 }
 
+/// The API server hands on what the kubelet answers as it is: a plain text, not a `Status`.
+#[tokio::test]
+async fn a_container_that_does_not_run_is_not_a_refusal() {
+    let answered = |status: u16, text: &'static str| async move {
+        let response = FakeResponse::status(status).chunk(text);
+        ExecStream::open(&serving(response), &request())
+            .await
+            .expect_err("no shell")
+    };
+    for (status, text) in [
+        (500, "container not found (\"other\")"),
+        (400, "container not found (\"other\")\n"),
+        (500, "container is not running"),
+        (
+            500,
+            "failed to exec in container: container is in CONTAINER_EXITED state",
+        ),
+    ] {
+        assert_eq!(answered(status, text).await, ShellEnd::NotRunning, "{text}");
+    }
+    // Any other text, a page of a proxy and another status say nothing of the container.
+    for (status, text) in [
+        (500, "error dialing backend: No agent available"),
+        (500, "<html>the backend is not running</html>"),
+        (502, "the backend is not running"),
+    ] {
+        let nothing = ShellEnd::Refused {
+            message: String::new(),
+        };
+        assert_eq!(answered(status, text).await, nothing, "{text}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_server_that_never_answers_does_not_keep_the_tab_waiting() {
     let started = Instant::now();
