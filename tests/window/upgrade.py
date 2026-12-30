@@ -21,11 +21,11 @@ import tempfile
 import threading
 import time
 
-from capacity import claim, deployment, kept, tab_named
+from capacity import another_minute, claim, deployment, kept, read_at, tab_named
 from cluster import BUSYBOX
 from rights import every_namespace, only_namespace
 from second import Relay, second_app
-from window import FIELDS, clipboard, flat
+from window import FIELDS, clipboard, flat, says
 
 NS = "kd-win-upgrade"
 NODE = "kd-it-control-plane"
@@ -578,7 +578,11 @@ class OlderCluster(socketserver.StreamRequestHandler):
                 head.append(self.rfile.readline())
             if len(head) < 2:
                 return
-            if head[0].split()[1].split(b"?")[0] == b"/version":
+            path = head[0].split()[1].split(b"?")[0]
+            if path == b"/metrics":
+                # It has the counter of the calls to the deprecated APIs, which a step holds back.
+                self.server.counter.wait(120)
+            if path == b"/version":
                 body = json.dumps(self.server.version).encode()
                 self.wfile.write(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n"
                                  b"Content-Length: %d\r\n\r\n%s" % (len(body), body))
@@ -602,8 +606,8 @@ class OlderCluster(socketserver.StreamRequestHandler):
 
 @contextlib.contextmanager
 def older_cluster(cluster):
-    """The kubeconfig of the same cluster, that says it is in version 1.34, and the relay that is its
-    network."""
+    """The kubeconfig of the same cluster, that says it is in version 1.34, the relay that is its network,
+    and the event that lets its metrics through."""
     proxy = subprocess.Popen(
         ["kubectl", "--kubeconfig", cluster.kubeconfig, "--context", cluster.context, "proxy", "--port=0"],
         stdout=subprocess.PIPE, text=True,
@@ -615,7 +619,8 @@ def older_cluster(cluster):
         port = int(proxy.stdout.readline().rsplit(":", 1)[1])
         server = held.enter_context(Server(OlderCluster))
         held.callback(server.shutdown)
-        server.behind = ("127.0.0.1", port)
+        server.behind, server.counter = ("127.0.0.1", port), threading.Event()
+        server.counter.set()
         server.version = json.loads(cluster.kubectl("get", "--raw", "/version"))
         server.version.update(minor="34", gitVersion="v1.34.0")
         relay = Relay("127.0.0.1", server.port)
@@ -627,7 +632,7 @@ def older_cluster(cluster):
             "users": [{"name": "nobody", "user": {}}],
             "contexts": [{"name": "older", "context": {"cluster": "older", "user": "nobody"}}],
         }))
-        yield config, relay
+        yield config, relay, server.counter
 
 
 @contextlib.contextmanager
@@ -715,7 +720,7 @@ def older(other, asked, settings):
         assert asked == [GITHUB], asked
 
 
-def offline(other, relay):
+def offline(other, relay, counter):
     """The API server of this window goes away, then comes back. `objects.py` plays what is dimmed
     meanwhile, and why."""
     words = "Hors ligne · cache local"
@@ -728,12 +733,55 @@ def offline(other, relay):
         relay.cut()
         other.wait_for("the foot does not say that the app is offline", is_offline, timeout=60)
 
+    def is_back():
+        return not is_offline() and other.find(re.compile("^Connecté"), role="section") is not None
+
     def shown():
         return {row[0] for row in other.rows() if len(row) > 1}
 
     def unreachable():
         """The foot says that a server does not answer. It is in the sidebar, which `see` leaves out."""
         return "Serveur injoignable" in other.said(sidebar=True)
+
+    uncounted = "Appels aux API dépréciées non lus."
+    counting = "Lecture du compteur des appels aux API dépréciées…"
+
+    with other.step("the network goes before the calls to the deprecated APIs are counted: the page says so (U3)"):
+        page(other)
+        other.gone(counting)
+        try:
+            counter.clear()
+            other.click("Relire le cluster", role="push button")
+            # The two at once: the cluster is read again, and its counter is not.
+            other.wait_for("the counter is not waited for", lambda: (said := other.said())
+                           and "Lu à " in said and says(said, counting), timeout=60)
+            before = read_at(other)
+            without_a_server()
+        finally:
+            counter.set()
+        other.see(uncounted)
+        assert "sans trace d'utilisation" not in other.said(), "it says that nobody calls what was not counted"
+        other.shot("offline, the calls that nobody counted")
+        # The answer stays with its time, and the button says why it cannot be read again.
+        another_minute()
+        other.see(uncounted, "Drain des Nodes")
+        assert read_at(other) == before, f"read at {before}, and offline at {read_at(other)}"
+        reason = "Hors ligne : cette action demande une connexion à older"
+        button = other.find("Relire le cluster", role="push button")
+        assert "disabled" in button.states and says(button.tip, reason), repr(button)
+        other.key("r")
+        other.see(reason)
+
+    with other.step("the network is back: that page reads the cluster again by itself (L3)"):
+        assert other.heading() == TITLE, f"the page {TITLE!r} is not open"
+        before = read_at(other)
+        relay.open()
+        other.wait_for("the foot does not say that the app is connected", is_back, timeout=90)
+        other.gone(uncounted, timeout=60)
+        opened(other)
+        assert read_at(other) != before, "the page has the answer from before"
+        button = other.find("Relire le cluster", role="push button")
+        assert "disabled" not in button.states, repr(button)
 
     with other.step("the network goes away under an open list: its rows stay, and the window says offline"):
         other.go("Pods")
@@ -782,8 +830,7 @@ def offline(other, relay):
         every_namespace(other)
         relay.open()
         # Nobody asks for it: the app tries again every 30 s at most.
-        other.wait_for("the foot does not say that the app is connected",
-                       lambda: not is_offline() and other.find(re.compile("^Connecté"), role="section"), timeout=90)
+        other.wait_for("the foot does not say that the app is connected", is_back, timeout=90)
         other.see(re.compile(r"live · \d\d:\d\d"), timeout=60)
         other.gone("Hors ligne")
         other.row("kube-proxy", timeout=60)
@@ -846,8 +893,11 @@ def key_of_the_assistant(other, asked, settings):
         for button in ("Remplacer", "Oublier"):
             open_settings()
             # Under the two buttons. The words beside them ("Gardée en mémoire…") have no element of their own.
-            other.popup(title, "Elle n'est écrite nulle part")
+            shown = other.popup(title, "Elle n'est écrite nulle part")
             other.shot(f"a key that is kept until the app closes, before {button}")
+            tops = {name: other.find(name, role="push button", within=shown).box[1]
+                    for name in ("Remplacer", "Oublier")}
+            assert len(set(tops.values())) == 1, f"the two buttons are not on one line: {tops}"
             other.press(button)
             # Both buttons go away for the field of the key, which has the keys then.
             other.wait_for(f"after {button!r} the field of the key does not have the keys", types_a_key)
@@ -873,12 +923,12 @@ def play(window, cluster):
     with contextlib.ExitStack() as held:
         config = None
         with window.step("a way to the cluster that says it is in 1.34"):
-            config, relay = held.enter_context(older_cluster(cluster))
+            config, relay, counter = held.enter_context(older_cluster(cluster))
         if config is None:
             return
         with without_github(window, "older", "open the app on the older cluster", config) as (other, asked, settings):
             older(other, asked, settings)
-            offline(other, relay)
+            offline(other, relay, counter)
         relay.open()
         two_days = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=2)
         old = two_days.strftime("%Y-%m-%dT%H:%M:%SZ")

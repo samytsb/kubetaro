@@ -15,10 +15,11 @@ import shutil
 import subprocess
 import tempfile
 import time
+import urllib.parse
 
 from cluster import BUSYBOX, Cluster
 from rights import starts, token
-from second import second_app
+from second import Relay, second_app
 from window import clipboard, flat, put_clipboard, says
 
 LEFT, RIGHT = "kd-win-clusters-a", "kd-win-clusters-b"
@@ -263,14 +264,17 @@ def write_config(path, contexts):
 
 def write_all(folder, private, marker):
     """Two clusters that answer; no server; a login that is too old; the authority of another
-    cluster; a plugin, which writes a line in `marker` each time it runs."""
+    cluster; a plugin, which writes a line in `marker` each time it runs. Gives the network of the first
+    cluster, for its own context."""
     first, admin = cluster_and_user(private / "kd-it.kubeconfig", ONE)
     second, other_admin = cluster_and_user(private / "kd-it-two.kubeconfig", TWO)
     behind_plugin, plugin = cluster_and_user(private / "kd-it-exec.kubeconfig", ONE)
     plugin["exec"]["env"].append({"name": "KD_IT_EXEC_MARKER", "value": str(marker)})
     authority = second["certificate-authority-data"]
+    server = urllib.parse.urlsplit(first["server"])
+    relay = Relay(server.hostname, server.port)
     write_config(folder / "all.kubeconfig", {
-        ONE: (first, admin, "default"),
+        ONE: ({**first, "server": f"https://127.0.0.1:{relay.port}"}, admin, "default"),
         TWO: (second, other_admin, "default"),
         NOWHERE: ({**first, "server": "https://127.0.0.1:1"}, admin, "default"),
         OLD_LOGIN: (first, {"token": "kd-it-witness-old-token"}, "default"),
@@ -282,6 +286,7 @@ def write_all(folder, private, marker):
     })
     (folder / "broken.kubeconfig").write_text("contexts: [this is, not\n")
     (folder / "empty.kubeconfig").write_text("apiVersion: v1\nkind: Config\n")
+    return relay
 
 
 def fake_dialog(folder):
@@ -578,7 +583,7 @@ def every_cluster(many, two, marker):
 # --- compare two clusters -----------------------------------------------------------------------------------
 
 
-def compare_clusters(many, two):
+def compare_clusters(many, two, relay):
     answer = "1 objet diffère et 1 n'existe que d'un côté. 4 sont pareils."
 
     def ask_two():
@@ -659,6 +664,32 @@ def compare_clusters(many, two):
                       lambda: (at := many.focused()) and at.name == "Namespace")
         assert many.find(an_object("api", "Deployment"), role="list item") is None, "something is compared"
 
+    away = f"{ONE} n'est pas connecté : rien n'a été lu. Réessayez quand il le sera."
+
+    def foot_says(text, timeout):
+        many.wait_for(f"the foot does not say {text!r}", lambda: text in many.said(sidebar=True), timeout=timeout)
+
+    with many.step("without the network of the open cluster the other one is not read, and the page says why (S7)"):
+        ask_two()
+        many.click("Lire et comparer", role="push button", whole=False)
+        many.see(answer, timeout=60)
+        relay.cut()
+        foot_says("Hors ligne", 90)
+        many.see(answer)
+        choose_side(many, "2", TWO, TWO)
+        many.see(f"Lire {TWO} une fois ?")
+        many.click("Lire et comparer", role="push button", whole=False)
+        many.see(away)
+        # The sentence stays until the network is back, over what was compared.
+        time.sleep(3)
+        many.see(away, answer)
+
+    with many.step("the network is back: the sentence goes, and only a click reads the other cluster (S7)"):
+        relay.open()
+        foot_says("Connecté", 90)
+        many.gone(away, timeout=60)
+        many.see(answer)
+
 
 def play(window, cluster):
     private = pathlib.Path(cluster.kubeconfig).parent
@@ -677,14 +708,17 @@ def play(window, cluster):
 
     folder = pathlib.Path(tempfile.mkdtemp(prefix="kd-win-clusters-"))
     marker = folder / "plugin-runs"
+    relay = None
     try:
-        write_all(folder, private, marker)
+        relay = write_all(folder, private, marker)
         path = f"{fake_dialog(folder)}:{os.environ['PATH']}"
         with second_app(window, "clusters", "open the app on a kubeconfig with six contexts",
                         folder / "all.kubeconfig", says="Non connecté", more={"PATH": path}) as many:
             contexts_list(many, folder, marker)
             every_cluster(many, two, marker)
-            compare_clusters(many, two)
+            compare_clusters(many, two, relay)
     finally:
+        if relay:
+            relay.cut()
         # It holds the keys of the two clusters.
         shutil.rmtree(folder, ignore_errors=True)

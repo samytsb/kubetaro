@@ -3,8 +3,8 @@ talk to whom (E1 to E12). Nothing listens for a long time here: the app only rea
 """
 
 import re
-import time
 
+from capacity import another_minute, read_at
 from cluster import BUSYBOX
 from second import app_behind_relay
 from window import clipboard, flat, says
@@ -546,6 +546,8 @@ def followed(window, cluster):
             cluster.apply(made, HERE)
             window.open_object(page, name, "Vue d'ensemble")
             window.see(before, timeout=60)
+            # The class of the claim does not exist: no Pod that mounts it makes its volume come.
+            says_not(window, "WaitForFirstConsumer")
             window.shot(f"a {kind} before its next Pod")
             was = version()
             cluster.apply(a_pod(new), HERE)
@@ -559,24 +561,29 @@ def offline(window, cluster):
     """What stays of an answer without a network."""
     away = "Hors ligne · cache local"
     with app_behind_relay(window, cluster, "offline", "open the app on a network that goes down") as (second, relay):
+        with second.step("the overview that is still being read does not say that all is well (O1)"):
+            def names_late():
+                text = second.said()
+                assert not says(text, "Tout va bien"), "all is well, before everything is read"
+                return says(text, "late a 1 réplica indisponible")
+            # The app has just opened: it looks at once, and until the problem is on the page.
+            second.wait_for("the overview does not say what is wrong", names_late, timeout=60)
+
         with second.step("the network goes down: a chain keeps what it read (W2)"):
             sentence = "Le sélecteur de nobody ne correspond à aucun Pod"
-
-            def read_at():
-                found = re.search(r"\blu à (\d\d:\d\d)", second.said())
-                return found and found[1]
-
             why(second, "Services", "nobody")
             second.see(sentence)
             says_not(second, away)
-            before = second.wait_for("the chain does not say when it was read", read_at)
+            before = read_at(second)
             relay.cut()
             second.see(away, timeout=90)
             # Something is wrong there: with a network, the way is read again every 30 s. That time passes
-            # first: a read that fails must not take the place of the chain.
-            time.sleep(35)
+            # first: a read that fails must not take the place of the chain, nor of its time.
+            another_minute()
             second.see(sentence, "Cause racine", f"Service {HERE}/nobody")
-            assert read_at() == before, f"read at {before}, and offline at {read_at()}"
+            assert read_at(second) == before, f"read at {before}, and offline at {read_at(second)}"
+            # Nothing of this chain is a lead: a selector without a Pod is a cause.
+            says_not(second, "La liste des Pods n'est peut-être pas à jour")
 
         with second.step("without a network the overview keeps what it read too (L3)"):
             relay.cut()
