@@ -490,7 +490,7 @@ pub mod keys {
     pub const GROUPS: &str = "scaling.room.groups";
     /// "{resource} {used} of {limit}": a limit of a NodePool.
     pub const GROUP_LIMIT: &str = "scaling.room.group_limit";
-    /// "{nodes} Nodes of {maximum}": the Nodes of a group and its maximum.
+    /// "{count} Nodes of {maximum}" (counted): the Nodes of a group and its maximum.
     pub const GROUP_NODES: &str = "scaling.room.group_nodes";
 
     // Why a Node is of no use to a Pod.
