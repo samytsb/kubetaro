@@ -13,7 +13,7 @@ use dioxus::prelude::*;
 use kd_api::connection::IdentityStatus;
 use kd_api::fleet::{FleetSnapshot, NodeSource, NodesUnread, PodCoverage, PodTrouble};
 use kd_api::issues::{Issue, IssueReason};
-use kd_api::overview::{OverviewBucket, PodCounts, Reading};
+use kd_api::overview::{NodeCounts, OverviewBucket, PodCounts, Reading};
 use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind};
 use kd_api::{Freshness, Kind, OverviewRange};
 use kd_catalog::Catalog;
@@ -1366,6 +1366,63 @@ fn one_pod_is_not_written_in_the_plural() {
         assert!(said.ends_with(&format!(", {words}")), "{said}");
         assert!(!html.contains("1 Pods"), "nowhere");
     }
+}
+
+/// The text of the lane of the Nodes.
+fn nodes_lane(html: &str) -> String {
+    let lead = between(html, "id=\"stop-lead\"", "id=\"stop-problems\"");
+    let lanes = lead.split("class=\"lead-lane").skip(1);
+    let texts = lanes.map(|lane| text_of(between(lane, ">", "</button>")));
+    texts.last().expect("a lane")
+}
+
+/// The app was just opened again: the period under way has no count of the Nodes yet, and the
+/// lane has the one of now, as the last line. Without one, and in a past period that has none,
+/// it has its name alone: never a zero nobody counted.
+#[test]
+fn a_period_without_a_count_of_the_nodes_does_not_say_zero() {
+    let page = |nodes: Reading<NodeCounts>| {
+        let mut fixture = page_of(fleet::calm(2), Vec::new(), OverviewRange::Hour);
+        let series = fixture.data.overview_series.as_mut().expect("a history");
+        for bucket in series.buckets.iter_mut().rev().take(2) {
+            *bucket = OverviewBucket {
+                start: bucket.start,
+                ..OverviewBucket::default()
+            };
+        }
+        let past = &mut series.buckets[10];
+        (past.nodes_total, past.nodes_ready) = (None, None);
+        let past = past.start;
+        let summary = fixture.data.overview_summary.as_mut().expect("a summary");
+        summary.kinds.nodes = nodes;
+        (fixture, past)
+    };
+    let ready = |not_ready: u32| Reading::Ready {
+        value: NodeCounts {
+            ready: 2 - not_ready,
+            not_ready,
+            ..NodeCounts::default()
+        },
+        at: fixture::NOW,
+        truncated: false,
+    };
+    let mut ui = overview_ui();
+    ui.overview.range = OverviewRange::Hour;
+    let html = render("nodes-now", page(ready(1)).0, ui.clone());
+    assert_eq!(
+        nodes_lane(&html).trim_start_matches('>'),
+        "1 Node indisponible"
+    );
+    let (waits, past) = page(Reading::Pending);
+    let html = render("nodes-unread", waits, ui.clone());
+    let name = "Nodes non prêts ou isolés";
+    assert_eq!(nodes_lane(&html).trim_start_matches('>'), name);
+    ui.marks.pin = Mark {
+        moment: Some(past),
+        ..Mark::default()
+    };
+    let html = render("nodes-past", page(ready(1)).0, ui);
+    assert_eq!(nodes_lane(&html).trim_start_matches('>'), name);
 }
 
 #[test]

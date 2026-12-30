@@ -77,19 +77,6 @@ impl Lane {
             Lane::Nodes => keys::LANE_NODES,
         }
     }
-
-    /// Its count in one period, in words: "1 440 redémarrages". The syncs say what failed
-    /// when something did.
-    pub fn says(self, catalog: &Catalog, bucket: &OverviewBucket) -> (u32, String) {
-        let (count, key) = match self {
-            Lane::Restarts => (bucket.restarts, keys::RESTARTS),
-            Lane::Warnings => (bucket.warnings, keys::WARNINGS),
-            Lane::Syncs if bucket.syncs_failed > 0 => (bucket.syncs_failed, keys::FAILED_SYNCS),
-            Lane::Syncs => (bucket.syncs_succeeded, keys::SYNCS),
-            Lane::Nodes => (unavailable(bucket).unwrap_or(0), keys::UNAVAILABLE_NODES),
-        };
-        (count, catalog.text_count(key, u64::from(count), &[]))
-    }
 }
 
 /// The Nodes of a period that are not ready or cordoned.
@@ -424,6 +411,32 @@ impl<'a> Page<'a> {
             Some(_) if self.view.data.issues.is_some() => Story::Calm,
             _ => Story::Waiting,
         }
+    }
+
+    /// What `lane` counts in `bucket`, in words: "1 440 redémarrages". The syncs say what failed
+    /// when something did. `None`: nothing was counted there.
+    pub fn lane_says(&self, lane: Lane, bucket: &OverviewBucket) -> Option<(u32, String)> {
+        let last = self.series.and_then(|series| series.buckets.last());
+        let under_way = last.is_some_and(|last| last.start == bucket.start);
+        if bucket.covered == 0 && !under_way {
+            return None;
+        }
+        let (count, key) = match lane {
+            Lane::Restarts => (bucket.restarts, keys::RESTARTS),
+            Lane::Warnings => (bucket.warnings, keys::WARNINGS),
+            Lane::Syncs if bucket.syncs_failed > 0 => (bucket.syncs_failed, keys::FAILED_SYNCS),
+            Lane::Syncs => (bucket.syncs_succeeded, keys::SYNCS),
+            Lane::Nodes => {
+                // The period under way may have no count yet: its end is now.
+                let now = || {
+                    let nodes = self.summary?.kinds.nodes.value()?;
+                    under_way.then(|| nodes.total() - nodes.ready)
+                };
+                (unavailable(bucket).or_else(now)?, keys::UNAVAILABLE_NODES)
+            }
+        };
+        let text = self.catalog().text_count(key, u64::from(count), &[]);
+        Some((count, text))
     }
 
     /// Every Node is drawn as a cell.
