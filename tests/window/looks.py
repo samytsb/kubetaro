@@ -732,22 +732,25 @@ def play(window, cluster):
         assert now[2] - now[0] < right - left, now
         rest()
     at_this_size(window, "small", pod)
-    with window.step("the window at its first size"):
-        window.resize(right - left, bottom - top)
-        assert window.frame()[2] == right, window.frame()
-        rest()
     with contextlib.ExitStack() as held:
         screen = None
-        with window.step("a second screen, 1920 wide"):
+        with window.step("the window at its first size, while a second screen starts"):
+            window.resize(right - left, bottom - top)
+            assert window.frame()[2] == right, window.frame()
+            rest()
             screen = held.enter_context(wide_screen(window))
         if screen:
             # In this process, for as long as the window is there: xdotool and import read it as well.
             with mock.patch.dict(os.environ, {"DISPLAY": screen}), second_app(
                     window, "wide", "open the app on that screen", cluster.kubeconfig, cluster.context,
                     bounds="0,0,1920,930") as second:
-                with second.step("its overview has what the first one says"):
-                    second.see("Pods en échec", timeout=60)
                 at_this_size(second, "1920 x 930", pod)
+                with second.step("its overview once it has counted a minute, 1920 x 930"):
+                    second.key("g", "o")
+                    second.gone("L'historique démarre", timeout=120)
+                    second.see("Pods en échec", "1 Node indisponible")
+                    fits(second, settled(second, "Vue d'ensemble", title("Vue d'ensemble")))
+                    rest()
     with window.step("no popup did anything to the cluster"):
         assert before, "what the cluster had before was not read"
         after = in_the_cluster(cluster, pod)

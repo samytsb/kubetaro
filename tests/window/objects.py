@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 
 from cluster import BUSYBOX
 from second import app_behind_relay, connected_again
-from window import FIELDS, GUARD, Atspi, Failed, clipboard, flat, put_clipboard, run, says
+from window import FIELDS, GUARD, SETTLE, Atspi, Failed, clipboard, flat, put_clipboard, run
 
 NAMESPACE = "kd-win-objects"
 NODE = "kd-it-control-plane"
@@ -25,6 +25,8 @@ IMAGE = "registry.kd-win.test/a-team-with-a-long-name/the-worker-of-the-storefro
 SPOKEN = "witness-opens-the-door"
 # The title of the popup of every action on one object (L8).
 PROTECTED = "Action protégée sur kind-kd-it"
+# Why an action on an object that left the cluster is dimmed.
+GONE = "Cet objet n'existe plus"
 
 
 # --- the helpers ----------------------------------------------------------------------------
@@ -477,8 +479,18 @@ spec:
   scope: Namespaced
   names: {plural: lamps, singular: lamp, kind: Lamp}
   versions:
-  - {name: v1, served: true, storage: true, schema: {openAPIV3Schema: {type: object}}}
+  - name: v1
+    served: true
+    storage: true
+    schema: {openAPIV3Schema: {type: object, x-kubernetes-preserve-unknown-fields: true}}
+    additionalPrinterColumns:
+    - {name: Status, type: string, jsonPath: .spec.says}
+    - {name: Age, type: date, jsonPath: .metadata.creationTimestamp}
 """
+# The "Status" of a custom kind may be a whole sentence.
+SENTENCE = ("waits for the electrician of the building, who comes once a month and asks for the key of the cellar, "
+            "which nobody has seen since the last time somebody changed the bulbs of the whole street")
+LAMP = "a-lamp-whose-name-has-to-stay-whole"
 
 
 def creates(window, cluster):
@@ -559,7 +571,12 @@ def creates(window, cluster):
         window.see(f"Créé : CustomResourceDefinition {definition}")
         # The app asks for the kinds again 1, 5, 15 and 30 s after it made one. Nobody presses `r`.
         window.wait_for("the new kind does not come", group, timeout=60)
+        cluster.apply(f'{{apiVersion: kd-win.test/v1, kind: Lamp, metadata: {{name: {LAMP}}}, '
+                      f'spec: {{says: "{SENTENCE}"}}}}', NAMESPACE)
         window.go("Lamp")
+        # The sentence gives way: the name keeps its room.
+        name = next(cell for cell in window.row(LAMP).children if LAMP in (cell.name, cell.tip))
+        assert name.box[2] > 200, f"the sentence of the status leaves {name.box[2]} px to the name"
         window.shot("a kind that came by itself")
         window.open_object("CRD", definition)
         act(window, "Supprimer…")
@@ -727,6 +744,7 @@ def workloads(window, cluster):
         assert len(made) == 1, made
         assert made[0]["ownerReferences"][0]["name"] == "nightly", made
         window.wait_for("the new Job does not open", lambda: window.object() == made[0]["name"])
+        window.see("Démarré")
 
 
 # --- the Node, the Secret -----------------------------------------------------------------------
@@ -747,6 +765,10 @@ def node_and_secret(window, cluster):
             window.press("Cordonner", within=window.popup(PROTECTED, *facts))
             window.see(f"Cordonné : Node {NODE}")
             cluster.wait("the Node is not cordoned", cordoned)
+            # Its page has the word of its list.
+            window.wait_for(lambda: f"the badge does not say that it is cordoned: {window.header()}",
+                            lambda: "Ready,SchedulingDisabled" in window.header())
+            window.shot("a Node that is cordoned")
             act(window, "Décordonner…")
             window.press("Décordonner", within=window.popup(PROTECTED, f"Décordonner Node {NODE}"))
             window.see(f"Décordonné : Node {NODE}")
@@ -808,7 +830,7 @@ spec: {selector: {app: nobody-has-this}, ports: [{port: 80}]}
     for kind, page, manifest, kept, actions in (
         ("Service", "Services", service, ("app=nobody-has-this", "ClusterIP"),
          ("Redirection de port…", "Éditer", "Supprimer…")),
-        ("ConfigMap", "ConfigMaps", config_map("left-open"), ("main, other",), ("Éditer", "Supprimer…")),
+        ("ConfigMap", "ConfigMaps", config_map("left-open"), ("Clés main other",), ("Éditer", "Supprimer…")),
     ):
         def delete(kind=kind):
             cluster.kubectl("-n", NAMESPACE, "delete", kind, "left-open", "--ignore-not-found", check=False)
@@ -826,6 +848,62 @@ spec: {selector: {app: nobody-has-this}, ports: [{port: 80}]}
                                     lambda one=label: "n'existe plus" in dimmed(window, one))
         finally:
             delete()
+
+    failing_pod_gone(window, cluster)
+
+
+# `main` runs, for its files. `other` waits for a Secret that nobody makes: the Pod has a "Pourquoi".
+def half_started(name):
+    return f"""
+apiVersion: v1
+kind: Pod
+metadata: {{name: {name}}}
+spec:
+  containers:
+  - {{name: main, image: "{BUSYBOX}", command: [sleep, "86400"]}}
+  - name: other
+    image: "{BUSYBOX}"
+    command: [sleep, "86400"]
+    env: [{{name: WORD, valueFrom: {{secretKeyRef: {{name: nowhere, key: word}}}}}}]
+"""
+
+
+def failing_pod_gone(window, cluster):
+    def runs(name):
+        containers = cluster.get("pod", name, NAMESPACE)["status"].get("containerStatuses", [])
+        return any(one["name"] == "main" and "running" in one["state"] for one in containers)
+
+    def delete(name):
+        # At once: a Pod that ends slowly says what keeps it, in the place of why it fails (B1).
+        cluster.kubectl("-n", NAMESPACE, "delete", "pod", name, "--force", "--grace-period=0",
+                        "--ignore-not-found", check=False)
+
+    try:
+        with window.step("somebody else deletes a failing Pod whose Pourquoi is open: its chain stays, in grey (D6)"):
+            cluster.apply(half_started("leaving"), NAMESPACE)
+            cluster.wait("the container of leaving does not run", lambda: runs("leaving"))
+            window.open_object("Pods", "leaving", "Pourquoi")
+            why = ("Le Secret est absent", f"Secret {NAMESPACE}/nowhere")
+            window.see(*why)
+            delete("leaving")
+            window.see(re.compile(r"leaving supprimé à \d\d:\d\d"), *why)
+
+        # Another Pod, deleted with its files in front: leaving the tab forgets what was read (F4).
+        with window.step("the files of a Pod that goes while they are open: they stay, and nothing is copied (F6)"):
+            cluster.apply(half_started("leaving-files"), NAMESPACE)
+            cluster.wait("the container of leaving-files does not run", lambda: runs("leaving-files"))
+            window.open_object("Pods", "leaving-files", "Fichiers")
+            window.row("etc")
+            assert dimmed(window, "Envoyer un fichier…") == "", "no file can be sent while the Pod runs"
+            delete("leaving-files")
+            for label in ("Télécharger le dossier", "Envoyer un fichier…"):
+                window.wait_for(lambda one=label: f"{one!r} does not say why it is dimmed: {dimmed(window, one)!r}",
+                                lambda one=label: GONE in dimmed(window, one))
+            window.see(GONE)
+            window.row("etc")
+    finally:
+        for name in ("leaving", "leaving-files"):
+            delete(name)
 
 
 # --- why an action is dimmed ---------------------------------------------------------------------
@@ -954,7 +1032,10 @@ def finalizer(window, cluster):
         window.see("Finalizer retiré : Pod stuck")
         cluster.wait("the Pod is still there", lambda: pod() is None)
         # The page of the Pod stays open: it says that the Pod is gone, its "Pourquoi" too (B1).
-        window.see("stuck supprimé à ", "Cet objet n'existe plus")
+        window.see("stuck supprimé à ", GONE)
+        window.gone("Lecture de ce qui le retient…")
+        # The tree says it a moment before the screen does.
+        time.sleep(SETTLE)
 
 
 def forced(window, cluster):

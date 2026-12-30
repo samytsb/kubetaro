@@ -433,9 +433,27 @@ def raw_rules(window, cluster):
             next((row for row in window.rows() if row[0] == "lost"), [])))
 
 
+CREATE = "Créer depuis un YAML"
+
+
+def refused_creation(window, name, namespace, *says):
+    """Checks a ConfigMap, that the cluster refuses. Gives the popup, which says why with `says`."""
+    window.palette("depuis un yaml")
+    shown = window.popup(CREATE)
+    paste(window, "Manifestes à créer", "apiVersion: v1\nkind: ConfigMap\n"
+          f"metadata: {{name: {name}, namespace: {namespace}}}\ndata: {{is: one too many}}\n")
+    window.press("Vérifier…", within=shown)
+    return window.popup(CREATE, "1 problème, rien n'a été créé", *says)
+
+
+def give_up(window, shown):
+    window.press("Annuler", within=shown)
+    window.press("Abandonner", within=window.popup("Abandonner ce texte ?"))
+    window.closed(CREATE)
+
+
 def full_quota(window, cluster):
     """This account has every right: what refuses is the quota. The API server says 403 for both."""
-    title = "Créer depuis un YAML"
 
     def used():
         return cluster.get("resourcequota", "full", FULL).get("status", {}).get("used", {}).get("configmaps")
@@ -444,18 +462,11 @@ def full_quota(window, cluster):
         cluster.apply(QUOTA, FULL)
         # The ConfigMap that Kubernetes puts in every namespace takes the only place.
         cluster.wait("the quota counts nothing", lambda: used() == "1")
-        window.palette("depuis un yaml")
-        shown = window.popup(title)
-        paste(window, "Manifestes à créer", "apiVersion: v1\nkind: ConfigMap\n"
-              f"metadata: {{name: one-too-many, namespace: {FULL}}}\ndata: {{is: one too many}}\n")
-        window.press("Vérifier…", within=shown)
-        shown = window.popup(title, "1 problème, rien n'a été créé",
-                             f"Le cluster refuse ConfigMap {FULL}/one-too-many", "exceeded quota: full")
+        shown = refused_creation(window, "one-too-many", FULL,
+                                 f"Le cluster refuse ConfigMap {FULL}/one-too-many", "exceeded quota: full")
         assert "auth can-i" not in shown.said(), "it says that a right is missing"
         window.shot("a creation that a full quota refuses")
-        window.press("Annuler", within=shown)
-        window.press("Abandonner", within=window.popup("Abandonner ce texte ?"))
-        window.closed(title)
+        give_up(window, shown)
         assert cluster.get("configmap", "one-too-many", FULL) is None, "it was created"
         cluster.kubectl("delete", "namespace", FULL, "--wait=false")
 
@@ -568,7 +579,7 @@ def what_it_sees(small, reader):
 
 
 def what_it_tries(small, cluster):
-    """Actions on a Pod of the fixtures: each one is sure to be refused, or it is not tried."""
+    """Actions on the fixtures: each one is sure to be refused, or it is not tried."""
 
     def refused(verb, *more):
         if can(cluster, SMALL, verb, "pods", *more, namespace=SMALL_NAMESPACE):
@@ -579,6 +590,18 @@ def what_it_tries(small, cluster):
         return found["metadata"]["uid"], found["metadata"].get("deletionTimestamp"), found["metadata"]["labels"]
 
     before = state()
+
+    with small.step("a small account: a creation is refused, and the command to check the right is there once"):
+        assert not can(cluster, SMALL, "create", "configmaps", namespace=SMALL_NAMESPACE), "it may create one"
+        command = f"kubectl auth can-i create configmaps --namespace={SMALL_NAMESPACE} --context=kind-kd-it"
+        shown = refused_creation(small, "one-more", SMALL_NAMESPACE,
+                                 f"Création de ConfigMap {SMALL_NAMESPACE}/one-more refusée (403)", command)
+        # An element says what is in it too: only the last one down counts.
+        say = [node for node in shown.all() if command in node.name]
+        last = [node for node in say if not any(other is not node and other.inside(node) for other in say)]
+        assert len(last) == 1, last
+        small.shot("a creation that the rights refuse")
+        give_up(small, shown)
 
     with small.step("a small account: the logs of a Pod are refused"):
         refused("get", "--subresource", "log")
@@ -646,12 +669,28 @@ def what_it_tries(small, cluster):
 
 # --- the app stays open, and somebody else signs in -----------------------------------------------------
 
+# A name as people make them: a refusal that names it takes two lines in a small window.
+LONG = "payments-continuous-deployment-read-only-service-account-of-the-team"
 # `first`, `third` and `fifth` read what is in the namespace. The two others list its Pods and open none.
 SIGNED_IN = "".join([
-    *(account(name) for name in ("first", "second", "third", "fourth", "fifth")),
+    *(account(name) for name in ("first", LONG, "third", "fourth", "fifth")),
     role("list-pods", '- {apiGroups: [""], resources: [pods], verbs: [list, watch]}'),
     *(binding(name, "view", "ServiceAccount", name, role_kind="ClusterRole") for name in ("first", "third", "fifth")),
-    *(binding(name, "list-pods", "ServiceAccount", name) for name in ("second", "fourth")),
+    *(binding(name, "list-pods", "ServiceAccount", name) for name in (LONG, "fourth")),
+])
+# `fourth` finds a release of Helm, and may not read it.
+RELEASE = "".join([
+    role("list-secrets", '- {apiGroups: [""], resources: [secrets], verbs: [list, watch]}'),
+    binding("fourth-lists", "list-secrets", "ServiceAccount", "fourth"),
+    """
+apiVersion: v1
+kind: Secret
+type: helm.sh/release.v1
+metadata:
+  name: sh.helm.release.v1.shop.v1
+  labels: {owner: helm, name: shop, status: deployed, version: "1"}
+stringData: {release: "a witness, that nobody reads"}
+""",
 ])
 
 
@@ -691,12 +730,27 @@ def another_user(window, cluster, login):
     """Nothing that an account read stays for the next one: each step has a page open meanwhile."""
     asked = f"kubectl auth can-i get pods --namespace={NAMESPACE} --context=kind-kd-it"
 
+    with window.step("an account that sees one Pod: the overview says it in the singular"):
+        window.go("Vue d'ensemble")
+        window.see("1 Pod dans 1 namespace visible, aucun en échec.", timeout=60)
+        assert not re.search(r"\b1 Pods\b", window.said()), window.said()
+
     with window.step("another account signs in while a YAML is open: it goes, and the refusal has its command"):
         window.open_object("Pods", "web", "YAML")
         window.see("serviceAccountName: robot")
-        login.becomes(window, "second")
+        login.becomes(window, LONG)
         window.gone("serviceAccountName: robot")
-        window.see("Accès refusé (403)", f"get pods dans {NAMESPACE}", f"{NAMESPACE}:second", asked, timeout=60)
+        window.see("Accès refusé (403)", f"get pods dans {NAMESPACE}", f"{NAMESPACE}:{LONG}", asked, timeout=60)
+
+    with window.step("a refusal that takes two lines in the smallest window"):
+        left, top, right, bottom = window.frame()
+        try:
+            window.resize(1100, 700)
+            window.wait_for("it is on one line", lambda: (said := window.find(
+                re.compile(r"^Accès refusé \(403\) : get pods"), role="paragraph")) and said.box[3] > 30)
+            window.shot("a refusal on two lines")
+        finally:
+            window.resize(right - left, bottom - top)
 
     with window.step("another account signs in while the page of the rights is open: it is about that one"):
         window.go(PAGE)
@@ -705,7 +759,7 @@ def another_user(window, cluster, login):
         login.becomes(window, "third")
         window.wait_for("the page is still about the account before", lambda: window.find(
             starts(f"Vous {NAMESPACE} / third"), role="combo box"), timeout=60)
-        window.gone(f"{NAMESPACE} / second", f"{NAMESPACE}:second")
+        window.gone(f"{NAMESPACE} / {LONG}", f"{NAMESPACE}:{LONG}")
 
     with window.step("another account that may read a log signs in while it is open: its lines come back"):
         window.open_object("Pods", "web", "Logs")
@@ -722,6 +776,25 @@ def another_user(window, cluster, login):
         login.becomes(window, "fourth")
         window.gone(LOGGED)
         window.see("Accès refusé (403)", "pods/log", f"{asked} --subresource=log", timeout=60)
+
+    with window.step("nothing is wrong with the one Pod it reads: Problèmes says that this is not everything (I1)"):
+        window.go("Problèmes")
+        window.see("Rien ne requiert votre attention dans ce qui a pu être lu", timeout=60)
+        window.gone("Rien ne requiert votre attention pour l'instant", "Tout le reste va bien", timeout=5)
+
+    with window.step("a release of Helm that this account may list and not read"):
+        cluster.apply(RELEASE, NAMESPACE)
+        user = f"system:serviceaccount:{NAMESPACE}:fourth"
+        # Before the page asks: a list that is refused is only asked for again after a minute.
+        cluster.wait("fourth may not list the Secrets", lambda: can(cluster, user, "list", "secrets"))
+        assert not can(cluster, user, "get", "secrets"), "fourth may read the release"
+        window.go("Releases")
+        window.row("shop", timeout=60)
+        window.open_object("Releases", "shop")
+        window.click("Afficher le contenu", role="push button")
+        window.see(f"Lecture du Secret {NAMESPACE}/sh.helm.release.v1.shop.v1 refusée (403)",
+                   "kubectl auth can-i get secrets")
+        assert "witness" not in window.said(), "it was read"
 
 
 def play(window, cluster):

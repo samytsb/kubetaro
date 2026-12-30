@@ -299,6 +299,18 @@ def unfolded(window, name):
         window.click(row)
 
 
+def first_rule(window, name):
+    """j goes from the row of a workload, unfolded, to the first rule it breaks, and Enter opens that one.
+    Then the same row again, unfolded (X11, X14)."""
+    unfolded(window, name)
+    window.key("ctrl+2", "j")
+    window.shot("the name of a rule, reached with j")
+    window.key("Return")
+    window.wait_for("Enter opens no rule", window.object)
+    assert window.heading() == "Conformité", window.heading()
+    unfolded(window, name)
+
+
 def ask_except(window, name, workload="bare"):
     """The "Exception…" of the rule `name`, among the rules that a Deployment breaks (X14, X17)."""
     unfolded(window, workload)
@@ -760,6 +772,7 @@ def play(window, cluster):
         window.see(NO_TEAM, SAYS["require-app-label"], SAYS["require-requests"])
         assert window.find("Exception…", role="push button"), "no way to an exception"
         window.shot("a workload and its rules")
+        first_rule(window, "bare")
         window.click(TEAM, role="push button")
         opened(window, TEAM)
         assert window.heading() == "Conformité", window.heading()

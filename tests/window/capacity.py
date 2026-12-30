@@ -28,7 +28,7 @@ PREFERENCES = pathlib.Path(os.environ["XDG_CONFIG_HOME"], "kubetaro", "preferenc
 FILTER = re.compile(r"^Filtrer")
 PROTECTED = "Action protégée sur kind-kd-it"
 
-# --- the pages (keda.py and upgrade.py use these too) -------------------------------------------
+# --- the pages (keda.py, network.py and upgrade.py use these too) -------------------------------
 
 
 def find_row(window, page, name):
@@ -66,6 +66,19 @@ def line(window, start):
     """The line of a page that starts with `start`, or None."""
     return next((node for node in window.nodes()
                  if node.role == "list item" and node.shown() and node.words().startswith(start)), None)
+
+
+def read_at(window):
+    """The time of the answer on the page: "lu à 06:14", or "Lu à 06:14"."""
+    found = window.wait_for("the page does not say when it was read",
+                            lambda: re.search(r"\b[lL]u à (\d\d:\d\d)", window.said()))
+    return found[1]
+
+
+def another_minute():
+    """The time of one more reading (30 s), and the clock is in another minute: an answer that was read
+    again has another time."""
+    time.sleep(max(35, 61 - time.localtime().tm_sec))
 
 
 def cell(window, name, pattern, timeout=20):
@@ -385,6 +398,13 @@ def play(window, cluster):
         window.wait_for("the choice is still written", lambda: PROMETHEUS not in kept())
 
 
+def asks_for(cluster, request, limit):
+    """Another CPU for `load`, without a new Pod."""
+    resources = {"requests": {"cpu": request}, "limits": {"cpu": limit}}
+    cluster.kubectl("-n", NS, "patch", "pod", "load", "--subresource", "resize", "--patch",
+                    json.dumps({"spec": {"containers": [{"name": "main", "resources": resources}]}}))
+
+
 def usage(window, cluster):
     """M1 to M5: what metrics-server gives, before anybody picks a Prometheus."""
     with window.step("read the CPU and the memory of a busy Pod in the list"):
@@ -409,6 +429,19 @@ def usage(window, cluster):
         assert len(table) > 2, table
         window.key("t")
         window.wait_for("the table stays", lambda: window.find("En tableau", whole=False))
+
+    with window.step("a new size that its Node puts off is in amber, one that never fits in red"):
+        # All the CPU that the Node offers fits an empty Node: its other Pods are what is in the way.
+        offered = cluster.get("node", NODE)["status"]["allocatable"]["cpu"]
+        open_object(window, "Pods", "load", "Vue d'ensemble")
+        try:
+            for size, reason in ((offered, "Deferred"), ("1000", "Infeasible")):
+                asks_for(cluster, size, size)
+                # The click brings the line in sight: the tree does not have the colour of its dot.
+                window.click(re.compile(rf"^PodResizePending oui {reason}\b"), timeout=90)
+                window.shot(f"a new size that is {reason}")
+        finally:
+            asks_for(cluster, "50m", "100m")
 
     with window.step("read what the Node uses of what it offers"):
         offered = cluster.get("node", NODE)["status"]["allocatable"]["cpu"]
@@ -533,6 +566,19 @@ def right_sizing(window, cluster):
         tab_named(window, "À baisser 1")
         window.click("Rien à changer", role="push button", whole=False)
         window.wait_for("tight is not there", lambda: line(window, "tight"))
+
+    with window.step("the button that reads the 7 days again keeps the keyboard"):
+        sizing(window)
+        window.click("Relire", role="push button")
+        window.gone("Lecture de 7 jours")
+
+        def on_it():
+            return (at := window.focused()) and at.name == "Relire"
+        window.wait_for("the button lost the focus", on_it)
+        # A click alone draws no ring, a key does. This one reads again too, and a digit would go to the lines.
+        window.key("r")
+        window.gone("Lecture de 7 jours")
+        window.wait_for("the key took the focus away", on_it)
 
 
 def week(window):
@@ -755,14 +801,17 @@ def unread(window, cluster):
 
             with second.step("without a network, what was read of a scale-up stays (A8)"):
                 why(second, "Deployments", "huge", title)
+                second.see("Critique")
+                before = read_at(second)
                 relay.cut()
                 second.see(away, timeout=90)
-                # The time of one more read (30 s): it fails, and must not take the place of the answer.
-                time.sleep(35)
+                # One more read fails: it must not take the place of the answer, nor of its time.
+                another_minute()
                 answer(second, title)
-                second.see("Le chemin", "Pas assez de CPU libre", "lu à ")
+                second.see("Le chemin", "Pas assez de CPU libre")
                 # An old list of Pods is less sure, not less serious.
                 second.see("Critique", "Cause probable")
+                assert read_at(second) == before, f"read at {before}, and offline at {read_at(second)}"
     finally:
         for kind in ("clusterrolebinding", "clusterrole"):
             cluster.kubectl("delete", kind, READER, "--ignore-not-found", check=False)

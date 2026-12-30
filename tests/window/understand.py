@@ -69,6 +69,22 @@ spec:
   containers: [{{name: main, image: "{BUSYBOX}", command: [sleep, "86400"], resources: {{requests: {{cpu: "64"}}}}}}]
 """
 
+# It fails once, then runs without being ready: as any Pod between two crashes, and it stays there.
+BETWEEN = f"""
+apiVersion: v1
+kind: Pod
+metadata: {{name: between}}
+spec:
+  terminationGracePeriodSeconds: 0
+  volumes: [{{name: once, emptyDir: {{}}}}]
+  containers:
+    - name: main
+      image: "{BUSYBOX}"
+      command: [sh, -c, "[ -e /once/done ] && exec sleep 86400; touch /once/done; exit 3"]
+      volumeMounts: [{{name: once, mountPath: /once}}]
+      readinessProbe: {{exec: {{command: ["false"]}}, periodSeconds: 5}}
+"""
+
 UNTRACKED = "Cause non suivie dans le conteneur {} : voir le message du kubelet"
 # The Pods of the fixtures, one for each family of failure: the words that filter the list to it, its
 # name, the button that opens the cause (None: the Pod is its own cause), and what "Pourquoi" says.
@@ -203,6 +219,7 @@ def play(window, cluster):
     changed(window, cluster)
     report(window)
     whys(window)
+    between_crashes(window, cluster)
     events(window)
     with window.step("the image is repaired"):
         cluster.kubectl("-n", HERE, "set", "image", "deployment/shop", f"main={BUSYBOX}")
@@ -471,7 +488,9 @@ def report(window):
         assert not missing, f"{missing} not in {parts}"
         text = copy()
         assert WITNESS not in text, "the password is in the report"
-        for wanted in ("## ", "En cours", "starting the shop", "password=[REDACTED", "db:5432/shop", HERE):
+        for wanted in ("## ", "En cours", "starting the shop", "password=[REDACTED", "db:5432/shop", HERE,
+                       # The chain says how the container ended, as the pane does (Y4).
+                       "s'est arrêté (`Error`, code `3`)"):
             assert wanted in text, f"{wanted!r} is not in the report: {text}"
 
     with window.step("save a report: a file for its owner only, with the text that is copied (Y9)"):
@@ -557,6 +576,30 @@ def whys(window):
                    "SecretStore kd-it-app/source", "lit depuis le store")
         window.click("Ouvrir le SecretStore", role="push button", whole=False)
         opened(window, "source")
+
+
+def between_crashes(window, cluster):
+    """A container that runs again is not a Pod that is well."""
+    with window.step("why: a Pod that runs between two crashes still fails"):
+        cluster.apply(BETWEEN, HERE)
+        try:
+            cluster.wait("it does not run again", lambda: cluster.kubectl(
+                "-n", HERE, "get", "pod", "between", "-o", "jsonpath={.status.containerStatuses[0].restartCount} "
+                "{.status.containerStatuses[0].state.running.startedAt}").startswith("1 2"))
+            open_pod(window, "between", "between")
+            window.tab("Pourquoi")
+            window.see(f"Pod {HERE}/between", "Cause racine", "CrashLoopBackOff", "s'est arrêté (Error, code 3)")
+            window.wait_for("its status is not the one of the cluster", lambda: "Running" in window.header())
+            window.shot("a Pod that runs between two crashes")
+        finally:
+            cluster.kubectl("-n", HERE, "delete", "pod", "between", "--wait=false", check=False)
+
+    with window.step("the page of a Node names the Pods that fail there, and opens one (D5)"):
+        window.open_object("Nodes", "kd-it-control-plane", OVERVIEW)
+        window.see("Pods à regarder d'abord")
+        window.shot("the Pods that fail on a Node")
+        window.click(f"{APP}/api-s1", role="link")
+        opened(window, "api-s1")
 
 
 def events(window):
@@ -788,7 +831,9 @@ def away(window, cluster, home):
             other.go(OVERVIEW)
             other.key("1")
             becomes(other, "checked", "1 h", "radio button")
-            other.see("rien de compté")
+            other.see("rien de compté", "1 Node indisponible")
+            # The minute under way has no count yet: the Nodes are the ones of now, never 0 (O1).
+            says_not(other, "0 Node indisponible")
             other.shot("the hole of an app that was closed")
             # The mark comes on the minute under way: three before it, the app was closed.
             other.key("Home", "j")

@@ -7,10 +7,12 @@ has no order to pause: a pause is in the steps, or in the manifest (`spec.paused
 
 import collections
 import json
+import time
 
 # The two scenarios of Argo read the page in the same way.
 from argo import give_up, in_row, pair, popup, tab_by_key
 from cluster import BUSYBOX
+from second import app_behind_relay
 
 NS = "kd-win-rollouts"
 KIND = "rollouts.argoproj.io"
@@ -58,13 +60,14 @@ def service(name, app, **port):
     return thing("v1", "Service", name, {"selector": {"app": app}, "ports": [{"port": 80, **port}]})
 
 
-def checks(code):
-    """An analysis with two metrics: a Job that ends with `code`, and an address that nobody answers.
+def checks(code, seconds=8):
+    """An analysis with two metrics: a Job that ends with `code` after `seconds`, and an address that nobody
+    answers.
 
     The second one decides nothing (`dryRun`), and its error quotes the argument.
     """
     job = {"backoffLimit": 0, "template": {"spec": {
-        "restartPolicy": "Never", "containers": [container(f"sleep 8; exit {code}")]}}}
+        "restartPolicy": "Never", "containers": [container(f"sleep {seconds}; exit {code}")]}}}
     web = {"url": "http://127.0.0.1:1/value?token={{args.token}}", "jsonPath": "{$.value}"}
     return argo("AnalysisTemplate", "checks", {
         "args": [{"name": "token"}], "dryRun": [{"metricName": "closed"}], "metrics": [
@@ -174,11 +177,14 @@ def steps(window):
             if node.role == "list item" and node.parent.name == "Étapes"]
 
 
+# What the app says of an analysis.
+ENDS = ("Échouée", "Réussie", "Ni oui ni non", "En erreur", "En cours")
+
+
 def runs(window):
     """The analyses at the left of their tab, the newest first."""
-    ends = ("Échouée", "Réussie", "Ni oui ni non", "En erreur")
     found = [node.words() for node in window.nodes() if node.role == "list item"]
-    return [run for run in found if any(end in run for end in ends)]
+    return [run for run in found if any(end in run for end in ENDS)]
 
 
 def wait_runs(window, *wanted):
@@ -232,6 +238,7 @@ def play(window, cluster):
     borrowed(window, cluster)
     slow(window, cluster)
     takes_turns(window, cluster)
+    cut_off(window, cluster)
 
 
 def canary(window, cluster):
@@ -579,3 +586,35 @@ def takes_turns(window, cluster):
     finally:
         cluster.kubectl("-n", NS, "delete", f"{KIND}/{TURNS}", *(f"service/{name}" for name in services),
                         "--ignore-not-found", check=False)
+
+
+def cut_off(window, cluster):
+    """What stays of the analyses of a Rollout when the network goes."""
+    def running():
+        status = read(cluster, CHECKED)["status"].get("canary", {}).get("currentStepAnalysisRunStatus", {})
+        return status.get("status") == "Running"
+
+    with window.step("one more version, whose analysis runs for minutes"):
+        apply(cluster, checks(0, seconds=600))
+        change(cluster, CHECKED, {"template": template(CHECKED, "three")})
+        cluster.wait("no analysis runs", running)
+
+    with app_behind_relay(window, cluster, "offline", "open the app on a network that goes down") as (second, relay):
+        with second.step("the network goes while an analysis runs: the analyses stay (G10)"):
+            assert running(), "no analysis runs: this proves nothing"
+            second.entry("Rollouts", timeout=60)
+            second.open_object("Rollouts", CHECKED)
+            second.tab("Analyses")
+
+            def look():
+                """The name and the end of each analysis."""
+                return [(run.split()[0], next(end for end in ENDS if end in run)) for run in runs(second)]
+            second.wait_for("the analysis that runs is not there", lambda: ("checks", "En cours") in look())
+            before = look()
+            relay.cut()
+            # They are read every 10 s while one runs, and the app says that it is offline later than that.
+            time.sleep(12)
+            assert look() == before, f"{before}, and after the cut {look()}"
+            second.see("Hors ligne · cache local", timeout=90)
+            second.see("answers", "étape 2")
+            assert look() == before, f"{before}, and offline {look()}"

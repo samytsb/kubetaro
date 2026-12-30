@@ -9,9 +9,11 @@ kind_cert_manager.rs. The provider of the secrets is `fake`: its values are writ
 import base64
 import json
 import re
+import tempfile
 import time
 
 from cluster import BUSYBOX
+from second import second_app
 from window import clipboard
 
 SECRETS = "kd-win-secrets"
@@ -23,8 +25,9 @@ CERTS = "kd-win-certs"
 FIRST, SECOND, THIRD = "first-witness", "second-witness", "third-witness"
 REPAIRED = "repaired-witness"
 ALONE = "alone-witness"
-# What an address holds before its host, and no message may show.
-SIGNED_IN = "user-witness:password-witness@"
+# What an address holds before its host, and no message may show. The password has signs that end an
+# address in a sentence.
+SIGNED_IN = "user-witness:pass,w'o)rd-witness@"
 
 # The title of the popup of any action.
 PROTECTED = "Action protégée sur kind-kd-it"
@@ -383,6 +386,20 @@ stringData: {{one-key: {ALONE}}}
         finally:
             cluster.kubectl("-n", SOURCE, "delete", "secret", "alone", "--ignore-not-found")
 
+    # The app looks for this folder when it starts.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home, second_app(
+            window, "no-downloads", "open the app for somebody who has no Downloads folder",
+            cluster.kubeconfig, cluster.context, more={"HOME": home}) as other:
+        with other.step("the files of a container, with no folder to copy them to: the page says so (F6)"):
+            reason = "Pas de dossier Téléchargements où enregistrer"
+            other.open_object("Pods", "api", "Fichiers")
+            other.click(other.row("etc"))
+            other.row("passwd")
+            other.see(reason)
+            other.gone("Une copie va dans Téléchargements")
+            button = other.find("Télécharger le dossier", role="push button")
+            assert "disabled" in button.states and reason in button.tip, repr(button)
+
     # Alone in its namespace, which goes at the end: its rows would push the others out of sight.
     with window.step("open a store that many ExternalSecrets read: 12 of them, and how many more"):
         readers = [f"reader-{number:02}" for number in range(1, 15)]
@@ -418,6 +435,9 @@ stringData: {{one-key: {ALONE}}}
         open_object(window, "Certificates", "web")
         window.see("Certificate dans", CERTS, "Prêt", "Expire dans", "ClusterIssuer kd-it-self-signed",
                    "web-tls", "web.kd-it.test", "Révision 1")
+        # What is linked has the words of the pages, not the ones of the condition.
+        window.see("Liés CertificateRequest Prêt")
+        assert "Ready=" not in window.said(), "a linked object has its raw condition"
         assert window.find("Pourquoi", role="page tab", whole=False) is None, "nothing fails here"
 
     with window.step("ask for a renewal from the menu of the row, then cancel it"):
@@ -448,7 +468,8 @@ stringData: {{one-key: {ALONE}}}
 
     with window.step("see why a Certificate is not issued"):
         open_object(window, "Certificates", "later")
-        window.see("Pas prêt", "Non émis")
+        window.see("Pas prêt", "Non émis", "Liés CertificateRequest Pas prêt")
+        assert "Ready=" not in window.said(), "a linked object has its raw condition"
         window.tab("Pourquoi")
         # Its request waits for an Issuer that is not there. A Certificate that is not ready is critical (I2).
         window.see("Critique", "n'est pas prête", "CertificateRequest", f"{CERTS}/later-1", "demande",
@@ -464,6 +485,7 @@ stringData: {{one-key: {ALONE}}}
         window.click("Ouvrir la CertificateRequest", role="push button")
         window.wait_for("the request is not open", lambda: window.object() == "later-1")
         window.see("CertificateRequest dans")
+        window.shot("a request that waits")
         window.key("ctrl+bracketleft")
         window.wait_for("the Certificate did not come back", lambda: window.object() == "later")
 
@@ -500,11 +522,12 @@ spec:
                 "acme.kd-it.invalid" in condition(cluster, "issuer", "acme", CERTS).get("message", "")), 120)
             assert "user-witness" in condition(cluster, "issuer", "acme", CERTS)["message"], "nothing to hide"
             window.open_object("Issuers", "acme")
-            # Only its line: the field "Serveur" is the address that somebody wrote in the Issuer.
-            line = window.wait_for("no condition says why", lambda: window.find(
+            window.wait_for("no condition says why", lambda: window.find(
                 re.compile(r"^Ready\b.*acme\.kd-it\.invalid")), 60)
+            # Neither the condition nor the address that somebody wrote in the Issuer.
+            window.see("Serveur https://acme.kd-it.invalid/directory")
             window.shot("the condition of an Issuer that fails")
-            assert "-witness" not in line.said(), line.said()
+            assert "-witness" not in window.said(), "the page says who signs in"
             # cert-manager writes the same text in an event.
             window.tab("Événements")
             window.see("acme.kd-it.invalid", timeout=60)

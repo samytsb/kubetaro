@@ -20,6 +20,8 @@ NS = "kd-win-lists"
 FIRST = ["delta", "echo", "alpha", "bravo", "charlie"]
 MAPS = ["blue", "green", "kube-root-ca.crt"]
 CHECK_ALL = "Sélectionner toutes les lignes affichées"
+# Why an action on a row that was deleted is dimmed.
+GONE = "Cet objet n'existe plus"
 
 # What somebody clicks one after the other: a column, how the list then names its order, and its rows. A second click
 # on a column turns it over. Rows that are equal are in the order of their names, both ways.
@@ -669,6 +671,20 @@ def the_rows(window, cluster):
             window.wait_for("the row can still be checked",
                             lambda: window.find("Sélectionner able", "check box") is None)
             assert "able" in names(window), "the row went away by itself"
+            # Its menu keeps what the app still holds, and says why the rest is dimmed (V9). So do the keys.
+            window.click(window.row("able"), button=3)
+            for label in ("Éditer", "Supprimer…"):
+                line = option(window, "row-menu-item", label)
+                assert "disabled" in line.states and GONE in f"{line.tip} {line.parent.tip}", line
+            assert "disabled" not in option(window, "row-menu-item", "Copier le nom").states, "nothing can be copied"
+            window.shot("the menu of a row whose Pod is gone")
+            window.key("Escape")
+            closed(window, "row-menu")
+            window.key("j", "j")
+            chosen(window, "able")
+            window.key("ctrl+BackSpace")
+            window.see(GONE)
+            assert window.dialog("Action protégée sur kind-kd-it") is None, "the popup of a delete opens"
             window.key("shift+r")
             shows(window, FIRST)
         finally:
@@ -737,6 +753,13 @@ def the_namespaces(window):
         search(window, "zzqqxx")
         window.wait_for("a problem is left", lambda: not issues(window))
         window.key("Escape")
+        window.wait_for("the problems are not back", lambda: issues(window))
+        # A namespace without a problem speaks for itself, not for the ones it hides (I2).
+        pick(window, "kube-system")
+        window.see("Rien dans le namespace kube-system")
+        assert "Rien ne requiert votre attention" not in window.said(), "it says that the cluster has no problem"
+        window.shot("the problems of a namespace that has none")
+        pick(window, NS)
         window.wait_for("the problems are not back", lambda: issues(window))
 
 
