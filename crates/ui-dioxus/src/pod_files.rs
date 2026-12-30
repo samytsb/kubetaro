@@ -14,12 +14,15 @@ use std::path::Path;
 
 use dioxus::prelude::*;
 
-use kd_api::detail::{DetailSummary, DetailTab, DetailView};
+use kd_api::Kind;
+use kd_api::detail::{
+    ContainerRole, ContainerStateView, ContainerView, DEFAULT_CONTAINER, DetailSummary, DetailTab,
+    DetailView,
+};
 use kd_api::pod_files::{
     CopyKind, FileEntry, FileKind, Folder, FolderState, FolderView, LinkTo, MAX_COPY_BYTES,
     SendProblem, child_path, clean_path, is_kernel_folder, last_name, parent_path,
 };
-use kd_api::{Kind, ObjectKey};
 use kd_catalog::Catalog;
 use kd_catalog::pod_files::keys;
 use kd_shell::pod_files::PodFiles;
@@ -574,17 +577,33 @@ pub fn closing_note(catalog: &Catalog, source: &Source) -> Option<String> {
         .then(|| catalog.text(keys::CLOSES_COPY))
 }
 
-/// The container the tab starts with: the one the Pod names, else its first.
-fn first_container(detail: Option<&DetailView>, key: &ObjectKey) -> Option<String> {
-    let detail = detail.filter(|detail| detail.key == *key)?;
-    let DetailSummary::Pod(pod) = &detail.summary else {
-        return None;
-    };
-    pod.default_container.clone().or_else(|| {
-        pod.containers
-            .first()
-            .map(|container| container.name.clone())
-    })
+/// The containers of a Pod.
+fn containers(detail: &DetailView) -> &[ContainerView] {
+    match &detail.summary {
+        DetailSummary::Pod(pod) => &pod.containers,
+        _ => &[],
+    }
+}
+
+/// The container the tab starts with: the one `kubectl exec` picks (the one that an annotation
+/// of the Pod names, else its first), or, when that one does not run, the first that does, a
+/// sidecar after the others. The logs start with another one, the first that is not ready.
+pub fn first_container(detail: &DetailView) -> Option<String> {
+    let all = containers(detail);
+    let runs = |container: &&ContainerView| container.state == ContainerStateView::Running;
+    let of = |role: ContainerRole| all.iter().filter(move |container| container.role == role);
+    let named = (detail.metadata.annotations.iter())
+        .find(|(key, _)| key == DEFAULT_CONTAINER)
+        .and_then(|(_, name)| all.iter().find(|container| container.name == *name));
+    let picked = named
+        .or_else(|| of(ContainerRole::Regular).next())
+        .or(all.first())?;
+    let first = Some(picked)
+        .filter(runs)
+        .or_else(|| of(ContainerRole::Regular).find(runs))
+        .or_else(|| of(ContainerRole::Sidecar).find(runs))
+        .unwrap_or(picked);
+    Some(first.name.clone())
 }
 
 /// Makes the host hold the folder the tab shows, and nothing once the tab is left; then asks
@@ -624,8 +643,9 @@ fn follow(
     let Some(shown) = ui.detail.as_mut() else {
         return;
     };
+    let detail = detail.filter(|detail| detail.key == shown.key);
     if shown.files.container.is_none() {
-        shown.files.container = first_container(detail, &shown.key);
+        shown.files.container = detail.and_then(first_container);
     }
     let Some(container) = shown.files.container.clone() else {
         return;

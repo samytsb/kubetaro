@@ -2989,7 +2989,10 @@ switch of context and quitting ask first, and the assistant can neither open nor
 
 **F1. The tab.** "Fichiers" is a tab of the detail of a Pod (D3), between "Logs" and
 "YAML", with the key `f`. It shows one folder of one container at a time and starts at `/`
-in the container `kubectl` would pick. It has no dialog and no tree: a folder takes the
+in the container `kubectl exec` would pick: the one that the annotation
+`kubectl.kubernetes.io/default-container` of the Pod names, else its first one. When that one does
+not run, it starts in the first that runs, a sidecar after the others (the logs start with the
+first container that is not ready, D7). It has no dialog and no tree: a folder takes the
 place of the one before.
 
 **F2. Nothing runs unasked.** Reading a folder runs a command in the container, and the

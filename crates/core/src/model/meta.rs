@@ -19,6 +19,8 @@ pub const ANNOTATION_ALLOWLIST: &[&str] = &[
     "kubernetes.io/description",
     // The Events of a static Pod are read by it.
     MIRROR_POD,
+    // The files of a Pod start in the container it names.
+    kd_api::detail::DEFAULT_CONTAINER,
     "kubernetes.io/service-account.name",
     // `"true"` on the default StorageClass (the "Stockage" group reads it).
     "storageclass.kubernetes.io/is-default-class",

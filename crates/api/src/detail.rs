@@ -45,6 +45,9 @@ use crate::rows::{EsoSyncState, ReadyCount, Severity, StoreRefRow};
 use crate::time::{DurationMillis, UnixMillis};
 use crate::usage::Meters;
 
+/// The annotation of a Pod that names the container `kubectl exec` picks.
+pub const DEFAULT_CONTAINER: &str = "kubectl.kubernetes.io/default-container";
+
 /// Most lines a log buffer keeps (a ring buffer of 10 000 lines).
 pub const LOG_RING_MAX_LINES: usize = 10_000;
 

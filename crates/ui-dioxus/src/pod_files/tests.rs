@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use kd_api::detail::DetailTab;
+use kd_api::detail::{ContainerRole, ContainerStateView, DEFAULT_CONTAINER, DetailTab};
 use kd_api::pod_files::{CopyState, FilesEnd};
 
 use super::*;
@@ -163,11 +163,11 @@ fn nothing_is_read_before_it_is_asked_for() {
     assert!(!press(&mut ui, &KeyInput::char("j")).handled);
     press(&mut ui, &named(KeyName::Enter));
     assert!(ui.detail.as_ref().is_some_and(on_screen));
-    // The container the Pod starts with, from its root.
+    // The container that runs, from its root.
     let asked = host_of(&mut ui).folder().expect("a folder asked for");
     assert_eq!(
         (asked.path.as_str(), asked.container.as_str()),
-        ("/", "app")
+        ("/", "envoy")
     );
     assert_eq!(asked.state, FolderState::Reading);
     assert_eq!(files_of(&ui).shown, Some(asked));
@@ -177,6 +177,72 @@ fn nothing_is_read_before_it_is_asked_for() {
     files.leave();
     assert_eq!((files.path.as_str(), &files.shown), ("/srv/api", &None));
     assert!(!ui.detail.as_ref().is_some_and(on_screen));
+}
+
+/// The Pod of the fixtures with `containers`, each with its role and whether it runs. Its
+/// logs open on `other`.
+fn pod_of(containers: &[(&str, ContainerRole, bool)]) -> DetailView {
+    let mut detail = pod_detail();
+    let DetailSummary::Pod(pod) = &mut detail.summary else {
+        panic!("not a Pod");
+    };
+    let model = pod.containers.remove(0);
+    pod.containers = (containers.iter())
+        .map(|(name, role, runs)| kd_api::detail::ContainerView {
+            name: name.to_string(),
+            role: *role,
+            state: if *runs {
+                ContainerStateView::Running
+            } else {
+                ContainerStateView::Waiting {
+                    reason: Some(String::from("CrashLoopBackOff")),
+                    message: None,
+                }
+            },
+            ..model.clone()
+        })
+        .collect();
+    pod.default_container = Some(String::from("other"));
+    detail
+}
+
+#[test]
+fn the_tab_starts_in_the_container_kubectl_picks_unless_it_does_not_run() {
+    use ContainerRole::{Init, Regular, Sidecar};
+    let failing = [("main", Regular, true), ("other", Regular, false)];
+    let running = [("main", Regular, true), ("other", Regular, true)];
+    let starting = [
+        ("setup", Init, false),
+        ("proxy", Sidecar, true),
+        ("main", Regular, false),
+        ("other", Regular, false),
+    ];
+    let first_fails = [
+        ("proxy", Sidecar, true),
+        ("main", Regular, false),
+        ("other", Regular, true),
+    ];
+    let stopped = [("setup", Init, false), ("main", Regular, false)];
+    for (containers, named, first) in [
+        (&failing[..], None, "main"),
+        (&failing[..], Some("other"), "main"),
+        (&running[..], None, "main"),
+        (&running[..], Some("other"), "other"),
+        (&running[..], Some("gone"), "main"),
+        (&starting[..], None, "proxy"),
+        (&first_fails[..], None, "other"),
+        (&stopped[..], None, "main"),
+    ] {
+        let mut detail = pod_of(containers);
+        if let Some(named) = named {
+            (detail.metadata.annotations).push((DEFAULT_CONTAINER.to_string(), named.to_string()));
+        }
+        assert_eq!(
+            first_container(&detail).as_deref(),
+            Some(first),
+            "{containers:?} {named:?}"
+        );
+    }
 }
 
 #[test]
