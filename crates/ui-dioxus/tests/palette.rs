@@ -1618,6 +1618,40 @@ fn go_to_finds_every_listable_kind_by_its_name() {
     assert!(!ui.palette.open);
 }
 
+/// The state of a result is in the words of its page, whatever the index of the host holds.
+#[test]
+fn a_result_has_the_word_of_its_page() {
+    let requests = kd_api::resources::ResourceId::of("cert-manager.io", "certificaterequests");
+    let mut fixture = kd_ui_dioxus::fixture::screen_two();
+    let state = |name, state| {
+        let kind = Kind::Resource(requests);
+        entry(kind, "payments", name, state, Severity::Warning)
+    };
+    fixture.palette = PaletteCell::with_index(PaletteIndex {
+        revision: 1,
+        entries: vec![
+            state("later-1", "Ready=False"),
+            state("later-2", "Ready=Unknown"),
+            state("later-3", "NotReady"),
+        ],
+    });
+    let mut initial = UiState::default();
+    kd_ui_dioxus::palette::open_palette(&mut initial, PaletteMode::Search);
+    kd_ui_dioxus::palette::set_query(&mut initial, "later".to_string());
+    let context = AppContext {
+        source: Source::fixture(fixture),
+        catalog: Catalog::french_utc(),
+        preferences: None,
+        initial,
+        downloads: None,
+    };
+    let mut dom = VirtualDom::new(App).with_root_context(context);
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom);
+    assert!(!html.contains("Ready="), "{html}");
+    assert!(html.contains(">Pas prêt<") && html.contains(">NotReady<"));
+}
+
 /// The result list of the palette diffs in place while the query changes, the
 /// highlight moves and the mode switches: every item is a keyed element, group
 /// headings included.

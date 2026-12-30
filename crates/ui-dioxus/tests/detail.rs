@@ -573,6 +573,61 @@ fn a_node_has_one_word_for_its_state() {
     }
 }
 
+/// The state of a linked object is in the words of its own page, whatever the index of the host
+/// holds.
+#[test]
+fn a_linked_object_has_the_word_of_its_page() {
+    use kd_api::resources::{RelatedObject, RelationKind};
+
+    let requests = ResourceId::of("cert-manager.io", "certificaterequests");
+    let request = ObjectKey::namespaced(Kind::Resource(requests), "payments", "later-1");
+    let certificates = ResourceId::of("cert-manager.io", "certificates");
+    let key = ObjectKey::namespaced(Kind::Resource(certificates), "payments", "later");
+    let page = |state: &str| {
+        let mut detail = fixture::resource_detail(key.clone(), Vec::new(), None);
+        if let DetailSummary::Resource(summary) = &mut detail.summary {
+            summary.kind_name = "Certificate".to_string();
+            summary.relations = vec![RelatedObject {
+                relation: RelationKind::Child,
+                label: None,
+                kind_name: "CertificateRequest".to_string(),
+                namespace: Some("payments".to_string()),
+                name: "later-1".to_string(),
+                key: Some(request.clone()),
+            }];
+        }
+        let mut fixture = detail_fixture(detail);
+        let kind = |plural, name| generic_kind("cert-manager.io", plural, name);
+        fixture.kinds = Arc::new(KindList {
+            kinds: vec![
+                kind("certificates", "Certificate"),
+                kind("certificaterequests", "CertificateRequest"),
+            ],
+            ..KindList::default()
+        });
+        fixture.palette = PaletteCell::with_index(PaletteIndex {
+            revision: 1,
+            entries: vec![PaletteEntry::new(
+                request.clone(),
+                state.to_string(),
+                Severity::Warning,
+            )],
+        });
+        let html = render(fixture, detail_ui(key.clone(), DetailTab::Overview));
+        let at = html.find(">later-1<").expect("the request");
+        html[at..].to_string()
+    };
+    for (state, word) in [
+        ("Ready=False", "Pas prêt"),
+        ("Ready=True", "Prêt"),
+        ("2/3", "2/3"),
+    ] {
+        let html = page(state);
+        assert!(html.contains(&format!(">{word}<")), "{state}: {html}");
+        assert!(!html.contains("Ready="), "{state}");
+    }
+}
+
 /// The link of a name in a message names the kind of the object, as the links of "Liés" do.
 #[test]
 fn a_link_in_an_event_names_the_kind_of_its_object() {

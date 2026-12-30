@@ -1750,7 +1750,8 @@ place, with the user, the `kubectl auth can-i get secrets --namespace <ns> --con
 the detail of the Secret only, never in a list, a menu or the palette's list. The values are never given to the assistant (C3).
 
 **D5. Related objects.** One line per object: its kind, its name as a link that opens
-its detail (through the history, so ⌘[ comes back), its state at the right in its tone.
+its detail (through the history, so ⌘[ comes back), its state at the right in its tone and in the
+word of its own page ("Pas prêt", never "Ready=False"), as in the results of the palette.
 They come from what the app already holds, and follow it while the detail is open, as every number
 that is counted from it (the endpoints of a Service, the Pods of a Node), with no request: for a Pod
 its owner (and the Deployment above a ReplicaSet when the index of what the host holds has it), the

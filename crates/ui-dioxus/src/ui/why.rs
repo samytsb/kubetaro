@@ -1780,6 +1780,15 @@ pub fn status_word(catalog: &kd_catalog::Catalog, column: &str, text: &str) -> O
     None
 }
 
+/// The state of an object as the index of the host holds it, to draw: the condition of a
+/// custom kind ("Ready=False") is in the word of its page.
+pub fn state_word(catalog: &kd_catalog::Catalog, state: &str) -> String {
+    state
+        .split_once('=')
+        .and_then(|(column, text)| status_word(catalog, column, text))
+        .unwrap_or_else(|| crate::text::display_safe(state).into_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;

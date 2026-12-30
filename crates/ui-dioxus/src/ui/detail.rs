@@ -1928,7 +1928,7 @@ fn related_states(view: &View, lines: &[RelatedLine]) -> Vec<Option<(String, Sta
                         Severity::Healthy => StatusTone::Good,
                         Severity::Unknown => StatusTone::Done,
                     };
-                    *state = Some((display_safe(&entry.state).into_owned(), tone));
+                    *state = Some((super::why::state_word(catalog, &entry.state), tone));
                 }
             }
         }
