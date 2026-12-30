@@ -2752,6 +2752,19 @@ pub fn retry_yaml(ui: &mut UiState) -> Vec<Effect> {
     effects
 }
 
+/// "Réessayer" of the Events that could not be read: a detail opened again reads them.
+pub fn retry_events(ui: &mut UiState) -> Vec<Effect> {
+    let Some(key) = ui.detail.as_ref().map(|detail| detail.key.clone()) else {
+        return Vec::new();
+    };
+    let mut effects = vec![Effect::Send {
+        table: ui.active_table(),
+        command: Command::OpenDetail { key },
+    }];
+    effects.extend(focus_region(ui, Region::Detail));
+    effects
+}
+
 /// "Reprendre ↓ (n)" or "Suivre": back to the end of the lines, following it.
 pub fn follow_logs(ui: &mut UiState, nav: LogsNav<'_>) -> Vec<Effect> {
     let Some(logs) = ui.detail.as_mut().map(|detail| &mut detail.logs) else {

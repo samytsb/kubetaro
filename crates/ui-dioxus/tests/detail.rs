@@ -945,6 +945,8 @@ fn an_events_tab_says_none_only_once_they_were_read() {
             let html = tab(detail.clone(), read, 0);
             assert!(html.contains(&format!(">{said}<")), "{read:?}: {html}");
             assert_eq!(html.contains(&format!(">{none}<")), said == none);
+            let again = usize::from(read == failed(Code::ReadFailed));
+            assert_eq!(count(&html, ">Réessayer<"), again, "{read:?}");
         }
     }
     let html = tab(pod_detail(), failed(Code::ReadFailed), 1);
@@ -954,6 +956,7 @@ fn an_events_tab_says_none_only_once_they_were_read() {
         said.expect("why") < row.expect("the events known"),
         "{html}"
     );
+    assert_eq!(count(&html, ">Réessayer<"), 1);
 }
 
 #[test]

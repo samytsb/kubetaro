@@ -3916,18 +3916,18 @@ mod tests {
         }
     }
 
-    /// "Réessayer" of a YAML and of a log asks once, leaves the keyboard to the detail, as it
-    /// goes away with what it read again, and says why not offline.
+    /// "Réessayer" of a YAML, of a log and of the Events asks once, leaves the keyboard to the
+    /// detail, as it goes away with what it read again, and says why not offline.
     #[test]
     fn what_failed_is_read_again_by_its_button() {
         use crate::fixture::{detail_fixture, detail_pod, detail_ui, pod_detail, with_logs};
-        use kd_api::detail::{DetailTab, LogState};
+        use kd_api::detail::{DetailTab, EventsRead, LogState};
         type Page = (
             DetailTab,
             fn(&mut UiState) -> Vec<Effect>,
             fn(&Command) -> bool,
         );
-        let pages: [Page; 2] = [
+        let pages: [Page; 3] = [
             (
                 DetailTab::Yaml,
                 crate::keys::retry_yaml,
@@ -3936,11 +3936,18 @@ mod tests {
             (DetailTab::Logs, crate::keys::resume_logs, |sent| {
                 *sent == Command::ResumeLogs
             }),
+            (
+                DetailTab::Events,
+                crate::keys::retry_events,
+                |sent| matches!(sent, Command::OpenDetail { key } if *key == detail_pod()),
+            ),
         ];
         for offline in [false, true] {
             for (tab, again, asks) in pages {
                 let (code, params) = (Code::ReadFailed, kd_api::Params::new());
-                let mut fixture = detail_fixture(pod_detail());
+                let mut detail = pod_detail();
+                detail.events_read = EventsRead::Failed { code };
+                let mut fixture = detail_fixture(detail);
                 fixture.status.connection = crate::fixture::healthy_connection();
                 fixture.status.connection.unreachable = offline;
                 with_logs(

@@ -754,6 +754,8 @@ impl KindHost {
         if self.detail.as_ref().map(|detail| &detail.key) == Some(key) {
             if let Some(detail) = &mut self.detail {
                 detail.dirty = true;
+                // Asked for again: what could not be read is.
+                detail.changed |= matches!(detail.events_read, EventsRead::Failed { .. });
             }
             return;
         }
@@ -2293,6 +2295,33 @@ mod tests {
         answers(&mut kinds, failed(Code::ReadFailed));
         kinds.read_cut_again();
         assert!(!asks(&mut kinds, now + 60_000));
+    }
+
+    #[test]
+    fn opened_again_a_detail_reads_the_events_that_failed() {
+        let (mut kinds, engine, channels) = host();
+        let (key, object) = service();
+        opened(&mut kinds, &engine, &key, None);
+        let mut now = NOW;
+        for (failed, read_again) in [(Some(Code::ReadFailed), true), (None, false)] {
+            kinds.apply(KindInput::Detail {
+                request: kinds.last_request,
+                outcome: ObjectOutcome::Found(object.clone()),
+                events: ObjectEvents {
+                    events: Vec::new(),
+                    failed,
+                },
+            });
+            for (asked, expected) in [(false, false), (true, read_again)] {
+                now += 60_000;
+                if asked {
+                    kinds.engine_command(&detail(&key), &engine, now);
+                }
+                kinds.tick(now, &engine, &channels);
+                let request = fetch_request(&kinds.take_actions());
+                assert_eq!(request.is_some(), expected, "{failed:?}, asked: {asked}");
+            }
+        }
     }
 
     /// It said 404 at the second read: what the first one gave stays, marked as deleted.

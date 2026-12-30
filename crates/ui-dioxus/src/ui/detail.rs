@@ -2242,7 +2242,7 @@ pub(super) fn labels_part(view: &View, metadata: &MetadataView) -> Element {
 // ------------------------------------------------------------------ Events
 
 /// The "Events" tab: every event, newest first, in the rows of "Latest events", after what kept
-/// the app from reading them all; without one, whether they were read.
+/// the app from reading them all, with "Réessayer"; without one, whether they were read.
 fn events_tab(view: &View, detail: &DetailView) -> Element {
     let catalog = view.catalog();
     let failure = match detail.events_read {
@@ -2254,6 +2254,8 @@ fn events_tab(view: &View, detail: &DetailView) -> Element {
         }
         EventsRead::NotYet | EventsRead::Done => None,
     };
+    let retry = matches!(detail.events_read, EventsRead::Failed { code } if super::may_come(code))
+        .then(|| super::ask_button(view, keys::ACTION_RETRY, crate::keys::retry_events));
     if detail.events.is_empty() {
         let text = failure.unwrap_or_else(|| {
             catalog.text(match detail.events_read {
@@ -2262,7 +2264,10 @@ fn events_tab(view: &View, detail: &DetailView) -> Element {
             })
         });
         return rsx! {
-            div { class: "detail-state", role: "status", "{text}" }
+            div { class: "detail-state", role: "status",
+                p { "{text}" }
+                {retry}
+            }
         };
     }
     let count_width = event_count_width(view, &detail.events);
@@ -2274,7 +2279,10 @@ fn events_tab(view: &View, detail: &DetailView) -> Element {
         .collect();
     rsx! {
         if let Some(failure) = failure {
-            p { class: "why-note", role: "status", "{failure}" }
+            p { class: "why-note check-line", role: "status",
+                span { "{failure}" }
+                {retry}
+            }
         }
         div { class: "evs all", {rows.into_iter()} }
     }
