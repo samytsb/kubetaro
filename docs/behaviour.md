@@ -1429,7 +1429,8 @@ opens its detail in the place of the list of its kind when it has one: Escape th
 holds it (the filter text, the namespace and the saved view are cleared once if they hide
 it); without such a list the detail takes the place of the screen shown, and Escape goes
 back to it, and so does a Secret (its list would read the Secrets of every namespace; its
-detail reads that Secret alone). A detail opened by a click on a row ignores clicks for
+detail reads that Secret alone). A detail that no list keeps up to date is read again while
+it is open (D6). A detail opened by a click on a row ignores clicks for
 500 ms, so the second click of a double click on the row cannot press what the detail
 shows under the pointer.
 
@@ -1799,7 +1800,11 @@ both. "Pourquoi ?", the problems, the assistant and the
 incident report do not use them. The object of the
 generic browser open in the detail is read again when its row changes in the watch of its
 list (one GET and its Events, one at a time, every 2 s at most), so that every tab follows
-it; what was read stays shown meanwhile. Gone from the list, the detail says when, and keeps its
+it; what was read stays shown meanwhile. While no running list has its row (a Secret opened
+over another screen, a kind that has no list, or whose list is refused), it is read again the
+same way every 10 s, and what follows a row follows that read: the values of a Secret go when it
+changes. Not while offline, nor once it is gone or refused, and it stops with the detail. A Secret
+is always read in metadata form. Gone from the list, the detail says when, and keeps its
 last content, greyed, as the one of a Pod does. An object
 opens whatever its name holds that a path can carry (`system:node`), though its delete is
 refused (L8).
