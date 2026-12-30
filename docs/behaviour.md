@@ -1986,9 +1986,10 @@ failed less than 15 minutes ago, is still in its crash loop (the kubelet starts 
 to 5 minutes after its exit and forgets the back-off only after 10 minutes of running), and
 so is one that is ready from its second end on, since without a readiness probe it is ready at
 each run: one problem, with one title and the earliest start it had, resolved once its last crash
-is 15 minutes old. The Status of the Pod stays the one of the cluster; a failed Pod of a Job that
-a later Pod of the same Job completed is not failing); ExternalSecrets failing or late,
-SecretStores and ClusterSecretStores
+is 15 minutes old. An end that nobody saw (`Unknown`, what containerd says of each container of
+a Node that restarted) is not a crash. The Status of the Pod stays the one of the cluster; a
+failed Pod of a Job that a later Pod of the same Job completed is not failing); ExternalSecrets
+failing or late, SecretStores and ClusterSecretStores
 not ready; Deployments with unavailable replicas, Nodes NotReady and pending claims
 from the bounded lists of the dashboard readings (a NotReady node is named cordoned or
 not); Argo CD Applications (Degraded,

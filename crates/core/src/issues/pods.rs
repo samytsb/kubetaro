@@ -102,12 +102,18 @@ pub(crate) fn runs_between_crashes(status: &ContainerStatus, now: UnixMillis) ->
         && is_crash_looping(status, now)
 }
 
+/// The reason of an end that nobody saw: what a runtime writes, with the code 255, for each
+/// container that was running when its Node went down.
+const UNSEEN_END: &str = "Unknown";
+
 /// Whether a container restarted after a run that ended in error less than
-/// [`CRASH_LOOP_WINDOW_MS`] ago.
+/// [`CRASH_LOOP_WINDOW_MS`] ago. The end of a Node is not a crash of its containers.
 fn is_crash_looping(status: &ContainerStatus, now: UnixMillis) -> bool {
     status.restart_count > 0
         && status.last_terminated.as_ref().is_some_and(|last| {
-            let error = last.exit_code != 0 || last.reason.as_deref() == Some("OOMKilled");
+            let reason = last.reason.as_deref();
+            let error =
+                reason == Some("OOMKilled") || (last.exit_code != 0 && reason != Some(UNSEEN_END));
             let recent = last
                 .finished_at
                 .is_some_and(|at| now - at <= CRASH_LOOP_WINDOW_MS);

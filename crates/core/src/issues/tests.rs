@@ -1506,6 +1506,8 @@ fn a_container_that_runs_well_again_is_no_crash_loop() {
     assert_eq!(found(1, false, crashed), 1);
     for ready in [true, false] {
         assert_eq!(found(7, ready, "reason: Completed, exit_code: 0"), 0);
+        // Nobody saw this end: the Node restarted, and all its containers with it.
+        assert_eq!(found(7, ready, "reason: Unknown, exit_code: 255"), 0);
     }
 }
 
