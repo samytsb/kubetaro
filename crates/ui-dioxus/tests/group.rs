@@ -660,6 +660,29 @@ fn the_result_says_refused_without_an_answer_and_not_sent_apart() {
     assert!(popup.contains("kubectl auth can-i delete pods -n data"));
 }
 
+/// What the network cut is not sent again by itself.
+#[test]
+fn a_reason_of_the_network_promises_no_new_try() {
+    let (mut fixture, ui) = asking();
+    let keys = checked_pods();
+    stay_checked(&mut fixture, &keys);
+    let cut = GroupReason {
+        code: Code::WatchUnreachable,
+        params: Params::new(),
+        objects: keys,
+        causes: Vec::new(),
+    };
+    fixture.data.protected.group.report = Some(std::sync::Arc::new(report(
+        vec![cut],
+        Vec::new(),
+        GroupEnd::Done,
+    )));
+    let ui = popup_open(&fixture, ui);
+    let html = render("group-cut", (fixture, ui));
+    assert!(html.contains("Serveur injoignable"), "{html}");
+    assert!(!html.contains("Nouvelle tentative"));
+}
+
 /// The host clears every check when the identity changes: the result does not say that
 /// something is still checked.
 #[test]

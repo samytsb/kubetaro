@@ -5,8 +5,9 @@
 //! With `KD_DIOXUS_DUMP_DIR` the pages are written, in both lights.
 
 use dioxus::prelude::*;
-use kd_api::sizing::{SizingProgress, SizingReport};
+use kd_api::sizing::{SizingFailure, SizingProgress, SizingReport};
 use kd_api::view::NamespaceFilter;
+use kd_api::{Code, Params};
 use kd_catalog::{Catalog, Locale};
 use kd_tokens::room::Light;
 use kd_ui_dioxus::fixture::fleet::dump_page_at;
@@ -260,6 +261,17 @@ fn a_page_that_misses_something_says_so() {
     assert!(!text.contains("réservés"), "{text}");
     assert!(!text.contains("lus à"), "{text}");
     assert!(!self::text(&html).contains("Tout 0"), "nothing was counted");
+
+    // What the network cut three times is read again by the button only.
+    let mut cut = report();
+    cut.failed = Some(SizingFailure {
+        code: Code::WatchUnreachable,
+        params: Params::new(),
+    });
+    let html = page("sizing-cut", cut, &sizing_ui());
+    let said = self::text(center(&html));
+    assert!(said.contains("Serveur injoignable."), "{said}");
+    assert!(said.contains("Réessayer") && !said.contains("Nouvelle tentative"));
 }
 
 #[test]

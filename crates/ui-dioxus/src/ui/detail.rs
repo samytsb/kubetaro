@@ -2310,12 +2310,12 @@ fn yaml_tab(view: &View, state: &DetailUi) -> Element {
                 .get(param::COMMAND)
                 .map(|command| display_safe(command).into_owned());
             let action = catalog
-                .action(*code, params, view.frame.now)
+                .action_once(*code, params, view.frame.now)
                 .filter(|_| command.is_none())
                 .map(|action| display_safe(&action).into_owned());
             let code_text = code.as_str();
             // Nothing else asks for it again.
-            let retry = (*code == Code::ReadFailed)
+            let retry = super::may_come(*code)
                 .then(|| super::ask_button(view, keys::ACTION_RETRY, crate::keys::retry_yaml));
             rsx! {
                 div { class: "detail-state failed", role: "status",

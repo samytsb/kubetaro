@@ -310,7 +310,9 @@ A failure without a code of its own is one of two. `watch.error`, "La surveillan
 for again by itself. `read.failed`, "Échec de la lecture" with the object and the HTTP status when
 they are known, is for what is read once (a YAML, a log, the Events of an object, the history of a
 release, a step of a "Pourquoi ?"): it promises no new try, and "Réessayer" or "Relire", where the
-page has one, asks again. A change that could not be sent has the code of its action.
+page has one, asks again. What is read or sent once and that the network cuts (`watch.unreachable`)
+or that the API slows down (429) promises none either: the sentence of the code stands alone. A
+change that could not be sent has the code of its action.
 One watch that is lost, slow or refused (403) does not make the app offline. It is connected again
 by itself at the first object, list or stream that comes, never because a watch starts or stops
 (another namespace picked, a Pod opened).
@@ -1808,8 +1810,10 @@ last content, greyed, as the one of a Pod does. An object
 opens whatever its name holds that a path can carry (`system:node`), though its delete is
 refused (L8).
 "Afficher les valeurs" and the YAML tab of a Secret each send one GET of it in full
-(the YAML tab once more after such a hide). A YAML that could not be read says so, with
-`read.failed` and "Réessayer", dimmed offline with the reason. Opening a Service, an Ingress or an HTTPRoute
+(the YAML tab once more after such a hide). A YAML that could not be read says so, with its code,
+and "Réessayer", dimmed offline with the reason, when another try may give it: the read failed, the
+network cut it, the API slowed it down or refused the credentials (401). A right that misses or an
+object that is gone has no such button. Opening a Service, an Ingress or an HTTPRoute
 also reads what stands on the way of a request (W2). Opening an object that is being deleted
 reads what keeps it (B6). Opening an autoscaler, an object of KEDA, a workload or a Pod that waits
 for room reads the road of its scale-up (A8).
@@ -1834,8 +1838,8 @@ answered with an error, as for a kubelet it does not reach: "remote error: tls: 
 current run ended ("Reprendre"), a failure with its action and code (a refusal: the `kubectl auth can-i`
 command that checks it, with "Copier la commande"; a log that the cluster does not give for
 another reason, as the one of a Pod its Node turned away: "Échec de la lecture (HTTP 400)", the
-sentence of the kubelet, `read.failed` and "Réessayer", dimmed offline with the reason), and the
-lines a full buffer dropped;
+sentence of the kubelet, `read.failed` and "Réessayer", as for a YAML, dimmed offline with the
+reason), and the lines a full buffer dropped;
 a live stream and a previous run read to its end draw none (a previous run always
 ends: no "Reprendre", nothing to follow or pause). The level of a line is read once,
 when it arrives: its own level first (a padded level column, ` WARN` after an `ERROR`,

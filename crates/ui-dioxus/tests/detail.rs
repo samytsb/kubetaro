@@ -1110,6 +1110,47 @@ fn what_is_read_once_and_failed_says_so_and_offers_to_try_again() {
     }
 }
 
+/// Whatever cut it, a YAML or a log is read once: the button for what may come at another try,
+/// nothing that says it comes by itself. A right that misses or an object that is gone has none.
+#[test]
+fn what_may_be_read_at_another_try_has_its_button_and_no_promise() {
+    let yaml = |code: Code| {
+        let key = detail_pod();
+        let mut fixture = detail_fixture(pod_detail());
+        let params = Params::new();
+        let failed = YamlAnswer::Failed {
+            key: key.clone(),
+            code,
+            params,
+        };
+        fixture.data.yaml = Some(std::sync::Arc::new(failed));
+        render(fixture, detail_ui(key, DetailTab::Yaml))
+    };
+    let log = |code: Code| {
+        let params = Params::new();
+        logs_page(LogState::Failed { code, params }, Vec::new(), |_| {})
+    };
+    for (code, again) in [
+        (Code::ReadFailed, true),
+        (Code::WatchUnreachable, true),
+        (Code::WatchThrottled, true),
+        (Code::AuthUnauthorized, true),
+        (Code::DetailOffline, true),
+        (Code::DetailNotFound, false),
+        (Code::RbacForbidden, false),
+        (Code::LogsNoPreviousContainer, false),
+    ] {
+        for html in [yaml(code), log(code)] {
+            assert!(html.contains(&format!(">{code}<")), "{code}");
+            let buttons = count(&html, ">Réessayer<");
+            assert_eq!(buttons, usize::from(again), "{code}: {html}");
+            for promise in ["Nouvelle tentative", "elles-mêmes"] {
+                assert!(!html.contains(promise), "{code}: {promise}");
+            }
+        }
+    }
+}
+
 /// What the API server says of a kubelet that does not answer is on the line of the cut.
 #[test]
 fn a_log_that_the_cluster_cut_says_its_sentence() {

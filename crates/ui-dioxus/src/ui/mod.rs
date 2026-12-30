@@ -120,8 +120,9 @@ use std::time::Instant;
 
 use dioxus::html::geometry::PixelsVector2D;
 use dioxus::prelude::*;
+use kd_api::codes::CodeFamily;
 use kd_api::view::TableId;
-use kd_api::{Event, Params};
+use kd_api::{Code, Event, Params};
 use kd_catalog::Catalog;
 
 use crate::chain::{ChainFocus, below_filter_row, nearest_scroll_top, why_clear_area};
@@ -1762,6 +1763,17 @@ fn ask_button(
             "{label}"
         }
     }
+}
+
+/// Whether another try may give what was read once and failed with `code`: the network, the
+/// cluster or the credentials kept it back. A right that misses, an object that is gone or too
+/// large has a sentence of its own, and the same answer the next time.
+fn may_come(code: Code) -> bool {
+    let of_the_way = matches!(
+        code.family(),
+        CodeFamily::Read | CodeFamily::Watch | CodeFamily::Auth
+    );
+    (of_the_way && code != Code::ReadForbidden) || code == Code::DetailOffline
 }
 
 /// The button of a form that asks the host for the next step of an action: `disabled` until the

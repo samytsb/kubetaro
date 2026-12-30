@@ -278,7 +278,7 @@ pub(super) fn values_failure(view: &View, code: Code, params: &Params) -> Elemen
         None
     } else {
         catalog
-            .action(code, params, now)
+            .action_once(code, params, now)
             .map(|action| display_safe(&action).into_owned())
     };
     let copy_label = catalog.text(keys::ACTION_COPY_COMMAND);

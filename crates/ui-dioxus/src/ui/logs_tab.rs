@@ -1002,8 +1002,8 @@ fn pod_notes(view: &View, workload: &ObjectKey, state: &LogState, pods: &LogPods
 }
 
 /// The state line: the catalog sentence of the state, "Resume" on a cut stream or an
-/// ended one of the current run, the action and code of a failure, or what the cluster
-/// answered and "Réessayer" when nothing asks again, what a workload adds
+/// ended one of the current run, what the cluster answered, the action and code of a
+/// failure, "Réessayer" when another try may give it, what a workload adds
 /// about its Pods, and the lines dropped by a full buffer. The normal states draw no
 /// line (frame A6): a live stream, a previous run being read or read to its end; unless
 /// lines were dropped, or a Pod needs a word.
@@ -1056,7 +1056,7 @@ fn state_line(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
         LogState::Failed { code, .. } if command.is_some() => (None, Some(code.as_str())),
         LogState::Failed { code, params } => (
             catalog
-                .action(*code, params, now)
+                .action_once(*code, params, now)
                 .or_else(|| params.get(param::MESSAGE).cloned())
                 .map(|action| display_safe(&action).into_owned()),
             Some(code.as_str()),
@@ -1074,7 +1074,9 @@ fn state_line(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
         || (matches!(shown, LogState::Ended) && !previous)
         || pods.resume)
         .then(|| catalog.text(keys::LOGS_RESUME));
-    let unread = matches!(&shown, LogState::Failed { code, .. } if *code == Code::ReadFailed);
+    // Only what the host answered: a session that did not start yet starts by itself.
+    let unread =
+        matches!(&buffer.state, Some(LogState::Failed { code, .. }) if super::may_come(*code));
     let retry = unread.then(|| super::ask_button(view, keys::ACTION_RETRY, resume_logs));
     let dropped =
         (buffer.dropped > 0).then(|| catalog.text_count(keys::LOGS_DROPPED, buffer.dropped, &[]));

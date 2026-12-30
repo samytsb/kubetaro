@@ -236,7 +236,7 @@ fn problem_block(view: &View, problem: &EditProblem) -> Element {
         None
     } else {
         catalog
-            .action(*code, params, now)
+            .action_once(*code, params, now)
             .map(|action| display_safe(&action).into_owned())
     };
     let causes: Vec<(usize, Option<String>, String)> = causes

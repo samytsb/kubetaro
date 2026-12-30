@@ -339,6 +339,19 @@ fn every_problem_says_its_line_and_what_to_do() {
     assert!(!button(shown, "Vérifier…").contains("disabled"));
 }
 
+/// What the network cut is not checked again by itself.
+#[test]
+fn a_check_that_the_network_cut_promises_no_new_try() {
+    let (mut fixture, ui) = editing(TEXT);
+    let service = object("Service", "v1", Some("shop"), "api");
+    fixture.data.protected.apply_create(Event::CreateRejected {
+        problems: vec![problem(service, Code::WatchUnreachable, Params::new())],
+    });
+    let html = page("create-cut", fixture, ui);
+    assert!(editor(&html).contains("Serveur injoignable"), "{html}");
+    assert!(!html.contains("Nouvelle tentative"));
+}
+
 #[test]
 fn the_popup_lists_what_will_be_created_in_order() {
     let (fixture, ui) = asking(objects());
