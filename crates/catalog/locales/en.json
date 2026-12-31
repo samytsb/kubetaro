@@ -3391,6 +3391,8 @@
   "issues.affected.one": "{count} affected",
   "issues.affected.other": "{count} affected",
   "issues.all_events": "All events",
+  "issues.and_others.one": "and {count} other",
+  "issues.and_others.other": "and {count} others",
   "issues.cleared_at": "cleared at {time}",
   "issues.filter_placeholder": "Filter by name, namespace, cause…",
   "issues.filtered_cut.one": "Only {count} issue received was filtered: others may be missing",

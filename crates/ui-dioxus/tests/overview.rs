@@ -1817,7 +1817,7 @@ fn all_is_not_well_when_a_source_could_not_be_read() {
         (
             "refused",
             refused,
-            format!("Impossible de lire {apps}{NBSP}: accès refusé · Impossible de lire les Nodes"),
+            format!("Impossible de lire {apps}{NBSP}: accès refusé · et 1 autre"),
         ),
         (
             "events",
@@ -1850,6 +1850,13 @@ fn all_is_not_well_when_a_source_could_not_be_read() {
             assert!(title.contains(&format!("title=\"{said}\"")), "{title}");
             let cause = text_of(between(&html, "class=\"hero-cause", "</p>"));
             assert!(cause.ends_with(&missing), "{name}: {cause}");
+            if name == "refused" {
+                let whole = format!(
+                    "title=\"Impossible de lire {apps}{NBSP}: accès refusé · \
+                     Impossible de lire les Nodes\""
+                );
+                assert!(html.contains(&whole), "the tooltip has them all");
+            }
             assert!(text.contains("Voir les Pods"), "{name}: {text}");
         }
     }

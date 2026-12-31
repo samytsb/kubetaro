@@ -44,6 +44,8 @@ pub(super) fn render(page: &Page<'_>) -> Element {
     let mut since = None;
     let mut good = false;
     let mut cause: Option<String> = None;
+    // Its tooltip, when the line leaves something out.
+    let mut whole: Option<String> = None;
     let title = match page.story() {
         Story::Waiting => catalog.text(keys::WAITING),
         Story::Past(at) => {
@@ -89,7 +91,9 @@ pub(super) fn render(page: &Page<'_>) -> Element {
         }
         // What was not read may hold a problem.
         Story::Partly => {
-            cause = Some(crate::issues::not_read(catalog, &page.unread_sources()));
+            let unread = page.unread_sources();
+            whole = Some(crate::issues::not_read(catalog, &unread));
+            cause = Some(crate::issues::not_read_short(catalog, &unread));
             catalog.text(kd_catalog::issues::keys::NOTHING_OPEN_PARTLY)
         }
         Story::Calm => {
@@ -105,6 +109,7 @@ pub(super) fn render(page: &Page<'_>) -> Element {
     };
     let title = display_safe(&title).into_owned();
     let cause = cause.map(|cause| display_safe(&cause).into_owned());
+    let whole = whole.or_else(|| cause.clone()).unwrap_or_default();
     let fit = fit(&title, page.deck.size);
     let size = match fit {
         Fit::One => "hero-title f-headline",
@@ -187,7 +192,7 @@ pub(super) fn render(page: &Page<'_>) -> Element {
                 // Two lines are several texts, and WebKit drops the space where a line ends.
                 h2 { class: size, title: "{title}", "aria-label": "{title}", {unbroken(&title)} }
                 if let Some(cause) = cause {
-                    p { class: "hero-cause f-sub", title: "{cause}", "{cause}" }
+                    p { class: "hero-cause f-sub", title: "{whole}", "{cause}" }
                 }
                 if !buttons.is_empty() {
                     div { class: "hero-acts", {buttons.into_iter()} }

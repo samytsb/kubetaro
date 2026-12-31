@@ -1454,17 +1454,47 @@ pub fn unread(list: Option<&IssueList>, summary: Option<&OverviewSummary>) -> Ve
 
 /// "Can't read Nodes, Events: forbidden · Can't read Deployments".
 pub fn not_read(catalog: &Catalog, unread: &[Unread]) -> String {
-    let said = |refused: bool, key: &str| {
-        let own = unread.iter().filter(|unread| unread.refused == refused);
-        let names: Vec<String> = own
-            .map(|unread| catalog.text(source_key(unread.source)))
-            .collect();
-        (!names.is_empty()).then(|| catalog.text_with(key, &[("source", &names.join(", "))]))
+    not_read_with(catalog, unread, "")
+}
+
+/// How many sources have their name on one line.
+const NAMED: usize = 2;
+
+/// [`not_read`] on one line, where it may be cut: "Can't read Nodes, Events and 5 others:
+/// forbidden". The whole of it goes in the tooltip.
+pub fn not_read_short(catalog: &Catalog, unread: &[Unread]) -> String {
+    let (named, others) = unread.split_at(unread.len().min(NAMED));
+    let Some(last) = named.last().filter(|_| !others.is_empty()) else {
+        return not_read(catalog, unread);
     };
-    let refused = said(true, keys::UNREADABLE);
-    let failed = said(false, keys::UNREAD);
-    let said: Vec<String> = refused.into_iter().chain(failed).collect();
-    said.join(" · ")
+    let others_said = catalog.text_count(keys::AND_OTHERS, others.len() as u64, &[]);
+    if others.iter().all(|other| other.refused == last.refused) {
+        not_read_with(catalog, named, &format!(" {others_said}"))
+    } else {
+        // They are not there for one reason: none is said.
+        format!("{} · {others_said}", not_read(catalog, named))
+    }
+}
+
+/// [`not_read`], with `others` after the last name.
+fn not_read_with(catalog: &Catalog, unread: &[Unread], others: &str) -> String {
+    let of = |refused: bool, key: &'static str| {
+        let own = unread.iter().filter(|unread| unread.refused == refused);
+        let names = own.map(|unread| catalog.text(source_key(unread.source)));
+        let names = names.collect::<Vec<_>>().join(", ");
+        (!names.is_empty()).then_some((key, names))
+    };
+    let mut groups: Vec<_> = [of(true, keys::UNREADABLE), of(false, keys::UNREAD)]
+        .into_iter()
+        .flatten()
+        .collect();
+    if let Some((_, names)) = groups.last_mut() {
+        names.push_str(others);
+    }
+    let said = groups
+        .iter()
+        .map(|(key, names)| catalog.text_with(key, &[("source", names)]));
+    said.collect::<Vec<_>>().join(" · ")
 }
 
 /// Whether a source of the page was refused, or could not be read ([`unread`]).

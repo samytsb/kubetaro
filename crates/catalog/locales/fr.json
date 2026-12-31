@@ -3391,6 +3391,8 @@
   "issues.affected.one": "{count} concerné",
   "issues.affected.other": "{count} concernés",
   "issues.all_events": "Tous les événements",
+  "issues.and_others.one": "et {count} autre",
+  "issues.and_others.other": "et {count} autres",
   "issues.cleared_at": "résolu à {time}",
   "issues.filter_placeholder": "Filtrer par nom, namespace, cause…",
   "issues.filtered_cut.one": "Seul {count} problème reçu a été filtré : d'autres peuvent manquer",
