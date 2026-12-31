@@ -586,9 +586,10 @@ fn containers(detail: &DetailView) -> &[ContainerView] {
     }
 }
 
-/// The container the tab starts with: the one `kubectl exec` picks (the one that an annotation
-/// of the Pod names, else its first), or, when that one does not run, the first that does, a
-/// sidecar after the others. The logs start with another one, the first that is not ready.
+/// The container the tab and the chooser of a shell start with: the one `kubectl exec` picks
+/// (the one that an annotation of the Pod names, else its first), or, when that one does not
+/// run, the first that does, a sidecar after the others. The logs start with another one, the
+/// first that is not ready.
 pub fn first_container(detail: &DetailView) -> Option<String> {
     let all = containers(detail);
     let runs = |container: &&ContainerView| container.state == ContainerStateView::Running;

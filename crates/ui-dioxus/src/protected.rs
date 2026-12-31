@@ -1373,8 +1373,8 @@ pub fn leave_group(ui: &mut UiState, data: &ProtectedData, escape: bool) -> Grou
     }
 }
 
-/// The container chooser of the Pod of `detail`: its containers, the keyboard row on
-/// the default container. `None` for another kind or a Pod without container.
+/// The container chooser of the Pod of `detail`: its containers, the keyboard row on the one
+/// the tab "Fichiers" starts with. `None` for another kind or a Pod without container.
 pub fn chooser_for(detail: &DetailView) -> Option<ContainerChooser> {
     let DetailSummary::Pod(pod) = &detail.summary else {
         return None;
@@ -1388,10 +1388,8 @@ pub fn chooser_for(detail: &DetailView) -> Option<ContainerChooser> {
     if containers.is_empty() {
         return None;
     }
-    let cursor = pod
-        .default_container
-        .as_ref()
-        .and_then(|name| containers.iter().position(|candidate| candidate == name))
+    let cursor = crate::pod_files::first_container(detail)
+        .and_then(|name| containers.iter().position(|candidate| *candidate == name))
         .unwrap_or(0);
     Some(ContainerChooser {
         pod: detail.key.clone(),
@@ -2132,16 +2130,31 @@ mod tests {
     }
 
     #[test]
-    fn the_chooser_starts_on_the_default_container() {
-        let detail = crate::fixture::pod_detail();
+    fn the_chooser_starts_on_the_container_of_the_files() {
+        let mut detail = crate::fixture::pod_detail();
         let chooser = chooser_for(&detail).expect("a Pod has containers");
         assert_eq!(chooser.containers, ["migrate", "envoy", "app"]);
-        assert_eq!(chooser.selected(), Some("app"));
+        // `app` waits: `envoy` is the one that runs.
+        assert_eq!(chooser.selected(), Some("envoy"));
+        let DetailSummary::Pod(pod) = &mut detail.summary else {
+            panic!("not a Pod");
+        };
+        for container in &mut pod.containers {
+            container.state = kd_api::detail::ContainerStateView::Running;
+        }
+        let of = |detail: &DetailView| {
+            let chooser = chooser_for(detail).expect("a Pod has containers");
+            chooser.selected().map(str::to_string)
+        };
+        assert_eq!(of(&detail).as_deref(), Some("app"), "the first regular one");
+        let named = kd_api::detail::DEFAULT_CONTAINER.to_string();
+        (detail.metadata.annotations).push((named, "envoy".to_string()));
+        assert_eq!(of(&detail).as_deref(), Some("envoy"), "the one it names");
         let mut ui = ProtectedUi {
             chooser: Some(chooser),
             ..ProtectedUi::default()
         };
-        move_chooser(&mut ui, 1);
+        move_chooser(&mut ui, 5);
         assert_eq!(ui.chooser.as_ref().map(|chooser| chooser.cursor), Some(2));
         move_chooser(&mut ui, -5);
         assert_eq!(ui.chooser.as_ref().map(|chooser| chooser.cursor), Some(0));
