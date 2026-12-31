@@ -749,6 +749,17 @@ def growth(window, cluster):
         cluster.wait("the third Pod", lambda: cluster.get("deployment", "busy", NS)["spec"]["replicas"] == 3, 150)
         answer(window, r"busy est à son maximum de 3 Pods, et sa métrique en demande \d+", timeout=120)
 
+    with window.step("an autoscaler that may have one Pod only: each of its sentences is in the singular"):
+        cluster.kubectl("-n", NS, "patch", "hpa", "busy", "--type=merge", "-p", '{"spec":{"maxReplicas":1}}')
+        cluster.wait("its Pods stay", lambda: cluster.get("deployment", "busy", NS)["spec"]["replicas"] == 1, 150)
+        why(window, "HPA", "busy", r"busy est à son maximum de 1 Pod, et sa métrique en demande \d+", timeout=150)
+        # Patterns: a text is found in its plural too.
+        window.see("Maximum de 1 atteint", re.compile(r"\b1/1 Pod\b"), re.compile(r"\bEntre 1 et 1 Pod\b"),
+                   re.compile(r"\b1 Pod demandé, 1 prêt\b"), timeout=90)
+        window.shot("an autoscaler whose maximum is one Pod")
+        window.tab("Vue d'ensemble")
+        window.see(re.compile(r"\b1 actuel, 1 voulu \(entre 1 et 1\)"), timeout=60)
+
     nobody = r"queue n'a pas de métrique : v1beta1\.external\.metrics\.k8s\.io n'est pas installée"
     with window.step("why a metric that nobody serves adds nothing, and copy the answer"):
         why(window, "HPA", "queue", nobody)
