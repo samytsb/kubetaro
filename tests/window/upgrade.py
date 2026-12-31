@@ -772,6 +772,7 @@ def offline(other, relay, counter):
         """The foot says that a server does not answer. It is in the sidebar, which `see` leaves out."""
         return "Serveur injoignable" in other.said(sidebar=True)
 
+    reason = "Hors ligne : cette action demande une connexion à older"
     uncounted = "Appels aux API dépréciées non lus."
     counting = "Lecture du compteur des appels aux API dépréciées…"
 
@@ -796,7 +797,6 @@ def offline(other, relay, counter):
         another_minute()
         other.see(uncounted, "Drain des Nodes")
         assert read_at(other) == before, f"read at {before}, and offline at {read_at(other)}"
-        reason = "Hors ligne : cette action demande une connexion à older"
         button = other.find("Relire le cluster", role="push button")
         assert "disabled" in button.states and says(button.tip, reason), repr(button)
         other.key("r")
@@ -833,6 +833,13 @@ def offline(other, relay, counter):
         other.see(words)
         assert is_offline(), "a Pod that is opened says that the app is connected"
         other.shot("offline, a Pod is open")
+        other.tab("YAML")
+        again = other.wait_for("a YAML that nobody read has no button to ask again",
+                               lambda: other.find("Réessayer", role="push button"), timeout=60)
+        assert "disabled" in again.states and says(again.tip, reason), repr(again)
+        # Nothing asks again by itself for what is read once.
+        assert "Nouvelle tentative automatique" not in other.said(), "it promises a new try"
+        other.shot("offline, a YAML that nobody read")
         other.go("Pods")
         every_namespace(other)
 
