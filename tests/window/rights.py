@@ -815,6 +815,10 @@ def another_user(window, cluster, login):
         window.go("Problèmes")
         window.see("Rien ne requiert votre attention dans ce qui a pu être lu", timeout=60)
         window.gone("Rien ne requiert votre attention pour l'instant", "Tout le reste va bien", timeout=5)
+        # Once it was all asked for: before its answer a figure is a dash too.
+        window.see("Impossible de lire les Deployments : accès refusé",
+                   "Impossible de lire les PersistentVolumeClaims : accès refusé",
+                   "Impossible de lire les Events : accès refusé", timeout=60)
         # What it may not read has no figure: "0 / 0" would say that there is none.
         window.see("Nodes prêts —", "Secrets synchronisés —")
 
