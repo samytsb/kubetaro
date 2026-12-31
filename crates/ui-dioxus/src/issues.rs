@@ -1349,6 +1349,23 @@ pub fn cut_title(
     format!("{}{state}", fit(words, left))
 }
 
+/// `object`, `ns/name`, within `room`: the name gives way in its middle first, then the
+/// namespace, and the `/` stays. Half of the room is for the name: it tells two objects apart.
+/// `width` measures a text in the unit of `room`, and `fit` cuts one.
+pub fn cut_object(
+    object: &str,
+    room: f64,
+    width: impl Fn(&str) -> f64,
+    fit: impl Fn(&str, f64) -> String,
+) -> String {
+    let Some((namespace, name)) = object.split_once('/') else {
+        return fit(object, room);
+    };
+    let name = fit(name, (room - width(namespace) - width("/")).max(room / 2.0));
+    let namespace = fit(namespace, room - width("/") - width(&name));
+    format!("{namespace}/{name}")
+}
+
 /// "Can't read Argo CD Applications: forbidden".
 pub fn unreadable(catalog: &Catalog, source: IssueSource) -> String {
     let name = catalog.text(source_key(Some(source)));

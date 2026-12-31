@@ -1963,8 +1963,8 @@ kubectl units in every language) over "depuis HH:MM" ("vu depuis" when the clust
 give the start), then "⋮", the menu of that object (V9; none when it is an owner the
 app cannot open). A title or a name too long is cut in its middle, so that what is wrong
 and the end of the name stay in sight: in a title the name gives way first, then the words, never the
-state; the area is there when it fits whole; "N concernés"
-and the times never move. A resolved row says "résolu à HH:MM" over "a duré 2h 41m" in
+state; in `ns/name` the name first, then the namespace, never the `/`; the area is there when it
+fits whole; "N concernés" and the times never move. A resolved row says "résolu à HH:MM" over "a duré 2h 41m" in
 place of the age. The highlighted row has the ground and the ring of the current row of a
 list. More issues than the list holds: the
 host sends at most 100 open issues, of which at least 25 Needs attention when there are

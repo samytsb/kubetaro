@@ -391,7 +391,13 @@ fn issue_row(view: &View, issue: &Issue, resolved: Option<&ResolvedIssue>) -> El
     let room = view.ui.page_width() - ROW_BESIDE_NAME;
     let title = crate::issues::cut_title(catalog, issue, now, room, 14.0);
     let object = crate::issues::qualified(&issue.cause.key);
-    let object = middle_truncate(&object, mono_chars_in(room, 12.0)).into_owned();
+    // In letters: they all have the same width.
+    let object = crate::issues::cut_object(
+        &object,
+        mono_chars_in(room, 12.0) as f64,
+        |text| text.chars().count() as f64,
+        |text, room| middle_truncate(text, room as usize).into_owned(),
+    );
     let chip = crate::issues::affected_chip(catalog, &issue.affected);
     // The area is there when it fits whole beside the name.
     let area = crate::issues::area(catalog, issue.area);
@@ -1111,6 +1117,42 @@ mod tests {
         let title = title.expect("the title of the first row");
         assert!(title.ends_with("CreateContainerConfigError"), "{title}");
         assert!(title.contains('…'), "cut in its middle: {title}");
+    }
+
+    /// `ns/name` keeps its `/` and both sides of it: the end of the name tells two Pods apart,
+    /// and a long namespace does not take its place.
+    #[test]
+    fn a_long_object_keeps_its_name_and_its_namespace() {
+        let object = |namespace: &str, name: &str| {
+            let mut fixture = fixture::issues_view();
+            let list = fixture.data.issues.as_mut().expect("the issues");
+            let key = &mut list.open[0].cause.key;
+            key.namespace = Some(namespace.to_string());
+            key.name = name.to_string();
+            let mut ui = fixture::issues_ui();
+            ui.window.width = 1_100.0;
+            let html = page(fixture, ui);
+            let (_, object) = html.split_once("<span class=\"obj\">").expect("a row");
+            object.split_once("</span>").expect("its end").0.to_string()
+        };
+        let name = "d783ec0c-d27c-45f4-803a-47d5fd158acf.answers.1";
+        let short = object("kd-win-rollouts", &format!("{name}-{name}"));
+        assert!(short.starts_with("kd-win-rollouts/d783ec0c-"), "{short}");
+        assert!(
+            short.contains('…') && short.ends_with("answers.1"),
+            "{short}"
+        );
+        let long = object(&"a-long-namespace-".repeat(3), name);
+        let (namespace, cut) = long.split_once('/').expect("ns/name");
+        assert!(
+            namespace.starts_with("a-long-") && namespace.ends_with("space-"),
+            "{long}"
+        );
+        assert!(
+            cut.starts_with("d783ec0c-") && cut.ends_with("answers.1"),
+            "{long}"
+        );
+        assert_eq!(object("payments", "api-0"), "payments/api-0");
     }
 
     /// How many rows the list draws.
