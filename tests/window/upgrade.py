@@ -592,8 +592,11 @@ class OlderCluster(socketserver.StreamRequestHandler):
                 # It has the counter of the calls to the deprecated APIs, which a step holds back.
                 self.server.counter.wait(120)
             if OBJECTS.match(head[0]):
-                # A step holds them back. The app gives an answer 30 s to begin.
+                # A step holds them back, then the Warning Events, which are asked for once the first list of
+                # Events has come. The app gives an answer 30 s to begin.
                 self.server.lists.wait(25)
+                if b"type%3DWarning" in head[0]:
+                    self.server.warnings.wait(25)
             if path == b"/version":
                 self.answer(b"200 OK", self.server.version)
                 return
@@ -603,6 +606,7 @@ class OlderCluster(socketserver.StreamRequestHandler):
                 threading.Thread(target=self.send, args=[there], daemon=True).start()
                 while data := there.recv(65536):
                     self.wfile.write(data)
+            self.server.given.add(path)
             # It wakes `send`, which holds the reader that is closed after this.
             self.connection.shutdown(socket.SHUT_RDWR)
 
@@ -623,7 +627,8 @@ class OlderCluster(socketserver.StreamRequestHandler):
 @contextlib.contextmanager
 def older_cluster(cluster):
     """The kubeconfig of the same cluster, that says it is in version 1.34, the relay that is its network, and
-    its server: two events let its metrics and its objects through, and it fails the paths of `broken`."""
+    its server: events let its metrics, its objects and its Warning Events through, it fails the paths of
+    `broken`, and `given` has those that it answered."""
     proxy = subprocess.Popen(
         ["kubectl", "--kubeconfig", cluster.kubeconfig, "--context", cluster.context, "proxy", "--port=0"],
         stdout=subprocess.PIPE, text=True,
@@ -635,10 +640,11 @@ def older_cluster(cluster):
         port = int(proxy.stdout.readline().rsplit(":", 1)[1])
         server = held.enter_context(Server(OlderCluster))
         held.callback(server.shutdown)
-        server.behind, server.counter, server.lists = ("127.0.0.1", port), threading.Event(), threading.Event()
-        server.counter.set()
-        server.lists.set()
-        server.broken = set()
+        server.behind = ("127.0.0.1", port)
+        server.counter, server.lists, server.warnings = (threading.Event() for _ in range(3))
+        for held_back in (server.counter, server.lists, server.warnings):
+            held_back.set()
+        server.broken, server.given = set(), set()
         server.version = json.loads(cluster.kubectl("get", "--raw", "/version"))
         server.version.update(minor="34", gitVersion="v1.34.0")
         relay = Relay("127.0.0.1", server.port)
@@ -674,9 +680,9 @@ def without_github(window, name, title, config, saved=""):
 GITHUB = "CONNECT github.com:443"
 
 
-def first_page(other, lists):
+def first_page(other, server):
     """What the first pages say before the cluster gave any object: the overview, on which the app opens,
-    then "Problèmes"."""
+    then "Problèmes". Then all but the Warning Events are read."""
     try:
         with other.step("nothing is read yet: neither the overview nor Problèmes says that all is well (O1, I2)"):
             other.see("Lecture du cluster…")
@@ -690,10 +696,27 @@ def first_page(other, lists):
             other.wait_for("a view counts its problems", lambda: all(other.find(name, role="page tab") for name in (
                 "Ouverts", "En observation", "Résolus aujourd'hui")), timeout=2)
     finally:
-        lists.set()
+        server.lists.set()
 
-    with other.step("the cluster answers: until its problem is there, nothing says that all is well (I2)"):
-        never_well(other, "late a 1 réplica indisponible")
+    try:
+        with other.step("the cluster answers: until its problem is there, nothing says that all is well (I2)"):
+            never_well(other, "late a 1 réplica indisponible")
+
+        with other.step("its Warning Events are still on their way: nothing says that the rest is well (I2)"):
+            # The last of what the problems are read from, but for them.
+            other.wait_for("the claims are not read", lambda: b"/api/v1/persistentvolumeclaims" in server.given)
+            end = time.time() + 5
+            while time.time() < end:
+                not_well(other)
+            # They are held back up to here: before them it could have said it.
+            other.see(re.compile(r"Événements récents (Tous les événements )?Lecture en cours…"), timeout=2)
+            other.shot("Problèmes, before the Warning Events")
+    finally:
+        server.warnings.set()
+
+    with other.step("the Warning Events have come: the rest is well"):
+        other.see("Tout le reste va bien", timeout=60)
+        other.gone("Lecture en cours…")
 
 
 def older(other, asked, settings):
@@ -1002,8 +1025,9 @@ def play(window, cluster):
         if config is None:
             return
         server.lists.clear()
+        server.warnings.clear()
         with without_github(window, "older", "open the app on the older cluster", config) as (other, asked, settings):
-            first_page(other, server.lists)
+            first_page(other, server)
             older(other, asked, settings)
             offline(other, relay, server.counter)
         relay.open()
