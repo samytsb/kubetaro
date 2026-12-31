@@ -758,9 +758,12 @@ def another_user(window, cluster, login):
     """Nothing that an account read stays for the next one: each step has a page open meanwhile."""
     asked = f"kubectl auth can-i get pods --namespace={NAMESPACE} --context=kind-kd-it"
 
-    with window.step("an account that sees one Pod: the overview says it in the singular"):
+    with window.step("an account that sees one Pod: the overview counts it, and names what it could not read (O1)"):
         window.go("Vue d'ensemble")
-        window.see("1 Pod dans 1 namespace visible, aucun en échec.", timeout=60)
+        # Six sources are refused: two have their name, and the tooltip has them all.
+        window.see("Rien ne requiert votre attention dans ce qui a pu être lu",
+                   "1 Pod dans 1 namespace visible, aucun en échec.",
+                   "Impossible de lire les ExternalSecrets, les SecretStores et 4 autres", timeout=60)
         assert not re.search(r"\b1 Pods\b", window.said()), window.said()
 
     with window.step("another account signs in while a YAML is open: it goes, and the refusal has its command"):
