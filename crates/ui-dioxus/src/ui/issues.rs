@@ -56,13 +56,19 @@ fn events_kind() -> ResourceId {
     ResourceId::of("", "events")
 }
 
+/// The problems of the namespaces picked, once the list has been read.
+fn read_list(view: &View) -> Option<&IssueList> {
+    let list = view.data.shown_issues()?;
+    (list.pods != Freshness::Untracked).then_some(list)
+}
+
 // ---------------------------------------------------------------- main bar
 
-/// The tabs of the main bar: Open, Watching, Resolved today, each with its count
-/// (keys `1` to `3`). A click sends nothing.
+/// The tabs of the main bar: Open, Watching, Resolved today, each with its count once the
+/// list is read (keys `1` to `3`). A click sends nothing.
 pub fn tabs(view: &View) -> Element {
     let catalog = view.catalog();
-    let list = view.data.shown_issues();
+    let read = read_list(view);
     let active = view.ui.issues.tab;
     let label = catalog.text(keys::TABS);
     let items: Vec<Element> = IssueTab::ALL
@@ -75,7 +81,7 @@ pub fn tabs(view: &View) -> Element {
                 kd_catalog::lists::keys::VIEW_TITLE,
                 &[("view", &name), ("key", &digit)],
             );
-            let count = list.map(|list| catalog.count(u64::from(tab.count(list))));
+            let count = read.map(|list| catalog.count(u64::from(tab.count(list))));
             let on = tab == active;
             let click_view = view.clone();
             rsx! {
@@ -130,19 +136,17 @@ pub fn issues_screen(view: &View) -> Element {
     let mut scroll = view.handles.issues_scroll;
     let restore_top = *scroll.peek();
     let focus_view = view.clone();
-    let list = view.data.shown_issues();
-    let loading = list.is_none_or(|list| list.pods == kd_api::Freshness::Untracked);
     let class = if view.ui.focus == Region::Table {
         "center issues on-slab has-focus"
     } else {
         "center issues on-slab"
     };
-    let content = match list {
-        Some(list) if !loading => rsx! {
+    let content = match read_list(view) {
+        Some(list) => rsx! {
             {list_rows(view, list)}
             {quiet_lines(view, list)}
         },
-        _ => skeleton(view),
+        None => skeleton(view),
     };
     rsx! {
         main {
@@ -1789,6 +1793,10 @@ system:serviceaccount:checkout:eso-reader --context";
         );
         assert!(html.contains("aria-busy=\"true\""));
         assert_eq!(html.matches("class=\"irow wait\"").count(), SKELETON_ROWS);
+        // Nor does a tab count what nobody read.
+        for tab in ["Ouverts", "En observation", "Résolus aujourd&#39;hui"] {
+            assert!(html.contains(&format!(">{tab}</span></button>")), "{tab}");
+        }
     }
 
     /// Until each source answered once, nobody knows that the rest is well.

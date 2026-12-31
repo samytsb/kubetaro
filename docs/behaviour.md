@@ -2000,7 +2000,7 @@ en observation" and "Rien de résolu aujourd'hui". When a source was refused, co
 or has not answered yet (I1), none has a check, and "Ouverts" says "Rien ne requiert votre
 attention dans ce qui a pu être lu". While the issues of a tab are all in the namespaces not
 picked, it says "Rien dans le namespace web", without a check. Before the first list (not connected,
-the Pods not read yet): four skeleton rows, and nothing says that the rest is well (I1). A source refused with a 403 (a watch or a
+the Pods not read yet): four skeleton rows, tabs without a number, and nothing says that the rest is well (I1). A source refused with a 403 (a watch or a
 reading): one quiet line under the list ("Impossible de lire les Applications Argo CD :
 accès refusé"); its issues are missing. Refused Events are said the same way in "Événements
 récents", which never says then that there is no recent warning; until the Events are read, it says
