@@ -11,7 +11,8 @@ use super::relist::{covers, covers_key};
 use super::{ApplyOutcome, Engine, scope_of};
 use crate::changes::Readiness;
 use crate::model::{
-    DecodeError, Delta, DeltaOp, EventCompact, ExternalSecret, Meta, SecretStore, Uid, Undecoded,
+    DecodeError, Delta, DeltaOp, EventCompact, ExternalSecret, FirstList, Meta, SecretStore, Uid,
+    Undecoded,
 };
 use crate::overview::HOLE_MS;
 use crate::store::TrackedChange;
@@ -314,7 +315,7 @@ impl Engine {
         }
         // The Events of the whole cluster have a second list (`note_events_answered`).
         let has_second = scope.kind == Kind::Event && scope.namespace.is_none();
-        self.state.awaited.retain(|awaited| {
+        self.state.awaited.retain(|awaited, _| {
             has_second && awaited == scope
                 || !covers(scope, awaited.kind, awaited.namespace.as_deref())
         });
@@ -352,9 +353,11 @@ impl Engine {
     }
 
     /// A watch failed: its scope becomes "possibly stale" (or "forbidden"), its list in
-    /// progress is dropped, and a notice names the kind and the namespace. A watch that is too
-    /// old (410) sends none: the server ends them in the normal course of things, and the list
-    /// is asked again at once.
+    /// progress is dropped, and a notice names the kind and the namespace. A scope that was
+    /// never read has nothing old: it stays untracked, or refused, and the state says that its
+    /// first list failed ([`FirstList::Failed`]). A watch that is too old (410) sends no notice
+    /// and is no such failure: the server ends them in the normal course of things, and the
+    /// list is asked again at once.
     fn fail_watch(&mut self, scope: &Scope, code: Code, now: UnixMillis) {
         self.relists.abandon(scope);
         let freshness = if code == Code::RbacForbidden {
@@ -362,11 +365,25 @@ impl Engine {
             self.watches.take_lost(scope);
             Freshness::Forbidden { at: now }
         } else {
-            if (self.state.freshness.get(scope)).is_some_and(Freshness::is_live) {
+            let before = self.state.freshness.get(scope).cloned();
+            let before = before.unwrap_or(Freshness::Untracked);
+            if before.is_live() {
                 self.watches.note_lost(scope, now);
             }
-            Freshness::PossiblyStale {
-                last_proof: self.last_proof_of(scope, now),
+            if code != Code::WatchRelist
+                && let Some(first) = self.state.awaited.get_mut(scope)
+                && *first != FirstList::Failed
+            {
+                *first = FirstList::Failed;
+                self.note_scope_change(scope);
+            }
+            let is_read = before.is_live() || before.dated_at().is_some();
+            if is_read || self.watches.is_listed(scope) {
+                Freshness::PossiblyStale {
+                    last_proof: self.last_proof_of(scope, now),
+                }
+            } else {
+                before
             }
         };
         self.set_scope_freshness(scope, freshness);

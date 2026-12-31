@@ -892,6 +892,8 @@ fn scope_events(held: &Held<'_>, namespace: Option<&str>) -> HeldAnswer {
         .collect();
     let text = if lines.is_empty() && state.awaits_events() {
         "The app has not read the events yet.".to_string()
+    } else if lines.is_empty() && state.events_failed() {
+        "The app could not read the events.".to_string()
     } else if lines.is_empty() {
         format!("No Warning event held for {scope}.")
     } else {
@@ -939,7 +941,7 @@ fn not_read(list: &IssueList, state: &State, kinds: &KindList) -> Map<String, Va
             list.unreadable.clone(),
             state.events_refused(None),
         ),
-        ("failed", list.failed.clone(), false),
+        ("failed", list.failed.clone(), state.events_failed()),
         ("not_read_yet", not_yet.collect(), state.awaits_events()),
     ] {
         let mut names: Vec<Value> = sources.iter().map(|source| json!(source)).collect();

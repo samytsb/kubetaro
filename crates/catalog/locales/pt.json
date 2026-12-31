@@ -4872,6 +4872,7 @@
   "room.unplaced.one": "{count} novo Node, ainda sem lugar",
   "room.unplaced.other": "{count} novos Nodes, ainda sem lugar",
   "room.unread": "Não foi possível ler os Nodes nem os Pods",
+  "room.unread_failed": "O cluster não deu os seus Pods: o estado dele não é conhecido.",
   "room.unread_pods": "Não foi possível ler os Pods",
   "room.unread_why": "Sem permissão para listar os Pods: o estado deste cluster não é conhecido.",
   "room.used": "usado",

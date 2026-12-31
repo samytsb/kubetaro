@@ -75,8 +75,12 @@ pub(super) fn render(page: &Page<'_>) -> Element {
         }
         Story::Failing(count) => catalog.text_count(keys::FAILING_PODS, u64::from(count), &[]),
         // Never "all is well" of what nobody could read.
-        Story::Unread { nodes } => {
-            cause = Some(catalog.text(keys::UNREAD_WHY));
+        Story::Unread { nodes, refused } => {
+            cause = Some(catalog.text(if refused {
+                keys::UNREAD_WHY
+            } else {
+                keys::UNREAD_FAILED
+            }));
             catalog.text(if nodes {
                 keys::UNREAD
             } else {
@@ -132,7 +136,7 @@ pub(super) fn render(page: &Page<'_>) -> Element {
             pinned.unwrap_or_default()
         )
     });
-    let to_run = matches!(page.story(), Story::Unread { .. })
+    let to_run = matches!(page.story(), Story::Unread { refused: true, .. })
         .then(|| page.check("pods"))
         .flatten();
     let marked = page.at_stop(Stop::Headline).then(|| {

@@ -1383,10 +1383,11 @@ fn source_key(source: Option<IssueSource>) -> &'static str {
     }
 }
 
-/// "Can't read Events: forbidden", in place of the word that says there is none.
-pub fn events_refused(catalog: &Catalog) -> String {
-    let events = catalog.text(source_key(None));
-    catalog.text_with(keys::UNREADABLE, &[("source", &events)])
+/// "Can't read Events: forbidden", or "Can't read Events" when it was no refusal, in place of
+/// the word that says there is none.
+pub fn events_unread(catalog: &Catalog, refused: bool) -> String {
+    let source = None;
+    not_read(catalog, &[Unread { source, refused }])
 }
 
 // ---------------------------------------------------------------- the healthy strip
@@ -1443,6 +1444,8 @@ pub fn unread(list: Option<&IssueList>, summary: Option<&OverviewSummary>) -> Ve
         }
         if matches!(summary.warnings.freshness, Freshness::Forbidden { .. }) {
             add(None, true);
+        } else if summary.warnings.failed {
+            add(None, false);
         }
     }
     found.sort_by_key(|unread| !unread.refused);
@@ -1485,9 +1488,9 @@ pub fn unanswered(
     let kept = summary.pods.freshness.dated_at().is_some();
     // Until its discovery nobody knows whether the cluster serves them. Offline there is none.
     (!kept && served.discovered_at.is_none() && served.failure.is_none())
-        || list.pods == Freshness::Untracked
+        || list.awaits_pods()
         || list.unanswered.iter().any(awaited)
-        || summary.warnings.freshness == Freshness::Untracked
+        || summary.warnings.freshness == Freshness::Untracked && !summary.warnings.failed
         || matches!(kinds.nodes, Reading::Pending)
         || matches!(kinds.deployments, Reading::Pending)
         || matches!(kinds.persistent_volume_claims, Reading::Pending)

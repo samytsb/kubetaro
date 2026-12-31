@@ -555,6 +555,56 @@ fn two_objects_of_a_namespace_are_told_apart_in_the_small_window() {
 
 /// An account that may list no Pod: the page says what could not be read, with its check. It
 /// never says that all is well, and it counts nothing.
+/// The first list of the Pods failed for another reason than a missing right: nothing is being
+/// read any more, no right is to be checked, and nothing says how the cluster is.
+#[test]
+fn pods_that_failed_are_said_not_awaited() {
+    let page = |name: &str, pods: &Freshness, unanswered: Vec<IssueSource>| {
+        let mut fleet = fleet::unread(40);
+        // The whole list was refused, and the one of a namespace failed; or there is one list.
+        fleet.coverage = match pods {
+            Freshness::Forbidden { .. } => PodCoverage::Namespaces(0),
+            _ => PodCoverage::All,
+        };
+        let mut fixture = page_of(fleet, Vec::new(), OverviewRange::Day);
+        let summary = fixture.data.overview_summary.as_mut().expect("a summary");
+        summary.pods.freshness = pods.clone();
+        let list = fixture.data.issues.as_mut().expect("the issues");
+        list.pods = pods.clone();
+        list.unreadable.clear();
+        list.failed = vec![IssueSource::Pods];
+        list.unanswered = unanswered;
+        text_of(&render(name, fixture, overview_ui()))
+    };
+    let refused = Freshness::Forbidden { at: fixture::NOW };
+    for (name, pods) in [("all", Freshness::Untracked), ("namespace", refused)] {
+        // Another namespace has not answered yet.
+        let waits = page(
+            &format!("pods-{name}-one-failed"),
+            &pods,
+            vec![IssueSource::Pods],
+        );
+        assert!(waits.contains("Lecture du cluster…"), "{name}: {waits}");
+        assert!(!waits.contains("kubectl"), "{name}: {waits}");
+        let text = page(&format!("pods-{name}-failed"), &pods, Vec::new());
+        for said in [
+            "Les Pods n'ont pas pu être lus",
+            &format!("Le cluster n'a pas donné ses Pods{NBSP}: son état n'est pas connu."),
+        ] {
+            assert!(text.contains(said), "{name}, {said}: {text}");
+        }
+        for wrong in [
+            "Tout va bien",
+            "0 problème",
+            "0 Pod",
+            "Lecture du cluster",
+            "kubectl",
+        ] {
+            assert!(!text.contains(wrong), "{name}, {wrong}: {text}");
+        }
+    }
+}
+
 #[test]
 fn what_nobody_could_read_is_not_called_well() {
     for (name, nodes, title) in [
@@ -1752,9 +1802,18 @@ fn all_is_not_well_when_a_source_could_not_be_read() {
         };
         own.warnings.freshness = Freshness::Forbidden { at: fixture::NOW };
     };
+    let events: Change = |_, own| {
+        own.warnings.freshness = Freshness::Untracked;
+        own.warnings.failed = true;
+    };
     let apps = "les Applications Argo CD, les Deployments";
     let cases = [
         ("failed", failed, "Impossible de lire les Nodes".to_string()),
+        (
+            "events-failed",
+            events,
+            "Impossible de lire les Events".to_string(),
+        ),
         (
             "refused",
             refused,

@@ -12,7 +12,7 @@ use kd_api::fleet::{
     FLEET_MAX_NODES, FleetNode, FleetPlan, FleetSnapshot, NodeSource, NodesUnread, PodCoverage,
     PodTrouble, Seat,
 };
-use kd_api::issues::Issue;
+use kd_api::issues::{Issue, IssueList, IssueSource};
 use kd_api::overview::{
     OverviewBucket, OverviewRange, OverviewSeries, OverviewSummary, PodCounts, Reading,
 };
@@ -96,10 +96,12 @@ pub(crate) enum Story<'a> {
     Issue(&'a Issue),
     /// So many Pods fail, and no issue names them yet.
     Failing(u32),
-    /// The account may list no Pod: nothing says how the cluster is. `nodes`: nor a Node.
+    /// No Pod could be read: nothing says how the cluster is.
     Unread {
-        /// The Nodes were refused too.
+        /// The Nodes could not be read either.
         nodes: bool,
+        /// The account may list no Pod; else their list failed.
+        refused: bool,
     },
     /// Nothing is wrong in what was read, and a source of the problems was not.
     Partly,
@@ -224,7 +226,8 @@ pub(crate) struct Page<'a> {
     pub fleet: Option<&'a FleetSnapshot>,
     /// The open issues, in their order.
     pub issues: &'a [Issue],
-    /// Every list of Pods was refused: the page counts none, not even zero.
+    /// Every list of Pods was refused, or could not be read: the page counts none, not even
+    /// zero.
     pub unread: bool,
     /// The Pods by status at this second.
     pub now: Option<PodCounts>,
@@ -250,7 +253,11 @@ impl<'a> Page<'a> {
         let deck = Deck::of(view.ui.window, crate::frame::sidebar_width(&view.ui));
         let summary = view.data.overview_summary.as_deref();
         let fleet = Some(view.frame.fleet.as_ref()).filter(|fleet| fleet.epoch != 0);
+        let list = view.data.issues.as_deref();
         let unread = match fleet {
+            _ if list.is_some_and(IssueList::pods_failed) => true,
+            // A namespace has not answered yet.
+            _ if list.is_some_and(|list| list.unanswered.contains(&IssueSource::Pods)) => false,
             Some(fleet) => fleet.coverage == PodCoverage::Namespaces(0),
             // An account that reads some namespaces has the refusal of the whole list too.
             None => summary.is_some_and(|summary| {
@@ -264,11 +271,7 @@ impl<'a> Page<'a> {
             .overview_series
             .as_deref()
             .filter(|series| !unread && !series.buckets.is_empty());
-        let issues = view
-            .data
-            .issues
-            .as_deref()
-            .map_or(&[][..], |list| &list.open);
+        let issues = list.map_or(&[][..], |list| &list.open);
         let untracked = |summary: &&OverviewSummary| summary.pods.freshness == Freshness::Untracked;
         let now = match fleet {
             _ if unread => None,
@@ -376,18 +379,19 @@ impl<'a> Page<'a> {
         (self.issues.len() + list.map_or(0, |list| list.more_open as usize)) as u64
     }
 
-    /// The account may not list the Nodes.
-    fn nodes_refused(&self) -> bool {
+    /// The account may not list the Nodes, or their reading failed.
+    fn nodes_unread(&self) -> bool {
         match self.fleet {
             Some(fleet) => matches!(
                 fleet.source,
                 NodeSource::SeenByPods {
-                    why: NodesUnread::Forbidden
+                    why: NodesUnread::Forbidden | NodesUnread::Failed(_)
                 }
             ),
-            None => self
-                .summary
-                .is_some_and(|summary| matches!(summary.kinds.nodes, Reading::Forbidden { .. })),
+            None => self.summary.is_some_and(|summary| {
+                let nodes = &summary.kinds.nodes;
+                matches!(nodes, Reading::Forbidden { .. } | Reading::Failed { .. })
+            }),
         }
     }
 
@@ -401,7 +405,8 @@ impl<'a> Page<'a> {
         }
         if self.unread {
             return Story::Unread {
-                nodes: self.nodes_refused(),
+                nodes: self.nodes_unread(),
+                refused: !(self.view.data.issues.as_deref()).is_some_and(IssueList::pods_failed),
             };
         }
         match self.now {

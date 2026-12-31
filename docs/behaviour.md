@@ -2001,13 +2001,16 @@ en observation" and "Rien de résolu aujourd'hui". When a source was refused, co
 or has not answered yet (I1), none has a check, and "Ouverts" says "Rien ne requiert votre
 attention dans ce qui a pu être lu". While the issues of a tab are all in the namespaces not
 picked, it says "Rien dans le namespace web", without a check. Before the first list (not connected,
-the Pods not read yet): four skeleton rows, tabs without a number, and nothing says that the rest is well (I1). A source refused with a 403 (a watch or a
+the Pods still being read): four skeleton rows, tabs without a number, and nothing says that the rest is well (I1). A source refused with a 403 (a watch or a
 reading): one quiet line under the list ("Impossible de lire les Applications Argo CD :
 accès refusé"); its issues are missing. So are those of a source whose reading failed: "Impossible de
-lire les Nodes". Refused Events are said the same way in "Événements
-récents", which never says then that there is no recent warning; until the Events are read, it says
-"Lecture en cours…". The Events are read once both of their lists have answered: those of External
-Secrets, then the Warning Events.
+lire les Nodes". A list that was never read and whose first answer is a failure is such a source, the
+Pods and the Events too, until it is read; the app asks for it again meanwhile, and one asked for again
+since its watch was too old for the server (410) is still being read. One that was read before is only
+old, and has its time. Events that were refused, or that failed, are said the same way in "Événements
+récents" ("Impossible de lire les Events"), which never says then that there is no recent warning; until
+the Events are read, it says "Lecture en cours…". The Events are read once both of their lists were:
+those of External Secrets, then the Warning Events.
 
 **I3. Where the issues come from.** The host computes the list from what it already
 holds, and from one small question to the Prometheus of the context when one is picked
@@ -2027,7 +2030,8 @@ is 15 minutes old. An end that nobody saw (`Unknown`, what containerd says of ea
 a Node that restarted) is not a crash, nor is one from before the kubelet said, with its Event
 `Rebooted`, that the Node had restarted, whatever the runtime calls it (`Error`, 137 or 255 with
 Docker): a container that loops ends again after it. Until the Events are read for the first time, a
-container that runs again after an error is not said to loop; refused, they keep nothing back. The Status of the Pod stays the one of the
+container that runs again after an error is not said to loop; refused, or not read for another reason,
+they keep nothing back. The Status of the Pod stays the one of the
 cluster; a failed Pod of a Job that a later Pod of the same Job completed is not failing; only a crash loop is
 said to go on: a container or a Pod that failed "est en échec : OutOfcpu");
 ExternalSecrets failing or late, SecretStores and ClusterSecretStores
@@ -2381,7 +2385,10 @@ cache or a watch that fell silent has its own time ("cache 07:12") in the place 
 HH:MM". When the account may list neither the Nodes nor any Pod, the title is "Ni les Nodes ni
 les Pods n'ont pu être lus"; when only the Pods are refused, "Les Pods n'ont pas pu être lus".
 Under it, "Vous n'avez pas le droit de lister les Pods : l'état de ce cluster n'est pas connu.",
-with the check of that right. No count is shown: neither a total nor "0 problème".
+with the check of that right. When no list of Pods could be read for another reason, the titles are the
+same, over "Le cluster n'a pas donné ses Pods : son état n'est pas connu.", without a check: nothing is
+said to be read any more. While one namespace has still to answer, the title is "Lecture du cluster…". No
+count is shown: neither a total nor "0 problème".
 
 A banner (L6) takes its height at the top of the page; the headline starts under it. When
 it no longer fits in the header, the cause goes first, then the "Depuis" line; the title and
@@ -4657,7 +4664,8 @@ newer one, close it and open it again.
   back, one that wrote a log before one that never started, then the last that failed.
 - *What is missing is written*, in the text as in the line under the box: "N'ont pas pu être
   lus : …", "Aucun : le conteneur `api` n'a pas démarré", "Rien n'a été mesuré…", "Impossible de lire les
-  Events : accès refusé" (never that the cluster kept no warning). A part is never left out in
+  Events : accès refusé", or "Impossible de lire les Events" when they failed (never that the cluster
+  kept no warning). A part is never left out in
   silence. A report copied before an answer came says that it was not read yet.
 - *Times* are those of the zone of the app, which the text names. A day that is not the one of
   the report has its date.

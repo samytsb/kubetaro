@@ -9,12 +9,12 @@ use kd_api::overview::{
 };
 use kd_api::resources::cert_manager::{SOON_MILLIS, URGENT_MILLIS};
 use kd_api::rows::EsoSyncState;
-use kd_api::{Code, Freshness, Kind, ObjectKey, UnixMillis};
+use kd_api::{Code, Freshness, Kind, ObjectKey, Scope, UnixMillis};
 
 use super::{Draft, issue_message, pod_freshness, resource_key};
 use crate::model::condition::find_condition;
 use crate::model::eso::StoreKind;
-use crate::model::{ExternalSecret, SecretStore, State, sync_state};
+use crate::model::{ExternalSecret, FirstList, SecretStore, State, sync_state};
 
 /// Words of a store message that tell an access denial.
 const DENIAL_WORDS: &[&str] = &[
@@ -441,11 +441,21 @@ impl Answers {
     }
 
     fn note_watches(&mut self, state: &State) {
+        let is_served = |kind: Kind| {
+            kind == Kind::Pod
+                || !(state.unserved.contains(&kind)
+                    || state.unserved.contains(&Kind::ExternalSecret))
+        };
+        // A namespace that is read, or that may be, makes a refusal of the whole cluster one part
+        // of it.
         let refused = |kind: Kind| {
+            let is_within = |scope: &Scope| scope.kind == kind && scope.namespace.is_some();
             matches!(state.freshness_for(kind, None), Freshness::Forbidden { .. })
-                && !state.freshness.iter().any(|(scope, freshness)| {
-                    scope.kind == kind && scope.namespace.is_some() && freshness.is_live()
-                })
+                && !state.awaited.keys().any(is_within)
+                && !state
+                    .freshness
+                    .iter()
+                    .any(|(scope, freshness)| is_within(scope) && freshness.is_live())
         };
         for (kind, source) in [
             (Kind::Pod, IssueSource::Pods),
@@ -456,34 +466,29 @@ impl Answers {
                 self.unreadable.push(source);
             }
         }
-        let pods = pod_freshness(state);
-        self.pods_dated = pods.dated_at().is_some();
-        if pods == Freshness::Untracked {
-            self.unanswered.push(IssueSource::Pods);
-        }
-        for scope in &state.awaited {
+        for (scope, first) in &state.awaited {
             let source = match scope.kind {
                 Kind::Pod => IssueSource::Pods,
-                _ if state.unserved.contains(&Kind::ExternalSecret) => continue,
-                kind if state.unserved.contains(&kind) => continue,
+                kind if !is_served(kind) => continue,
                 Kind::ExternalSecret => IssueSource::ExternalSecrets,
                 Kind::SecretStore | Kind::ClusterSecretStore => IssueSource::SecretStores,
                 _ => continue,
             };
-            // Without any Pod read there is nothing to say of the cluster: they stay awaited.
-            let failed = scope.kind != Kind::Pod
-                && matches!(
-                    state.freshness.get(scope),
-                    Some(Freshness::PossiblyStale { .. })
-                );
-            let sources = if failed {
-                &mut self.failed
-            } else {
-                &mut self.unanswered
+            let sources = match first {
+                FirstList::Reading => &mut self.unanswered,
+                FirstList::Failed => &mut self.failed,
             };
             if !sources.contains(&source) {
                 sources.push(source);
             }
+        }
+        let pods = pod_freshness(state);
+        self.pods_dated = pods.dated_at().is_some();
+        // No watch of them started.
+        let told = self.unanswered.contains(&IssueSource::Pods)
+            || self.failed.contains(&IssueSource::Pods);
+        if pods == Freshness::Untracked && !told {
+            self.unanswered.push(IssueSource::Pods);
         }
     }
 }

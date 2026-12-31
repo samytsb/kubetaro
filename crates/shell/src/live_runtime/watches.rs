@@ -825,12 +825,12 @@ fn main(kind: Kind, namespace: Option<String>) -> WatchKey {
     }
 }
 
-/// Whether `event` ends the wait for a list: it was read, refused or it failed. One that is too
-/// old (410) is asked for again at once.
+/// Whether `event` ends the wait for a list: it was read or refused. One that failed is asked for
+/// again.
 fn is_answer(event: &WatchEvent) -> bool {
     match event {
         WatchEvent::InitDone => true,
-        WatchEvent::Error(failure) => failure.code != Code::WatchRelist,
+        WatchEvent::Error(failure) => failure.code == Code::RbacForbidden,
         _ => false,
     }
 }
@@ -1065,8 +1065,7 @@ mod tests {
         assert_eq!(said(Variant::Main, read()), (2, None), "External Secrets");
         for (code, answer) in [
             (Code::RbacForbidden, (2, Some(1))),
-            (Code::WatchError, (2, Some(1))),
-            // It is asked for again at once.
+            (Code::WatchError, (1, None)),
             (Code::WatchRelist, (1, None)),
         ] {
             let failed = vec![WatchEvent::InitStarted, failure(code)];

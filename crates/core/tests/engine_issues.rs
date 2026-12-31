@@ -541,19 +541,77 @@ fn the_list_says_which_watches_did_not_answer_yet() {
     engine.note_watched(&data);
     let at_data = step(&mut engine, &mut page);
     assert_eq!(watched(&page), [IssueSource::Pods]);
-    // Nothing is known of its Pods: it is not a list that was read.
-    tell(
-        &mut engine,
-        &data,
-        DeltaOp::WatchError,
-        Some(Code::WatchError),
-        at_data,
-    );
+    // It answered: it is not read any more, it could not be.
+    let lost = Some(Code::WatchError);
+    tell(&mut engine, &data, DeltaOp::WatchError, lost, at_data);
     step(&mut engine, &mut page);
-    assert_eq!(watched(&page), [IssueSource::Pods]);
+    assert_eq!(watched(&page), []);
+    assert_eq!(failed(&page), [IssueSource::Pods]);
+    let refused = page.list.as_ref().map(|list| list.unreadable.clone());
+    assert_eq!(refused, Some(Vec::new()), "another namespace is read");
     engine.unwatch(&data, false, at);
     step(&mut engine, &mut page);
     assert_eq!(watched(&page), []);
+    assert_eq!(failed(&page), []);
+}
+
+/// A first list that fails for another reason than a missing right was never read: it is not an
+/// old one, there is nothing to date and nothing to keep.
+#[test]
+fn a_first_list_that_fails_was_never_read() {
+    let (mut engine, events) = open_pages();
+    let mut page = Page::default();
+    let mut now = START;
+    let mut said = |engine: &mut Engine| {
+        now += OVERVIEW_SUMMARY_INTERVAL_MS;
+        engine.tick(now);
+        page.take(&events, |_, _| {});
+        let list = page.list.as_ref().expect("a list");
+        let summary = page.summary.as_ref().expect("a summary");
+        assert_eq!(list.pods, summary.pods.freshness);
+        let pods = |sources: &[IssueSource]| sources.contains(&IssueSource::Pods);
+        let of = [&list.unanswered, &list.failed, &list.unreadable];
+        (list.pods.clone(), of.map(|sources| pods(sources)))
+    };
+    let pods = scope(Kind::Pod, None);
+    let lost = |engine: &mut Engine, of: &Scope, code: Code| {
+        tell(engine, of, DeltaOp::WatchError, Some(code), START);
+    };
+    let awaited = (Freshness::Untracked, [true, false, false]);
+    let failed = (Freshness::Untracked, [false, true, false]);
+    engine.note_watched(&pods);
+    // Too old: the server is asked again at once.
+    lost(&mut engine, &pods, Code::WatchRelist);
+    assert_eq!(said(&mut engine), awaited);
+    lost(&mut engine, &pods, Code::WatchUnreachable);
+    assert_eq!(said(&mut engine), failed);
+    assert!(!engine.holds_pods());
+    // Asked again after the computer slept: nothing is new until it answers.
+    engine.note_watched(&pods);
+    assert_eq!(said(&mut engine), failed);
+    list_nothing(&mut engine, &pods, START);
+    let read = (Freshness::Live, [false; 3]);
+    assert_eq!(said(&mut engine), read);
+    // Read, then lost: what it held is old.
+    lost(&mut engine, &pods, Code::WatchUnreachable);
+    let old = Freshness::PossiblyStale { last_proof: START };
+    assert_eq!(said(&mut engine), (old, [false; 3]));
+
+    // The same for an account that reads one namespace.
+    let (mut limited, events) = open_pages();
+    let web = scope(Kind::Pod, Some("web"));
+    limited.note_watched(&pods);
+    lost(&mut limited, &pods, Code::RbacForbidden);
+    limited.note_watched(&web);
+    lost(&mut limited, &web, Code::WatchUnreachable);
+    limited.tick(START + TICK);
+    let mut page = Page::default();
+    page.take(&events, |_, _| {});
+    let list = page.list.expect("a list");
+    assert_eq!(list.failed, [IssueSource::Pods]);
+    assert_eq!(list.unreadable, []);
+    assert!(!list.unanswered.contains(&IssueSource::Pods));
+    assert!(!limited.holds_pods());
 }
 
 /// A Pod of `shop` that cannot pull its image.
@@ -673,26 +731,44 @@ fn the_events_are_read_once_both_of_their_lists_have_answered() {
         now += OVERVIEW_SUMMARY_INTERVAL_MS;
         engine.tick(now);
         page.take(&events, |_, _| {});
-        let summary = page.summary.as_ref().expect("a summary");
-        summary.warnings.freshness.clone()
+        let warnings = &page.summary.as_ref().expect("a summary").warnings;
+        (warnings.freshness.clone(), warnings.failed)
     };
     let all = scope(Kind::Event, None);
     let fails = |engine: &mut Engine, code: Code| {
         tell(engine, &all, DeltaOp::WatchError, Some(code), START);
     };
     engine.note_watched(&all);
-    // A failure is an answer, until the list is read after all.
+    assert_eq!(said(&mut engine), (Freshness::Untracked, false));
+    // A failure is an answer: they were not read, until both lists are after all.
     fails(&mut engine, Code::WatchError);
-    let failed = Freshness::PossiblyStale { last_proof: START };
+    let failed = (Freshness::Untracked, true);
     assert_eq!(said(&mut engine), failed);
     list_nothing(&mut engine, &all, START);
-    assert_eq!(said(&mut engine), Freshness::Untracked);
+    engine.note_watched(&all);
+    assert_eq!(said(&mut engine), failed);
     engine.note_events_answered();
-    assert_eq!(said(&mut engine), Freshness::Live);
+    let read = (Freshness::Live, false);
+    assert_eq!(said(&mut engine), read);
     // Read again in the normal course of things: nobody waits for it.
+    fails(&mut engine, Code::WatchRelist);
+    let old = Freshness::PossiblyStale { last_proof: START };
+    assert_eq!(said(&mut engine), (old, false));
     engine.note_watched(&all);
     list_nothing(&mut engine, &all, START);
-    assert_eq!(said(&mut engine), Freshness::Live);
+    assert_eq!(said(&mut engine), read);
+
+    // The second list alone fails: the first one, of External Secrets, does not stand for it.
+    let (mut second, events) = open_pages();
+    second.note_watched(&all);
+    list_nothing(&mut second, &all, START);
+    fails(&mut second, Code::WatchError);
+    tell(&mut second, &all, DeltaOp::Heartbeat, None, START);
+    second.tick(START + TICK);
+    let mut page = Page::default();
+    page.take(&events, |_, _| {});
+    let warnings = page.summary.expect("a summary").warnings;
+    assert!(warnings.failed && warnings.freshness != Freshness::Live);
 
     let (mut refused, events) = open_pages();
     refused.note_watched(&all);

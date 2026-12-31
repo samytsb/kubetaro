@@ -1651,7 +1651,7 @@ fn the_list_of_the_problems_says_which_kinds_were_not_read() {
     use kd_api::issues::{IssueList, IssueSource};
     use kd_api::resources::{KindCategory, argo};
     use kd_api::{Freshness, KindList, ResourceKind, Scope};
-    use kd_core::model::State;
+    use kd_core::model::{FirstList, State};
 
     let told = |list: &IssueList, state: &State, kinds: &KindList| -> serde_json::Value {
         match crate::assistant_host::issues(list, state, kinds) {
@@ -1697,12 +1697,15 @@ fn the_list_of_the_problems_says_which_kinds_were_not_read() {
     list.unreadable = vec![IssueSource::Nodes, IssueSource::SecretStores];
     list.failed = vec![IssueSource::Deployments];
     list.unanswered = vec![IssueSource::Pods];
-    state.awaited.insert(events.clone());
+    state.awaited.insert(events.clone(), FirstList::Reading);
     let each = json!({"not_read": {"failed": ["deployments"],
         "not_read_yet": ["pods", "events"],
         "refused_403": ["nodes", "secret_stores"]}, "open": []});
     assert_eq!(told(&list, &state, &served), each);
     list = IssueList::empty(0);
+    state.awaited.insert(events.clone(), FirstList::Failed);
+    let failed = json!({"not_read": {"failed": ["events"]}, "open": []});
+    assert_eq!(told(&list, &state, &served), failed);
     state.awaited.clear();
     let refused = Freshness::Forbidden { at: 0 };
     state.freshness.insert(events, refused);

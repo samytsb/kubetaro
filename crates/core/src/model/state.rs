@@ -45,8 +45,18 @@ pub struct State {
     pub unserved: BTreeSet<Kind>,
     /// The scopes that the host started to watch and that were neither listed nor refused yet.
     /// The Events of the whole cluster have two lists: they are here until the second one, of
-    /// the Warning Events, has answered.
-    pub awaited: BTreeSet<Scope>,
+    /// the Warning Events, was read.
+    pub awaited: BTreeMap<Scope, FirstList>,
+}
+
+/// Where the first list of a watch is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FirstList {
+    /// It has not answered yet.
+    Reading,
+    /// It failed for another reason than a missing right, and is asked for again: nothing was
+    /// ever read of its scope, so nothing of it is old either.
+    Failed,
 }
 
 impl State {
@@ -195,15 +205,21 @@ impl State {
     /// Whether the Events of the whole cluster are still to come for the first time: a list of
     /// them was not read yet, and none was refused nor failed. That none is held says nothing.
     pub fn awaits_events(&self) -> bool {
+        self.first_events() == Some(FirstList::Reading)
+    }
+
+    /// Whether the Events of the whole cluster could not be read, for another reason than a
+    /// missing right ([`State::events_refused`]). That none is held says nothing.
+    pub fn events_failed(&self) -> bool {
+        self.first_events() == Some(FirstList::Failed)
+    }
+
+    fn first_events(&self) -> Option<FirstList> {
         let events = Scope {
             kind: Kind::Event,
             namespace: None,
         };
-        let not_read = matches!(
-            self.freshness.get(&events),
-            Some(Freshness::Forbidden { .. } | Freshness::PossiblyStale { .. })
-        );
-        !not_read && self.awaited.contains(&events)
+        self.awaited.get(&events).copied()
     }
 
     /// Records an undecoded object in its scope.

@@ -431,10 +431,11 @@ fn the_warnings_of_one_second_are_told_the_last_written_first() {
     );
 }
 
-/// Where the Events are refused, that none is held says nothing.
+/// Where the Events are refused, or were never read, that none is held says nothing.
 #[test]
 fn a_report_knows_that_the_events_of_a_namespace_are_refused() {
     let mut state = state(&[], &[]);
+    let failed = |state: &State| held(state, &[a_pod("api-0")], Span::default()).events_failed;
     let refused = |state: &State| held(state, &[a_pod("api-0")], Span::default()).events_refused;
     assert!(!refused(&state));
     let scope = |namespace: Option<&str>| kd_api::Scope {
@@ -445,7 +446,11 @@ fn a_report_knows_that_the_events_of_a_namespace_are_refused() {
     assert!(refused(&state));
     // They are read there, namespace by namespace.
     state.set_freshness(scope(Some("shop")), Freshness::Live);
-    assert!(!refused(&state));
+    assert!(!refused(&state) && !failed(&state));
+    state
+        .awaited
+        .insert(scope(None), crate::model::FirstList::Failed);
+    assert!(failed(&state));
 }
 
 #[test]

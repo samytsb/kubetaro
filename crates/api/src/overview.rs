@@ -581,8 +581,12 @@ pub struct OverviewWarning {
 /// The Warning Events part of the summary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WarningsOverview {
-    /// Freshness of the Warning Event watch.
+    /// Freshness of the Warning Event watch: [`Freshness::Untracked`] until it was read.
     pub freshness: Freshness,
+    /// The first reading failed for another reason than a 403: `latest` holds at most what the
+    /// cache kept.
+    #[serde(default)]
+    pub failed: bool,
     /// The latest Warning Events, newest first, at most [`OVERVIEW_MAX_WARNINGS`] about the
     /// objects of one namespace, and as many about those that have none.
     pub latest: Vec<OverviewWarning>,

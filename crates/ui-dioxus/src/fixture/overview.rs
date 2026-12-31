@@ -107,6 +107,7 @@ fn summary(now: UnixMillis) -> OverviewSummary {
         },
         warnings: WarningsOverview {
             freshness: Freshness::Live,
+            failed: false,
             latest: warnings(now),
         },
         collecting_since: Some(OverviewRange::Week.bucket_starts(now)[0]),

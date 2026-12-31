@@ -22,6 +22,7 @@ use kd_api::{Freshness, Kind, Scope, UnixMillis};
 use super::Engine;
 use super::relist::covers;
 use crate::issues::{Answers, FullVolume, IssueMemory, IssueTracker};
+use crate::model::FirstList;
 
 /// The tracker and the subscription.
 #[derive(Debug)]
@@ -90,13 +91,14 @@ impl Engine {
 
     /// The host starts the watch of `scope`: the issues say that they wait for its first list
     /// ([`crate::model::State::awaited`]). What the cache kept of it does not wait, but the
-    /// Events: the first of their two lists takes the place of all those kept.
+    /// Events: without the latest, a Node that restarted reads as containers that crash. One
+    /// that failed is no news when it starts again: it stays so until it answers.
     pub fn note_watched(&mut self, scope: &Scope) {
         if scope.namespace.is_none() {
             // A new session: it says again which namespaces it watches one by one, and one that
             // was dropped meanwhile is not awaited for ever.
             let cluster_wide = |of: &Scope| of.kind != scope.kind || of.namespace.is_none();
-            self.state.awaited.retain(cluster_wide);
+            self.state.awaited.retain(|of, _| cluster_wide(of));
         }
         let held = |(of, freshness): (&Scope, &Freshness)| match freshness {
             // Of a namespace, it says nothing of another one.
@@ -110,20 +112,21 @@ impl Engine {
             _ => false,
         };
         if !self.watches.is_listed(scope) && !self.state.freshness.iter().any(held) {
-            self.state.awaited.insert(scope.clone());
+            let first = self.state.awaited.entry(scope.clone());
+            first.or_insert(FirstList::Reading);
             // They may answer before the next tick.
             self.changes.awaited_events |= self.state.awaits_events();
         }
     }
 
     /// The second list of the Events of the whole cluster, the Warning Events, has answered: it
-    /// was read, refused or it failed. The Events now hold all that they will.
+    /// was read or refused. The Events now hold all that they will.
     pub fn note_events_answered(&mut self) {
         let events = Scope {
             kind: Kind::Event,
             namespace: None,
         };
-        if self.state.awaited.remove(&events) {
+        if self.state.awaited.remove(&events).is_some() {
             self.note_scope_change(&events);
         }
     }

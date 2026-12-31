@@ -119,6 +119,7 @@ impl IncidentHost {
             events,
             more_events,
             events_refused,
+            events_failed,
             container,
             log,
             request,
@@ -128,6 +129,7 @@ impl IncidentHost {
             events,
             more_events,
             events_refused,
+            events_failed,
             container: container.map(Box::new),
             log,
         });
