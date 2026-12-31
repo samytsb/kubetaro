@@ -463,6 +463,18 @@ fn a_node_that_restarted_is_no_crash_loop_while_its_events_are_read() {
         engine.publish(now + 9 * SECOND);
     }
 
+    // A cluster that is near answers before the first tick.
+    let (mut near, _handles) = engine(&directory.path().join("near.sqlite"), start);
+    near.note_watched(&all);
+    let api = ran("api", 2, "worker-2", 120);
+    list(&mut near, Kind::Pod, vec![api], start);
+    list(&mut near, Kind::Event, Vec::new(), start);
+    near.note_events_answered();
+    near.tick(start + SECOND);
+    let name = "api".to_string();
+    let told = (vec![name.clone()], vec![(name, start - 120 * SECOND)]);
+    assert_eq!(looping(&near, start), told, "between two ticks");
+
     // Refused, no Event will come: it is said at once, as it is without that right.
     let (mut engine, _handles) = engine(&directory.path().join("refused.sqlite"), start);
     engine.note_watched(&all);

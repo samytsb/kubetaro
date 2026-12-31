@@ -97,6 +97,8 @@ impl Engine {
         };
         if !self.state.freshness.iter().any(held) {
             self.state.awaited.insert(scope.clone());
+            // They may answer before the next tick.
+            self.changes.awaited_events |= self.state.awaits_events();
         }
     }
 

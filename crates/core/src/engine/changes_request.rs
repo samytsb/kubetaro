@@ -35,8 +35,8 @@ pub(crate) struct Changes {
     /// the recorder compares with: they come back from the disk, and keep a deleted object.
     deployments: Vec<ObjectKey>,
     applications: Vec<ObjectKey>,
-    /// The Events were still to come at the last tick.
-    awaited_events: bool,
+    /// The Events were still to come at the last tick, or since.
+    pub(super) awaited_events: bool,
 }
 
 #[derive(Debug)]
