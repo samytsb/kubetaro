@@ -7,7 +7,7 @@ import re
 from capacity import another_minute, read_at
 from cluster import BUSYBOX
 from rights import PAGE as RIGHTS
-from second import app_behind_relay, second_app
+from second import app_behind_relay
 from window import clipboard, flat, says
 
 HERE, FAR = "kd-win-network", "kd-win-network-far"
@@ -142,6 +142,7 @@ def says_not(window, *texts):
     assert not found, f"the page says {found}: {said}"
 
 
+# For upgrade.py and secrets_certs.py, whose window opens before everything is read.
 def not_well(window, problem=None):
     """The page does not say that all is well. Gives whether it names `problem`: under it, "Problèmes" may
     say that the rest is well."""
@@ -232,7 +233,6 @@ def play(window, cluster):
     way(window, cluster)
     links(window)
     followed(window, cluster)
-    first_look(window, cluster)
     offline(window, cluster)
     cluster.kubectl("delete", "namespace", HERE, FAR, "--wait=false", check=False)
 
@@ -581,16 +581,6 @@ def followed(window, cluster):
         window.open_object("PersistentVolumeClaims", "shared", "Vue d'ensemble")
         window.see("La StorageClass kd-win-none n'existe pas", timeout=60)
         says_not(window, "WaitForFirstConsumer")
-
-
-def first_look(window, cluster):
-    """What the overview says from its first moment, until the problem is on the page. upgrade.py holds the
-    cluster back, for a picture of what it says meanwhile."""
-    # The opening ends with the first tree, whatever is read by then.
-    with second_app(window, "first-look", "open the app, and look at once", cluster.kubeconfig, cluster.context,
-                    says="") as opening:
-        with opening.step("the overview that is still being read does not say that all is well (O1)"):
-            never_well(opening, "late a 1 réplica indisponible")
 
 
 def offline(window, cluster):
