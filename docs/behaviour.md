@@ -1622,9 +1622,10 @@ it stands (G11). "Supprimer…", with a trash icon and its label in
 critical text, is on every object of a listed kind (an owner of the chain has none):
 protected, it only opens the confirmation popup of L8. "Afficher les valeurs" of a
 Secret stays in its Keys section (D4), not on the bar. A button that cannot run
-(Shell, "Redirection de port…", "Mettre à l'échelle…", "Redémarrer…", "Éditer" or "Supprimer…" without a confirmed identity or offline,
+("Redirection de port…", "Mettre à l'échelle…", "Redémarrer…", "Éditer" or "Supprimer…" without a confirmed identity or offline,
 or refused by the host for this object, or the object is gone: "Cet objet n'existe plus") is dimmed, its reason its tooltip and the
-accessible description of its button, not a line of the bar. "⋯" ("Copier le nom",
+accessible description of its button, not a line of the bar. Shell is dimmed for the same reasons but
+one: offline it stays, and opens kubectl in the terminal, which says it itself (T1). "⋯" ("Copier le nom",
 "Copier la chaîne `y`" where a chain applies) ends the line. The line never wraps: the
 actions it has no room for go into "⋯", above the copies, each with its key and its
 reason: those of the kind first, from the right, then "Éditer", then "Supprimer…"; a long
