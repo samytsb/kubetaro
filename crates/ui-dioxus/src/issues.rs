@@ -68,6 +68,7 @@ use kd_catalog::issues::keys;
 use crate::chain::{ChainFocus, CopyFormat};
 use crate::keys::{Effect, FocusTarget, KeyContext, KeyInput, KeyName, KeyOutcome, focus_region};
 use crate::state::{Region, Screen, UiState};
+use crate::text::{Face, display_safe, face_width, middle_fit};
 
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
@@ -1092,7 +1093,7 @@ fn provider_name(catalog: &Catalog, provider: Option<&str>) -> String {
     let provider = provider.unwrap_or_default();
     match kd_catalog::issues::provider_key(provider) {
         Some(key) => catalog.text(key),
-        None => crate::text::display_safe(provider).into_owned(),
+        None => display_safe(provider).into_owned(),
     }
 }
 
@@ -1190,7 +1191,7 @@ pub fn title(catalog: &Catalog, issue: &Issue, now: UnixMillis) -> String {
             catalog.text_with(keys::TITLE_UNKNOWN, &[("kind", kind), ("name", name)])
         }
     };
-    crate::text::display_safe(&text).into_owned()
+    display_safe(&text).into_owned()
 }
 
 /// `ns/name` of the cause, in mono (the name alone for a cluster-scoped object).
@@ -1199,7 +1200,7 @@ pub fn qualified(key: &ObjectKey) -> String {
         Some(namespace) => format!("{namespace}/{}", key.name),
         None => key.name.clone(),
     };
-    crate::text::display_safe(&text).into_owned()
+    display_safe(&text).into_owned()
 }
 
 /// The area column: the sidebar section of the kind of the cause.
@@ -1238,7 +1239,7 @@ pub fn breakdown(catalog: &Catalog, affected: &Affected) -> Option<String> {
     if part.count <= 1 && affected.count <= 1 {
         return None;
     }
-    let kinds = kind_word(&crate::text::display_safe(&part.kind), part.count);
+    let kinds = kind_word(&display_safe(&part.kind), part.count);
     Some(catalog.text_count(key, u64::from(part.count), &[("kinds", &kinds)]))
 }
 
@@ -1323,6 +1324,29 @@ pub fn resolved_times(
         .lasted
         .map(|lasted| catalog.text_with(keys::LASTED, &[("duration", &duration(lasted))]));
     (cleared, lasted)
+}
+
+/// [`title`] within `room` px at `size`: the name gives way in its middle first, then the words
+/// before the state, and the state stays whole.
+pub fn cut_title(
+    catalog: &Catalog,
+    issue: &Issue,
+    now: UnixMillis,
+    room: f64,
+    size: f64,
+) -> String {
+    let width = |text: &str| face_width(text, size, Face::Strong);
+    let fit = |text: &str, room: f64| middle_fit(text, room, size, Face::Strong).into_owned();
+    let title = title(catalog, issue, now);
+    let name = display_safe(&issue.cause.key.name);
+    let over = width(&title) - room;
+    let title = title.replacen(&*name, &fit(&name, width(&name) - over), 1);
+    let state = display_safe(issue.cause.state.as_deref().unwrap_or_default());
+    let words = title.strip_suffix(&*state).unwrap_or(&title);
+    let state = &title[words.len()..];
+    // The width of the state without its pixel for the rounding, which the words have too.
+    let left = room - (width(state) - 1.0);
+    format!("{}{state}", fit(words, left))
 }
 
 /// "Can't read Argo CD Applications: forbidden".

@@ -498,6 +498,33 @@ fn a_problem_with_a_long_name_says_what_is_wrong() {
     );
 }
 
+/// The state is whole: the name gives way first, then the words before the state.
+#[test]
+fn what_is_wrong_is_never_cut_in_the_title_of_a_problem() {
+    let end = format!("{NBSP}: CreateContainerConfigError");
+    for (name, kept) in [
+        ("api-s2", "api-s2"),
+        ("payments-api-7c9d8f6b5d-x2k4z", "-x2k4z"),
+    ] {
+        for (width, height) in [(1440.0, 900.0), (1280.0, 800.0), (1100.0, 700.0)] {
+            let mut issue = fleet::issue(IssueReason::CannotStart, "Pod", "kd-it-app", name);
+            issue.cause.state = Some("CreateContainerConfigError".to_string());
+            let fixture = page_of(fleet::snapshot(40), vec![issue], OverviewRange::Day);
+            let mut ui = overview_ui();
+            ui.window = WindowSize { width, height };
+            let html = render("cannot-start", fixture, ui);
+            let list = between(&html, "id=\"stop-problems\"", "</section>");
+            let title = between(list, "class=\"pb-t\">", "<");
+            assert!(title.ends_with(&end), "{width}: {title}");
+            assert!(title.contains(kept), "{width}: {title}");
+            let say = format!("1. {name} ne peut pas démarrer{end}, kd-it-app/{name}");
+            for whole in ["title", "aria-label"] {
+                assert!(list.contains(&format!("{whole}=\"{say}")), "{list}");
+            }
+        }
+    }
+}
+
 /// An account that may list no Pod: the page says what could not be read, with its check. It
 /// never says that all is well, and it counts nothing.
 #[test]

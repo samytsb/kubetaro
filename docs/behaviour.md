@@ -1962,7 +1962,8 @@ the area (the sidebar section of its kind), "N concernés", the age ("2h 41m", "
 kubectl units in every language) over "depuis HH:MM" ("vu depuis" when the cluster did not
 give the start), then "⋮", the menu of that object (V9; none when it is an owner the
 app cannot open). A title or a name too long is cut in its middle, so that what is wrong
-and the end of the name stay in sight; the area is there when it fits whole; "N concernés"
+and the end of the name stay in sight: in a title the name gives way first, then the words, never the
+state; the area is there when it fits whole; "N concernés"
 and the times never move. A resolved row says "résolu à HH:MM" over "a duré 2h 41m" in
 place of the age. The highlighted row has the ground and the ring of the current row of a
 list. More issues than the list holds: the

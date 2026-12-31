@@ -42,7 +42,7 @@ use crate::keys::{Effect, FocusTarget, chain_click, focus_region};
 use crate::overview::Target;
 use crate::state::Region;
 use crate::text::{
-    Face, display_safe, face_width, middle_fit, middle_truncate, mono_chars_in, mono_text_width,
+    Face, display_safe, face_width, middle_truncate, mono_chars_in, mono_text_width,
 };
 
 /// The id of the `kubectl auth can-i` command of the pane (the webview copies it).
@@ -385,8 +385,7 @@ fn issue_row(view: &View, issue: &Issue, resolved: Option<&ResolvedIssue>) -> El
     // Cut in their middle: the end of a name tells two objects apart, and the end of the
     // title says what is wrong.
     let room = view.ui.page_width() - ROW_BESIDE_NAME;
-    let title = crate::issues::title(catalog, issue, now);
-    let title = middle_fit(&title, room, 14.0, Face::Strong).into_owned();
+    let title = crate::issues::cut_title(catalog, issue, now, room, 14.0);
     let object = crate::issues::qualified(&issue.cause.key);
     let object = middle_truncate(&object, mono_chars_in(room, 12.0)).into_owned();
     let chip = crate::issues::affected_chip(catalog, &issue.affected);

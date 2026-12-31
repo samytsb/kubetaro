@@ -172,13 +172,12 @@ fn open(page: &Page<'_>, rows: &[(usize, &Issue)], count: u64, still: bool) -> E
         let say = row.say();
         let Row {
             rank,
-            title,
             object,
             since,
             lasted,
+            ..
         } = row;
-        let name = display_safe(&issue.cause.key.name);
-        let title = cut_title(&title, &name, room, big);
+        let title = crate::issues::cut_title(page.catalog(), issue, page.view.frame.now, room, big);
         let beside = since.as_ref().map_or(0.0, |since| {
             let since = face_width(since, small, Face::Cell);
             since + face_width(&lasted, small, Face::Strong) + 20.0
@@ -223,15 +222,6 @@ fn open(page: &Page<'_>, rows: &[(usize, &Issue)], count: u64, still: bool) -> E
         }
         {all}
     }
-}
-
-/// `title` within `room`: `name` gives way in its middle first, so that what is wrong with it
-/// stays in sight.
-fn cut_title(title: &str, name: &str, room: f64, size: f64) -> String {
-    let over = face_width(title, size, Face::Strong) - room;
-    let own = face_width(name, size, Face::Strong);
-    let title = title.replacen(name, &middle_fit(name, own - over, size, Face::Strong), 1);
-    middle_fit(&title, room, size, Face::Strong).into_owned()
 }
 
 /// "Voir les 40 problèmes": more than have a row, so never one.
