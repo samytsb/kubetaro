@@ -407,6 +407,11 @@ def raw_rules(window, cluster):
         window.shot("a binding that names a ServiceAccount")
         window.click(named)
         window.wait_for("the ServiceAccount does not open", lambda: window.object() == "robot")
+        first = pane = tipped(window, "Ce que le ServiceAccount robot peut faire")
+        while pane.role != "scroll pane":
+            pane = pane.parent
+        room = first.box[1] - pane.box[1]
+        assert room >= 16, f"the first button of the page is stuck under its tabs: {room} px"
 
     with window.step("the rights of the ServiceAccount of a Pod, from the page of the Pod"):
         window.open_object("Pods", "web")
@@ -629,6 +634,15 @@ def what_it_tries(small, cluster):
         small.see("Impossible de lire les Events : accès refusé")
         assert "Aucun avertissement" not in small.said(), "it says that there is none, and it does not know"
 
+    with small.step("a small account: the page of a Secret that a Pod names says that it is refused"):
+        assert not can(cluster, SMALL, "get", "secrets", namespace=SMALL_NAMESPACE), "it may read it"
+        small.open_object("Pods", "api-s1", "Vue d'ensemble")
+        small.click(tipped(small, "Ouvrir Secret db", role="link"))
+        small.wait_for("the Secret does not open", lambda: small.object() == "db")
+        small.wait_for(lambda: f"nothing beside its name says it: {small.header()}",
+                       lambda: "non lisible (403)" in small.header(), timeout=60)
+        small.shot("the page of a Secret that is refused")
+
     with small.step("a small account: a shell is refused, and the app says which right is missing"):
         refused("create", "--subresource", "exec")
         small.open_object("Pods", POD)
@@ -815,8 +829,14 @@ def another_user(window, cluster, login):
         window.go("Problèmes")
         window.see("Rien ne requiert votre attention dans ce qui a pu être lu", timeout=60)
         window.gone("Rien ne requiert votre attention pour l'instant", "Tout le reste va bien", timeout=5)
+        # Once it was all asked for: before its answer a figure is a dash too.
+        window.see("Impossible de lire les Deployments : accès refusé",
+                   "Impossible de lire les PersistentVolumeClaims : accès refusé",
+                   "Impossible de lire les Events : accès refusé", timeout=60)
         # What it may not read has no figure: "0 / 0" would say that there is none.
         window.see("Nodes prêts —", "Secrets synchronisés —")
+
+    get = f"kubectl auth can-i get secrets --namespace={NAMESPACE} --context=kind-kd-it"
 
     with window.step("a release of Helm that this account may list and not read"):
         cluster.apply(RELEASE, NAMESPACE)
@@ -828,11 +848,24 @@ def another_user(window, cluster, login):
         window.row("shop", timeout=60)
         window.open_object("Releases", "shop")
         window.click("Afficher le contenu", role="push button")
-        window.see(f"Lecture du Secret {NAMESPACE}/sh.helm.release.v1.shop.v1 refusée (403)",
-                   f"kubectl auth can-i get secrets --namespace={NAMESPACE} --context=kind-kd-it")
+        window.see(f"Lecture du Secret {NAMESPACE}/sh.helm.release.v1.shop.v1 refusée (403)", get)
         said = window.said()
         assert "Vérifier les droits avec" not in said, "the command is there twice"
         assert "witness" not in said, "it was read"
+
+    with window.step("a change of that release: what it may not read, and the command to check it"):
+        window.open_object("Releases", "shop")
+        # helm is looked for when a release opens.
+        window.press("Mettre à jour…", timeout=60)
+        window.see("Préparer la révision 2",
+                   f"Lecture du Secret {NAMESPACE}/sh.helm.release.v1.shop.v1 refusée (403)", get, timeout=60)
+        window.shot("a change of a release that is not read")
+        put_clipboard("")
+        window.click("Copier la commande", role="push button")
+        window.wait_for("the command is not copied", lambda: clipboard().strip() == get)
+        assert "witness" not in window.said(), "it was read"
+        window.click("Annuler", role="push button")
+        window.gone("Préparer la révision")
 
 
 def play(window, cluster):

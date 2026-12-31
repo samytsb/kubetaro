@@ -7,6 +7,7 @@ kind_cert_manager.rs. The provider of the secrets is `fake`: its values are writ
 """
 
 import base64
+import datetime
 import json
 import re
 import tempfile
@@ -397,6 +398,11 @@ stringData: {{one-key: {ALONE}}}
         with other.step("until the Certificates are read, the overview does not say that all is well (O1)"):
             # No request of it can be issued: a problem before the app opens, among the numbered ones.
             never_well(other, re.compile(r"\b\d+\. later\b"))
+            # `short` lives an hour: it ends soon since it is valid, and not since 7 days before its end.
+            valid = cluster.get("certificate", "short", CERTS)["status"]["notBefore"]
+            since = datetime.datetime.fromisoformat(valid).astimezone().strftime("%H:%M")
+            other.wait_for(f"short does not end soon since {since}", lambda: other.find(re.compile(
+                rf"^\d+\. short expire dans [^,]+, {CERTS}/short, depuis (\d\d/\d\d )?{since}, \d+ min$")), timeout=60)
 
         with other.step("the files of a container, with no folder to copy them to: the page says so (F6)"):
             reason = "Pas de dossier Téléchargements où enregistrer"
@@ -578,7 +584,11 @@ spec:
             whole_list(window, "Certificates")
             view_shows(window, "Pas prêts", there="untouched", away="web")
             window.shot("a Certificate without a condition in its list")
-            open_object(window, "Certificates", "untouched", "Pourquoi")
+            open_object(window, "Certificates", "untouched")
+            window.wait_for("nothing beside its name says that it is not ready",
+                            lambda: any("Prêt · inconnu" in said for said in window.header()))
+            window.shot("the page of a Certificate without a condition")
+            window.tab("Pourquoi")
             window.see("Critique", "untouched n'est pas prêt", "Prêt · inconnu")
             assert not condition(cluster, "certificate", "untouched", CERTS), "it has a condition: this proves nothing"
     finally:

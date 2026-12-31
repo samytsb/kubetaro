@@ -4,20 +4,24 @@
 It reads the Pods that the fixtures of tests/kind/it.sh broke, and breaks a few of its own.
 """
 
+import json
 import pathlib
 import re
 import stat
 import tempfile
+import time
 
 from cluster import BUSYBOX
 from second import second_app
-from window import clipboard, flat, put_clipboard, says
+from window import Failed, clipboard, flat, put_clipboard, says
 
 HERE, APP, GOLDEN, OTHER = "kd-win-understand", "kd-it-app", "kd-it-golden", "kd-it-other"
 WITNESS = "kd-win-witness-understand"
 STORE = "Kubernetes refuse le SecretStore source"
 CHANGES, PROBLEMS, EVENTS, OVERVIEW = "Ce qui a changé", "Problèmes", "Événements", "Vue d'ensemble"
 REPORT = "Rapport d'incident"
+# What a period of the overview says to a screen reader, where the app counted.
+COUNTED = r"^\d\d:\d\d : [\d ]+ hors Running$"
 
 # `shop` runs, and the scenario changes it. `api` writes its password in its log, then fails, as in
 # crates/shell/tests/kind_incident.rs. No Node has the room that `too-big` asks for.
@@ -108,6 +112,24 @@ spec:
       volumeMounts: [{{name: kept, mountPath: /kept}}]
       {more}
 ---"""
+
+
+def warnings(pod, messages):
+    """Warnings about `pod`, all of the same second and written in this order."""
+    about, now = pod["metadata"], time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    return json.dumps({"apiVersion": "v1", "kind": "List", "items": [{
+        "apiVersion": "v1",
+        "kind": "Event",
+        "metadata": {"name": f"{about['name']}.{number}"},
+        "involvedObject": {"apiVersion": "v1", "kind": "Pod", "name": about["name"],
+                           "namespace": about["namespace"], "uid": about["uid"]},
+        "type": "Warning",
+        "reason": "Counted",
+        "message": message,
+        "count": 1,
+        "firstTimestamp": now,
+        "lastTimestamp": now,
+    } for number, message in enumerate(messages)]})
 
 
 # --- what the hand does, and what the page says ------------------------------------------------
@@ -219,7 +241,7 @@ def play(window, cluster):
     counted(window, cluster, home)
     # J2: a version is a change once the app saw the one before, which it did meanwhile.
     changed(window, cluster)
-    report(window)
+    report(window, cluster)
     whys(window)
     between_crashes(window, cluster)
     events(window)
@@ -448,8 +470,9 @@ def changed(window, cluster):
         window.gone("Autour de")
 
 
-def report(window):
-    """The incident report of `api`, which writes its password in its log."""
+def report(window, cluster):
+    """The incident report of `shop`, whose image does not come, then the one of `api`, which writes its password
+    in its log."""
     downloads = pathlib.Path.home() / "Downloads"
 
     def part(name):
@@ -461,12 +484,16 @@ def report(window):
         found = re.search(r"([\d ]+) caractères · [\d ]+ lignes?", window.said())
         return int(found[1].replace(" ", "")) if found else 0
 
-    def ask():
-        """Opens the report from the pane, with the keyboard, and waits for the log."""
+    def open_report(title):
+        """Opens the report of a problem from the pane, with the keyboard."""
         window.go(PROBLEMS)
-        problem(window, "api redémarre en boucle")
+        problem(window, title)
         window.key("shift+y")
         window.popup(REPORT)
+
+    def ask():
+        """The report of `api`, once it has the log."""
+        open_report("api redémarre en boucle")
         window.wait_for("the log is not read", lambda: part("Logs") and re.search(r"\d+ ligne", part("Logs").name))
 
     def copy():
@@ -476,6 +503,51 @@ def report(window):
         window.see("Copié dans le presse-papiers")
         has_copied(window, "Rapport de Kubetaro")
         return clipboard()
+
+    # In the order of the alphabet: a report that puts them in it has the first one written on top.
+    written = ["a first warning", "a second warning"]
+
+    def warned(pod):
+        """What the warnings of the Pod say in its tab, from the top."""
+        open_pod(window, pod, pod)
+        window.tab(EVENTS)
+        window.see("Error: ErrImagePull", *written)
+        nodes = window.nodes()
+        # A mark, the reason, then the message.
+        return [nodes[at + 2].name for at, node in enumerate(nodes)
+                if node.role == "panel" and node.name == "Avertissement"]
+
+    with window.step("a report has its warnings in the order of the Events of the Pod, the last one first (Y4)"):
+        def waits():
+            """The Pod of `shop` that has no image: the one of the version before runs."""
+            pods = json.loads(cluster.kubectl("-n", HERE, "get", "pods", "-l", "app=shop", "-o", "json"))["items"]
+            return next((pod for pod in pods if any(
+                "waiting" in one["state"] for one in pod["status"].get("containerStatuses", []))), None)
+
+        found = cluster.wait("no Pod of shop waits for its image", waits)
+        cluster.kubectl("-n", HERE, "create", "-f", "-", text=warnings(found, written))
+        pod = found["metadata"]["name"]
+        # The kubelet goes on trying: the tab says the same before the report and after it, or this is another turn.
+        for _ in range(5):
+            before = warned(pod)
+            open_report("shop ne peut pas télécharger son image")
+            # "Court" cuts the sentence of a pull that fails, and has five warnings at the most.
+            window.click("Complet", role="toggle button")
+            becomes(window, "pressed", "Complet", "toggle button")
+            window.wait_for("the warnings are not read",
+                            lambda: part(EVENTS) and re.search(r"\d+ avertissement", part(EVENTS).name))
+            text = copy()
+            window.shot("a report with several warnings")
+            window.key("Escape")
+            window.closed(REPORT)
+            if warned(pod) == before:
+                break
+        else:
+            raise Failed(f"the warnings do not stay the same for the time of a report: {before}")
+        lines = re.findall(r"(?m)^- .+$", text.split("### Événements")[1].split("\n### ")[0])
+        told = [next((said for said in before if says(line, said)), line) for line in lines]
+        assert told == list(dict.fromkeys(before)), f"the tab says {before}, the report {lines}"
+        assert [said for said in told if said in written] == written[::-1], f"the first one written is first: {lines}"
 
     with window.step("the report of a crash, without the password that the log holds (Y4, Y7)"):
         ask()
@@ -614,20 +686,28 @@ def between_crashes(window, cluster):
     finally:
         cluster.kubectl("-n", HERE, "delete", "pod", "between", "ready-again", "--wait=false", check=False)
 
-    with window.step("the page of a Node names the Pods that fail there, and opens one (D5)"):
-        # A text that hides every Pod stays in their list.
+    nothing = re.compile(r"^0 / \d+$")
+
+    def from_its_node():
+        """The Pod `api-s1`, opened from the page of its Node while a text hides every Pod of their list."""
         every_pod(window)
         filter_by(window, "no-pod-has-this-name")
-        window.wait_for("the list still has rows", lambda: not window.rows())
+        # An empty list has a row too, which says that nothing matches: its count tells.
+        window.wait_for("the list still has rows", lambda: window.find(nothing))
         window.open_object("Nodes", "kd-it-control-plane", OVERVIEW)
         window.see("Pods à regarder d'abord")
         window.shot("the Pods that fail on a Node")
         window.click(f"{APP}/api-s1", role="link")
         opened(window, "api-s1")
-        window.wait_for("its list hides it", lambda: not window.find(re.compile(r"^0 / \d+$")))
+
+    with window.step("the page of a Node names the Pods that fail there, and opens one (D5)"):
+        from_its_node()
+        window.wait_for("its list hides it", lambda: not window.find(nothing))
         window.shot("a Pod opened from its Node")
 
     with window.step("Escape shows the list of that Pod, and its row is the current one (V4)"):
+        if window.object() != "api-s1":
+            from_its_node()
         window.key("Escape")
         window.wait_for("its page stays", lambda: not window.object())
         titled(window, "Pods")
@@ -818,19 +898,27 @@ def overview(window, cluster):
             opened(window, STORE)
 
     with window.step("a moment of the graph, pinned with the keyboard, then released (O4, O5)"):
-        def bar(pattern):
-            """What the overview tells a screen reader about the mark of the keyboard."""
-            window.wait_for(f"nothing says {pattern!r}", lambda: any(
-                node.role == "status bar" and re.search(pattern, node.name) for node in window.nodes()))
+        def bar(pattern, but=None):
+            """What the overview tells a screen reader about the mark of the keyboard, once it is not `but`."""
+            return window.wait_for(f"nothing says {pattern!r}", lambda: next(
+                (node.name for node in window.nodes() if node.role == "status bar" and node.name != but
+                 and re.search(pattern, node.name)), None))
 
         window.go(OVERVIEW)
         # Over an hour a period is a minute: the app has seen a few of them.
         window.key("1")
         window.key("Home", "j")
         bar("^Pods hors Running$")
-        # The mark comes on the period under way, which is now; the one before is a moment.
+        # The mark comes on the period under way, which is now; the ones before are moments. The last of them may
+        # be one that nobody counted (O5): the mark goes on to one that has a number.
         window.key("l", "h")
-        bar(r"^\d\d:\d\d : [\d ]+ hors Running$")
+        said = None
+        for _ in range(10):
+            said = bar(rf"{COUNTED}|^Rien n'a été compté à \d\d:\d\d", but=said)
+            if re.search(COUNTED, said):
+                break
+            window.key("h")
+        bar(COUNTED)
         window.key("space")
         window.see("État à ", "Épinglé. Échap le relâche.")
         window.shot("a moment pinned")

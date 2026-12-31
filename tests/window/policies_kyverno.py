@@ -10,6 +10,7 @@ import re
 import time
 
 from cluster import BUSYBOX, KIND
+from second import opened_offline
 from window import GUARD, Failed, clipboard, flat, put_clipboard
 
 NAMESPACE = "kd-win-policies"
@@ -626,6 +627,9 @@ def play(window, cluster):
                              lambda one=thing, why=SAYS[name]: why in tried(cluster, one, NAMESPACE))
             for thing in RESPECTS:
                 assert tried(cluster, thing, NAMESPACE) == "", "what respects the rules is refused"
+            reread(window, "the page does not say that the old family blocks",
+                   lambda: all_say(window, old.values(), "Bloque", "Kyverno"), 60)
+            window.shot("the models of the old family block")
     finally:
         cluster.kubectl("delete", CLUSTER_POLICIES, *old.values(), "--ignore-not-found", check=False)
 
@@ -739,6 +743,9 @@ def play(window, cluster):
             window.tab("Règles")
             row = window.wait_for("the rule went with the namespace", lambda: rule(window, TEAM))
             assert "bare" not in row.said(), "the row names a workload of another namespace"
+            # They are all read, and no other answer comes: nothing is promised.
+            window.see("Aucun rapport ne parle de default", "Tous les rapports sont lus.", timeout=60)
+            assert "pas encore" not in window.said(), "the page still waits for an answer"
             window.shot("the rules in a namespace where nothing runs")
         finally:
             every_namespace(window)
@@ -945,3 +952,5 @@ def play(window, cluster):
         cluster.kubectl("-n", NAMESPACE, "delete", EXCEPTIONS, name, "--ignore-not-found", check=False)
         cluster.kubectl("-n", NAMESPACE, "delete", "deployment", "late", "--ignore-not-found", check=False)
         cluster.kubectl("delete", "namespace", elsewhere, "--ignore-not-found", "--wait=false", check=False)
+
+    opened_offline(window, cluster, "Conformité")

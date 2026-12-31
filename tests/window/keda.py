@@ -271,6 +271,18 @@ def play(window, cluster):
         answer(window, FAILS.format(name="orders", kind="ScaledJob"), timeout=120)
 
     with window.step("a ScaledJob that is not paused any more: its conditions do not say it as a failure"):
+        # KEDA may leave this condition as it was, which the step before sees. Its next write may put it back.
+        def let_go():
+            conditions = cluster.get("scaledjob", "orders", NS)["status"]["conditions"]
+            paused = next(one for one in conditions if one["type"] == "Paused")
+            if paused["status"] != "True":
+                return True
+            paused |= {"status": "False", "reason": "ScaledJobUnpaused", "message": "ScaledJob is unpaused"}
+            cluster.kubectl("-n", NS, "patch", "scaledjob", "orders", "--subresource=status", "--type=merge",
+                            "-p", json.dumps({"status": {"conditions": conditions}}))
+            return False
+
+        cluster.wait("KEDA keeps its pause", let_go)
         open_object(window, "ScaledJob", "orders", "Vue d'ensemble")
         paused = window.wait_for("no condition 'Paused'", lambda: line(window, "Paused non"))
         # The message of a condition is written under it in its bad state, and in its tooltip else.
