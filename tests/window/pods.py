@@ -232,6 +232,12 @@ def debuggers(cluster):
     return [one["state"] for one in status.get("ephemeralContainerStatuses", [])]
 
 
+def turned_away(cluster):
+    """The Node has said no to `too-big`, once and for all."""
+    cluster.wait("too-big is not turned away",
+                 lambda: cluster.get("pod", "too-big", NS)["status"].get("phase") == "Failed")
+
+
 def answer(port, path="/"):
     """What this computer answers on `port`, or None when nothing listens there."""
     try:
@@ -498,11 +504,10 @@ def play_logs(window, cluster):
 
     # The kubelet answers 400: this container is not one that it has.
     with window.step("Logs that cannot be read, and not for a missing right: no command to check one"):
-        cluster.wait("too-big is not turned away", lambda: cluster.get(
-            "pod", "too-big", NS)["status"].get("phase") == "Failed")
+        turned_away(cluster)
         window.open_object("Pods", "too-big", "Logs")
-        window.see("read.failed")
-        window.see("Réessayer")
+        window.see("Échec de la lecture (HTTP 400)", 'container "main" in pod "too-big" is not available',
+                   "read.failed", "Réessayer")
         assert window.find("Nouvelle tentative automatique") is None, "nothing asks again by itself"
         assert window.find("Copier la commande") is None, "it is said as a missing right"
 
