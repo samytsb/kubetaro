@@ -4541,8 +4541,8 @@ yet. An empty list alone does not tell the assistant that all is well.
 
 **C4. Reads and limits.** The assistant reads through the app only, and every read is a
 line in the conversation ("Lu : …", a dot that pulses while it runs, red with its reason
-when it failed, in the words of the tab YAML for an object: "Échec de la lecture de Pod web/api
-(HTTP 500)"). Lists, the issues and the "Why?" chain come from what the app already
+when it failed, in the words of the tab YAML for an object and for its Events: "Échec de la lecture de
+Pod web/api (HTTP 500)"). Lists, the issues and the "Why?" chain come from what the app already
 holds (no request); one object is the metadata GET the detail sends (a Secret in
 metadata form, never its values; never the full GET of "Afficher les valeurs" or of the
 YAML tab);

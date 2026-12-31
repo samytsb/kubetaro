@@ -572,6 +572,13 @@ impl Failure {
             Failure::Code(code) => *code,
         }
     }
+
+    fn http_status(&self) -> Option<u16> {
+        match self {
+            Failure::Status(status) => Some(status.as_u16()),
+            Failure::Code(_) => None,
+        }
+    }
 }
 
 /// Sends a request and reads the body of a success, within [`REQUEST_DEADLINE`].
@@ -692,7 +699,8 @@ pub async fn read_events(
     uid: &str,
     namespace: Option<&str>,
 ) -> ObjectEvents {
-    list_events(transport, format!("involvedObject.uid={uid}"), namespace).await
+    let about = format!("involvedObject.uid={uid}");
+    list_events(transport, about, namespace).await.0
 }
 
 /// [`read_events`] for the object `key`, whose uid is `uid`. Those of a Node are asked by its
@@ -703,23 +711,34 @@ pub async fn read_events_of(
     key: &ObjectKey,
     uid: &str,
 ) -> ObjectEvents {
+    list_events_of(transport, key, uid).await.0
+}
+
+async fn list_events_of(
+    transport: &dyn ApiTransport,
+    key: &ObjectKey,
+    uid: &str,
+) -> (ObjectEvents, Option<u16>) {
     if key.kind != Kind::Resource(nodes()) {
-        return read_events(transport, uid, key.namespace.as_deref()).await;
+        let about = format!("involvedObject.uid={uid}");
+        return list_events(transport, about, key.namespace.as_deref()).await;
     }
     let about = format!("involvedObject.kind=Node,involvedObject.name={}", key.name);
     list_events(transport, about, None).await
 }
 
+/// The Events, and the HTTP status of the answer that ended the read, when it failed.
 async fn list_events(
     transport: &dyn ApiTransport,
     about: String,
     namespace: Option<&str>,
-) -> ObjectEvents {
+) -> (ObjectEvents, Option<u16>) {
+    let mut status = None;
     let mut read = ObjectEvents::default();
     let spec = ResourceSpec::events();
     let Ok(collection) = spec.collection_path(namespace) else {
         read.failed = Some(Code::ReadFailed);
-        return read;
+        return (read, status);
     };
     let mut params = ListParams {
         field_selector: Some(about),
@@ -735,26 +754,28 @@ async fn list_events(
                 }
                 params.continue_token = next;
             }
-            Err(code) => {
-                read.failed = Some(code);
+            Err(failure) => {
+                read.failed = Some(failure.code());
+                status = failure.http_status();
                 break;
             }
         }
     }
     read.events
         .sort_by(|first, second| first.newest_first(second));
-    read
+    (read, status)
 }
 
 /// [`read_events_of`] for a caller that has nothing to say of a failure once some were read.
+/// A failure comes with the HTTP status, if there is one.
 pub async fn fetch_events(
     transport: &dyn ApiTransport,
     key: &ObjectKey,
     uid: &str,
-) -> Result<Vec<DetailEvent>, Code> {
-    let read = read_events_of(transport, key, uid).await;
+) -> Result<Vec<DetailEvent>, (Code, Option<u16>)> {
+    let (read, status) = list_events_of(transport, key, uid).await;
     match read.failed {
-        Some(code) if read.events.is_empty() => Err(code),
+        Some(code) if read.events.is_empty() => Err((code, status)),
         _ => Ok(read.views()),
     }
 }
@@ -764,15 +785,13 @@ async fn events_page(
     transport: &dyn ApiTransport,
     collection: &str,
     params: &ListParams,
-) -> Result<(Vec<EventCompact>, Option<String>), Code> {
-    let mut request = Request::new(collection)
-        .list(params)
-        .map_err(|_| Code::ReadFailed)?;
-    finish(&mut request, "application/json", "Metadata", &[]).map_err(|_| Code::ReadFailed)?;
-    let body = exchange(transport, request)
-        .await
-        .map_err(|failure| failure.code())?;
-    events_of(&body).ok_or(Code::ReadFailed)
+) -> Result<(Vec<EventCompact>, Option<String>), Failure> {
+    let failed = || Failure::Code(Code::ReadFailed);
+    let request = Request::new(collection).list(params);
+    let mut request = request.map_err(|_| failed())?;
+    finish(&mut request, "application/json", "Metadata", &[]).map_err(|()| failed())?;
+    let body = exchange(transport, request).await?;
+    events_of(&body).ok_or_else(failed)
 }
 
 /// The Events of one page of an `EventList`, and the token of the next one.
