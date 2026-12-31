@@ -12,6 +12,7 @@
 //! smallest window too.
 
 use dioxus::prelude::*;
+use kd_api::codes::param;
 use kd_api::connection::ConnectionState;
 use kd_api::group::{GroupAction, GroupEnd, GroupReason};
 use kd_api::view::TableId;
@@ -658,6 +659,35 @@ fn the_result_says_refused_without_an_answer_and_not_sent_apart() {
     assert!(!silent.contains("refusé"), "{silent}");
     assert!(!silent.contains("Pas de réponse"), "said once: {silent}");
     assert!(popup.contains("kubectl auth can-i delete pods -n data"));
+}
+
+/// A delete that a policy of the cluster refuses answers 422: it is refused, and an error of the
+/// cluster is not.
+#[test]
+fn a_delete_that_a_policy_refuses_is_said_refused() {
+    let line = |status: &str| {
+        let (mut fixture, ui) = asking();
+        let keys = checked_pods();
+        stay_checked(&mut fixture, &keys);
+        let reason = GroupReason {
+            code: Code::DeleteFailed,
+            params: Params::from([(param::STATUS.to_string(), status.to_string())]),
+            objects: keys[..1].to_vec(),
+            causes: Vec::new(),
+        };
+        fixture.data.protected.group.report = Some(std::sync::Arc::new(report(
+            vec![reason],
+            Vec::new(),
+            GroupEnd::Done,
+        )));
+        let ui = popup_open(&fixture, ui);
+        let html = render(&format!("group-delete-{status}"), (fixture, ui));
+        let line = between(popup(&html), "class=\"why\">", "</p>");
+        line.trim_start_matches("class=\"why\">").to_string()
+    };
+    let reason = |status: &str| format!("\u{a0}: Échec de la suppression (HTTP {status})");
+    assert_eq!(line("422"), format!("1 refusé{}", reason("422")));
+    assert_eq!(line("500"), format!("1 en échec{}", reason("500")));
 }
 
 /// What the network cut is not sent again by itself.

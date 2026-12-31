@@ -1013,7 +1013,7 @@ fn refusal(view: &View, index: usize, reason: &GroupReason) -> Element {
         Some(key) => catalog.text_count(key, count, &[]),
         None => {
             let why = why(view, reason);
-            let key = if is_refusal(reason.code) {
+            let key = if is_refusal(reason.code, &reason.params) {
                 keys::RESULT_REFUSED
             } else {
                 keys::RESULT_FAILED
