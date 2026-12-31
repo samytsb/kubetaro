@@ -198,9 +198,10 @@ pub(crate) enum EngineInput {
     /// What became of the list of the Warning Events of the whole cluster, which has no list
     /// semantics (see `Engine::note_warnings`).
     Warnings(WarningList),
-    /// A per-namespace watch left the plan (its namespace is no longer of interest, or
-    /// its kind left its per-namespace fallback) and was stopped: the engine forgets its
-    /// scope (see `Engine::unwatch`).
+    /// A watch left the plan and was stopped: the engine forgets its scope (see
+    /// `Engine::unwatch`). For a per-namespace one, its namespace is no longer of interest or
+    /// its kind left its per-namespace fallback; for a cluster-wide one, the cluster does not
+    /// have the kind.
     Unwatched {
         /// The scope of the stopped watch.
         scope: kd_api::Scope,

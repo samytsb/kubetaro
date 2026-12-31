@@ -1140,6 +1140,62 @@ fn a_cluster_that_did_not_say_its_kinds_is_asked_again() {
     host.shutdown().expect("host stops");
 }
 
+/// The discovery of External Secrets failed when the session started: the cluster is asked
+/// again, and what it says takes the place of the failure.
+#[test]
+fn external_secrets_are_looked_for_again_after_a_failure() {
+    use kd_api::issues::IssueSource;
+
+    const ESO_PATH: &str = "/apis/external-secrets.io";
+    let not_now = || FakeResponse::kube_status(500, "InternalError", "not now");
+
+    // Not installed: nothing of it is missing any more.
+    let fixture = Fixture::new();
+    let server = pods_cluster("dev", &[]);
+    server.on(RouteMatch::get(ESO_PATH), not_now());
+    let host = start_live(fixture.config(Some("token-context")), &server);
+    wait_live(&host, |status| {
+        status.freshness(Kind::Pod, None) == Some(&Freshness::Live)
+    });
+    let events = host.events();
+    host.commands()
+        .send(generation_of(&host.pods().load()), Command::SubscribeIssues)
+        .expect("command sent");
+    let failed = std::cell::Cell::new(false);
+    let is_failed = || {
+        while let Some(message) = events.try_recv() {
+            if let Event::IssuesUpdated { issues } = message.body {
+                failed.set(issues.failed.contains(&IssueSource::ExternalSecrets));
+            }
+        }
+        failed.get()
+    };
+    wait_until("a source that failed", is_failed);
+    wait_until("no such source", || !is_failed());
+    let eso = |status: &HostStatus| {
+        let scopes = status.scopes.iter();
+        let mut kinds = scopes.map(|scope| scope.kind);
+        kinds.any(|kind| matches!(kind, Kind::ExternalSecret | Kind::ClusterSecretStore))
+    };
+    assert!(host.wait_for(STEP, |status| !eso(status)));
+    host.shutdown().expect("host stops");
+
+    // Installed, in an older version than the one tried meanwhile.
+    let fixture = Fixture::new();
+    let server = pods_cluster("dev", &[]);
+    server.on(RouteMatch::get(ESO_PATH), not_now());
+    let group = r#"{"kind":"APIGroup","versions":[{"version":"v1beta1"}]}"#;
+    server.always(RouteMatch::get(ESO_PATH), FakeResponse::json(200, group));
+    let api_version = "external-secrets.io/v1beta1";
+    let path = format!("/apis/{api_version}/externalsecrets");
+    serve(&server, &path, "ExternalSecretList", api_version, &[]);
+    let host = start_live(fixture.config(Some("token-context")), &server);
+    wait_live(&host, |status| {
+        status.freshness(Kind::ExternalSecret, None) == Some(&Freshness::Live)
+    });
+    host.shutdown().expect("host stops");
+}
+
 #[test]
 fn the_store_follows_the_confirmed_identity() {
     let fixture = Fixture::new();

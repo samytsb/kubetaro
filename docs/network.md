@@ -199,6 +199,8 @@ The app sends these requests for as long as a context is connected, on any scree
     or an APIService in the app; and after a failure, 2 s later, then twice as long each time, 5
     minutes at most. It is one or two GETs (`/api` and `/apis`), or one per API group on a cluster
     older than Kubernetes 1.26. The CustomResourceDefinitions are never watched for it.
+  - `/apis/external-secrets.io` is read once per connection, and at that same pace after a failure,
+    until the cluster answers.
 - **The ESO version, for the diagnostic report.** One metadata LIST per connection of
   the Deployments labelled `app.kubernetes.io/name=external-secrets`. It is
   cluster-wide, or in the `external-secrets` namespace when that is refused, with

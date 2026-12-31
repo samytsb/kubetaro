@@ -2375,6 +2375,11 @@ figure whose reading was refused, the refusal and its `kubectl auth can-i` comma
 close up: never an empty meter. With no context open, or a host that never answered, the page
 is the one of P2 or the waiting sentence, without the picture of the header.
 
+When the app could not learn at the connection whether the cluster has External Secrets, it tries their
+usual version and asks again after 2 s, then twice as long each time, 5 minutes at most. What the
+cluster says takes the place of the failure: without External Secrets nothing of them is missing, and
+with another version they are read in that one.
+
 An add-on that appears while the app is open is awaited too, for a second or two: its first reading
 comes at the pace of the first ones.
 

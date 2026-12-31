@@ -88,12 +88,18 @@ impl Readings {
             self.failures = 0;
             return;
         }
-        let wait = FIRST_RETRY.saturating_mul(2_u32.saturating_pow(self.failures));
+        let wait = wait_after(self.failures);
         self.failures = self.failures.saturating_add(1);
         if self.due.is_empty() {
-            self.due.push_back(now + wait.min(LONGEST_RETRY));
+            self.due.push_back(now + wait);
         }
     }
+}
+
+/// The wait before a reading of discovery that failed is tried again, after `failures` others.
+pub(super) fn wait_after(failures: u32) -> Duration {
+    let wait = FIRST_RETRY.saturating_mul(2_u32.saturating_pow(failures));
+    wait.min(LONGEST_RETRY)
 }
 
 /// Reads the kinds the cluster serves each time it is due, until it is aborted. What it finds

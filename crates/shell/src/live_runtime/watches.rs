@@ -44,9 +44,17 @@ use kd_core::watch::{ListPriority, ListScheduler, StreamingList, WatchConfig, wa
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
+use super::discovery::wait_after;
 use super::{ConnectionUpdate, EngineInput, Interest};
 use crate::clock::system_now;
 use crate::live::LiveTuning;
+
+/// The kinds of External Secrets.
+const ESO_KINDS: [Kind; 3] = [
+    Kind::ExternalSecret,
+    Kind::SecretStore,
+    Kind::ClusterSecretStore,
+];
 
 /// The field selector of the first Event watch.
 const ESO_EVENTS: &str = "involvedObject.kind=ExternalSecret";
@@ -69,7 +77,7 @@ pub(crate) enum EsoApi {
         /// The preferred version of the server.
         version: String,
     },
-    /// Discovery failed: `v1` is tried.
+    /// Discovery failed: `v1` is tried until it is known ([`discover_eso_again`]).
     Unknown,
 }
 
@@ -112,6 +120,19 @@ pub(crate) async fn discover_eso(transport: &dyn ApiTransport) -> EsoApi {
         return EsoApi::Unknown;
     };
     parse_group(&body)
+}
+
+/// [`discover_eso`] after one that failed, until the cluster says what it serves.
+pub(crate) async fn discover_eso_again(transport: &dyn ApiTransport) -> EsoApi {
+    let mut failures = 0;
+    loop {
+        tokio::time::sleep(wait_after(failures)).await;
+        failures += 1;
+        match discover_eso(transport).await {
+            EsoApi::Unknown => {}
+            found => return found,
+        }
+    }
 }
 
 /// The version choice from an `APIGroup` body.
@@ -326,6 +347,32 @@ impl WatchSet {
     /// Sets the namespaces of interest and adjusts the watches.
     pub(crate) fn set_interest(&mut self, interest: Interest) {
         self.interest = interest;
+        self.reconcile();
+    }
+
+    /// Takes what the cluster serves of External Secrets, which was not known when the watches
+    /// started: those of its kinds go on, start again in the version served, or stop for good.
+    pub(crate) fn set_eso(&mut self, eso: EsoApi) {
+        let tried = std::mem::replace(&mut self.eso, eso);
+        if self.eso.version() == tried.version() {
+            return;
+        }
+        if self.eso.version().is_some() {
+            self.running.retain(|key, task| {
+                let is_other = !ESO_KINDS.contains(&key.kind);
+                if !is_other {
+                    task.abort();
+                }
+                is_other
+            });
+        } else {
+            for kind in ESO_KINDS {
+                self.refused.remove(&kind);
+                self.unreadable.remove(&kind);
+                self.forbidden_in.remove(&kind);
+                self.withdraw_limits(kind);
+            }
+        }
         self.reconcile();
     }
 
@@ -559,9 +606,10 @@ impl WatchSet {
     }
 
     /// Starts the wanted watches that do not run, and aborts the others. The engine is
-    /// told of an aborted per-namespace watch (its namespace left the plan), so that its
-    /// scope is no longer shown as current or counted (`Engine::unwatch`; the scope of a
-    /// cluster-wide watch stays, with its refusal). The engine sees the refusals and
+    /// told of an aborted watch (its namespace left the plan, or the cluster does not have
+    /// its kind), so that its scope is no longer shown as current or counted
+    /// (`Engine::unwatch`; the scope of a refused cluster-wide watch stays, with its
+    /// refusal). The engine sees the refusals and
     /// lists of a cluster-wide scope in order, so it decides whether that scope covers
     /// the namespace (a refused one covers nothing; one that just listed, its note still
     /// on the way here, does). Only Events while the Warning watch is refused are
@@ -579,12 +627,10 @@ impl WatchSet {
             if let Some(task) = self.running.remove(&key) {
                 task.abort();
             }
-            if key.variant == Variant::Main
-                && let Some(namespace) = key.namespace
-            {
+            if key.variant == Variant::Main {
                 let scope = kd_api::Scope {
                     kind: key.kind,
-                    namespace: Some(namespace),
+                    namespace: key.namespace,
                 };
                 let refused_cluster_wide =
                     key.kind == Kind::Event && self.warnings == Warnings::Refused;

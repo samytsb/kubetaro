@@ -462,7 +462,7 @@ impl Answers {
             (Kind::ExternalSecret, IssueSource::ExternalSecrets),
             (Kind::SecretStore, IssueSource::SecretStores),
         ] {
-            if refused(kind) {
+            if is_served(kind) && refused(kind) {
                 self.unreadable.push(source);
             }
         }

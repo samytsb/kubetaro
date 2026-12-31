@@ -87,10 +87,12 @@ impl Engine {
     /// counters. The issues its Pods told go without being "resolved today": nobody solved
     /// them.
     ///
-    /// A cluster-wide scope is left as it is (a refusal stays shown), and so are the
-    /// ExternalSecrets and SecretStores of a namespace: its ExternalSecrets are what
-    /// brings it back into the plan (a namespace pushed out by the cap), so they stay,
-    /// "possibly stale" once silent.
+    /// A cluster-wide scope stops when the cluster does not have the kind: nobody waits for it
+    /// nor says that it could not be read, and what an earlier session kept of it stays, dated.
+    ///
+    /// The ExternalSecrets and SecretStores of a namespace are left as they are: its
+    /// ExternalSecrets are what brings it back into the plan (a namespace pushed out by the
+    /// cap), so they stay, "possibly stale" once silent.
     ///
     /// A namespace that a cluster-wide watch of the same kind covers again (it listed
     /// and was not refused since: the kind left its per-namespace fallback) keeps its
@@ -99,13 +101,29 @@ impl Engine {
     /// Events, the ESO Event list makes the cluster-wide scope live while the Warning
     /// Event watch may still be refused.
     pub fn unwatch(&mut self, scope: &Scope, refused_cluster_wide: bool, now: UnixMillis) {
-        let Some(namespace) = scope.namespace.as_deref() else {
-            return;
-        };
         if matches!(scope.kind, Kind::Owner | Kind::Resource(_)) {
             return;
         }
-        self.state.awaited.remove(scope);
+        if self.state.awaited.remove(scope).is_some() {
+            self.note_scope_change(scope);
+        }
+        let Some(namespace) = scope.namespace.as_deref() else {
+            self.relists.abandon(scope);
+            let last_proof = self.last_proof_of(scope, now);
+            self.watches.forget(scope);
+            match self.state.freshness.get(scope) {
+                Some(Freshness::Live) => {
+                    self.set_scope_freshness(scope, Freshness::PossiblyStale { last_proof });
+                }
+                Some(Freshness::Forbidden { .. } | Freshness::Untracked) => {
+                    self.state.freshness.remove(scope);
+                    self.persistence.set_freshness(scope, &Freshness::Untracked);
+                    self.note_scope_change(scope);
+                }
+                _ => {}
+            }
+            return;
+        };
         if !refused_cluster_wide && self.covered_cluster_wide(scope.kind) {
             self.relists.abandon(scope);
             self.watches.forget(scope);
