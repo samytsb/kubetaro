@@ -327,9 +327,8 @@ fn a_403_on_show_values_shows_the_can_i_command() {
         )),
         "{command}"
     );
-    // The Overview draws the values part from the detail of the core: it may arrive
-    // after the refusal (the read was sent without waiting for it), and first as "not
-    // found" while the core has not listed the Secrets of the namespace yet.
+    // The Overview draws the values part from the detail, which may arrive after the refusal:
+    // the read was sent without waiting for it.
     let detail = fold_until(host, &mut data, |data| {
         data.detail.as_ref().is_some_and(|detail| {
             detail.key == secret && detail.presence == DetailPresence::Present
@@ -349,37 +348,48 @@ fn a_403_on_show_values_shows_the_can_i_command() {
 
     // The YAML tab: its full GET is refused too, and every other GET of it would be
     // (RBAC refuses `get secrets` whatever the `Accept`). The tab shows the metadata the
-    // host holds, with the note, after that one GET.
+    // host holds, with the note, after one GET.
     let gets = secret_gets(&live.cluster, &secret);
-    send(
-        host,
-        Command::RequestYaml {
-            key: secret.clone(),
-        },
-    );
-    assert!(fold_until(host, &mut data, |data| data.yaml.is_some()));
-    let Some(YamlAnswer::Ready {
-        text,
-        metadata_only,
-        ..
-    }) = data.yaml.as_deref()
-    else {
-        panic!("the metadata of the Secret: {:?}", data.yaml);
+    let mut asked = 0;
+    let deadline = Instant::now() + STEP;
+    // The metadata comes with the list of the Secrets of the namespace, which the open detail
+    // asks for: before it the text has the name only.
+    let text = loop {
+        data.yaml = None;
+        send(
+            host,
+            Command::RequestYaml {
+                key: secret.clone(),
+            },
+        );
+        asked += 1;
+        assert!(fold_until(host, &mut data, |data| data.yaml.is_some()));
+        let Some(YamlAnswer::Ready {
+            text,
+            metadata_only: true,
+            ..
+        }) = data.yaml.as_deref()
+        else {
+            panic!("the metadata of the Secret: {:?}", data.yaml);
+        };
+        if text.as_str().contains("uid: ") || Instant::now() > deadline {
+            break text.as_str().to_string();
+        }
     };
-    assert!(metadata_only);
     assert!(
-        text.as_str()
-            .starts_with("apiVersion: v1\nkind: Secret\nmetadata:\n"),
-        "{}",
-        text.as_str()
+        text.starts_with("apiVersion: v1\nkind: Secret\nmetadata:\n"),
+        "{text}"
     );
     assert!(
-        text.as_str().contains("uid: "),
-        "the metadata the engine holds: {}",
-        text.as_str()
+        text.contains("uid: "),
+        "the metadata the engine holds: {text}"
     );
-    assert!(!text.as_str().contains("\ndata:"), "{}", text.as_str());
-    assert_eq!(secret_gets(&live.cluster, &secret), gets + 1, "one GET");
+    assert!(!text.contains("\ndata:"), "{text}");
+    assert_eq!(
+        secret_gets(&live.cluster, &secret),
+        gets + asked,
+        "one GET for each question"
+    );
     let mut yaml_ui = detail_ui(secret.clone(), DetailTab::Yaml);
     if let Some(detail) = yaml_ui.detail.as_mut() {
         detail.yaml_requested = true;
