@@ -896,12 +896,26 @@ def failing_pod_gone(window, cluster):
             cluster.wait("the container of leaving-files does not run", lambda: runs("leaving-files"))
             window.open_object("Pods", "leaving-files", "Fichiers")
             window.row("etc")
-            assert dimmed(window, "Envoyer un fichier…") == "", "no file can be sent while the Pod runs"
+            # The other container waits for its Secret. The system draws the menu: only the keys reach it.
+            window.click("Conteneur", role="combo box")
+            window.key("Down", "Return")
+            window.see("other ne tourne pas en ce moment, ou son Pod n'existe plus.")
+            window.shot("the files of a container that does not run")
+            window.click("Conteneur", role="combo box")
+            window.key("Up", "Return")
+            window.row("etc")
+            # The menu of the containers has the keys until something else takes them.
+            window.tab("Fichiers")
+            for label in ("Relire le dossier", "Envoyer un fichier…"):
+                assert dimmed(window, label) == "", f"{label!r} is dimmed while the Pod runs"
             delete("leaving-files")
-            for label in ("Télécharger le dossier", "Envoyer un fichier…"):
+            for label in ("Relire le dossier", "Télécharger le dossier", "Envoyer un fichier…"):
                 window.wait_for(lambda one=label: f"{one!r} does not say why it is dimmed: {dimmed(window, one)!r}",
                                 lambda one=label: GONE in dimmed(window, one))
             window.see(GONE)
+            # An answer of the cluster would take the place of the files.
+            window.key("r")
+            window.wait_for("the key `r` says nothing", lambda: window.find(GONE, role="status bar", whole=False))
             window.row("etc")
     finally:
         for name in ("leaving", "leaving-files"):
