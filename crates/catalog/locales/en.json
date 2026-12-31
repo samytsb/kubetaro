@@ -3479,6 +3479,7 @@
   "issues.title.unschedulable": "{name} cannot be scheduled",
   "issues.title.volume_nearly_full": "{name} is {share} full",
   "issues.title.volume_no_inodes": "{name} is nearly out of inodes ({share} used)",
+  "issues.unread": "Can't read {source}",
   "issues.unreadable": "Can't read {source}: forbidden",
   "issues.watching": "Watching",
   "issues.whole_cluster": "In the whole cluster",

@@ -1351,7 +1351,16 @@ pub fn cut_title(
 
 /// "Can't read Argo CD Applications: forbidden".
 pub fn unreadable(catalog: &Catalog, source: IssueSource) -> String {
-    let name = catalog.text(match source {
+    let name = catalog.text(source_key(Some(source)));
+    catalog.text_with(keys::UNREADABLE, &[("source", &name)])
+}
+
+/// The name of a source; `None`: the Events.
+fn source_key(source: Option<IssueSource>) -> &'static str {
+    let Some(source) = source else {
+        return keys::SOURCE_EVENTS;
+    };
+    match source {
         IssueSource::Pods => keys::SOURCE_PODS,
         IssueSource::ExternalSecrets => keys::SOURCE_EXTERNAL_SECRETS,
         IssueSource::SecretStores => keys::SOURCE_SECRET_STORES,
@@ -1360,38 +1369,93 @@ pub fn unreadable(catalog: &Catalog, source: IssueSource) -> String {
         IssueSource::PersistentVolumeClaims => keys::SOURCE_CLAIMS,
         IssueSource::Applications => keys::SOURCE_APPLICATIONS,
         IssueSource::Certificates => keys::SOURCE_CERTIFICATES,
-    });
-    catalog.text_with(keys::UNREADABLE, &[("source", &name)])
+    }
 }
 
 /// "Can't read Events: forbidden", in place of the word that says there is none.
 pub fn events_refused(catalog: &Catalog) -> String {
-    let events = catalog.text(keys::SOURCE_EVENTS);
+    let events = catalog.text(source_key(None));
     catalog.text_with(keys::UNREADABLE, &[("source", &events)])
 }
 
 // ---------------------------------------------------------------- the healthy strip
 
-/// Whether a source of the page was refused, or could not be read. A kind that the cluster
-/// does not serve has nothing to read.
-pub fn read_in_part(list: Option<&IssueList>, summary: Option<&OverviewSummary>) -> bool {
-    fn missing<T>(reading: &Reading<T>) -> bool {
+/// A source of the page that was not read, and why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unread {
+    /// The source; `None`: the Events.
+    pub source: Option<IssueSource>,
+    /// The account may not read it; else its reading failed.
+    pub refused: bool,
+}
+
+/// The sources of the page that were refused, then those that could not be read. A kind that the
+/// cluster does not serve has nothing to read.
+pub fn unread(list: Option<&IssueList>, summary: Option<&OverviewSummary>) -> Vec<Unread> {
+    /// Whether `reading` was refused, or failed.
+    fn missing<T>(reading: &Reading<T>) -> Option<bool> {
         match reading {
-            Reading::Forbidden { .. } => true,
-            Reading::Failed { code, .. } => *code != Code::DetailNotFound,
-            _ => false,
+            Reading::Forbidden { .. } => Some(true),
+            Reading::Failed { code, .. } if *code != Code::DetailNotFound => Some(false),
+            _ => None,
         }
     }
-    list.is_some_and(|list| !(list.unreadable.is_empty() && list.failed.is_empty()))
-        || summary.is_some_and(|summary| {
-            let kinds = &summary.kinds;
-            matches!(summary.warnings.freshness, Freshness::Forbidden { .. })
-                || missing(&kinds.nodes)
-                || missing(&kinds.deployments)
-                || missing(&kinds.persistent_volume_claims)
-                || missing(&kinds.applications)
-                || missing(&kinds.certificates)
-        })
+    let mut found: Vec<Unread> = Vec::new();
+    let mut add = |source: Option<IssueSource>, refused: bool| {
+        if !found.iter().any(|own| own.source == source) {
+            found.push(Unread { source, refused });
+        }
+    };
+    if let Some(list) = list {
+        for source in &list.unreadable {
+            add(Some(*source), true);
+        }
+        for source in &list.failed {
+            add(Some(*source), false);
+        }
+    }
+    if let Some(summary) = summary {
+        let kinds = &summary.kinds;
+        for (source, missing) in [
+            (IssueSource::Nodes, missing(&kinds.nodes)),
+            (IssueSource::Deployments, missing(&kinds.deployments)),
+            (
+                IssueSource::PersistentVolumeClaims,
+                missing(&kinds.persistent_volume_claims),
+            ),
+            (IssueSource::Applications, missing(&kinds.applications)),
+            (IssueSource::Certificates, missing(&kinds.certificates)),
+        ] {
+            if let Some(refused) = missing {
+                add(Some(source), refused);
+            }
+        }
+        if matches!(summary.warnings.freshness, Freshness::Forbidden { .. }) {
+            add(None, true);
+        }
+    }
+    found.sort_by_key(|unread| !unread.refused);
+    found
+}
+
+/// "Can't read Nodes, Events: forbidden · Can't read Deployments".
+pub fn not_read(catalog: &Catalog, unread: &[Unread]) -> String {
+    let said = |refused: bool, key: &str| {
+        let own = unread.iter().filter(|unread| unread.refused == refused);
+        let names: Vec<String> = own
+            .map(|unread| catalog.text(source_key(unread.source)))
+            .collect();
+        (!names.is_empty()).then(|| catalog.text_with(key, &[("source", &names.join(", "))]))
+    };
+    let refused = said(true, keys::UNREADABLE);
+    let failed = said(false, keys::UNREAD);
+    let said: Vec<String> = refused.into_iter().chain(failed).collect();
+    said.join(" · ")
+}
+
+/// Whether a source of the page was refused, or could not be read ([`unread`]).
+pub fn read_in_part(list: Option<&IssueList>, summary: Option<&OverviewSummary>) -> bool {
+    !unread(list, summary).is_empty()
 }
 
 /// Whether a source of the page has not answered yet: the list says from what it was made, the

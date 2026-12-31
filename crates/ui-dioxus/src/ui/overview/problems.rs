@@ -42,8 +42,9 @@ enum List<'a> {
         count: u64,
         still: bool,
     },
-    /// Nothing is open: what ended in the period, the newest first.
-    Calm(Vec<Ended>),
+    /// Nothing is open: what ended in the period, the newest first, and whether every source
+    /// was read: without one, "0" would be said of what nobody knows.
+    Calm { runs: Vec<Ended>, whole: bool },
 }
 
 impl<'a> List<'a> {
@@ -81,7 +82,10 @@ impl<'a> List<'a> {
                 let mut runs = ended(&page.points);
                 runs.reverse();
                 runs.truncate(NUMBERED);
-                List::Calm(runs)
+                List::Calm {
+                    runs,
+                    whole: page.unread_sources().is_empty(),
+                }
             }
         }
     }
@@ -117,7 +121,7 @@ pub(super) fn render(page: &Page<'_>) -> Element {
             };
             (Some((key, count)), open(page, &rows, count, still))
         }
-        List::Calm(runs) => (Some((keys::PROBLEMS, 0)), calm(page, &runs)),
+        List::Calm { runs, whole } => (whole.then_some((keys::PROBLEMS, 0)), calm(page, &runs)),
     };
     let title = match title {
         Some((key, count)) => {
@@ -406,7 +410,7 @@ pub(super) fn entries(page: &Page<'_>) -> Vec<Entry> {
                 .chain(all)
                 .collect()
         }
-        List::Calm(runs) => runs
+        List::Calm { runs, .. } => runs
             .iter()
             .map(|run| Entry {
                 mark: of_run(run),

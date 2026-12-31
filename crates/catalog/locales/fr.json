@@ -3479,6 +3479,7 @@
   "issues.title.unschedulable": "{name} ne peut pas être planifié",
   "issues.title.volume_nearly_full": "{name} est plein à {share}",
   "issues.title.volume_no_inodes": "{name} n'a presque plus d'inodes ({share} utilisés)",
+  "issues.unread": "Impossible de lire {source}",
   "issues.unreadable": "Impossible de lire {source} : accès refusé",
   "issues.watching": "En observation",
   "issues.whole_cluster": "Dans tout le cluster",

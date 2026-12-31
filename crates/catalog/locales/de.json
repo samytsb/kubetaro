@@ -3479,6 +3479,7 @@
   "issues.title.unschedulable": "{name} kann nicht eingeplant werden",
   "issues.title.volume_nearly_full": "{name} ist zu {share} voll",
   "issues.title.volume_no_inodes": "{name} hat fast keine Inodes mehr ({share} belegt)",
+  "issues.unread": "{source} nicht lesbar",
   "issues.unreadable": "{source} nicht lesbar: Zugriff verweigert",
   "issues.watching": "Beobachtet",
   "issues.whole_cluster": "Im ganzen Cluster",

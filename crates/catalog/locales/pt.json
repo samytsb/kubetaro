@@ -3479,6 +3479,7 @@
   "issues.title.unschedulable": "{name} não pode ser agendado",
   "issues.title.volume_nearly_full": "{name} está {share} cheio",
   "issues.title.volume_no_inodes": "{name} quase não tem mais inodes ({share} usados)",
+  "issues.unread": "Não é possível ler {source}",
   "issues.unreadable": "Não é possível ler {source}: acesso negado",
   "issues.watching": "Em observação",
   "issues.whole_cluster": "Em todo o cluster",

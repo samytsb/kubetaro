@@ -2002,7 +2002,8 @@ attention dans ce qui a pu être lu". While the issues of a tab are all in the n
 picked, it says "Rien dans le namespace web", without a check. Before the first list (not connected,
 the Pods not read yet): four skeleton rows, tabs without a number, and nothing says that the rest is well (I1). A source refused with a 403 (a watch or a
 reading): one quiet line under the list ("Impossible de lire les Applications Argo CD :
-accès refusé"); its issues are missing. Refused Events are said the same way in "Événements
+accès refusé"); its issues are missing. So are those of a source whose reading failed: "Impossible de
+lire les Nodes". Refused Events are said the same way in "Événements
 récents", which never says then that there is no recent warning; until the Events are read, it says
 "Lecture en cours…".
 
@@ -2365,7 +2366,10 @@ is the one of P2 or the waiting sentence, without the picture of the header.
 An add-on that appears while the app is open is awaited too, for a second or two: its first reading
 comes at the pace of the first ones.
 
-"Tout va bien" is said of what was read, never of what could not be. An account that reads some
+"Tout va bien" is said of what was read, never of what could not be. With a source of the problems
+refused, or whose reading failed (I2), the title is the one of "Problèmes", "Rien ne requiert votre
+attention dans ce qui a pu être lu", over what is missing: "Impossible de lire les Nodes, les Events :
+accès refusé". It is not in green, and says neither "Vérifié à" nor "0 problème". An account that reads some
 namespaces only reads "1 426 Pods dans 3 namespaces visibles, aucun en échec." under it, and a
 cache or a watch that fell silent has its own time ("cache 07:12") in the place of "Vérifié à
 HH:MM". When the account may list neither the Nodes nor any Pod, the title is "Ni les Nodes ni

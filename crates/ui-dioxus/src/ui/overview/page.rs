@@ -101,6 +101,8 @@ pub(crate) enum Story<'a> {
         /// The Nodes were refused too.
         nodes: bool,
     },
+    /// Nothing is wrong in what was read, and a source of the problems was not.
+    Partly,
     /// All is well.
     Calm,
 }
@@ -404,8 +406,10 @@ impl<'a> Page<'a> {
         }
         match self.now {
             Some(now) if now.failing() > 0 => Story::Failing(now.failing()),
-            Some(_) if self.answered() => Story::Calm,
-            _ => Story::Waiting,
+            Some(_) if !self.answered() => Story::Waiting,
+            Some(_) if self.unread_sources().is_empty() => Story::Calm,
+            Some(_) => Story::Partly,
+            None => Story::Waiting,
         }
     }
 
@@ -434,6 +438,11 @@ impl<'a> Page<'a> {
             Lane::Nodes => true,
         };
         self.is_under_way(bucket) && self.summary.is_some_and(answers)
+    }
+
+    /// The sources of the problems that were refused or that failed.
+    pub fn unread_sources(&self) -> Vec<crate::issues::Unread> {
+        crate::issues::unread(self.view.data.issues.as_deref(), self.summary)
     }
 
     /// What `lane` counts in `bucket`, in words: "1 440 redémarrages". The syncs say what failed

@@ -144,7 +144,7 @@ pub fn issues_screen(view: &View) -> Element {
     let content = match read_list(view) {
         Some(list) => rsx! {
             {list_rows(view, list)}
-            {quiet_lines(view, list)}
+            {quiet_lines(view)}
         },
         None => skeleton(view),
     };
@@ -495,23 +495,31 @@ fn issue_row(view: &View, issue: &Issue, resolved: Option<&ResolvedIssue>) -> El
 
 /// The quiet lines of the sources the list could not read ("Can't read Argo CD
 /// Applications: forbidden").
-fn quiet_lines(view: &View, list: &IssueList) -> Element {
+fn quiet_lines(view: &View) -> Element {
     let catalog = view.catalog();
-    let lines: Vec<(usize, String)> = list
-        .unreadable
+    let summary = view.data.overview_summary.as_deref();
+    let unread = crate::issues::unread(view.data.issues.as_deref(), summary);
+    // The recent events say it in their own place.
+    let mut lines = unread
         .iter()
-        .map(|source| crate::issues::unreadable(catalog, *source))
-        .enumerate()
-        .collect();
-    if lines.is_empty() {
+        .filter(|unread| unread.source.is_some())
+        .peekable();
+    if lines.peek().is_none() {
         return rsx! {};
     }
-    rsx! {
-        div { class: "iquiet", role: "status",
-            for (index , line) in lines {
-                p { key: "{index}", {icons::lock(12)} span { "{line}" } }
-            }
+    let lines = lines.enumerate().map(|(index, unread)| {
+        let icon = if unread.refused {
+            icons::lock(12)
+        } else {
+            icons::alert_circle(12)
+        };
+        let line = crate::issues::not_read(catalog, std::slice::from_ref(unread));
+        rsx! {
+            p { key: "{index}", {icon} span { "{line}" } }
         }
+    });
+    rsx! {
+        div { class: "iquiet", role: "status", {lines} }
     }
 }
 
@@ -1786,6 +1794,12 @@ system:serviceaccount:checkout:eso-reader --context";
         );
         assert_eq!(rows(&html), 5);
         assert!(html.contains("Impossible de lire les Applications Argo CD\u{a0}: accès refusé"));
+        let html = change(
+            &mut dom,
+            |list| list.failed = vec![kd_api::issues::IssueSource::Nodes],
+            |_| {},
+        );
+        assert!(html.contains("<span>Impossible de lire les Nodes</span>"));
         let html = change(
             &mut dom,
             |list| list.pods = kd_api::Freshness::Untracked,

@@ -140,6 +140,8 @@ pub mod keys {
     pub const LOADING: &str = "issues.loading";
     /// "Can't read {source}: forbidden": the quiet line of a refused source.
     pub const UNREADABLE: &str = "issues.unreadable";
+    /// "Can't read {source}": the same for a source whose reading failed.
+    pub const UNREAD: &str = "issues.unread";
     /// "Pods running": a stat of the healthy strip.
     pub const STAT_PODS: &str = "issues.stat.pods";
     /// "Secrets synced": the synced ExternalSecrets.
@@ -276,6 +278,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::NOTHING_RESOLVED,
     keys::LOADING,
     keys::UNREADABLE,
+    keys::UNREAD,
     keys::STAT_PODS,
     keys::STAT_SECRETS,
     keys::STAT_WAS,

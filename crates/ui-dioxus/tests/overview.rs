@@ -1727,6 +1727,75 @@ fn all_is_well_once_every_source_of_the_problems_has_answered() {
     }
 }
 
+/// A source that was refused, or that failed, may hold problems: the headline says what was not
+/// read, in the words of "Problèmes", and not that all is well.
+#[test]
+fn all_is_not_well_when_a_source_could_not_be_read() {
+    type Change = fn(&mut IssueList, &mut OverviewSummary);
+    let page = |name: &str, change: Change, ui: UiState| {
+        let mut fixture = page_of(fleet::calm(40), Vec::new(), OverviewRange::Day);
+        let list = fixture.data.issues.as_mut().expect("the issues");
+        let summary = fixture.data.overview_summary.as_mut().expect("a summary");
+        change(list, summary);
+        render(name, fixture, ui)
+    };
+    let failed: Change = |list, _| list.failed = vec![IssueSource::Nodes];
+    let refused: Change = |list, _| {
+        list.unreadable = vec![IssueSource::Applications, IssueSource::Deployments];
+        list.failed = vec![IssueSource::Nodes];
+    };
+    let summary: Change = |list, own| {
+        list.failed = vec![IssueSource::Deployments];
+        own.kinds.deployments = Reading::Failed {
+            code: Code::WatchError,
+            at: fixture::NOW,
+        };
+        own.warnings.freshness = Freshness::Forbidden { at: fixture::NOW };
+    };
+    let apps = "les Applications Argo CD, les Deployments";
+    let cases = [
+        ("failed", failed, "Impossible de lire les Nodes".to_string()),
+        (
+            "refused",
+            refused,
+            format!("Impossible de lire {apps}{NBSP}: accès refusé · Impossible de lire les Nodes"),
+        ),
+        (
+            "events",
+            summary,
+            format!(
+                "Impossible de lire les Events{NBSP}: accès refusé · \
+                 Impossible de lire les Deployments"
+            ),
+        ),
+    ];
+    for (name, change, missing) in cases {
+        for small in [false, true] {
+            let mut ui = overview_ui();
+            if small {
+                ui.window = SMALL;
+            }
+            let html = page(name, change, ui);
+            let text = text_of(&html);
+            for wrong in [
+                "Tout va bien",
+                "Vérifié à",
+                "0 problème",
+                "Lecture du cluster",
+            ] {
+                assert!(!text.contains(wrong), "{name}, {wrong}: {text}");
+            }
+            assert!(!html.contains("class=\"hero calm"), "{name}: not in green");
+            let title = between(&html, "<h2 ", ">");
+            let said = "Rien ne requiert votre attention dans ce qui a pu être lu";
+            assert!(title.contains(&format!("title=\"{said}\"")), "{title}");
+            let cause = text_of(between(&html, "class=\"hero-cause", "</p>"));
+            assert!(cause.ends_with(&missing), "{name}: {cause}");
+            assert!(text.contains("Voir les Pods"), "{name}: {text}");
+        }
+    }
+}
+
 /// The problems are read from the Applications and the Certificates too, where the cluster
 /// serves them. Elsewhere, or in a version that the app does not read, they never answer.
 #[test]
