@@ -3459,7 +3459,7 @@
   "issues.title.cannot_renew": "{name} cannot renew",
   "issues.title.cannot_start": "{name} cannot start: {reason}",
   "issues.title.claim_pending": "{name} is waiting for a volume",
-  "issues.title.container_failed": "{name} keeps failing: {reason}",
+  "issues.title.container_failed": "{name} failed: {reason}",
   "issues.title.crash_loop": "{name} is crash-looping",
   "issues.title.evicted": "{name} was evicted",
   "issues.title.expired": "{name} expired",

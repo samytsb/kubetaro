@@ -65,7 +65,7 @@ pub mod keys {
     pub const TITLE_IMAGE_PULL: &str = "issues.title.image_pull";
     /// "{name} cannot start: {reason}".
     pub const TITLE_CANNOT_START: &str = "issues.title.cannot_start";
-    /// "{name} keeps failing: {reason}" (`OOMKilled`, `Error`).
+    /// "{name} failed: {reason}" (`OOMKilled`, `Error`, `OutOfcpu`): true of one failure.
     pub const TITLE_CONTAINER_FAILED: &str = "issues.title.container_failed";
     /// "{name} was evicted".
     pub const TITLE_EVICTED: &str = "issues.title.evicted";

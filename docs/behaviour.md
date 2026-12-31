@@ -2022,7 +2022,8 @@ is 15 minutes old. An end that nobody saw (`Unknown`, what containerd says of ea
 a Node that restarted) is not a crash, nor is one from before the kubelet said, with its Event
 `Rebooted`, that the Node had restarted, whatever the runtime calls it (`Error`, 137 or 255 with
 Docker): a container that loops ends again after it. The Status of the Pod stays the one of the
-cluster; a failed Pod of a Job that a later Pod of the same Job completed is not failing);
+cluster; a failed Pod of a Job that a later Pod of the same Job completed is not failing; only a crash loop is
+said to go on: a container or a Pod that failed "est en échec : OutOfcpu");
 ExternalSecrets failing or late, SecretStores and ClusterSecretStores
 not ready; Deployments with unavailable replicas, Nodes NotReady and pending claims
 from the bounded lists of the dashboard readings (a NotReady node is named cordoned or

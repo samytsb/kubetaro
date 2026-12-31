@@ -373,7 +373,7 @@ mod tests {
             assert_eq!(fit("checkout-api redémarre en boucle", size), Fit::One);
             assert_eq!(fit("", size), Fit::One);
             // The longest sentence of the catalog, in German, on a long name.
-            let long = "payment-reconciliation-worker schlägt immer wieder fehl: \
+            let long = "payment-reconciliation-worker ist fehlgeschlagen: \
                 CreateContainerConfigError";
             assert_eq!(fit(long, size), Fit::Two);
         }

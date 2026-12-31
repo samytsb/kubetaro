@@ -3459,7 +3459,7 @@
   "issues.title.cannot_renew": "{name} ne peut pas être renouvelé",
   "issues.title.cannot_start": "{name} ne peut pas démarrer : {reason}",
   "issues.title.claim_pending": "{name} attend un volume",
-  "issues.title.container_failed": "{name} échoue sans cesse : {reason}",
+  "issues.title.container_failed": "{name} est en échec : {reason}",
   "issues.title.crash_loop": "{name} redémarre en boucle",
   "issues.title.evicted": "{name} a été évincé",
   "issues.title.expired": "{name} a expiré",

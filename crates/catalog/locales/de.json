@@ -3459,7 +3459,7 @@
   "issues.title.cannot_renew": "{name} kann nicht erneuert werden",
   "issues.title.cannot_start": "{name} kann nicht starten: {reason}",
   "issues.title.claim_pending": "{name} wartet auf ein Volume",
-  "issues.title.container_failed": "{name} schlägt immer wieder fehl: {reason}",
+  "issues.title.container_failed": "{name} ist fehlgeschlagen: {reason}",
   "issues.title.crash_loop": "{name} startet in einer Schleife neu",
   "issues.title.evicted": "{name} wurde verdrängt",
   "issues.title.expired": "{name} ist abgelaufen",

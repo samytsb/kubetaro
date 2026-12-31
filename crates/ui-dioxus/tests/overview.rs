@@ -459,7 +459,7 @@ fn a_problem_with_a_long_name_says_what_is_wrong() {
         let row = between(&html, "id=\"stop-problems\"", "</section>");
         between(row, "<li ", "</li>").to_string()
     };
-    let wrong = format!(" échoue sans cesse{NBSP}: Error");
+    let wrong = format!(" est en échec{NBSP}: Error");
     let long = "d783ec0c-d27c-45f4-803a-47d5fd158acf.answers.1";
     let (mut titles, mut objects) = (Vec::new(), Vec::new());
     for window in [

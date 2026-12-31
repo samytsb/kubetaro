@@ -159,6 +159,14 @@ fn every_reason_has_its_title_sentence() {
     let mut node = make(IssueReason::NodeNotReady);
     node.cause.state = None;
     assert_eq!(title(&catalog, &node, now), "Node api is NotReady");
+    // One failure is not said to go on: what repeats has the title of the crash loop.
+    let mut failed = make(IssueReason::ContainerFailed);
+    failed.cause.key.name = "too-big".to_string();
+    failed.cause.state = Some("OutOfcpu".to_string());
+    assert_eq!(
+        title(&french, &failed, now),
+        "too-big est en échec\u{a0}: OutOfcpu"
+    );
     // A store without a known provider name keeps its key; the not-ready store.
     let mut store = list.open[0].clone();
     store.facts.provider = Some("webhook".to_string());
