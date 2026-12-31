@@ -21,7 +21,7 @@ import time
 import urllib.request
 
 from cluster import BUSYBOX
-from second import second_app
+from second import app_behind_relay, connected_again
 from window import clipboard, put_clipboard, run
 
 NS = "kd-win-pods"
@@ -938,41 +938,53 @@ def play_usage(window, cluster):
 
 
 def play_again(window, cluster):
-    """What the app only does when it starts: its first reading of metrics-server, and the folder of the
-    downloads, which has another name on a desktop in French."""
+    """What the app only does when it starts: its first reading of metrics-server, which a cut of the network
+    keeps alone, and the folder of the downloads, which has another name on a desktop in French."""
     folder = pathlib.Path(tempfile.mkdtemp(prefix="kd-win-pods-"))
     own = folder / "Téléchargements"
     own.mkdir()
     try:
-        with second_app(window, "pods-again", "Open the app again, for somebody whose downloads go to another folder",
-                        cluster.kubeconfig, cluster.context, more={"XDG_DOWNLOAD_DIR": str(own)}) as again:
-            first_seconds(again)
-            other_folder(again, own)
+        with app_behind_relay(window, cluster, "pods-again",
+                              "Open the app again, for somebody whose downloads go to another folder",
+                              more={"XDG_DOWNLOAD_DIR": str(own)}) as (again, relay):
+            first_seconds(again, relay)
+            other_folder(again, own, relay)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
 
 
-def first_seconds(again):
+def first_seconds(again, relay):
     with again.step("Read what a Pod asks for and its limits in the first seconds of the app"):
-        show_list(again, "Pods")
-        # metrics-server is read every 30 s: what the first reading got wrong stayed until the next one.
-        left = again.began + 25 - time.time()
-        assert left > 0, "the app opened too long ago: this would prove nothing"
+        # metrics-server is read every 30 s, and what the first reading gets wrong stays until the next one.
+        # Without a network there is none: the pages keep the numbers of the first for five turns.
+        again.wait_for("nothing says what is used",
+                       lambda: any(node.tip.startswith("Utilisé : ") for node in again.nodes()), 60)
+        again.see(re.compile(r"\b1 Node, \d+ Pods\b"), timeout=60)
+        relay.cut()
+        again.go("Pods")
 
         def look():
             said = cells_of_box(again)
             assert not any("sans limite" in one for one in said), said
             return is_measured(said)
-        again.wait_for(lambda: f"the row of box says {cells_of_box(again)}", look, left)
+        again.wait_for(lambda: f"the row of box says {cells_of_box(again)}", look)
         again.shot("the usage in the first seconds")
         again.open_object("Pods", "box")
         gauge(again, "CPU")
         gauge(again, "Mémoire")
         assert "sans limite" not in again.said(), "a limit is missing on the page of the Pod"
+        again.key("t")
+        again.see("Fermer le tableau")
+        # A line for each reading, by its time.
+        readings = [node.name for node in again.nodes()
+                    if node.role == "row header" and re.fullmatch(r"\d\d:\d\d:\d\d", node.name)]
+        assert len(readings) == 1, f"not one reading, this proves nothing: {readings}"
+        again.key("t")
 
 
-def other_folder(again, own):
+def other_folder(again, own, relay):
     with again.step("Download a log, a file and a folder: they go to the folder of this user"):
+        connected_again(again, relay)
         usual = set(DOWNLOADS.rglob("*"))
         again.open_object("Pods", "again", "Logs")
         again.see("this is run")
