@@ -847,9 +847,9 @@ def overview(window, cluster):
         ("the syncs", r"^[\d ]+ synchros? (réussies?|en échec)$", "External Secrets", "En échec"),
         ("the Nodes that are not available", r"^[\d ]+ Nodes? indisponibles?$", "Nodes", None),
         ("the Nodes that are ready", r"[\d ]+ Nodes? prêts? sur \d+$", "Nodes", None),
-        # These two say when they were read, once it is some minutes ago.
-        ("the Services", r"^[\d ]+ Services?( · relevé à .+)?$", "Services", None),
-        ("the volumes", r"^[\d ]+ volumes? liés?( · relevé à .+)?$", "PersistentVolumeClaims", None),
+        # Without the time of their reading: on a live cluster none is late.
+        ("the Services", r"^[\d ]+ Services?$", "Services", None),
+        ("the volumes", r"^[\d ]+ volumes? liés?$", "PersistentVolumeClaims", None),
         ("all the problems", r"^Voir les [\d ]+ problèmes$", PROBLEMS, "Ouverts"),
     ]:
         with window.step(f"the overview opens {name}"):
