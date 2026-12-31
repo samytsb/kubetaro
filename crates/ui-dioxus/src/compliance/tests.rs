@@ -204,6 +204,54 @@ fn a_list_without_an_object_says_no_order() {
     assert!(!shown(&none, &ui).facts.contains(&order));
 }
 
+/// Once every report is read, "not yet" would promise an answer that does not come.
+#[test]
+fn a_namespace_that_no_report_speaks_of_is_told_so() {
+    let silent = |namespaces: &[&str], why: PolicyUnknown| {
+        let mut silent = ComplianceReport {
+            namespaces: namespaces.iter().map(ToString::to_string).collect(),
+            debtors: Vec::new(),
+            debtors_total: 0,
+            reports_read: Default::default(),
+            ..report()
+        };
+        silent.rules.retain(|rule| rule.family == OLD);
+        for rule in &mut silent.rules {
+            rule.finding = PolicyFinding::Unknown(why);
+        }
+        silent
+    };
+    let read = catalog().text(keys::FACT_ALL_READ);
+    let not_yet = catalog().text(keys::LEDE_UNKNOWN);
+    for tab in [ComplianceTab::Rules, ComplianceTab::Who] {
+        let ui = ComplianceUi {
+            tab,
+            ..ComplianceUi::default()
+        };
+        for (namespaces, title) in [
+            (&["kd-it-app"][..], "Aucun rapport ne parle de kd-it-app"),
+            (
+                &["kd-it-app", "web"],
+                "Aucun rapport ne parle de ces 2 namespaces",
+            ),
+        ] {
+            let page = shown(&silent(namespaces, PolicyUnknown::NoReport), &ui);
+            assert_eq!(plain(&page.lede), title);
+            assert!(page.facts.contains(&read), "{:?}", page.facts);
+        }
+        // The whole cluster, reports that are read, and rules that an audit has yet to look at.
+        for (namespaces, why) in [
+            (&[][..], PolicyUnknown::NoReport),
+            (&["web"], PolicyUnknown::Reading),
+            (&["web"], PolicyUnknown::NeverAudited),
+        ] {
+            let page = shown(&silent(namespaces, why), &ui);
+            assert_eq!(page.lede, not_yet, "{why:?}");
+            assert!(!page.facts.contains(&read), "{:?}", page.facts);
+        }
+    }
+}
+
 #[test]
 fn no_tool_has_no_page() {
     let none = ComplianceReport {

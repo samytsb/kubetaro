@@ -657,6 +657,9 @@ pub struct ComplianceReport {
     pub tools: ComplianceTools,
     /// The cluster did not say what it serves: whether it has a tool is not known.
     pub tools_unknown: bool,
+    /// The namespaces it is about; empty: all of them.
+    #[serde(default)]
+    pub namespaces: Vec<String>,
     /// The rules or the lists of reports are being read.
     pub reading: bool,
     /// Whole reports are being read.

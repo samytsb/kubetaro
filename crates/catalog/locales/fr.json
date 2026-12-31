@@ -2554,6 +2554,8 @@
   "compliance.lede.broken.other": "{count} règles ne sont pas respectées : {modes}",
   "compliance.lede.in_namespaces.one": "{what}, dans {count} namespace",
   "compliance.lede.in_namespaces.other": "{what}, dans {count} namespaces",
+  "compliance.lede.no_report.one": "Aucun rapport ne parle de {namespace}",
+  "compliance.lede.no_report.other": "Aucun rapport ne parle de ces {count} namespaces",
   "compliance.lede.none": "Aucune règle ici pour l'instant",
   "compliance.lede.respected.one": "{count} règle a été vérifiée, et elle est respectée",
   "compliance.lede.respected.other": "{count} règles ont été vérifiées, et toutes sont respectées",

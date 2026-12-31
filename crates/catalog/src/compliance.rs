@@ -102,6 +102,8 @@ pub mod keys {
     pub const LEDE_RESPECTED: &str = "compliance.lede.respected";
     /// "Nobody can say yet who breaks the rules".
     pub const LEDE_UNKNOWN: &str = "compliance.lede.unknown";
+    /// "No report speaks of {namespace}": every one is read (counted, the namespaces picked).
+    pub const LEDE_NO_REPORT: &str = "compliance.lede.no_report";
     /// "No rule here yet".
     pub const LEDE_NONE: &str = "compliance.lede.none";
     /// "The rules could not be read".
@@ -500,6 +502,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::FEW_OTHER,
     keys::LEDE_RESPECTED,
     keys::LEDE_UNKNOWN,
+    keys::LEDE_NO_REPORT,
     keys::LEDE_NONE,
     keys::LEDE_UNREADABLE,
     keys::LEDE_WHO,

@@ -4245,6 +4245,8 @@ percentage, no grade, no green and no red anywhere.
   the reports only speak of objects that its engine left out, the cluster keeps no report, some
   reports are not read yet, they could not be read, its engine says that it is not ready, its engine
   could not check everything, or its engine does not apply it any more.
+- The title says "On ne sait pas encore" while an answer can come. Once every report is read and none
+  speaks of the namespaces picked, it says so: "Aucun rapport ne parle de checkout".
 - Kyverno 1.20 keeps the rules of `kyverno.io` and applies none of them. They are said "Plus
   appliquée", whatever their mode, with what to do about it.
 - A rule that changes, creates or deletes objects has nothing to respect: it is under a fold,

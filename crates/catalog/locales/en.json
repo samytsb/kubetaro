@@ -2554,6 +2554,8 @@
   "compliance.lede.broken.other": "{count} rules are not respected: {modes}",
   "compliance.lede.in_namespaces.one": "{what}, in {count} namespace",
   "compliance.lede.in_namespaces.other": "{what}, in {count} namespaces",
+  "compliance.lede.no_report.one": "No report speaks of {namespace}",
+  "compliance.lede.no_report.other": "No report speaks of these {count} namespaces",
   "compliance.lede.none": "No rule here yet",
   "compliance.lede.respected.one": "{count} rule was checked, and it is respected",
   "compliance.lede.respected.other": "{count} rules were checked, and all are respected",

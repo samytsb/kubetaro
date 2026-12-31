@@ -2554,6 +2554,8 @@
   "compliance.lede.broken.other": "{count} Regeln werden nicht eingehalten: {modes}",
   "compliance.lede.in_namespaces.one": "{what}, in {count} Namespace",
   "compliance.lede.in_namespaces.other": "{what}, in {count} Namespaces",
+  "compliance.lede.no_report.one": "Kein Bericht erwähnt {namespace}",
+  "compliance.lede.no_report.other": "Kein Bericht erwähnt diese {count} Namespaces",
   "compliance.lede.none": "Hier gibt es noch keine Regel",
   "compliance.lede.respected.one": "{count} Regel wurde geprüft und wird eingehalten",
   "compliance.lede.respected.other": "{count} Regeln wurden geprüft, alle werden eingehalten",
