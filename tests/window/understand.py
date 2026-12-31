@@ -4,6 +4,7 @@
 It reads the Pods that the fixtures of tests/kind/it.sh broke, and breaks a few of its own.
 """
 
+import json
 import pathlib
 import re
 import stat
@@ -11,7 +12,7 @@ import tempfile
 
 from cluster import BUSYBOX
 from second import second_app
-from window import clipboard, flat, put_clipboard, says
+from window import Failed, clipboard, flat, put_clipboard, says
 
 HERE, APP, GOLDEN, OTHER = "kd-win-understand", "kd-it-app", "kd-it-golden", "kd-it-other"
 WITNESS = "kd-win-witness-understand"
@@ -221,7 +222,7 @@ def play(window, cluster):
     counted(window, cluster, home)
     # J2: a version is a change once the app saw the one before, which it did meanwhile.
     changed(window, cluster)
-    report(window)
+    report(window, cluster)
     whys(window)
     between_crashes(window, cluster)
     events(window)
@@ -450,8 +451,9 @@ def changed(window, cluster):
         window.gone("Autour de")
 
 
-def report(window):
-    """The incident report of `api`, which writes its password in its log."""
+def report(window, cluster):
+    """The incident report of `shop`, whose image does not come, then the one of `api`, which writes its password
+    in its log."""
     downloads = pathlib.Path.home() / "Downloads"
 
     def part(name):
@@ -463,12 +465,16 @@ def report(window):
         found = re.search(r"([\d ]+) caractères · [\d ]+ lignes?", window.said())
         return int(found[1].replace(" ", "")) if found else 0
 
-    def ask():
-        """Opens the report from the pane, with the keyboard, and waits for the log."""
+    def open_report(title):
+        """Opens the report of a problem from the pane, with the keyboard."""
         window.go(PROBLEMS)
-        problem(window, "api redémarre en boucle")
+        problem(window, title)
         window.key("shift+y")
         window.popup(REPORT)
+
+    def ask():
+        """The report of `api`, once it has the log."""
+        open_report("api redémarre en boucle")
         window.wait_for("the log is not read", lambda: part("Logs") and re.search(r"\d+ ligne", part("Logs").name))
 
     def copy():
@@ -478,6 +484,40 @@ def report(window):
         window.see("Copié dans le presse-papiers")
         has_copied(window, "Rapport de Kubetaro")
         return clipboard()
+
+    def pulled(pod):
+        """What the warnings of the Pod say in its tab, from the top."""
+        open_pod(window, pod, pod)
+        window.tab(EVENTS)
+        window.see("Error: ErrImagePull")
+        nodes = window.nodes()
+        # A mark, the reason, then the message.
+        return [nodes[at + 2].name for at, node in enumerate(nodes)
+                if node.role == "panel" and node.name == "Avertissement"]
+
+    with window.step("a report has its warnings in the order of the Events of the Pod, the last one first (Y4)"):
+        def waits():
+            """The Pod of `shop` that has no image: the one of the version before runs."""
+            pods = json.loads(cluster.kubectl("-n", HERE, "get", "pods", "-l", "app=shop", "-o", "json"))["items"]
+            return next((pod["metadata"]["name"] for pod in pods if any(
+                "waiting" in one["state"] for one in pod["status"].get("containerStatuses", []))), None)
+
+        pod = cluster.wait("no Pod of shop waits for its image", waits)
+        # The kubelet goes on trying: the tab says the same before the report and after it, or this is another turn.
+        for _ in range(5):
+            before = pulled(pod)
+            open_report("shop ne peut pas télécharger son image")
+            text = copy()
+            window.shot("a report with several warnings")
+            window.key("Escape")
+            window.closed(REPORT)
+            if len(set(before)) > 1 and pulled(pod) == before:
+                break
+        else:
+            raise Failed(f"the warnings do not stay the same for the time of a report: {before}")
+        lines = re.findall(r"(?m)^- .+$", text.split("### Événements")[1].split("\n### ")[0])
+        told = [next((said for said in before if says(line, said)), line) for line in lines]
+        assert told == list(dict.fromkeys(before)), f"the tab says {before}, the report {lines}"
 
     with window.step("the report of a crash, without the password that the log holds (Y4, Y7)"):
         ask()
