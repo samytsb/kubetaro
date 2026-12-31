@@ -836,6 +836,8 @@ def another_user(window, cluster, login):
         # What it may not read has no figure: "0 / 0" would say that there is none.
         window.see("Nodes prêts —", "Secrets synchronisés —")
 
+    get = f"kubectl auth can-i get secrets --namespace={NAMESPACE} --context=kind-kd-it"
+
     with window.step("a release of Helm that this account may list and not read"):
         cluster.apply(RELEASE, NAMESPACE)
         user = f"system:serviceaccount:{NAMESPACE}:fourth"
@@ -846,11 +848,24 @@ def another_user(window, cluster, login):
         window.row("shop", timeout=60)
         window.open_object("Releases", "shop")
         window.click("Afficher le contenu", role="push button")
-        window.see(f"Lecture du Secret {NAMESPACE}/sh.helm.release.v1.shop.v1 refusée (403)",
-                   f"kubectl auth can-i get secrets --namespace={NAMESPACE} --context=kind-kd-it")
+        window.see(f"Lecture du Secret {NAMESPACE}/sh.helm.release.v1.shop.v1 refusée (403)", get)
         said = window.said()
         assert "Vérifier les droits avec" not in said, "the command is there twice"
         assert "witness" not in said, "it was read"
+
+    with window.step("a change of that release: what it may not read, and the command to check it"):
+        window.open_object("Releases", "shop")
+        # helm is looked for when a release opens.
+        window.press("Mettre à jour…", timeout=60)
+        window.see("Préparer la révision 2",
+                   f"Lecture du Secret {NAMESPACE}/sh.helm.release.v1.shop.v1 refusée (403)", get, timeout=60)
+        window.shot("a change of a release that is not read")
+        put_clipboard("")
+        window.click("Copier la commande", role="push button")
+        window.wait_for("the command is not copied", lambda: clipboard().strip() == get)
+        assert "witness" not in window.said(), "it was read"
+        window.click("Annuler", role="push button")
+        window.gone("Préparer la révision")
 
 
 def play(window, cluster):
