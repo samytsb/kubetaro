@@ -2338,9 +2338,10 @@ one of the sidebar and of the list.
 
 What the page says when it has no answer: "Lecture du cluster…" until the first Pods are
 read and, while no Pod fails and no issue is open, until the Events and the kinds the issues
-are read from have answered too (External Secrets and its stores where the app watches them, the
-Applications of Argo CD and the Certificates of cert-manager where the cluster serves them, once the
-app knows what it serves; what the cache kept does not wait), and while the Pods of a namespace
+are read from have answered too (External Secrets and its stores where the app watches them, but for a
+kind of store that the cluster does not serve, the Applications of Argo CD and the Certificates of
+cert-manager where the cluster serves them, once the app knows what it serves; what the cache kept
+does not wait), and while the Pods of a namespace
 picked a moment ago are listed, for an account that reads some namespaces only; "Lecture en
 cours…" at a chart whose reading has not answered; "Tout va bien", "Vérifié à HH:MM" and the totals once
 all have answered, when no issue is open and no Pod fails, with "Voir les Pods" and "Voir les

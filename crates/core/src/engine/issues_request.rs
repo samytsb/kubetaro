@@ -172,10 +172,12 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
+    use kd_api::Code;
     use kd_api::issues::IssueSource;
 
     use super::*;
     use crate::engine::EngineConfig;
+    use crate::model::{Delta, DeltaOp};
 
     fn engine() -> Engine {
         let config = EngineConfig {
@@ -206,5 +208,28 @@ mod tests {
         engine.note_watched(&scope(Kind::Pod, Some("web")));
         engine.tick(2);
         assert!(engine.issue_list().unanswered.contains(&IssueSource::Pods));
+    }
+
+    /// External Secrets may be installed without the ClusterSecretStores: nothing is missing.
+    #[test]
+    fn a_kind_of_store_that_the_cluster_does_not_serve_is_not_missing() {
+        let mut engine = engine();
+        let stores = scope(Kind::ClusterSecretStore, None);
+        engine.note_watched(&stores);
+        let not_found = Delta {
+            seq: 1,
+            at_ms: 1,
+            kind: stores.kind,
+            namespace: None,
+            op: DeltaOp::WatchError,
+            object: None,
+            error: Some(Code::WatchError),
+        };
+        engine.apply_delta(&not_found, 1);
+        engine.tick(1);
+        assert_eq!(engine.issue_list().failed, [IssueSource::SecretStores]);
+        engine.note_served(stores.kind, false);
+        engine.tick(2);
+        assert_eq!(engine.issue_list().failed, []);
     }
 }

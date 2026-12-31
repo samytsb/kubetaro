@@ -460,6 +460,7 @@ impl Answers {
             let source = match scope.kind {
                 Kind::Pod => IssueSource::Pods,
                 _ if state.unserved.contains(&Kind::ExternalSecret) => continue,
+                kind if state.unserved.contains(&kind) => continue,
                 Kind::ExternalSecret => IssueSource::ExternalSecrets,
                 Kind::SecretStore | Kind::ClusterSecretStore => IssueSource::SecretStores,
                 _ => continue,
