@@ -626,6 +626,9 @@ def play(window, cluster):
                              lambda one=thing, why=SAYS[name]: why in tried(cluster, one, NAMESPACE))
             for thing in RESPECTS:
                 assert tried(cluster, thing, NAMESPACE) == "", "what respects the rules is refused"
+            reread(window, "the page does not say that the old family blocks",
+                   lambda: all_say(window, old.values(), "Bloque", "Kyverno"), 60)
+            window.shot("the models of the old family block")
     finally:
         cluster.kubectl("delete", CLUSTER_POLICIES, *old.values(), "--ignore-not-found", check=False)
 
