@@ -1390,8 +1390,9 @@ pub fn unanswered(
         _ => true,
     };
     let kinds = &summary.kinds;
-    // Until its discovery nobody knows whether the cluster serves them.
-    (served.discovered_at.is_none() && served.failure.is_none())
+    let kept = summary.pods.freshness.dated_at().is_some();
+    // Until its discovery nobody knows whether the cluster serves them. Offline there is none.
+    (!kept && served.discovered_at.is_none() && served.failure.is_none())
         || list.pods == Freshness::Untracked
         || list.unanswered.iter().any(awaited)
         || summary.warnings.freshness == Freshness::Untracked
