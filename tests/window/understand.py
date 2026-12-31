@@ -537,11 +537,16 @@ def report(window, cluster):
             window.wait_for("the warnings are not read",
                             lambda: part(EVENTS) and re.search(r"\d+ avertissement", part(EVENTS).name))
             text = copy()
-            window.shot("a report with several warnings")
+            # The wheel, down to the end of the text: its warnings are under the first page of it.
+            window.click("Texte du rapport", role="landmark", button=5, times=20)
+            picture = window.shot("a report with several warnings")
             window.key("Escape")
             window.closed(REPORT)
             if warned(pod) == before:
                 break
+            # This turn proves nothing: nor does its picture.
+            for end in ("png", "txt"):
+                (window.out / f"{picture}.{end}").unlink()
         else:
             raise Failed(f"the warnings do not stay the same for the time of a report: {before}")
         lines = re.findall(r"(?m)^- .+$", text.split("### Événements")[1].split("\n### ")[0])
