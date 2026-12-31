@@ -2345,6 +2345,9 @@ figure whose reading was refused, the refusal and its `kubectl auth can-i` comma
 close up: never an empty meter. With no context open, or a host that never answered, the page
 is the one of P2 or the waiting sentence, without the picture of the header.
 
+An add-on that appears while the app is open is awaited too, for a second or two: its first reading
+comes at the pace of the first ones.
+
 "Tout va bien" is said of what was read, never of what could not be. An account that reads some
 namespaces only reads "1 426 Pods dans 3 namespaces visibles, aucun en échec." under it, and a
 cache or a watch that fell silent has its own time ("cache 07:12") in the place of "Vérifié à
