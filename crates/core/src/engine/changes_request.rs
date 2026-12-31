@@ -35,6 +35,8 @@ pub(crate) struct Changes {
     /// the recorder compares with: they come back from the disk, and keep a deleted object.
     deployments: Vec<ObjectKey>,
     applications: Vec<ObjectKey>,
+    /// The Events were still to come at the last tick.
+    awaited_events: bool,
 }
 
 #[derive(Debug)]
@@ -61,6 +63,7 @@ impl Changes {
             written_at: None,
             deployments: Vec::new(),
             applications: Vec::new(),
+            awaited_events: false,
         }
     }
 }
@@ -136,6 +139,16 @@ impl Engine {
         result: Result<&ApplicationHistory, Code>,
     ) {
         self.changes.recorder.note_application(key, result.ok());
+    }
+
+    /// Tells the crash loops as soon as the Events have answered: until then a container that
+    /// ended with its Node reads as one that crashed.
+    pub(super) fn tick_events_answered(&mut self, now: UnixMillis) {
+        let awaits = self.state.awaits_events();
+        if std::mem::replace(&mut self.changes.awaited_events, awaits) && !awaits {
+            self.changes.recorder.note_crash_loops(&self.state, now);
+            self.issues.tracker.hurry();
+        }
     }
 
     /// Moves the recorder on, writes what it holds, and sends the page when it is due.

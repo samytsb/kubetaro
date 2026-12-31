@@ -2025,7 +2025,8 @@ each run: one problem, with one title and the earliest start it had, resolved on
 is 15 minutes old. An end that nobody saw (`Unknown`, what containerd says of each container of
 a Node that restarted) is not a crash, nor is one from before the kubelet said, with its Event
 `Rebooted`, that the Node had restarted, whatever the runtime calls it (`Error`, 137 or 255 with
-Docker): a container that loops ends again after it. The Status of the Pod stays the one of the
+Docker): a container that loops ends again after it. Until the Events are read for the first time, a
+container that runs again after an error is not said to loop; refused, they keep nothing back. The Status of the Pod stays the one of the
 cluster; a failed Pod of a Job that a later Pod of the same Job completed is not failing; only a crash loop is
 said to go on: a container or a Pod that failed "est en échec : OutOfcpu");
 ExternalSecrets failing or late, SecretStores and ClusterSecretStores

@@ -21,7 +21,7 @@ use super::{
     CHANGES_RETENTION_MS, ChangeRecord, DELETIONS_TOGETHER_MS, MAX_RECORDS, QUIET_MS, RecordEnd,
     Recorded, WRITES_TOGETHER_MS, safe_code,
 };
-use crate::issues::{pod_owner, resource_key};
+use crate::issues::{pod_owner, resource_key, runs_between_crashes};
 use crate::model::{Condition, ConditionStatus, Pod, State, Sym};
 use crate::overview::key_hash;
 
@@ -393,6 +393,18 @@ impl ChangeRecorder {
                 if moved {
                     self.touch(record);
                 }
+            }
+        }
+    }
+
+    /// The Events are read at last: the Pods between two crashes, which waited for them, are
+    /// found now.
+    pub fn note_crash_loops(&mut self, state: &State, now: UnixMillis) {
+        for (key, pod) in &state.pods {
+            let mut containers =
+                (pod.init_container_statuses.iter()).chain(&pod.container_statuses);
+            if containers.any(|status| runs_between_crashes(state, pod, status, now)) {
+                self.note_pod(state, key, pod, false, Seen::Found, now);
             }
         }
     }
