@@ -13,6 +13,7 @@ The app is opened once more on them, for what it only does when it starts.
 
 import contextlib
 import http.client
+import json
 import pathlib
 import re
 import shutil
@@ -1133,6 +1134,16 @@ def play(window, cluster):
         kubectl(cluster, "wait", "--for=condition=Ready", "pod/box", "pod/levels", "pod/wide", "--timeout=150s")
         cluster.ready("deployment", "talk", NS)
         cluster.wait("again does not come back", lambda: (runs(cluster, "again") or 0) > 1)
+
+    with window.step("A Pod that its Node turned away takes no place there, and its title says one failure"):
+        turned_away(cluster)
+        items = json.loads(cluster.kubectl("get", "pods", "-A", "-o", "json"))["items"]
+        there = [pod for pod in items if pod["spec"].get("nodeName") == NODE
+                 and pod["status"].get("phase") not in ("Succeeded", "Failed")]
+        places = int(cluster.get("node", NODE)["status"]["allocatable"]["pods"]) - len(there)
+        window.go("Vue d'ensemble")
+        window.see(f"Pods {places} libres", "too-big est en échec : OutOfcpu", timeout=60)
+        window.shot("the places left with a Pod that has ended")
 
     # Once: the namespace holds for every list. Its own step: a Pod that is late does not take it away.
     with window.step("Show the Pods of one namespace"):
