@@ -584,7 +584,11 @@ spec:
             whole_list(window, "Certificates")
             view_shows(window, "Pas prêts", there="untouched", away="web")
             window.shot("a Certificate without a condition in its list")
-            open_object(window, "Certificates", "untouched", "Pourquoi")
+            open_object(window, "Certificates", "untouched")
+            window.wait_for("nothing beside its name says that it is not ready",
+                            lambda: any("Prêt · inconnu" in said for said in window.header()))
+            window.shot("the page of a Certificate without a condition")
+            window.tab("Pourquoi")
             window.see("Critique", "untouched n'est pas prêt", "Prêt · inconnu")
             assert not condition(cluster, "certificate", "untouched", CERTS), "it has a condition: this proves nothing"
     finally:
