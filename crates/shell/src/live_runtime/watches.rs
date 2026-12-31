@@ -24,9 +24,10 @@
 //! same list withdraws the "non lisible" limit of ClusterSecretStores. A refused Warning
 //! Event watch puts Events in their per-namespace fallback too, and is tried again the
 //! same way; while it is refused, the per-namespace Event watches list again after each
-//! list of the ESO Event watch (which replaces the whole Event scope). Once it lists,
-//! the ESO Event watch lists again once (the refusal made the Event scope "forbidden",
-//! and only its list replaces that scope), and that list ends the fallback.
+//! list of the ESO Event watch. Once it lists, the ESO Event watch lists again once (the
+//! refusal made the Event scope "forbidden", and only its list makes that scope live), and
+//! that list ends the fallback. A list of the ESO Events replaces those alone: the Warning
+//! Events stay until their own list, which follows it, was read ([`EngineInput::Warnings`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -36,6 +37,7 @@ use crossbeam_channel::Sender;
 use futures_util::StreamExt;
 use kd_api::connection::{AccessLimit, AccessLimitReason};
 use kd_api::{Code, Kind};
+use kd_core::engine::WarningList;
 use kd_core::identity::{ConfirmedIdentity, Refusal, plan_namespaces};
 use kd_core::live::{ApiTransport, HasCode, ResourceSpec, WatchEvent};
 use kd_core::watch::{ListPriority, ListScheduler, StreamingList, WatchConfig, watch};
@@ -395,7 +397,7 @@ impl WatchSet {
                     tracing::info!("Warning Event watch listed: the ESO Event watch lists again");
                     self.warnings = Warnings::Relisting;
                     // The refusal made the Event scope "forbidden": the ESO Event watch,
-                    // whose list replaces that scope, lists again (a refused one is
+                    // whose list makes that scope live, lists again (a refused one is
                     // already tried again).
                     if !self.refused.contains(&Kind::Event)
                         && let Some(task) = self.running.remove(&main(Kind::Event, None))
@@ -446,8 +448,9 @@ impl WatchSet {
                 if kind == Kind::Event {
                     self.events_listed = true;
                     changed = true;
-                    // A relist of the ESO Events replaced the whole Event scope: the
-                    // Warning watch lists again after it. A refused one is left to its
+                    // The ESO Events list again when their watch was lost or too old for
+                    // the server, which says the same of the Warning Events: their watch
+                    // lists again after it. A refused one is left to its
                     // slow retries, and Events stay in their fallback, whose watches list
                     // again after it instead (`reconcile` starts them again; a refused
                     // one lists again on its own).
@@ -825,16 +828,6 @@ fn main(kind: Kind, namespace: Option<String>) -> WatchKey {
     }
 }
 
-/// Whether `event` ends the wait for a list: it was read or refused. One that failed is asked for
-/// again.
-fn is_answer(event: &WatchEvent) -> bool {
-    match event {
-        WatchEvent::InitDone => true,
-        WatchEvent::Error(failure) => failure.code == Code::RbacForbidden,
-        _ => false,
-    }
-}
-
 /// The task of one watch: turns its events into engine deltas.
 struct WatchTask {
     kind: Kind,
@@ -861,10 +854,10 @@ impl WatchTask {
                 continue;
             }
             let note = self.note_of(&event);
-            let answered = self.variant == Variant::Warnings && is_answer(&event);
+            let list = self.warning_list(&event);
             let event = match (self.variant, event) {
-                // The Warning watch adds and updates Events; the list semantics (which
-                // replace the whole Event scope) belong to the ESO Event watch.
+                // The Warning watch adds and updates Events; the list semantics belong to
+                // the ESO Event watch, whose scope is the same.
                 (Variant::Warnings, WatchEvent::InitStarted | WatchEvent::InitDone) => None,
                 (Variant::Warnings, WatchEvent::InitApplied(object)) => {
                     Some(WatchEvent::Added(object))
@@ -878,8 +871,8 @@ impl WatchTask {
                     return;
                 }
             }
-            if answered {
-                let _ = self.inputs.send(EngineInput::EventsAnswered);
+            if let Some(list) = list {
+                let _ = self.inputs.send(EngineInput::Warnings(list));
             }
             if let Some(note) = note {
                 let _ = self.notes.send(note);
@@ -910,6 +903,22 @@ impl WatchTask {
             }
             (Variant::Main, event) => matches!(event, WatchEvent::Error(_)),
             (Variant::Warnings, _) => true,
+        }
+    }
+
+    /// What `event` says of the list of the Warning Events, if it is their watch. Another
+    /// failure than a refusal says nothing of those held.
+    fn warning_list(&self, event: &WatchEvent) -> Option<WarningList> {
+        if self.variant != Variant::Warnings {
+            return None;
+        }
+        match event {
+            WatchEvent::InitStarted => Some(WarningList::Started),
+            WatchEvent::InitDone => Some(WarningList::Read),
+            WatchEvent::Error(failure) if failure.code == Code::RbacForbidden => {
+                Some(WarningList::Refused)
+            }
+            _ => None,
         }
     }
 
@@ -1026,10 +1035,10 @@ mod tests {
         assert_eq!(stopped.get(&Kind::Event), Some(&false), "{stopped:?}");
     }
 
-    /// The list of the Warning Events has no list semantics: what it says of its end is a word
-    /// of its own, after what it held.
+    /// The list of the Warning Events has no list semantics: what it says of its start and of
+    /// its end are words of its own, around what it held.
     #[test]
-    fn the_warning_events_say_when_their_list_has_answered() {
+    fn the_warning_events_say_when_their_list_was_read() {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .build()
             .expect("runtime");
@@ -1041,7 +1050,11 @@ mod tests {
                 permanent: false,
             })
         };
-        // How many deltas come, and after how many of them it has answered.
+        let object = || {
+            let event = r#"{"metadata":{"name":"web.1","namespace":"shop"}}"#;
+            kd_core::live::RawObject::from_json(event).expect("JSON")
+        };
+        // What comes, `None` for a delta.
         let said = |variant: Variant, events: Vec<WatchEvent>| {
             let (inputs, received) = crossbeam_channel::unbounded();
             let (notes, _noted) = mpsc::unbounded_channel();
@@ -1056,20 +1069,27 @@ mod tests {
                 refused: false,
             };
             runtime.block_on(task.run(Box::pin(futures_util::stream::iter(events))));
-            let inputs: Vec<EngineInput> = received.try_iter().collect();
-            let answered = |input: &EngineInput| matches!(input, EngineInput::EventsAnswered);
-            (inputs.len(), inputs.iter().position(answered))
+            let word = |input| match input {
+                EngineInput::Warnings(list) => Some(list),
+                _ => None,
+            };
+            received.try_iter().map(word).collect::<Vec<_>>()
         };
-        let read = || vec![WatchEvent::InitStarted, WatchEvent::InitDone];
-        assert_eq!(said(Variant::Warnings, read()), (1, Some(0)));
-        assert_eq!(said(Variant::Main, read()), (2, None), "External Secrets");
-        for (code, answer) in [
-            (Code::RbacForbidden, (2, Some(1))),
-            (Code::WatchError, (1, None)),
-            (Code::WatchRelist, (1, None)),
+        let read = || {
+            let held = WatchEvent::InitApplied(object());
+            vec![WatchEvent::InitStarted, held, WatchEvent::InitDone]
+        };
+        let (started, all) = (Some(WarningList::Started), Some(WarningList::Read));
+        assert_eq!(said(Variant::Warnings, read()), [started, None, all]);
+        assert_eq!(said(Variant::Main, read()), [None; 3], "External Secrets");
+        let refused = Some(WarningList::Refused);
+        for (code, words) in [
+            (Code::RbacForbidden, vec![started, None, refused]),
+            (Code::WatchError, vec![started, None]),
+            (Code::WatchRelist, vec![started, None]),
         ] {
             let failed = vec![WatchEvent::InitStarted, failure(code)];
-            assert_eq!(said(Variant::Warnings, failed), answer, "{code:?}");
+            assert_eq!(said(Variant::Warnings, failed), words, "{code:?}");
         }
     }
 

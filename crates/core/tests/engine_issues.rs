@@ -26,7 +26,7 @@ use kd_api::{
     Code, Command, CommandMessage, Event, EventMessage, Freshness, Kind, ObjectKey, OverviewRange,
     Scope, UnixMillis,
 };
-use kd_core::engine::Engine;
+use kd_core::engine::{Engine, WarningList};
 use kd_core::model::{Delta, DeltaOp};
 use kd_core::overview::{Probe, ProbeOutcome, ProbeResult, ProbeValue};
 use serde_json::json;
@@ -229,8 +229,8 @@ fn scope(kind: Kind, namespace: Option<&str>) -> Scope {
     }
 }
 
-fn tell(engine: &mut Engine, of: &Scope, op: DeltaOp, error: Option<Code>, now: UnixMillis) {
-    let delta = Delta {
+fn delta(of: &Scope, op: DeltaOp, error: Option<Code>, now: UnixMillis) -> Delta {
+    Delta {
         seq: 1,
         at_ms: now,
         kind: of.kind,
@@ -238,8 +238,11 @@ fn tell(engine: &mut Engine, of: &Scope, op: DeltaOp, error: Option<Code>, now: 
         op,
         object: None,
         error,
-    };
-    engine.apply_delta(&delta, now);
+    }
+}
+
+fn tell(engine: &mut Engine, of: &Scope, op: DeltaOp, error: Option<Code>, now: UnixMillis) {
+    engine.apply_delta(&delta(of, op, error, now), now);
 }
 
 /// An empty first list.
@@ -614,6 +617,100 @@ fn a_first_list_that_fails_was_never_read() {
     assert!(!limited.holds_pods());
 }
 
+/// A Warning Event of `reason` about an object of `kind`, as the API server gives it.
+fn event_about(kind: &str, reason: &str) -> serde_json::Value {
+    let number: u32 = reason.bytes().map(u32::from).sum();
+    json!({"apiVersion": "v1", "kind": "Event", "type": "Warning", "reason": reason,
+        "metadata": {"name": reason.to_lowercase(), "namespace": "shop",
+            "uid": format!("00000000-0000-0000-0000-{number:012}")},
+        "involvedObject": {"kind": kind, "namespace": "shop", "name": "web"},
+        "count": 1, "firstTimestamp": "2026-12-30T10:00:00Z",
+        "lastTimestamp": "2026-12-30T10:00:00Z"})
+}
+
+/// The server ends a watch of the Events in the normal course of things (410). The first of the
+/// two lists read again holds the Events of External Secrets: it says nothing of the others.
+#[test]
+fn a_list_of_the_events_replaces_what_it_lists_alone() {
+    let (mut engine, events) = open_pages();
+    let mut page = Page::default();
+    let mut now = START;
+    let mut said = |engine: &mut Engine| {
+        now += OVERVIEW_SUMMARY_INTERVAL_MS;
+        engine.tick(now);
+        page.take(&events, |_, _| {});
+        let warnings = &page.summary.as_ref().expect("a summary").warnings;
+        let mut reasons: Vec<String> = (warnings.latest.iter())
+            .map(|event| event.reason.clone())
+            .collect();
+        reasons.sort();
+        reasons
+    };
+    let all = scope(Kind::Event, None);
+    let give = |engine: &mut Engine, op: DeltaOp, held: &[&serde_json::Value]| {
+        for event in held {
+            let delta = Delta {
+                object: Some(serde_json::value::to_raw_value(event).expect("JSON")),
+                ..delta(&all, op, None, START)
+            };
+            engine.apply_delta(&delta, START);
+        }
+    };
+    let first = |engine: &mut Engine, held: &[&serde_json::Value]| {
+        tell(engine, &all, DeltaOp::InitStarted, None, START);
+        give(engine, DeltaOp::InitApplied, held);
+        tell(engine, &all, DeltaOp::InitDone, None, START);
+    };
+    let (old, new) = (
+        event_about("ExternalSecret", "UpdateFailed"),
+        event_about("ExternalSecret", "Denied"),
+    );
+    let (loops, rebooted) = (
+        event_about("Pod", "BackOff"),
+        event_about("Node", "Rebooted"),
+    );
+    engine.note_watched(&all);
+    first(&mut engine, &[&old]);
+    engine.note_warnings(WarningList::Started, START);
+    give(&mut engine, DeltaOp::Applied, &[&old, &loops, &rebooted]);
+    engine.note_warnings(WarningList::Read, START);
+    let read = ["BackOff", "Rebooted", "UpdateFailed"];
+    assert_eq!(said(&mut engine), read);
+
+    let relist = Some(Code::WatchRelist);
+    tell(&mut engine, &all, DeltaOp::WatchError, relist, START);
+    first(&mut engine, &[&new]);
+    let kept = ["BackOff", "Denied", "Rebooted"];
+    assert_eq!(said(&mut engine), kept, "until the second list");
+    engine.note_warnings(WarningList::Started, START);
+    give(&mut engine, DeltaOp::Applied, &[&new, &rebooted]);
+    assert_eq!(said(&mut engine), kept, "until all of it came");
+    engine.note_warnings(WarningList::Read, START);
+    assert_eq!(said(&mut engine), ["Denied", "Rebooted"]);
+
+    // Refused: nobody says any more what became of them, but in a namespace read by itself.
+    let mut other = loops.clone();
+    other["metadata"]["namespace"] = json!("web");
+    other["reason"] = json!("Killing");
+    let web = scope(Kind::Event, Some("web"));
+    let of_web = |op: DeltaOp, held: Option<&serde_json::Value>| Delta {
+        object: held.map(|held| serde_json::value::to_raw_value(held).expect("JSON")),
+        ..delta(&web, op, None, START)
+    };
+    for (op, held) in [
+        (DeltaOp::InitStarted, None),
+        (DeltaOp::InitApplied, Some(&other)),
+        (DeltaOp::InitDone, None),
+    ] {
+        engine.apply_delta(&of_web(op, held), START);
+    }
+    assert_eq!(said(&mut engine), ["Denied", "Killing", "Rebooted"]);
+    let refused = Some(Code::RbacForbidden);
+    tell(&mut engine, &all, DeltaOp::WatchError, refused, START);
+    engine.note_warnings(WarningList::Refused, START);
+    assert_eq!(said(&mut engine), ["Denied", "Killing"]);
+}
+
 /// A Pod of `shop` that cannot pull its image.
 fn stuck_pod(number: i64) -> serde_json::Value {
     json!({
@@ -747,7 +844,8 @@ fn the_events_are_read_once_both_of_their_lists_have_answered() {
     list_nothing(&mut engine, &all, START);
     engine.note_watched(&all);
     assert_eq!(said(&mut engine), failed);
-    engine.note_events_answered();
+    engine.note_warnings(WarningList::Started, START);
+    engine.note_warnings(WarningList::Read, START);
     let read = (Freshness::Live, false);
     assert_eq!(said(&mut engine), read);
     // Read again in the normal course of things: nobody waits for it.

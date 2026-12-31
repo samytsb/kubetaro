@@ -2010,7 +2010,9 @@ since its watch was too old for the server (410) is still being read. One that w
 old, and has its time. Events that were refused, or that failed, are said the same way in "Événements
 récents" ("Impossible de lire les Events"), which never says then that there is no recent warning; until
 the Events are read, it says "Lecture en cours…". The Events are read once both of their lists were:
-those of External Secrets, then the Warning Events.
+those of External Secrets, then the Warning Events. When they are read again, each list replaces what
+it lists itself: the warnings held stay until all of their own list came, and go then if it does not
+have them.
 
 **I3. Where the issues come from.** The host computes the list from what it already
 holds, and from one small question to the Prometheus of the context when one is picked

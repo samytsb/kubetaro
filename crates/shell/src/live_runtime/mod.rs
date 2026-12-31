@@ -167,7 +167,7 @@ use std::sync::{Arc, Mutex};
 use crossbeam_channel::unbounded;
 use kd_api::connection::{AccessLimit, ConnectionState, IdentityStatus, PluginApprovalRequest};
 use kd_api::{Code, ConnectionCommand, Params};
-use kd_core::engine::{Engine, EngineChannels, EngineConfig};
+use kd_core::engine::{Engine, EngineChannels, EngineConfig, WarningList};
 use kd_core::live::ApiTransport;
 use kd_core::model::Delta;
 use tokio::sync::mpsc;
@@ -195,9 +195,9 @@ pub(crate) enum EngineInput {
     Delta(Delta),
     /// The watch of this scope starts. Its first word may be long to come.
     Watched(kd_api::Scope),
-    /// The list of the Warning Events of the whole cluster was read or refused (see
-    /// `Engine::note_events_answered`).
-    EventsAnswered,
+    /// What became of the list of the Warning Events of the whole cluster, which has no list
+    /// semantics (see `Engine::note_warnings`).
+    Warnings(WarningList),
     /// A per-namespace watch left the plan (its namespace is no longer of interest, or
     /// its kind left its per-namespace fallback) and was stopped: the engine forgets its
     /// scope (see `Engine::unwatch`).

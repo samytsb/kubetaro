@@ -38,6 +38,18 @@ struct Subscription {
     last_sent: Option<IssueList>,
 }
 
+/// What became of the second list of the Events of the whole cluster, the Warning Events
+/// ([`Engine::note_warnings`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WarningList {
+    /// It starts: what it holds comes one by one.
+    Started,
+    /// All of it came.
+    Read,
+    /// The account may not read it (403).
+    Refused,
+}
+
 impl Issues {
     /// The issues of an engine started at `now`.
     pub(crate) fn new(now: UnixMillis) -> Self {
@@ -116,18 +128,6 @@ impl Engine {
             first.or_insert(FirstList::Reading);
             // They may answer before the next tick.
             self.changes.awaited_events |= self.state.awaits_events();
-        }
-    }
-
-    /// The second list of the Events of the whole cluster, the Warning Events, has answered: it
-    /// was read or refused. The Events now hold all that they will.
-    pub fn note_events_answered(&mut self) {
-        let events = Scope {
-            kind: Kind::Event,
-            namespace: None,
-        };
-        if self.state.awaited.remove(&events).is_some() {
-            self.note_scope_change(&events);
         }
     }
 

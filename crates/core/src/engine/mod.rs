@@ -58,6 +58,7 @@ mod usage_request;
 mod views;
 pub mod watches;
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
@@ -93,6 +94,7 @@ use self::watches::Watches;
 
 pub use self::detail_events::{DETAIL_READ_AGAIN_MS, DETAIL_REST_MS, EventsAsk};
 pub use self::detail_request::{deleted_view, same_content};
+pub use self::issues_request::WarningList;
 pub use self::outbox::MAX_RESYNC_NAMESPACES_PER_KIND;
 
 /// Default capacity of the core to UI event channel.
@@ -270,6 +272,9 @@ pub struct Engine {
     pod_index: PodIndex,
     watches: Watches,
     relists: Relists,
+    /// The Warning Events held that their list in progress did not give yet
+    /// ([`Engine::note_warnings`]).
+    unlisted_warnings: BTreeSet<ObjectKey>,
     pods: PublishedTable<PodRow>,
     external_secrets: PublishedTable<ExternalSecretRow>,
     /// The ESO KPIs and segments must be computed again.
@@ -345,6 +350,7 @@ impl Engine {
             pod_index: PodIndex::new(),
             watches: Watches::new(),
             relists: Relists::new(),
+            unlisted_warnings: BTreeSet::new(),
             pods: PublishedTable::new(TableId::Pods, Kind::Pod, channels.pods.clone()),
             external_secrets: PublishedTable::new(
                 TableId::ExternalSecrets,

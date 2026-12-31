@@ -7,7 +7,7 @@ mod engine_support;
 
 use kd_api::changes::{Change, ChangeList, ChangeQuery, ChangeWhat};
 use kd_api::{Code, Command, CommandMessage, Event, Kind, ObjectKey, Scope, UnixMillis};
-use kd_core::engine::{Engine, EngineConfig, UiHandles};
+use kd_core::engine::{Engine, EngineConfig, UiHandles, WarningList};
 use kd_core::model::{Delta, DeltaOp};
 use serde_json::{Value, json};
 
@@ -451,7 +451,7 @@ fn a_node_that_restarted_is_no_crash_loop_while_its_events_are_read() {
         assert_eq!(looping(&engine, now), quiet, "{launch}: the first list");
         let event = Some(rebooted.clone());
         give(&mut engine, Kind::Event, DeltaOp::Applied, event, now);
-        engine.note_events_answered();
+        engine.note_warnings(WarningList::Read, now);
         engine.tick(now + 8 * SECOND);
         let told = if launch == 0 {
             quiet.clone()
@@ -469,7 +469,7 @@ fn a_node_that_restarted_is_no_crash_loop_while_its_events_are_read() {
     let api = ran("api", 2, "worker-2", 120);
     list(&mut near, Kind::Pod, vec![api], start);
     list(&mut near, Kind::Event, Vec::new(), start);
-    near.note_events_answered();
+    near.note_warnings(WarningList::Read, start);
     near.tick(start + SECOND);
     let name = "api".to_string();
     let told = (vec![name.clone()], vec![(name, start - 120 * SECOND)]);
