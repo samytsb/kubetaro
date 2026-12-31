@@ -116,6 +116,8 @@ pub mod keys {
     pub const RESULT_ACCEPTED: &str = "group.result.accepted";
     /// "{count} refused: {reason}" (counted).
     pub const RESULT_REFUSED: &str = "group.result.refused";
+    /// "{count} failed: {reason}" (counted).
+    pub const RESULT_FAILED: &str = "group.result.failed";
     /// "{count} without an answer from the cluster: these objects may have been deleted"
     /// (counted). Never said "refused": the cluster may have done it. The same for the four
     /// below.
@@ -231,6 +233,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::STOPPING,
     keys::RESULT_ACCEPTED,
     keys::RESULT_REFUSED,
+    keys::RESULT_FAILED,
     keys::RESULT_UNANSWERED_DELETE,
     keys::RESULT_UNANSWERED_RESTART,
     keys::RESULT_UNANSWERED_SCALE,
@@ -326,7 +329,7 @@ pub fn toast_key(action: GroupAction) -> &'static str {
 
 /// The whole sentence of the objects whose request got no answer, by the code they have: it
 /// says that nobody answered and what the cluster may have done, so the message of the code
-/// is not written after it. `None`: the code is an answer, so a refusal.
+/// is not written after it. `None`: the code is an answer ([`is_refusal`]).
 pub fn unanswered_key(code: Code) -> Option<&'static str> {
     match code {
         Code::DeleteNoAnswer => Some(keys::RESULT_UNANSWERED_DELETE),
@@ -338,6 +341,16 @@ pub fn unanswered_key(code: Code) -> Option<&'static str> {
         Code::TriggerNoAnswer => Some(keys::RESULT_UNANSWERED_TRIGGER),
         _ => None,
     }
+}
+
+/// Whether the cluster refused the request that has this code: the identity (401), a missing
+/// right (403), or the change itself, as its rules or what it asks of an object say. Any other
+/// code is a failure.
+pub fn is_refusal(code: Code) -> bool {
+    let code = code.as_str();
+    code == Code::AuthUnauthorized.as_str()
+        || code.ends_with(".forbidden")
+        || code.ends_with(".invalid")
 }
 
 /// Why the rest of a group was not sent. A group that sent everything has no such line.
@@ -368,6 +381,28 @@ mod tests {
                 };
                 assert!(!text.is_empty() && text != *key, "{locale} {key}");
             }
+        }
+    }
+
+    /// The cluster refuses a change it understood; an error of its own is not a refusal.
+    #[test]
+    fn only_an_answer_that_says_no_is_a_refusal() {
+        for code in [
+            Code::AuthUnauthorized,
+            Code::DeleteForbidden,
+            Code::RestartForbidden,
+            Code::WriteInvalid,
+        ] {
+            assert!(is_refusal(code), "{code:?}");
+        }
+        for code in [
+            Code::DeleteFailed,
+            Code::ScaleFailed,
+            Code::WriteNotFound,
+            Code::RestartConflict,
+            Code::WatchUnreachable,
+        ] {
+            assert!(!is_refusal(code), "{code:?}");
         }
     }
 

@@ -17,7 +17,7 @@ use kd_api::helm::is_release;
 use kd_api::protected::MAX_REPLICAS;
 use kd_api::view::TableId;
 use kd_api::{Kind, ObjectKey};
-use kd_catalog::group::{effect_key, end_key, keys, title_key, unanswered_key};
+use kd_catalog::group::{effect_key, end_key, is_refusal, keys, title_key, unanswered_key};
 use kd_catalog::operate::keys as operated;
 use kd_catalog::{Catalog, PluralForm, keys as words};
 
@@ -1002,7 +1002,7 @@ fn result_dialog(view: &View, confirmation: &GroupConfirmation, report: &GroupRe
     }
 }
 
-/// The objects refused for one reason, or left without an answer (never said "refused"):
+/// The objects refused for one reason, or that failed, or left without an answer:
 /// their names, what the cluster said, what to do, the command of a 403.
 fn refusal(view: &View, index: usize, reason: &GroupReason) -> Element {
     let catalog = view.catalog();
@@ -1013,7 +1013,12 @@ fn refusal(view: &View, index: usize, reason: &GroupReason) -> Element {
         Some(key) => catalog.text_count(key, count, &[]),
         None => {
             let why = why(view, reason);
-            catalog.text_count(keys::RESULT_REFUSED, count, &[("reason", &why)])
+            let key = if is_refusal(reason.code) {
+                keys::RESULT_REFUSED
+            } else {
+                keys::RESULT_FAILED
+            };
+            catalog.text_count(key, count, &[("reason", &why)])
         }
     };
     let command = reason

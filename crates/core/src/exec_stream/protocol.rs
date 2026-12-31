@@ -142,11 +142,20 @@ impl Status {
 }
 
 /// What an answer that opens nothing means. The API server gives a `Status`, or hands on what
-/// the kubelet wrote, a plain text. A page and any other data are not said: a proxy wrote them.
+/// the kubelet wrote.
 pub fn not_opened(status: StatusCode, body: &[u8]) -> ShellEnd {
-    let text = String::from_utf8_lossy(body);
-    let plain = Some(text.trim()).filter(|text| !text.starts_with(['<', '{', '[']));
-    failure(Some(status), status_message(body).as_deref().or(plain))
+    failure(Some(status), said(body).as_deref())
+}
+
+/// What the cluster wrote in the body of an error: the message of a `Status`, else a plain
+/// text. A page and any other data are not said: a proxy wrote them.
+pub(crate) fn said(body: &[u8]) -> Option<String> {
+    let plain = || {
+        let text = String::from_utf8_lossy(body);
+        let text = text.trim();
+        (!text.starts_with(['<', '{', '['])).then(|| clean(text))
+    };
+    status_message(body).or_else(plain)
 }
 
 /// What a failure means: the status of the answer, when there is one, and its text. The

@@ -889,7 +889,8 @@ Everything accepted closes the popup with one toast ("Suppression demandée : 12
 open detail of a deleted object closes; an object already gone when its delete arrives (404)
 counts as deleted. Otherwise the popup stays until "Fermer": how many were accepted, then one
 block per reason: how many were refused with their names (a 403 with its `kubectl auth can-i`
-command, one per namespace, and "Copier la commande"), how many got no answer (the cluster may
+command, one per namespace, and "Copier la commande"), how many failed (any answer that does not say
+no: "2 en échec : …"), how many got no answer (the cluster may
 have done it: never said "refused"), and how many were not sent, and why. The accepted objects
 lose their check, the others keep it (after an identity change none is left, V10, and the
 popup does not say so). Nothing is removed ahead of the watch. The log has the
@@ -3054,7 +3055,9 @@ cluster refuses it: "Avec des droits restreints…", the same popup with the rig
 `restricted` profile of `kubectl debug` gives (no capability, no root) and the user of the
 container aimed at, 65532 when the Pod does not say. The cluster is older than Kubernetes 1.23;
 the Pod is static; it ended, is gone, or another one took its name; the Node cannot start the
-container; five minutes went by; the cluster did not answer. Nothing is tried again by itself. A
+container; five minutes went by; the cluster did not answer. It refuses only with a 401 or a 403; any
+other answer is a failure, with its HTTP status and what the cluster said (T5): "Le cluster n'a pas pu
+ouvrir le conteneur de debug (HTTP 500)". Nothing is tried again by itself. A
 connection lost once the shell runs says that the container ends by itself, and not that
 something may still run (T5).
 

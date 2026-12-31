@@ -44,6 +44,7 @@ use crate::confirmed::{
 };
 use crate::delete::{MAX_STATUS_BODY_BYTES, status_message};
 use crate::edit::refused_by_a_rule;
+use crate::exec_stream::protocol::said;
 use crate::live::{ApiRequest, ApiTransport, TransportError};
 
 /// The seconds without a sign of the app after which the container ends.
@@ -193,7 +194,10 @@ pub async fn add(transport: &dyn ApiTransport, order: &DebugOrder) -> Result<(),
         json_request(Method::PATCH, &path, STRATEGIC_MERGE_PATCH, &body(order))
     });
     let (status, body) = send(transport, request).await.map_err(|lost| match lost {
-        Lost::Refused(message) => DebugEnd::Refused { message },
+        Lost::NotMade(message) => DebugEnd::Failed {
+            status: None,
+            message,
+        },
         Lost::NotSent => DebugEnd::Unreachable,
         Lost::NoAnswer => DebugEnd::NoAnswer,
     })?;
@@ -233,10 +237,10 @@ pub async fn wait(transport: &dyn ApiTransport, order: &DebugOrder) -> Result<()
                     Progress::NotYet(message) => said = message,
                 }
             }
-            Err(DebugEnd::Unreachable) => {
+            Err(end) if may_pass(&end) => {
                 lost += 1;
                 if lost == LOST_READS {
-                    return Err(DebugEnd::Unreachable);
+                    return Err(end);
                 }
             }
             Err(end) => return Err(end),
@@ -260,26 +264,38 @@ async fn get(transport: &dyn ApiTransport, place: &PodPlace) -> Result<PodSeen, 
             .ok()
     });
     let (status, body) = send(transport, request).await.map_err(|lost| match lost {
-        Lost::Refused(message) => DebugEnd::Refused { message },
+        Lost::NotMade(message) => DebugEnd::Failed {
+            status: None,
+            message,
+        },
         // A read that had no answer changed nothing.
         Lost::NotSent | Lost::NoAnswer => DebugEnd::Unreachable,
     })?;
     if !status.is_success() {
-        // A server that is starting or overloaded: the next read may do better.
-        if status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS {
-            return Err(DebugEnd::Unreachable);
-        }
         return Err(refusal(status, &body, "get", "pods"));
     }
-    PodSeen::parse(&body).ok_or(DebugEnd::Refused {
+    PodSeen::parse(&body).ok_or(DebugEnd::Failed {
+        status: Some(status.as_u16()),
         message: String::new(),
     })
+}
+
+/// Whether the next read of the Pod may do better: a server out of reach, that starts, or that
+/// has too much to do.
+fn may_pass(end: &DebugEnd) -> bool {
+    match end {
+        DebugEnd::Unreachable => true,
+        DebugEnd::Failed { status, .. } => {
+            status.is_some_and(|status| status >= 500 || status == 429)
+        }
+        _ => false,
+    }
 }
 
 /// Why a request has no answer to read.
 enum Lost {
     /// It never left: the credentials, or a name that cannot go in a path.
-    Refused(String),
+    NotMade(String),
     /// It never reached the server.
     NotSent,
     /// The server may have had it.
@@ -291,7 +307,7 @@ async fn send(
     transport: &dyn ApiTransport,
     request: Option<ApiRequest>,
 ) -> Result<(StatusCode, Vec<u8>), Lost> {
-    let request = request.ok_or_else(|| Lost::Refused(String::new()))?;
+    let request = request.ok_or_else(|| Lost::NotMade(String::new()))?;
     let answered = async {
         let response = transport.send(request).await?;
         let status = response.status();
@@ -308,7 +324,7 @@ async fn send(
         Ok(Ok(answer)) => Ok(answer),
         Ok(Err(error)) => Err(match error {
             TransportError::Credentials(_) | TransportError::InvalidRequest { .. } => {
-                Lost::Refused(error.to_string())
+                Lost::NotMade(error.to_string())
             }
             error if error.may_have_reached_server() => Lost::NoAnswer,
             _ => Lost::NotSent,
@@ -371,7 +387,11 @@ fn refusal(status: StatusCode, body: &[u8], verb: &str, resource: &str) -> Debug
         // A path the server does not know: its answer names no object.
         StatusCode::NOT_FOUND if details.name.is_empty() => DebugEnd::TooOld,
         StatusCode::NOT_FOUND => DebugEnd::PodGone,
-        _ => DebugEnd::Refused { message },
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => DebugEnd::Refused { message },
+        _ => DebugEnd::Failed {
+            status: Some(status.as_u16()),
+            message: said(body).unwrap_or_default(),
+        },
     }
 }
 

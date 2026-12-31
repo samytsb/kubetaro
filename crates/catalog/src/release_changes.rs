@@ -214,7 +214,7 @@ pub mod keys {
     pub const PROBLEM_PASSWORD_IN_ADDRESS: &str = "release_change.problem.password_in_address";
     /// "The chart could not be written in the private folder of the app".
     pub const PROBLEM_DISK: &str = "release_change.problem.disk";
-    /// "helm refused".
+    /// "helm failed".
     pub const PROBLEM_SAID: &str = "release_change.problem.said";
     /// "helm failed without saying why".
     pub const PROBLEM_SILENT: &str = "release_change.problem.silent";
