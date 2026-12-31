@@ -13,6 +13,7 @@ use crate::changes::Readiness;
 use crate::model::{
     DecodeError, Delta, DeltaOp, EventCompact, ExternalSecret, Meta, SecretStore, Uid, Undecoded,
 };
+use crate::overview::HOLE_MS;
 use crate::store::TrackedChange;
 use crate::table::{external_secret_row, pod_row};
 
@@ -320,8 +321,18 @@ impl Engine {
     /// A Pod, Event or ExternalSecret scope comes back after a gap ("possibly stale" or
     /// refused before its list, "possibly stale" before its next proof of life): the restarts,
     /// the Warning Event occurrences and the syncs of the gap are not counted in the minute it
-    /// comes back.
+    /// comes back, and that minute has no count of its own. A watch that ended and that is read
+    /// again at once leaves no gap: they are counted with its list.
     fn note_source_back(&mut self, scope: &Scope, now: UnixMillis) {
+        let lost_at = self.watches.take_lost(scope);
+        if let Some(Freshness::PossiblyStale { last_proof }) = self.state.freshness.get(scope) {
+            if now - lost_at.unwrap_or(*last_proof) < HOLE_MS {
+                return;
+            }
+            if matches!(scope.kind, Kind::Pod | Kind::Event) {
+                self.overview.sampler.note_hole();
+            }
+        }
         match scope.kind {
             Kind::Pod if scope.namespace.is_none() => {
                 self.overview.sampler.pods_mut().drop_baselines();
@@ -345,8 +356,12 @@ impl Engine {
         self.relists.abandon(scope);
         let freshness = if code == Code::RbacForbidden {
             self.state.awaited.remove(scope);
+            self.watches.take_lost(scope);
             Freshness::Forbidden { at: now }
         } else {
+            if (self.state.freshness.get(scope)).is_some_and(Freshness::is_live) {
+                self.watches.note_lost(scope, now);
+            }
             Freshness::PossiblyStale {
                 last_proof: self.last_proof_of(scope, now),
             }

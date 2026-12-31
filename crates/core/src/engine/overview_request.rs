@@ -8,16 +8,16 @@
 //!   next minute.
 //! - Every tick also tells the sampler its wall clock (a jump starts the grace period
 //!   that prunes nothing, even before the host detects the wake-up) and whether the
-//!   counter sources this session watches are live (a minute with a tick without them
-//!   is not recorded, see [`crate::overview::counter_sources_live`]; a scope only read
+//!   counter sources this session watches are live (a minute without them for a real part
+//!   of it is not recorded, see [`crate::overview::counter_sources_live`]; a scope only read
 //!   from the snapshot, or whose watch the host stopped, is not one of them).
 //! - While subscribed, the summary is sent when it changed, at most every
 //!   [`OVERVIEW_SUMMARY_INTERVAL_MS`]; the series at once, then each time a minute
 //!   closes (and when the range changes).
 
-use kd_api::UnixMillis;
 use kd_api::overview::{OVERVIEW_SUMMARY_INTERVAL_MS, OverviewRange, OverviewSummary};
 use kd_api::time::is_due;
+use kd_api::{Scope, UnixMillis};
 
 use super::Engine;
 use crate::overview::{
@@ -112,7 +112,7 @@ impl Engine {
     pub(super) fn tick_overview(&mut self, now: UnixMillis) {
         let sources_live = counter_sources_live(&self.state, |scope| self.watches.is_seen(scope));
         self.overview.sampler.watch_clock(now);
-        self.overview.sampler.note_sources(sources_live);
+        self.overview.sampler.note_sources(sources_live, now);
         // The gauges walk the ExternalSecrets: only when something is due.
         let due = self.overview.sampler.minute_due(now)
             || self
@@ -125,10 +125,11 @@ impl Engine {
         if !due {
             return;
         }
-        let gauges = gauges(&self.state, &self.overview.sampler, now);
+        let just_lost = |scope: &Scope| self.watches.is_just_lost(scope, now);
+        let gauges = gauges(&self.state, &self.overview.sampler, just_lost, now);
         if let Some(closed) = self.overview.sampler.tick(now, &gauges) {
             // The minute that opens starts with the sources as they are now.
-            self.overview.sampler.note_sources(sources_live);
+            self.overview.sampler.note_sources(sources_live, now);
             self.write_overview(closed.change.as_ref(), closed.readings.as_ref());
             if let Some(subscription) = self.overview.subscription.as_mut() {
                 subscription.series_due = true;

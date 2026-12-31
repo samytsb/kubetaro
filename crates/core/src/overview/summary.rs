@@ -71,21 +71,35 @@ pub fn counter_sources_live(state: &State, served: impl Fn(&Scope) -> bool) -> b
 }
 
 /// The gauges of `state` now: Pods by status and failing ExternalSecrets, each only
-/// when its list is live.
-pub fn gauges(state: &State, sampler: &Sampler, now: UnixMillis) -> Gauges {
-    let pods = kind_freshness(state, Kind::Pod)
-        .is_live()
-        .then(|| sampler.pods().counts());
-    let eso_failing = kind_freshness(state, Kind::ExternalSecret)
-        .is_live()
-        .then(|| {
-            let failing = state
-                .external_secrets
-                .values()
-                .filter(|external_secret| sync_state(external_secret, now) == EsoSyncState::Failing)
-                .count();
-            u32::try_from(failing).unwrap_or(u32::MAX)
-        });
+/// when its list is live, or is read again after a moment (`just_lost`).
+pub fn gauges(
+    state: &State,
+    sampler: &Sampler,
+    just_lost: impl Fn(&Scope) -> bool,
+    now: UnixMillis,
+) -> Gauges {
+    let is_known = |kind: Kind| {
+        let cluster = Scope {
+            kind,
+            namespace: None,
+        };
+        let held =
+            |(scope, freshness): (&Scope, &Freshness)| freshness.is_live() || just_lost(scope);
+        if let Some(entry) = state.freshness.get_key_value(&cluster) {
+            return held(entry);
+        }
+        let mut scopes = (state.freshness.iter()).filter(|(scope, _)| scope.kind == kind);
+        scopes.clone().next().is_some() && scopes.all(held)
+    };
+    let pods = is_known(Kind::Pod).then(|| sampler.pods().counts());
+    let eso_failing = is_known(Kind::ExternalSecret).then(|| {
+        let failing = state
+            .external_secrets
+            .values()
+            .filter(|external_secret| sync_state(external_secret, now) == EsoSyncState::Failing)
+            .count();
+        u32::try_from(failing).unwrap_or(u32::MAX)
+    });
     Gauges { pods, eso_failing }
 }
 

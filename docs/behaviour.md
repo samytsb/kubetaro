@@ -2330,9 +2330,12 @@ history the app keeps in whole periods (a minute, an hour or six hours, in UTC),
 figure of the period under way names its start ("depuis 08:00") and never says "last
 hour". A period without a count (the app was closed, or a list was being read again) is
 hatched and says "rien de compté", never a zero; a history begins at its first minute, and
-what is before it is no such period. The restarts,
-the Warning Events and the syncs of a time nobody watched (a lost connection, a sleep) are
-not counted: they would all fall in the minute the app is back. The failing count is the
+what is before it is no such period. A minute has no count when the Pods or the Events were not
+followed for 15 s of it or more, all in all: a watch that ends and is read again at once, as the
+API server asks for in the normal course of things, leaves no hole, and what happened meanwhile
+is counted once, in the minute its new list is read. The restarts,
+the Warning Events and the syncs of a longer time nobody watched (a lost connection, a sleep) are
+not counted: they would all fall in the minute the app is back, which has no count either. The failing count is the
 one of the sidebar and of the list.
 
 What the page says when it has no answer: "Lecture du cluster…" until the first Pods are
@@ -2447,7 +2450,7 @@ by the range. While one is pointed at or pinned:
   zones count "52 encore", the list "3 problèmes encore ouverts". A Pod whose start is not
   known counts as failing before any moment; an issue whose start is not known is not listed.
 - "Rien n'a été compté à HH:MM : app fermée, ou liste en cours de relecture." for a period
-  without a count, and "HH:MM est avant l'historique de cette app." before its first one: never a zero.
+  without a count (O1), and "HH:MM est avant l'historique de cette app." before its first one: never a zero.
 
 The live data goes on arriving meanwhile, and shows at once when the moment is released.
 

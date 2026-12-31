@@ -23,23 +23,26 @@
 //! sets them, so nothing that happened while the app was closed is counted in the
 //! minute it reopens. The same holds after a gap of the open app ([`Sampler::note_wake`]
 //! for a wake-up or a clock jump, and the engine when a Pod, Event or ExternalSecret scope
-//! comes back from "possibly stale"): the Pod restart baselines are dropped, the Event
+//! comes back after [`HOLE_MS`] or more): the Pod restart baselines are dropped, the Event
 //! baselines forgotten, and the counting references moved to now, so the restarts, the
 //! Warning Events and the syncs of the gap never land in the minute the watches come back.
+//! After a shorter gap (a watch that ended, its list read again at once) the baselines stay:
+//! what happened meanwhile is counted once, in the minute the new list is read.
 //!
 //! Warning Event baselines are capped ([`MAX_EVENT_BASELINES`]): when the cap is
 //! reached, the baselines not seen for [`EVENT_BASELINE_MAX_AGE_MS`] are dropped, and
 //! all of them when that is not enough; the counting reference then moves to now, so a
 //! rebuilt baseline adds no past occurrence.
 //!
-//! **Covered minutes.** A minute is recorded only when its counter sources were live at
-//! each engine tick of it ([`Sampler::note_sources`], see
+//! **Covered minutes.** A minute is recorded only when its counter sources were live but for
+//! less than [`HOLE_MS`] in all ([`Sampler::note_sources`], see
 //! [`super::counter_sources_live`]): no Pod or Event scope watched in the session still
 //! read from the snapshot or possibly stale, and at least one of them live. A scope
 //! only read from the snapshot, or whose watch the host stopped (its namespace left the
-//! plan), is not a source. Any other minute is not recorded, its counters are dropped,
-//! and it stays uncovered (`covered` 0, hatched like a minute the app was closed), never
-//! a measured zero.
+//! plan), is not a source; the time before the app was opened counts as without them. Any
+//! other minute is not recorded, its counters are dropped, and it stays uncovered (`covered`
+//! 0, hatched like a minute the app was closed), never a measured zero. So does the minute
+//! where a source comes back after a longer gap: what happened in the gap is not known.
 //!
 //! **Clock.** For [`GRACE_MS`] after the start, a wake-up, or a wall clock that moved
 //! more than [`CLOCK_JUMP_MS`] between two ticks, minutes are recorded but only the
@@ -79,6 +82,9 @@ pub const MAX_EVENT_BASELINES: usize = 50_000;
 /// A Warning Event baseline not seen for this long may be dropped when the cap is
 /// reached: twice the default Event TTL of the API server (1 hour).
 pub const EVENT_BASELINE_MAX_AGE_MS: i64 = 2 * HOUR_MS;
+
+/// Sources that were not live for this long in a minute, all in all, leave it without a count.
+pub const HOLE_MS: i64 = 15_000;
 
 /// How long the history is only capped after the start, a wake-up or a clock jump.
 pub const GRACE_MS: i64 = 10 * MINUTE_MS;
@@ -128,8 +134,13 @@ pub struct Sampler {
     open_minute: UnixMillis,
     /// Counters of the open minute (gauges are read when it closes).
     open: Sample,
-    /// A counter source was not live at a tick of the open minute: it is not recorded.
+    /// The counter sources were not live for a real part of the open minute: it is not
+    /// recorded.
     open_unobserved: bool,
+    /// How long they were not, in the open minute.
+    dark_ms: i64,
+    /// Until when this is known, and whether they were live then.
+    looked: (UnixMillis, bool),
     pods: PodTracker,
     /// Warning Event key hash to its baseline.
     events: HashMap<u64, EventBaseline>,
@@ -155,6 +166,9 @@ impl Sampler {
             open_minute: minute_start(now),
             open: Sample::default(),
             open_unobserved: false,
+            // The app was closed before.
+            dark_ms: now - minute_start(now),
+            looked: (now, true),
             pods: PodTracker::new(),
             events: HashMap::new(),
             history: OverviewHistory::new(),
@@ -318,10 +332,21 @@ impl Sampler {
         self.last_tick = Some(now);
     }
 
-    /// Notes whether the counter sources are live at an engine tick: a minute with one
-    /// tick without them is not recorded.
-    pub fn note_sources(&mut self, live: bool) {
-        self.open_unobserved |= !live;
+    /// Notes whether the counter sources are live at an engine tick: the time since the last
+    /// one is without them when they are missing at either end.
+    pub fn note_sources(&mut self, live: bool, now: UnixMillis) {
+        let (looked, was_live) = self.looked;
+        let until = now.min(self.open_minute + MINUTE_MS);
+        if !(live && was_live) {
+            self.dark_ms += (until - looked.max(self.open_minute)).max(0);
+        }
+        self.open_unobserved |= self.dark_ms >= HOLE_MS;
+        self.looked = (until, live);
+    }
+
+    /// A source comes back after a gap whose counts are lost: the open minute is not recorded.
+    pub fn note_hole(&mut self) {
+        self.open_unobserved = true;
     }
 
     /// Whether `now` is in the grace period, when only the caps prune the history.
@@ -428,6 +453,7 @@ impl Sampler {
         self.open_minute = minute;
         self.open = Sample::default();
         self.open_unobserved = false;
+        self.dark_ms = 0;
         Some(MinuteClosed {
             change,
             readings: self.take_changed_readings(),
@@ -726,21 +752,37 @@ mod tests {
     }
 
     #[test]
-    fn a_minute_without_live_sources_is_not_recorded() {
-        let mut sampler = Sampler::new(START);
-        sampler.note_restarts(2);
-        sampler.note_sources(false);
-        sampler.note_sources(true);
-        assert_eq!(sampler.open_sample(&Gauges::default(), START).minutes, 0);
-        let closed = sampler.tick(START + MINUTE, &Gauges::default()).unwrap();
-        assert!(closed.change.is_none());
-        assert!(sampler.history().is_empty());
-        sampler.note_restarts(1);
-        sampler.note_sources(true);
-        let closed = sampler
-            .tick(START + 2 * MINUTE, &Gauges::default())
-            .unwrap();
-        assert_eq!(closed.change.expect("recorded").minute.1.restarts, 1);
+    fn a_minute_without_live_sources_for_fifteen_seconds_is_not_recorded() {
+        const SECOND: i64 = 1_000;
+        let start = START - 30 * SECOND;
+        // The app is opened 10 s after the start of a minute.
+        let mut sampler = Sampler::new(start + 10 * SECOND);
+        // Whether each of the minutes with these times without the sources is recorded.
+        let minutes: [(&[(i64, i64)], bool); 5] = [
+            (&[(10, 13)], true),
+            (&[(10, 12), (20, 32)], true),
+            (&[(10, 18), (20, 28)], false),
+            // Lost at the end of a minute, back in the next.
+            (&[(50, 60)], true),
+            (&[(0, 15)], false),
+        ];
+        for (index, (dark, is_recorded)) in minutes.into_iter().enumerate() {
+            let minute = start + index as i64 * MINUTE;
+            sampler.note_restarts(1);
+            let first = if index == 0 { 10 } else { 0 };
+            for tenth in first * 10..600 {
+                let live = !(dark.iter()).any(|(from, to)| (from * 10..to * 10).contains(&tenth));
+                sampler.note_sources(live, minute + tenth * 100);
+            }
+            let end = minute + MINUTE;
+            let live = (minutes.get(index + 1)).is_none_or(|(next, _)| next[0].0 > 0);
+            sampler.note_sources(live, end);
+            assert_eq!(sampler.open_minute_observed(), is_recorded, "{dark:?}");
+            let closed = sampler.tick(end, &Gauges::default()).unwrap();
+            let restarts = closed.change.map(|change| change.minute.1.restarts);
+            assert_eq!(restarts, is_recorded.then_some(1), "{dark:?}");
+        }
+        assert_eq!(sampler.history().minutes.len(), 3);
     }
 
     #[test]

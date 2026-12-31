@@ -40,8 +40,8 @@ pub use self::probe::{
     ServedCrds, run_probes,
 };
 pub use self::sampler::{
-    CLOCK_JUMP_MS, EVENT_BASELINE_MAX_AGE_MS, GRACE_MS, Gauges, MAX_EVENT_BASELINES, MinuteClosed,
-    READING_MAX_AGE_MS, Sampler,
+    CLOCK_JUMP_MS, EVENT_BASELINE_MAX_AGE_MS, GRACE_MS, Gauges, HOLE_MS, MAX_EVENT_BASELINES,
+    MinuteClosed, READING_MAX_AGE_MS, Sampler,
 };
 pub use self::summary::{
     build_series, build_summary, counter_sources_live, gauges, kind_freshness, secrets_overview,
