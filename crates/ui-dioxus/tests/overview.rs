@@ -1485,14 +1485,19 @@ fn nodes_lane(html: &str) -> String {
 /// What the last period of the open table says of the Nodes.
 fn nodes_cell(html: &str) -> String {
     let table = between(html, "class=\"deck-table-rows", "</table>");
+    last_cell(table, "Nodes non prêts ou isolés")
+}
+
+/// What the last period of `table` says under `column`.
+fn last_cell(table: &str, column: &str) -> String {
     let (head, body) = table.split_once("<tbody>").expect("the rows");
-    let column = head
+    let place = head
         .split("</th>")
-        .position(|name| text_of(name).ends_with("Nodes non prêts ou isolés"))
-        .expect("the column of the Nodes");
+        .position(|name| text_of(name).ends_with(column))
+        .expect("the column");
     // The first cell of a row is a `th`.
     let row = between(body, "</th>", "</tr>");
-    let cell = row.split("</td>").nth(column - 1).expect("a cell");
+    let cell = row.split("</td>").nth(place - 1).expect("a cell");
     text_of(cell)
 }
 
@@ -1549,6 +1554,59 @@ fn a_period_without_a_count_of_the_nodes_does_not_say_zero() {
     };
     let html = render("nodes-past", page(ready(1)).0, ui);
     assert_eq!(nodes_lane(&html).trim_start_matches('>'), name);
+}
+
+/// The lanes and the last row of the table count nothing while their source did not answer, nor
+/// once it is lost. A minute that was read has a true zero.
+#[test]
+fn a_period_that_nobody_counted_has_no_zero() {
+    let lost = Freshness::PossiblyStale {
+        last_proof: fixture::NOW - 5 * MINUTE,
+    };
+    let page = |pods: &Freshness, events: &Freshness, covered: i64| {
+        let mut fixture = page_of(fleet::calm(2), Vec::new(), OverviewRange::Hour);
+        let series = fixture.data.overview_series.as_mut().expect("a history");
+        // The lanes write the period before while the last one holds no minute.
+        for bucket in series.buckets.iter_mut().rev().take(2) {
+            *bucket = OverviewBucket {
+                start: bucket.start,
+                ..OverviewBucket::default()
+            };
+        }
+        series.buckets.last_mut().expect("a period").covered = covered;
+        let summary = fixture.data.overview_summary.as_mut().expect("a summary");
+        summary.pods.freshness = pods.clone();
+        summary.warnings.freshness = events.clone();
+        fixture
+    };
+    let mut ui = overview_ui();
+    ui.overview.range = OverviewRange::Hour;
+    let mut table = ui.clone();
+    table.marks.table = Some(Stop::Lead);
+    let (live, unread) = (Freshness::Live, Freshness::Untracked);
+    let cases = [
+        ("unread", &unread, &unread, 0, false, false),
+        ("pods-only", &live, &unread, 0, true, false),
+        ("both", &live, &live, 0, true, true),
+        ("lost", &lost, &lost, 0, false, false),
+        ("lost-later", &lost, &lost, MINUTE, true, true),
+    ];
+    for (name, pods, events, covered, restarts, warnings) in cases {
+        let html = render(name, page(pods, events, covered), ui.clone());
+        let lead = between(&html, "id=\"stop-lead\"", "id=\"stop-problems\"");
+        let text = text_of(lead);
+        assert_eq!(text.contains("0 redémarrage"), restarts, "{name}: {text}");
+        assert_eq!(text.contains("0 Warning Event"), warnings, "{name}: {text}");
+        if !restarts {
+            assert!(text.contains("Redémarrages"), "{name}: {text}");
+        }
+        let html = render(name, page(pods, events, covered), table.clone());
+        let table = between(&html, "class=\"deck-table-rows", "</table>");
+        for (column, counted) in [("Redémarrages", restarts), ("Warning Events", warnings)] {
+            let cell = last_cell(table, column);
+            assert_eq!(cell, if counted { "0" } else { "–" }, "{name}: {column}");
+        }
+    }
 }
 
 /// "Tout va bien" is said of what was read: not before every source of the problems answered.

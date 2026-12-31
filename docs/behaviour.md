@@ -2333,7 +2333,9 @@ cabinets are the same count of the same second; the past of the curves is the
 history the app keeps in whole periods (a minute, an hour or six hours, in UTC), so a
 figure of the period under way names its start ("depuis 08:00") and never says "last
 hour". A period without a count (the app was closed, or a list was being read again) is
-hatched and says "rien de compté", never a zero; a history begins at its first minute, and
+hatched and says "rien de compté", never a zero; nor has a lane a number, in its text or in the
+table, for the period under way while its source has not answered or is lost: it has its name alone.
+A history begins at its first minute, and
 what is before it is no such period. A minute has no count when the Pods or the Events were not
 followed for 15 s of it or more, all in all: a watch that ends and is read again at once, as the
 API server asks for in the normal course of things, leaves no hole, and what happened meanwhile

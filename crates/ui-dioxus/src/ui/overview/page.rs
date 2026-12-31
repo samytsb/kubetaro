@@ -415,10 +415,31 @@ impl<'a> Page<'a> {
         crate::issues::answered(issues, self.summary, &self.view.frame.kinds)
     }
 
+    /// Whether `lane` was counted in `bucket`. The period under way may hold no whole minute
+    /// yet: it counts from the time its source is read.
+    pub fn is_counted(&self, lane: Lane, bucket: &OverviewBucket) -> bool {
+        if bucket.covered > 0 {
+            return true;
+        }
+        let read = |freshness: &Freshness| freshness.is_live();
+        let answers = |summary: &OverviewSummary| match lane {
+            Lane::Restarts => {
+                let pods = &summary.pods.freshness;
+                // The account reads some namespaces: the whole list is refused.
+                read(pods) || matches!(pods, Freshness::Forbidden { .. })
+            }
+            Lane::Warnings => read(&summary.warnings.freshness),
+            Lane::Syncs => read(&summary.external_secrets.freshness),
+            // Their own count says whether they were read.
+            Lane::Nodes => true,
+        };
+        self.is_under_way(bucket) && self.summary.is_some_and(answers)
+    }
+
     /// What `lane` counts in `bucket`, in words: "1 440 redémarrages". The syncs say what failed
     /// when something did. `None`: nothing was counted there.
     pub fn lane_says(&self, lane: Lane, bucket: &OverviewBucket) -> Option<(u32, String)> {
-        if bucket.covered == 0 && !self.is_under_way(bucket) {
+        if !self.is_counted(lane, bucket) {
             return None;
         }
         let (count, key) = match lane {
