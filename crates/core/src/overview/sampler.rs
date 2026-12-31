@@ -141,6 +141,8 @@ pub struct Sampler {
     dark_ms: i64,
     /// Until when this is known, and whether they were live then.
     looked: (UnixMillis, bool),
+    /// Whether they were live once; `None` while nothing was said of them.
+    were_read: Option<bool>,
     pods: PodTracker,
     /// Warning Event key hash to its baseline.
     events: HashMap<u64, EventBaseline>,
@@ -169,6 +171,7 @@ impl Sampler {
             // The app was closed before.
             dark_ms: now - minute_start(now),
             looked: (now, true),
+            were_read: None,
             pods: PodTracker::new(),
             events: HashMap::new(),
             history: OverviewHistory::new(),
@@ -342,6 +345,7 @@ impl Sampler {
         }
         self.open_unobserved |= self.dark_ms >= HOLE_MS;
         self.looked = (until, live);
+        self.were_read = Some(live || self.were_read == Some(true));
     }
 
     /// A source comes back after a gap whose counts are lost: the open minute is not recorded.
@@ -396,20 +400,22 @@ impl Sampler {
         self.open_minute
     }
 
-    /// Whether the open minute is observed so far (it will be recorded when it closes).
+    /// Whether the open minute is observed so far (it will be recorded when it closes): not
+    /// before something was read.
     pub fn open_minute_observed(&self) -> bool {
-        !self.open_unobserved
+        !self.open_unobserved && self.were_read != Some(false)
     }
 
     /// The open minute as a sample: its counters so far and the gauges of now. A minute
     /// that is not observed has no counter and no minute.
     pub fn open_sample(&self, gauges: &Gauges, now: UnixMillis) -> Sample {
-        let mut sample = if self.open_unobserved {
-            Sample::default()
-        } else {
+        let is_observed = self.open_minute_observed();
+        let mut sample = if is_observed {
             self.open
+        } else {
+            Sample::default()
         };
-        sample.minutes = u32::from(!self.open_unobserved);
+        sample.minutes = u32::from(is_observed);
         sample.pods = gauges.pods;
         sample.eso_failing = gauges.eso_failing;
         sample.eso_failing_minutes = u32::from(gauges.eso_failing.is_some_and(|count| count > 0));
@@ -435,7 +441,7 @@ impl Sampler {
         if minute == self.open_minute {
             return None;
         }
-        let change = (!self.open_unobserved).then(|| {
+        let change = self.open_minute_observed().then(|| {
             let sample = self.open_sample(gauges, now);
             let prune = self.prune_at(now);
             let change = self

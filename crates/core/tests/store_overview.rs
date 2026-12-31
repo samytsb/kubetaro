@@ -567,6 +567,25 @@ fn minutes_without_a_live_pod_watch_are_not_covered() {
     assert_eq!(covered(start + 5 * MINUTE), MINUTE);
 }
 
+/// The app is opened as a minute begins: it holds no count until something is read, then the
+/// whole of it does.
+#[test]
+fn a_minute_counts_nothing_before_the_first_list() {
+    let start = session_start();
+    let (mut engine, handles) = memory_engine(1_024);
+    subscribe(&mut engine, OverviewRange::Hour);
+    engine.tick(start + 100);
+    let series = last_series(&handles).expect("the first series");
+    let covered = series.buckets.iter().map(|bucket| bucket.covered);
+    assert_eq!(covered.sum::<i64>(), 0, "nothing was read yet");
+    list_pods(&mut engine, start + 5_000, 1);
+    for second in 5..=60 {
+        engine.tick(start + second * 1_000);
+    }
+    let minutes = &engine.overview_sampler().history().minutes;
+    assert!(minutes.contains_key(&start), "{minutes:?}");
+}
+
 /// The server ends a watch in the normal course of things (410): its list is read again at once.
 #[test]
 fn a_watch_that_is_read_again_at_once_leaves_no_hole_and_loses_no_count() {
