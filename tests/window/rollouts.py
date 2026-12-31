@@ -375,6 +375,7 @@ def canary(window, cluster):
         send(window, CANARY, PROMOTE)
         wait_pods(cluster, CANARY, one=2, three=2)
         assert not read(cluster, CANARY)["spec"].get("paused"), "a promotion takes the pause away (G11)"
+        window.see("En pause à l'étape 4 sur 6", timeout=60)
 
     with window.step("promote it to the end, without the steps left"):
         window.open_object("Rollouts", CANARY)

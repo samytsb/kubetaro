@@ -3,19 +3,22 @@ talk to whom (E1 to E12). Nothing listens for a long time here: the app only rea
 """
 
 import re
+import tempfile
+import time
 
 from capacity import another_minute, read_at
 from cluster import BUSYBOX
 from rights import PAGE as RIGHTS
-from second import app_behind_relay
+from second import app_behind_relay, second_app
 from window import clipboard, flat, says
 
 HERE, FAR = "kd-win-network", "kd-win-network-far"
 TALK = "Qui peut parler à qui"
 # What a page only says once everything that the problems are read from has answered (O1, I2).
 REST = "Tout le reste va bien"
-WELL = ("Tout va bien", REST, "Rien ne requiert votre attention pour l'instant",
+WELL = ("Tout va bien", "Vérifié à", REST, "Rien ne requiert votre attention pour l'instant",
         re.compile(r"\b0 problème"))
+AWAY, LATE = "Hors ligne · cache local", "late a 1 réplica indisponible"
 
 
 # --- what the cluster holds ----------------------------------------------------------------
@@ -158,11 +161,13 @@ def never_well(window, problem, timeout=60):
     window.wait_for(f"the page does not name {problem!r}", lambda: not_well(window, problem), timeout)
 
 
-def without_a_count(window, timeout):
-    """The overview has no count of the period under way: its lanes have their name alone, never a zero (O5)."""
+def without_a_count(window, *more, timeout):
+    """The overview has no count of the period under way: its lanes have their name alone, never a zero (O5).
+    `more`: the names of the lanes that it draws beside the two that every cluster has."""
+    names = ("Redémarrages", "Warning Events", *more)
     window.wait_for("a lane counts what nobody counted", lambda: all(
-        window.find(name, role="push button") for name in ("Redémarrages", "Warning Events")), timeout)
-    says_not(window, "0 redémarrage", "0 Warning Event")
+        window.find(name, role="push button") for name in names), timeout)
+    says_not(window, "0 redémarrage", "0 Warning Event", "0 Node indisponible")
 
 
 def opened(window, name):
@@ -592,8 +597,8 @@ def followed(window, cluster):
 
 def offline(window, cluster):
     """What stays of an answer without a network."""
-    away = "Hors ligne · cache local"
-    with app_behind_relay(window, cluster, "offline", "open the app on a network that goes down") as (second, relay):
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home, app_behind_relay(
+            window, cluster, "offline", "open the app on a network that goes down", home=home) as (second, relay):
         with second.step("the overview counts a whole minute, and its Nodes (O5)"):
             # The minute under way may be one of the two: the other one is kept. The one in which the
             # network goes never is.
@@ -621,10 +626,10 @@ def offline(window, cluster):
             sentence = "Le sélecteur de nobody ne correspond à aucun Pod"
             why(second, "Services", "nobody")
             second.see(sentence)
-            says_not(second, away)
+            says_not(second, AWAY)
             before = read_at(second)
             relay.cut()
-            second.see(away, timeout=90)
+            second.see(AWAY, timeout=90)
             # Something is wrong there: with a network, the way is read again every 30 s. That time passes
             # first: a read that fails must not take the place of the chain, nor of its time.
             another_minute()
@@ -637,7 +642,7 @@ def offline(window, cluster):
             relay.cut()
             for page, sentence in answers.items():
                 second.go(page)
-                second.see(away, sentence, timeout=90)
+                second.see(AWAY, sentence, timeout=90)
                 before = times.get(page)
                 assert read_at(second) == before, f"read at {before}, and offline at {read_at(second)}"
                 second.shot(f"{page} without a network")
@@ -645,7 +650,7 @@ def offline(window, cluster):
         with second.step("without a network the overview keeps what it read too (L3)"):
             relay.cut()
             second.go("Vue d'ensemble")
-            second.see(away, timeout=90)
+            second.see(AWAY, timeout=90)
             second.wait_for("the overview lost its Node", lambda: second.find(
                 re.compile(r"\b1 Node prêt sur 1$"), role="push button"))
             says_not(second, "Lecture du cluster…")
@@ -656,6 +661,38 @@ def offline(window, cluster):
                 "–" not in row for row in second.rows()[1:]))
             second.key("t")
             second.wait_for("the table stays", lambda: not second.rows())
-            second.see("L'historique se remplit", "0 Node indisponible")
+            second.see("L'historique se remplit")
             # The minute in which the network went may have a count: the next one has none.
-            without_a_count(second, timeout=90)
+            without_a_count(second, "Nodes non prêts ou isolés", timeout=90)
+
+        with second.step("the network is back: until its problems are read again, nothing says that all is well (I7)"):
+            live = None
+            relay.cut()
+            second.go("Vue d'ensemble")
+            second.see(AWAY, LATE, timeout=90)
+            relay.open()
+
+            def live_for_a_while():
+                """The page is read all along, and for 10 s more: the Pods come back before the rest."""
+                nonlocal live
+                not_well(second, LATE)
+                said = second.said()
+                here = "Hors ligne" not in said and re.search(r"live · \d\d:\d\d", said)
+                live = (live or time.time()) if here else None
+                return live and time.time() > live + 10
+
+            second.wait_for("the page does not say that it is live", live_for_a_while, timeout=100)
+            second.see(LATE)
+
+        relay.cut()
+        second.close()
+        # It counted for minutes: the cache has its Pods, and each kind that the problems are read from.
+        with second_app(window, "offline-start", "open the app again while the network is away", relay.kubeconfig,
+                        cluster.context, says="Hors ligne · échec de connexion à", home=home) as other:
+            with other.step("a start without a network: what the cache kept waits for nothing (O1, I2)"):
+                other.go("Problèmes")
+                other.see(AWAY, LATE, REST, timeout=60)
+                other.shot("Problèmes of an app that starts without a network")
+                other.go("Vue d'ensemble")
+                other.see(AWAY, LATE)
+                says_not(other, "Lecture du cluster…")

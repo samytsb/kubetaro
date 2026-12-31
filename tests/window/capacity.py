@@ -759,6 +759,9 @@ def growth(window, cluster):
         window.shot("an autoscaler whose maximum is one Pod")
         window.tab("Vue d'ensemble")
         window.see(re.compile(r"\b1 actuel, 1 voulu \(entre 1 et 1\)"), timeout=60)
+        # To run is no failure: the message of a condition is under it in its bad state, and in its tooltip else.
+        runs = window.wait_for("no condition 'ScaledToZero'", lambda: line(window, "ScaledToZero non"))
+        assert "did not scale the workload to zero" not in runs.words(), runs.words()
 
     nobody = r"queue n'a pas de métrique : v1beta1\.external\.metrics\.k8s\.io n'est pas installée"
     with window.step("why a metric that nobody serves adds nothing, and copy the answer"):

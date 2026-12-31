@@ -37,10 +37,10 @@ FIELDS = ("entry", "text", "password text", "terminal")
 # What is around the whole page: it has the focus with every element, and the sidebar in its text.
 AROUND = ("scroll pane", "document web")
 # The copies that the page keeps for the clipboard and that nobody sees, as its text has them: the
-# Markdown of a page, up to "Lu à 21:50" that comes after it, the Markdown and the JSON of a chain,
-# which end the text of the page, and the command of a deletion that waits.
+# Markdown of a page, up to "Lu à 21:50" or "Essayé à 21:50" that comes after it, the Markdown and the
+# JSON of a chain, which end the text of the page, and the command of a deletion that waits.
 HIDDEN = (
-    re.compile(r"(?<!\S)# [^#]*?[Ll]u le \d.*?(?=Lu à \d|Lecture d)"),
+    re.compile(r"(?<!\S)# [^#]*?(?:[Ll]u|[Ee]ssayé) le \d.*?(?=(?:Lu|Essayé) à \d|Lecture d)"),
     re.compile(r'### [^#]*? ?: `.*?(?:"conclusion_updated_at": \S+ \} \}|$)'),
     re.compile(r"kubectl patch .*? -p '\[.*?\]'"),
 )
@@ -341,8 +341,21 @@ class Window:
         return set(re.findall(r"#[0-9A-F]{6}", dots))
 
     def front(self):
-        """This window gets the keys (a scenario may open a second one)."""
-        run("xdotool", "windowactivate", "--sync", self.id)
+        """This window gets the keys (a scenario may open a second one). The window manager may know it a
+        moment after it shows. Not with `wait_for`, whose failure takes a picture, which comes back here."""
+        order, end = ["xdotool", "windowactivate", "--sync", self.id], time.time() + 10
+        while True:
+            try:
+                done = subprocess.run(order, capture_output=True, text=True, check=False,
+                                      timeout=max(1, end - time.time()))
+                if done.returncode == 0:
+                    return
+                trouble = done.stderr.strip() or f"exit code {done.returncode}"
+            except subprocess.TimeoutExpired:
+                trouble = "xdotool does not end"
+            if time.time() > end:
+                raise Failed(f"the window does not come in front, after 10 s: {trouble}")
+            time.sleep(0.4)
 
     def _beside(self):
         """The other windows that are open on this screen."""

@@ -634,7 +634,7 @@ def what_it_tries(small, cluster):
         small.see("Impossible de lire les Events : accès refusé")
         assert "Aucun avertissement" not in small.said(), "it says that there is none, and it does not know"
 
-    with small.step("a small account: the page of a Secret that a Pod names says that it is refused"):
+    with small.step("a small account: the page of a Secret that a Pod names is refused, and its values too"):
         assert not can(cluster, SMALL, "get", "secrets", namespace=SMALL_NAMESPACE), "it may read it"
         small.open_object("Pods", "api-s1", "Vue d'ensemble")
         small.click(tipped(small, "Ouvrir Secret db", role="link"))
@@ -642,6 +642,10 @@ def what_it_tries(small, cluster):
         small.wait_for(lambda: f"nothing beside its name says it: {small.header()}",
                        lambda: "non lisible (403)" in small.header(), timeout=60)
         small.shot("the page of a Secret that is refused")
+        small.press("Afficher les valeurs")
+        small.see(f"Lecture du Secret {SMALL_NAMESPACE}/db refusée (403)",
+                  f"kubectl auth can-i get secrets --namespace={SMALL_NAMESPACE} --context=kind-kd-it")
+        small.shot("the values of a Secret that are refused")
 
     with small.step("a small account: a shell is refused, and the app says which right is missing"):
         refused("create", "--subresource", "exec")
@@ -758,9 +762,12 @@ def another_user(window, cluster, login):
     """Nothing that an account read stays for the next one: each step has a page open meanwhile."""
     asked = f"kubectl auth can-i get pods --namespace={NAMESPACE} --context=kind-kd-it"
 
-    with window.step("an account that sees one Pod: the overview says it in the singular"):
+    with window.step("an account that sees one Pod: the overview counts it, and names what it could not read (O1)"):
         window.go("Vue d'ensemble")
-        window.see("1 Pod dans 1 namespace visible, aucun en échec.", timeout=60)
+        # Six sources are refused: two have their name, and the tooltip has them all.
+        window.see("Rien ne requiert votre attention dans ce qui a pu être lu",
+                   "1 Pod dans 1 namespace visible, aucun en échec.",
+                   "Impossible de lire les ExternalSecrets, les SecretStores et 4 autres", timeout=60)
         assert not re.search(r"\b1 Pods\b", window.said()), window.said()
 
     with window.step("another account signs in while a YAML is open: it goes, and the refusal has its command"):

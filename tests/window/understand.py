@@ -83,7 +83,9 @@ FAILURES = [
     ("a key that no ExternalSecret writes", APP, "api-s2", "Ouvrir l'ExternalSecret", [
         "est absente : l'ExternalSecret ne la mappe pas", "ExternalSecret kd-it-app/api-keys"]),
     ("an image that does not come", APP, "image-pull", None, [
-        UNTRACKED.format("app"), "Pod kd-it-app/image-pull", "ImagePullBackOff"]),
+        UNTRACKED.format("app"), "Pod kd-it-app/image-pull",
+        # The kubelet goes from one to the other at each of its tries.
+        re.compile("Conteneur app en (ErrImagePull|ImagePullBackOff)")]),
     ("an image that may not be pulled", APP, "never-pull", None, [
         UNTRACKED.format("app"), "Pod kd-it-app/never-pull"]),
     ("a crash loop", "back-off", "crash-loop-back-off", None, [
@@ -537,11 +539,16 @@ def report(window, cluster):
             window.wait_for("the warnings are not read",
                             lambda: part(EVENTS) and re.search(r"\d+ avertissement", part(EVENTS).name))
             text = copy()
-            window.shot("a report with several warnings")
+            # The wheel, down to the end of the text: its warnings are under the first page of it.
+            window.click("Texte du rapport", role="landmark", button=5, times=20)
+            picture = window.shot("a report with several warnings")
             window.key("Escape")
             window.closed(REPORT)
             if warned(pod) == before:
                 break
+            # This turn proves nothing: nor does its picture.
+            for end in ("png", "txt"):
+                (window.out / f"{picture}.{end}").unlink()
         else:
             raise Failed(f"the warnings do not stay the same for the time of a report: {before}")
         lines = re.findall(r"(?m)^- .+$", text.split("### Événements")[1].split("\n### ")[0])
@@ -842,9 +849,9 @@ def overview(window, cluster):
         ("the syncs", r"^[\d ]+ synchros? (réussies?|en échec)$", "External Secrets", "En échec"),
         ("the Nodes that are not available", r"^[\d ]+ Nodes? indisponibles?$", "Nodes", None),
         ("the Nodes that are ready", r"[\d ]+ Nodes? prêts? sur \d+$", "Nodes", None),
-        # These two say when they were read, once it is some minutes ago.
-        ("the Services", r"^[\d ]+ Services?( · relevé à .+)?$", "Services", None),
-        ("the volumes", r"^[\d ]+ volumes? liés?( · relevé à .+)?$", "PersistentVolumeClaims", None),
+        # Without the time of their reading: on a live cluster none is late.
+        ("the Services", r"^[\d ]+ Services?$", "Services", None),
+        ("the volumes", r"^[\d ]+ volumes? liés?$", "PersistentVolumeClaims", None),
         ("all the problems", r"^Voir les [\d ]+ problèmes$", PROBLEMS, "Ouverts"),
     ]:
         with window.step(f"the overview opens {name}"):

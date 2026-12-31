@@ -23,6 +23,8 @@ class Relay:
     def __init__(self, host, port):
         self.server, self.ends, self.port = (host, port), set(), 0
         self.door = None
+        # The one whose server is this relay, for an app that a scenario opens once more on it.
+        self.kubeconfig = None
         self.open()
 
     def open(self):
@@ -122,14 +124,17 @@ def opened_offline(window, cluster, page):
             relay.cut()
             second.see("Hors ligne · cache local", timeout=90)
             second.go(page)
-            second.see("Serveur injoignable.", timeout=60)
+            second.see("Serveur injoignable.", "Essayé à ", timeout=60)
+            said = second.said()
+            assert not re.search(r"\b0 règle", said), f"it counts rules that nobody read: {said}"
+            assert "Lu à " not in said, f"it read nothing, and says when it did: {said}"
             second.shot(f"{page} without a network")
 
 
 @contextlib.contextmanager
-def app_behind_relay(window, cluster, name, title, token=None, more=None):
+def app_behind_relay(window, cluster, name, title, token=None, more=None, home=None):
     """`second_app` on the same cluster, and the relay that is its network. `token`: the one of a
-    ServiceAccount, for another user than the first window. `more`: as for `second_app`."""
+    ServiceAccount, for another user than the first window. `more`, `home`: as for `second_app`."""
     config = json.loads(cluster.kubectl("config", "view", "--raw", "--minify", "-o", "json"))
     server = config["clusters"][0]["cluster"]
     host, port = re.fullmatch(r"https://([^:/]+):(\d+)/?", server["server"]).groups()
@@ -140,9 +145,9 @@ def app_behind_relay(window, cluster, name, title, token=None, more=None):
     try:
         # The file holds the keys of the cluster: it goes away with the window.
         with tempfile.TemporaryDirectory() as folder:
-            path = pathlib.Path(folder, "config.json")
-            path.write_text(json.dumps(config))
-            with second_app(window, name, title, path, cluster.context, more=more) as second:
+            relay.kubeconfig = pathlib.Path(folder, "config.json")
+            relay.kubeconfig.write_text(json.dumps(config))
+            with second_app(window, name, title, relay.kubeconfig, cluster.context, more=more, home=home) as second:
                 yield second, relay
     finally:
         relay.cut()
