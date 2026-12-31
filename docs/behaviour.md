@@ -3063,7 +3063,7 @@ place of the one before.
 audit log of the cluster may keep its path. So the arrows that pass over the tab run
 nothing: it then shows "Lire les fichiers `f`" with that sentence. A click on the tab, `f` or
 Enter reads. Nothing is read again by itself, except the folder a file was just sent to. A folder
-asked for in a container that does not run is read once it does. Offline
+asked for in a container that does not run is read once it does. Offline, or once the Pod is gone,
 the folder on screen stays: "Relire le dossier" is dimmed with the reason, and `r` says it.
 
 **F3. The folder.** One row per entry: its name, its size, when it changed, its owner and

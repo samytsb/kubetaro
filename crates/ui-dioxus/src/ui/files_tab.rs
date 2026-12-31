@@ -60,10 +60,14 @@ fn bar(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Element {
     let up = parent_path(&files.path).is_some() && files.open;
     let up_label = catalog.text(keys::PARENT);
     let again_label = catalog.text(keys::AGAIN);
-    // Offline it would replace what was read with an error.
-    let offline = super::offline_reason(view).filter(|_| files.open);
-    let away = offline.is_some();
-    let again_title = offline.unwrap_or_else(|| again_label.clone());
+    // The error would take the place of what was read.
+    let reach = Reach::of(view);
+    let away = files.open && reach.is_out();
+    let again_title = if files.open {
+        reach.says(None, &again_label)
+    } else {
+        again_label.clone()
+    };
     let up_view = view.clone();
     let again_view = view.clone();
     let tools = files.folder().map(|folder| tools(view, state, folder));
@@ -277,36 +281,29 @@ fn path(view: &View, files: &FilesUi) -> Element {
     }
 }
 
-/// "Download the folder" and "Send a file…"; disabled, or dimmed offline, each says why.
+/// "Download the folder" and "Send a file…"; disabled, or dimmed while the Pod is out of reach,
+/// each says why.
 fn tools(view: &View, state: &DetailUi, folder: &Folder) -> Element {
     let catalog = view.catalog();
     let busy = copy_runs(view).then(|| catalog.text(keys::BUSY));
     let get_label = catalog.text(keys::GET_FOLDER);
-    let gone = pod_gone(view);
-    let get_why = gone
-        .clone()
-        .or_else(|| {
-            let copy = tab::folder_copy(&state.files.path, folder);
-            copy.err().map(|why| no_copy_text(view, why))
-        })
+    let get_why = tab::folder_copy(&state.files.path, folder)
+        .err()
+        .map(|why| no_copy_text(view, why))
         .or_else(|| no_downloads(view))
         .or_else(|| busy.clone());
     let send_label = catalog.text(keys::SEND);
-    let send_why = gone
-        .or_else(|| (!folder.writable).then(|| catalog.text(keys::READ_ONLY)))
+    let send_why = (!folder.writable)
+        .then(|| catalog.text(keys::READ_ONLY))
         .or(busy);
     let get_view = view.clone();
     let send_view = view.clone();
     let pod = state.key.clone();
     let container = state.files.container.clone().unwrap_or_default();
-    let offline = super::offline_reason(view);
-    let dimmed = offline.is_some();
-    let title = |why: &Option<String>, label: &str| {
-        let why = why.clone().or_else(|| offline.clone());
-        why.unwrap_or_else(|| label.to_string())
-    };
-    let get_title = title(&get_why, &get_label);
-    let send_title = title(&send_why, &send_label);
+    let reach = Reach::of(view);
+    let dimmed = reach.is_out();
+    let get_title = reach.says(get_why.as_deref(), &get_label);
+    let send_title = reach.says(send_why.as_deref(), &send_label);
     rsx! {
         button {
             class: "tog",
@@ -343,11 +340,38 @@ fn tools(view: &View, state: &DetailUi, folder: &Folder) -> Element {
     }
 }
 
-/// Why nothing goes to the Pod of the detail nor comes from it: it left the cluster.
-fn pod_gone(view: &View) -> Option<String> {
-    let pod = &view.ui.detail.as_ref()?.key;
-    let (code, params) = gone_block(&view.frame, &view.data.protected, pod)?;
-    Some(reason_text(view, code, &params))
+/// Why nothing goes to the Pod of the detail nor comes from it. A button is dimmed for it, and
+/// never `disabled`: it can go off under the focus.
+struct Reach {
+    /// The Pod left the cluster.
+    gone: Option<String>,
+    /// The cluster does not answer.
+    offline: Option<String>,
+}
+
+impl Reach {
+    fn of(view: &View) -> Reach {
+        let gone = view.ui.detail.as_ref().and_then(|detail| {
+            let (code, params) = gone_block(&view.frame, &view.data.protected, &detail.key)?;
+            Some(reason_text(view, code, &params))
+        });
+        Reach {
+            gone,
+            offline: super::offline_reason(view),
+        }
+    }
+
+    fn is_out(&self) -> bool {
+        self.gone.is_some() || self.offline.is_some()
+    }
+
+    /// The tooltip of the button `label`, that `why` can turn off too: what no wait changes is
+    /// said first.
+    fn says(&self, why: Option<&str>, label: &str) -> String {
+        let gone = self.gone.as_deref();
+        let said = gone.or(why).or(self.offline.as_deref());
+        said.unwrap_or(label).to_string()
+    }
 }
 
 /// Why nothing can be copied to this computer: it has no Downloads folder.
@@ -490,11 +514,9 @@ fn rows(view: &View, files: &FilesUi, folder: &Folder) -> Element {
         files.viewport_height,
         ROW,
     );
-    let blocked = pod_gone(view)
-        .or_else(|| no_downloads(view))
-        .or_else(|| copy_runs(view).then(|| catalog.text(keys::BUSY)));
-    let offline = super::offline_reason(view);
-    let stops = (blocked.as_deref(), offline.as_deref());
+    let blocked = no_downloads(view).or_else(|| copy_runs(view).then(|| catalog.text(keys::BUSY)));
+    let reach = Reach::of(view);
+    let stops = (blocked.as_deref(), &reach);
     let list: Vec<Element> = folder
         .entries
         .iter()
@@ -563,15 +585,15 @@ fn rows(view: &View, files: &FilesUi, folder: &Folder) -> Element {
     }
 }
 
-/// One entry of the folder. Its button is `disabled` for the reason `blocked`, and dimmed for
-/// `offline`.
+/// One entry of the folder. Its button is `disabled` for the reason `blocked`, and dimmed while
+/// the Pod is out of `reach`.
 fn row(
     view: &View,
     files: &FilesUi,
     folder: &Folder,
     index: usize,
     entry: &FileEntry,
-    (blocked, offline): (Option<&str>, Option<&str>),
+    (blocked, reach): (Option<&str>, &Reach),
 ) -> Element {
     let catalog = view.catalog();
     let name = shown_name(&entry.name);
@@ -605,8 +627,8 @@ fn row(
         .map(|why| no_copy_text(view, why))
         .or_else(|| blocked.map(str::to_string));
     let get = catalog.text_with(keys::GET, &[("name", &name)]);
-    let get_title = why.as_deref().or(offline).unwrap_or(&get).to_string();
-    let dimmed = offline.is_some();
+    let get_title = reach.says(why.as_deref(), &get);
+    let dimmed = reach.is_out();
     // What the row itself cannot do is said over its name too: a link to nothing, a name the
     // cluster cannot be asked for.
     let title = match copy {
@@ -983,7 +1005,7 @@ fn foot(view: &View, files: &FilesUi) -> Element {
     } else {
         catalog.text_count(keys::COUNT, count, &[])
     };
-    let blocked = pod_gone(view).or_else(|| no_downloads(view));
+    let blocked = Reach::of(view).gone.or_else(|| no_downloads(view));
     let limit = blocked.unwrap_or_else(|| {
         catalog.text_with(
             keys::LIMIT,
