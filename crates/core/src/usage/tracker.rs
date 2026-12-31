@@ -164,7 +164,8 @@ impl UsageTracker {
     }
 
     /// Adds up the last reading again: it came before the list of the Pods, which say what
-    /// each asks for, or before the Nodes. Returns whether there is a reading.
+    /// each asks for, before the new size of one, or before the Nodes. Returns whether there is a
+    /// reading.
     pub fn recount(&mut self, state: &State) -> bool {
         if self.since.is_none() {
             return false;

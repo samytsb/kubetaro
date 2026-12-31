@@ -18,6 +18,8 @@ use crate::usage::{UsageReading, UsageTracker};
 pub(crate) struct UsageRequest {
     pub(crate) tracker: UsageTracker,
     cell: UsageCell,
+    /// A Pod asks for something else than when the usage was last added up.
+    pub(crate) resized: bool,
 }
 
 impl UsageRequest {
@@ -27,6 +29,7 @@ impl UsageRequest {
         UsageRequest {
             tracker: UsageTracker::default(),
             cell,
+            resized: false,
         }
     }
 }
@@ -38,9 +41,10 @@ impl Engine {
         self.show_usage();
     }
 
-    /// The list of the Pods is complete, or more is known of the Nodes: what a Pod asks for and
-    /// what a Node offers do not wait for the next reading.
+    /// The list of the Pods is complete, one of them has a new size, or more is known of the
+    /// Nodes: what a Pod asks for and what a Node offers do not wait for the next reading.
     pub(super) fn recount_usage(&mut self) {
+        self.usage.resized = false;
         if self.usage.tracker.recount(&self.state) {
             self.show_usage();
         }

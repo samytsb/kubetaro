@@ -42,8 +42,9 @@ enum List<'a> {
         count: u64,
         still: bool,
     },
-    /// Nothing is open: what ended in the period, the newest first.
-    Calm(Vec<Ended>),
+    /// Nothing is open: what ended in the period, the newest first, and whether every source
+    /// was read: without one, "0" would be said of what nobody knows.
+    Calm { runs: Vec<Ended>, whole: bool },
 }
 
 impl<'a> List<'a> {
@@ -81,7 +82,10 @@ impl<'a> List<'a> {
                 let mut runs = ended(&page.points);
                 runs.reverse();
                 runs.truncate(NUMBERED);
-                List::Calm(runs)
+                List::Calm {
+                    runs,
+                    whole: page.unread_sources().is_empty(),
+                }
             }
         }
     }
@@ -117,7 +121,7 @@ pub(super) fn render(page: &Page<'_>) -> Element {
             };
             (Some((key, count)), open(page, &rows, count, still))
         }
-        List::Calm(runs) => (Some((keys::PROBLEMS, 0)), calm(page, &runs)),
+        List::Calm { runs, whole } => (whole.then_some((keys::PROBLEMS, 0)), calm(page, &runs)),
     };
     let title = match title {
         Some((key, count)) => {
@@ -172,18 +176,23 @@ fn open(page: &Page<'_>, rows: &[(usize, &Issue)], count: u64, still: bool) -> E
         let say = row.say();
         let Row {
             rank,
-            title,
             object,
             since,
             lasted,
+            ..
         } = row;
-        let name = display_safe(&issue.cause.key.name);
-        let title = cut_title(&title, &name, room, big);
+        let title = crate::issues::cut_title(page.catalog(), issue, page.view.frame.now, room, big);
         let beside = since.as_ref().map_or(0.0, |since| {
             let since = face_width(since, small, Face::Cell);
             since + face_width(&lasted, small, Face::Strong) + 20.0
         });
-        let object = middle_fit(&object, room - beside, small, Face::Cell);
+        let object = crate::issues::cut_object(
+            &object,
+            room - beside,
+            // The pixel that a width has more is counted once for the two parts.
+            |text| face_width(text, small, Face::Cell) - 1.0,
+            |text, room| middle_fit(text, room, small, Face::Cell).into_owned(),
+        );
         rsx! {
             li { key: "{index}", height: "{height}px",
                 button {
@@ -223,15 +232,6 @@ fn open(page: &Page<'_>, rows: &[(usize, &Issue)], count: u64, still: bool) -> E
         }
         {all}
     }
-}
-
-/// `title` within `room`: `name` gives way in its middle first, so that what is wrong with it
-/// stays in sight.
-fn cut_title(title: &str, name: &str, room: f64, size: f64) -> String {
-    let over = face_width(title, size, Face::Strong) - room;
-    let own = face_width(name, size, Face::Strong);
-    let title = title.replacen(name, &middle_fit(name, own - over, size, Face::Strong), 1);
-    middle_fit(&title, room, size, Face::Strong).into_owned()
 }
 
 /// "Voir les 40 problèmes": more than have a row, so never one.
@@ -402,7 +402,7 @@ pub(super) fn entries(page: &Page<'_>) -> Vec<Entry> {
                 .chain(all)
                 .collect()
         }
-        List::Calm(runs) => runs
+        List::Calm { runs, .. } => runs
             .iter()
             .map(|run| Entry {
                 mark: of_run(run),

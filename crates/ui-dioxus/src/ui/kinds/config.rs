@@ -1,6 +1,6 @@
 //! The detail hooks of the "Configuration" group (ConfigMaps, Secrets, HPAs, PDBs, ResourceQuotas, LimitRanges, PriorityClasses).
 //!
-//! [`summary`] draws an extra part of the Overview tab above the generic one
+//! [`secret_part`] and [`summary`] draw an extra part of the Overview tab above the generic one
 //! (conditions, fields, metadata):
 //! - Secret: its keys with "Afficher les valeurs"
 //!   ([`crate::ui::secret_values::values_part`]; the values are read only on that click); its
@@ -44,7 +44,6 @@ const WARNING_RATIO: f64 = 0.9;
 /// The extra part of the Overview tab of a kind of the group, `None` for none.
 pub fn summary(view: &View, kind: &ResourceKind, summary: &ResourceSummary) -> Option<Element> {
     match kind.plural.as_str() {
-        "secrets" => secret_part(view),
         "horizontalpodautoscalers" => hpa_part(view, summary),
         "poddisruptionbudgets" => pdb_part(view, summary),
         "resourcequotas" => quota_part(view, summary),
@@ -73,7 +72,7 @@ fn cell_text(cell: &CellValue) -> Option<String> {
 
 /// The keys of a Secret with "Afficher les valeurs", always (the key names come with the
 /// values).
-fn secret_part(view: &View) -> Option<Element> {
+pub(super) fn secret_part(view: &View) -> Option<Element> {
     let key = &view.ui.detail.as_ref()?.key;
     Some(crate::ui::secret_values::values_part(
         view,

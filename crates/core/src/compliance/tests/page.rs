@@ -927,6 +927,7 @@ async fn the_audit_counts_more_violations_than_it_lists() {
     };
     assert_eq!(finding(&here, "team"), one);
     let none = plain(&found, Listed::NotServed, &["other".to_string()]);
+    assert_eq!(none.namespaces, ["other"]);
     let cut = PolicyFinding::Unknown(PolicyUnknown::ListCut);
     assert_eq!(finding(&none, "team"), cut, "not listed is not respected");
 }

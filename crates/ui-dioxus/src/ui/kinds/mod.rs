@@ -434,9 +434,13 @@ pub fn summary(view: &View, summary: &ResourceSummary) -> Element {
                 (label, value, mono)
             }),
     );
-    let group_part = kind
-        .as_ref()
-        .and_then(|kind| group_summary(view, kind, summary));
+    let group_part = match &key {
+        // What somebody asked of its values shows, whatever is known of the kinds.
+        Some(key) if key.kind == Kind::Secret => config::secret_part(view),
+        _ => kind
+            .as_ref()
+            .and_then(|kind| group_summary(view, kind, summary)),
+    };
     let ports = key
         .as_ref()
         .filter(|_| !summary.ports.is_empty())

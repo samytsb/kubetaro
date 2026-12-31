@@ -1313,13 +1313,13 @@ pub(super) fn table(page: &Page<'_>) -> Option<super::table::Table> {
                 }
                 None => row.extend(std::iter::repeat_n("–".to_string(), 7)),
             }
-            let counted = bucket.covered > 0 || index == last;
-            let figure = |value: Option<u32>| {
-                value
-                    .filter(|_| counted)
-                    .map_or_else(|| "–".to_string(), count)
-            };
             for lane in &page.lanes {
+                let counted = page.is_counted(*lane, bucket);
+                let figure = |value: Option<u32>| {
+                    value
+                        .filter(|_| counted)
+                        .map_or_else(|| "–".to_string(), count)
+                };
                 row.push(figure(match lane {
                     Lane::Restarts => Some(bucket.restarts),
                     Lane::Warnings => Some(bucket.warnings),

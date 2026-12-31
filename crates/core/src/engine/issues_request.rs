@@ -89,7 +89,8 @@ impl Engine {
     }
 
     /// The host starts the watch of `scope`: the issues say that they wait for its first list
-    /// ([`crate::model::State::awaited`]). What the cache kept of it does not wait.
+    /// ([`crate::model::State::awaited`]). What the cache kept of it does not wait, but the
+    /// Events: the first of their two lists takes the place of all those kept.
     pub fn note_watched(&mut self, scope: &Scope) {
         if scope.namespace.is_none() {
             // A new session: it says again which namespaces it watches one by one, and one that
@@ -101,6 +102,7 @@ impl Engine {
             // Of a namespace, it says nothing of another one.
             Freshness::Cache { .. } => {
                 of.kind == scope.kind
+                    && scope.kind != Kind::Event
                     && (scope.namespace.is_none()
                         || covers(of, scope.kind, scope.namespace.as_deref()))
             }
@@ -109,6 +111,20 @@ impl Engine {
         };
         if !self.watches.is_listed(scope) && !self.state.freshness.iter().any(held) {
             self.state.awaited.insert(scope.clone());
+            // They may answer before the next tick.
+            self.changes.awaited_events |= self.state.awaits_events();
+        }
+    }
+
+    /// The second list of the Events of the whole cluster, the Warning Events, has answered: it
+    /// was read, refused or it failed. The Events now hold all that they will.
+    pub fn note_events_answered(&mut self) {
+        let events = Scope {
+            kind: Kind::Event,
+            namespace: None,
+        };
+        if self.state.awaited.remove(&events) {
+            self.note_scope_change(&events);
         }
     }
 

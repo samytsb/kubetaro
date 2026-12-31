@@ -825,6 +825,16 @@ fn main(kind: Kind, namespace: Option<String>) -> WatchKey {
     }
 }
 
+/// Whether `event` ends the wait for a list: it was read, refused or it failed. One that is too
+/// old (410) is asked for again at once.
+fn is_answer(event: &WatchEvent) -> bool {
+    match event {
+        WatchEvent::InitDone => true,
+        WatchEvent::Error(failure) => failure.code != Code::WatchRelist,
+        _ => false,
+    }
+}
+
 /// The task of one watch: turns its events into engine deltas.
 struct WatchTask {
     kind: Kind,
@@ -851,6 +861,7 @@ impl WatchTask {
                 continue;
             }
             let note = self.note_of(&event);
+            let answered = self.variant == Variant::Warnings && is_answer(&event);
             let event = match (self.variant, event) {
                 // The Warning watch adds and updates Events; the list semantics (which
                 // replace the whole Event scope) belong to the ESO Event watch.
@@ -866,6 +877,9 @@ impl WatchTask {
                 if self.inputs.send(EngineInput::Delta(delta)).is_err() {
                     return;
                 }
+            }
+            if answered {
+                let _ = self.inputs.send(EngineInput::EventsAnswered);
             }
             if let Some(note) = note {
                 let _ = self.notes.send(note);
@@ -1010,6 +1024,54 @@ mod tests {
         let stopped = unwatched_in(&received, "web");
         assert_eq!(stopped.get(&Kind::Pod), Some(&false), "{stopped:?}");
         assert_eq!(stopped.get(&Kind::Event), Some(&false), "{stopped:?}");
+    }
+
+    /// The list of the Warning Events has no list semantics: what it says of its end is a word
+    /// of its own, after what it held.
+    #[test]
+    fn the_warning_events_say_when_their_list_has_answered() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime");
+        let failure = |code: Code| {
+            WatchEvent::Error(kd_core::live::WatchFailure {
+                code,
+                http_status: None,
+                retry_in: None,
+                permanent: false,
+            })
+        };
+        // How many deltas come, and after how many of them it has answered.
+        let said = |variant: Variant, events: Vec<WatchEvent>| {
+            let (inputs, received) = crossbeam_channel::unbounded();
+            let (notes, _noted) = mpsc::unbounded_channel();
+            let task = WatchTask {
+                kind: Kind::Event,
+                namespace: None,
+                variant,
+                namespaced: true,
+                inputs,
+                seq: Arc::new(AtomicU64::new(0)),
+                notes,
+                refused: false,
+            };
+            runtime.block_on(task.run(Box::pin(futures_util::stream::iter(events))));
+            let inputs: Vec<EngineInput> = received.try_iter().collect();
+            let answered = |input: &EngineInput| matches!(input, EngineInput::EventsAnswered);
+            (inputs.len(), inputs.iter().position(answered))
+        };
+        let read = || vec![WatchEvent::InitStarted, WatchEvent::InitDone];
+        assert_eq!(said(Variant::Warnings, read()), (1, Some(0)));
+        assert_eq!(said(Variant::Main, read()), (2, None), "External Secrets");
+        for (code, answer) in [
+            (Code::RbacForbidden, (2, Some(1))),
+            (Code::WatchError, (2, Some(1))),
+            // It is asked for again at once.
+            (Code::WatchRelist, (1, None)),
+        ] {
+            let failed = vec![WatchEvent::InitStarted, failure(code)];
+            assert_eq!(said(Variant::Warnings, failed), answer, "{code:?}");
+        }
     }
 
     /// The namespaces picked for every list are watched first when a cluster-wide

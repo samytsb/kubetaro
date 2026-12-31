@@ -375,6 +375,14 @@ fn the_generic_secret_detail_has_the_values() {
     let html = render(fixture, secret_ui());
     assert_eq!(html.matches(FAKE_VALUE).count(), 1);
     assert!(html.contains("<span class=\"chip-mono\">password</span>"));
+
+    // The kinds of the cluster are not known yet: the refusal shows all the same.
+    let mut fixture = live_fixture(resource_detail(secret_key(), Vec::new(), None));
+    fixture.data.secret_values = forbidden_fixture().data.secret_values;
+    let html = render(fixture, secret_ui());
+    assert!(html.contains("values-failed\" role=\"alert\""), "{html}");
+    assert!(html.contains(CAN_I_COMMAND));
+    assert_eq!(html.matches(">Afficher les valeurs</button>").count(), 1);
 }
 
 #[test]

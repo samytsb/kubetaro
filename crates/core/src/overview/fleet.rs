@@ -151,6 +151,8 @@ struct NodeEntry {
     cpu_milli: u64,
     memory_mib: u64,
     without_request: u32,
+    /// Of its Pods, those that ended ([`Asks::Ended`]).
+    ended: u32,
     /// The namespaces of its Pods with their number of Pods here, sorted: a Node has few.
     namespaces: Vec<(u16, u32)>,
 }
@@ -167,6 +169,7 @@ impl NodeEntry {
             cpu_milli: 0,
             memory_mib: 0,
             without_request: 0,
+            ended: 0,
             namespaces: Vec::new(),
         }
     }
@@ -194,7 +197,7 @@ impl NodeEntry {
             step(&mut self.failing, add);
         }
         match spot.asks {
-            Asks::Ended => {}
+            Asks::Ended => step(&mut self.ended, add),
             Asks::Nothing => step(&mut self.without_request, add),
             Asks::Some(requests) => {
                 let (cpu, memory) = (requests.cpu_milli.into(), requests.memory_mib.into());
@@ -764,6 +767,7 @@ impl FleetTracker {
                 cpu_milli: u32::try_from(entry.cpu_milli).unwrap_or(u32::MAX),
                 memory_mib: u32::try_from(entry.memory_mib).unwrap_or(u32::MAX),
                 without_request: small(entry.without_request),
+                pods: small(entry.pods.saturating_sub(entry.ended)),
             }),
             pods: small(entry.pods),
             failing: small(entry.failing),
@@ -1830,6 +1834,11 @@ mod tests {
                 "resources": {"requests": {"cpu": "250m", "memory": "1Gi"}}}]}}),
         );
         rig.pod("api-2", "a1");
+        // What an evicted Pod asked for is free, its place too.
+        let evicted = serde_json::json!({"spec": {"containers": [{"name": "app",
+            "resources": {"requests": {"cpu": "1", "memory": "1Gi"}}}]},
+            "status": {"phase": "Failed", "reason": "Evicted"}});
+        rig.pod_with("api-3", Some("a1"), evicted);
         rig.read(five());
         let all = rig.next();
         assert_eq!(
@@ -1837,9 +1846,11 @@ mod tests {
             Some(NodeRequests {
                 cpu_milli: 250,
                 memory_mib: 1_024,
-                without_request: 1
+                without_request: 1,
+                pods: 2,
             })
         );
+        assert_eq!(seated(&all, "a1").pods, 3);
         rig.fleet
             .coverage(PodCoverage::Namespaces(2), PodList::Partial);
         let some = rig.next();

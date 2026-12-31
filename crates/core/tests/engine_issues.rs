@@ -18,12 +18,13 @@ use crossbeam_channel::Receiver;
 use kd_api::issues::{ISSUES_INTERVAL_MS, IssueList, IssueReason, IssueSeverity, IssueSource};
 use kd_api::overview::{
     ApplicationCounts, ApplicationState, CertificateCounts, CertificateState, DeploymentCounts,
-    KindReadings, NodeCounts, OverviewSummary, PvcCounts, Reading, UnavailableDeployment,
+    KindReadings, NodeCounts, OVERVIEW_SUMMARY_INTERVAL_MS, OverviewSummary, PvcCounts, Reading,
+    UnavailableDeployment,
 };
 use kd_api::resources::{ResourceId, argo, cert_manager};
 use kd_api::{
-    Code, Command, CommandMessage, Event, EventMessage, Kind, ObjectKey, OverviewRange, Scope,
-    UnixMillis,
+    Code, Command, CommandMessage, Event, EventMessage, Freshness, Kind, ObjectKey, OverviewRange,
+    Scope, UnixMillis,
 };
 use kd_core::engine::Engine;
 use kd_core::model::{Delta, DeltaOp};
@@ -312,6 +313,7 @@ fn one_problem(probe: Probe) -> ProbeResult {
                 ready: Some("False".to_string()),
                 secret: None,
                 message: None,
+                not_before: None,
                 not_after: None,
                 renewal_at: None,
                 never_issued: false,
@@ -659,6 +661,48 @@ fn a_namespace_dropped_while_the_app_was_away_is_not_awaited() {
     assert_eq!(unanswered(&mut engine), 1);
     list_nothing(&mut engine, &data, START);
     assert_eq!(unanswered(&mut engine), 0);
+}
+
+/// Two lists fill the Events of the cluster, and the first holds only those of External Secrets.
+#[test]
+fn the_events_are_read_once_both_of_their_lists_have_answered() {
+    let (mut engine, events) = open_pages();
+    let mut page = Page::default();
+    let mut now = START;
+    let mut said = |engine: &mut Engine| {
+        now += OVERVIEW_SUMMARY_INTERVAL_MS;
+        engine.tick(now);
+        page.take(&events, |_, _| {});
+        let summary = page.summary.as_ref().expect("a summary");
+        summary.warnings.freshness.clone()
+    };
+    let all = scope(Kind::Event, None);
+    let fails = |engine: &mut Engine, code: Code| {
+        tell(engine, &all, DeltaOp::WatchError, Some(code), START);
+    };
+    engine.note_watched(&all);
+    // A failure is an answer, until the list is read after all.
+    fails(&mut engine, Code::WatchError);
+    let failed = Freshness::PossiblyStale { last_proof: START };
+    assert_eq!(said(&mut engine), failed);
+    list_nothing(&mut engine, &all, START);
+    assert_eq!(said(&mut engine), Freshness::Untracked);
+    engine.note_events_answered();
+    assert_eq!(said(&mut engine), Freshness::Live);
+    // Read again in the normal course of things: nobody waits for it.
+    engine.note_watched(&all);
+    list_nothing(&mut engine, &all, START);
+    assert_eq!(said(&mut engine), Freshness::Live);
+
+    let (mut refused, events) = open_pages();
+    refused.note_watched(&all);
+    fails(&mut refused, Code::RbacForbidden);
+    refused.tick(START + TICK);
+    let mut page = Page::default();
+    page.take(&events, |_, _| {});
+    let summary = page.summary.expect("a summary");
+    let forbidden = Freshness::Forbidden { at: START };
+    assert_eq!(summary.warnings.freshness, forbidden);
 }
 
 /// Pods that move all the time send a list every 5 s at most, not one per tick.

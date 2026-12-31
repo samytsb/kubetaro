@@ -666,11 +666,47 @@ impl<'a> Reader<'a> {
                 .words
                 .counted(keys::LEDE_RESPECTED, amount(respected), &[]);
         }
-        self.text(match report.rules.is_empty() {
-            true if unread => keys::LEDE_UNREADABLE,
-            true => keys::LEDE_NONE,
-            false => keys::LEDE_UNKNOWN,
-        })
+        match report.rules.is_empty() {
+            true if unread => self.text(keys::LEDE_UNREADABLE),
+            true => self.text(keys::LEDE_NONE),
+            false => self.unknown_lede(),
+        }
+    }
+
+    /// The answer when nobody is known to break a rule, nor to respect one.
+    fn unknown_lede(&self) -> String {
+        match &*self.report.namespaces {
+            [first, ..] if self.is_silent() => {
+                let count = amount(self.report.namespaces.len());
+                let first = safe(first);
+                self.words
+                    .counted(keys::LEDE_NO_REPORT, count, &[("namespace", &first)])
+            }
+            _ => self.text(keys::LEDE_UNKNOWN),
+        }
+    }
+
+    /// Every report is read, and none speaks of the namespaces picked: no answer is to come.
+    fn is_silent(&self) -> bool {
+        let report = self.report;
+        let rules = report.rules.iter();
+        let findings: Vec<PolicyFinding> = rules
+            .filter(|rule| checks(rule) && applies(rule))
+            .map(|rule| rule.finding)
+            .collect();
+        let no_report = PolicyFinding::Unknown(PolicyUnknown::NoReport);
+        // The audit of Gatekeeper has its time, and writes no report.
+        let is_silent = |finding: &PolicyFinding| {
+            *finding == no_report
+                || matches!(
+                    finding,
+                    PolicyFinding::Unknown(PolicyUnknown::NoBackground)
+                        | PolicyFinding::Respected { at: Some(_) }
+                )
+        };
+        !report.namespaces.is_empty()
+            && findings.contains(&no_report)
+            && findings.iter().all(is_silent)
     }
 
     /// The answer where only checks are read.
@@ -783,7 +819,7 @@ impl<'a> Reader<'a> {
                 facts.push(self.words.counted(scan_keys::RULES_LOST, lost.count, &[]));
                 facts.push(self.words.why(lost.why, None));
             }
-            None if read.total > 0 && read.left() == 0 => {
+            None if read.left() == 0 && (read.total > 0 || self.is_silent()) => {
                 facts.push(self.text(keys::FACT_ALL_READ));
             }
             None => {}
@@ -974,11 +1010,11 @@ impl<'a> Reader<'a> {
     fn who_lede(&self) -> String {
         let report = self.report;
         if report.debtors_total == 0 {
-            return self.text(if report.rules.iter().any(is_unknown) {
-                keys::LEDE_UNKNOWN
+            return if report.rules.iter().any(is_unknown) {
+                self.unknown_lede()
             } else {
-                keys::LEDE_WHO_NONE
-            });
+                self.text(keys::LEDE_WHO_NONE)
+            };
         }
         let what = self
             .words

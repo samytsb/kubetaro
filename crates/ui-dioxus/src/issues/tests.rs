@@ -159,6 +159,14 @@ fn every_reason_has_its_title_sentence() {
     let mut node = make(IssueReason::NodeNotReady);
     node.cause.state = None;
     assert_eq!(title(&catalog, &node, now), "Node api is NotReady");
+    // One failure is not said to go on: what repeats has the title of the crash loop.
+    let mut failed = make(IssueReason::ContainerFailed);
+    failed.cause.key.name = "too-big".to_string();
+    failed.cause.state = Some("OutOfcpu".to_string());
+    assert_eq!(
+        title(&french, &failed, now),
+        "too-big est en échec\u{a0}: OutOfcpu"
+    );
     // A store without a known provider name keeps its key; the not-ready store.
     let mut store = list.open[0].clone();
     store.facts.provider = Some("webhook".to_string());
@@ -229,7 +237,13 @@ fn rows_say_their_area_their_affected_and_their_age() {
         "Resolved · cleared at 21:27 · lasted 1h 12m"
     );
     assert_eq!(
-        unreadable(&catalog, IssueSource::Applications),
+        not_read(
+            &catalog,
+            &[Unread {
+                source: Some(IssueSource::Applications),
+                refused: true
+            }]
+        ),
         "Can't read Argo CD Applications: forbidden"
     );
 }
@@ -961,6 +975,11 @@ fn the_stats_read_the_dashboard_and_say_when_they_cannot() {
         all[1].reason.as_deref(),
         Some("Can't read Nodes: forbidden")
     );
+    // Its reading failed: it is not still reading.
+    let code = Code::WatchUnreachable;
+    summary.kinds.nodes = Reading::<NodeCounts>::Failed { code, at: now };
+    let all = stats(&catalog, Some(&summary), Some(&series), None);
+    assert_eq!(all[1].reason.as_deref(), Some("Can't read Nodes"));
     // Before the first summary.
     let none = stats(&catalog, None, None, None);
     assert!(

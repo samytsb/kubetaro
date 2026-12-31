@@ -576,6 +576,7 @@ impl Engine {
         self.publish_views(now, false);
         self.flush_store(now, false);
         self.maintain_store(now);
+        self.tick_events_answered(now);
         // Before the summary, which says what was read.
         self.tick_issues(now);
         self.tick_overview(now);

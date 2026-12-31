@@ -78,6 +78,8 @@ pub(crate) fn certificate_badges(
 ) -> Element {
     let now = view.frame.now;
     let catalog = view.catalog();
+    // Without a `Ready` condition nobody knows, as when it says so.
+    let ready = if ready.is_empty() { "Unknown" } else { ready };
     let state = crate::cert_manager::ready_tone(columns::READY, ready, severity).map(|tone| {
         let word = super::why::status_word(catalog, columns::READY, ready);
         badge(tone, &word.unwrap_or_else(|| ready.to_string()))

@@ -459,7 +459,7 @@ fn a_problem_with_a_long_name_says_what_is_wrong() {
         let row = between(&html, "id=\"stop-problems\"", "</section>");
         between(row, "<li ", "</li>").to_string()
     };
-    let wrong = format!(" échoue sans cesse{NBSP}: Error");
+    let wrong = format!(" est en échec{NBSP}: Error");
     let long = "d783ec0c-d27c-45f4-803a-47d5fd158acf.answers.1";
     let (mut titles, mut objects) = (Vec::new(), Vec::new());
     for window in [
@@ -496,6 +496,61 @@ fn a_problem_with_a_long_name_says_what_is_wrong() {
         row.contains("class=\"pb-o\">kd-win-rollouts/api-0<"),
         "{row}"
     );
+}
+
+/// The state is whole: the name gives way first, then the words before the state.
+#[test]
+fn what_is_wrong_is_never_cut_in_the_title_of_a_problem() {
+    let end = format!("{NBSP}: CreateContainerConfigError");
+    for (name, kept) in [
+        ("api-s2", "api-s2"),
+        ("payments-api-7c9d8f6b5d-x2k4z", "-x2k4z"),
+    ] {
+        for (width, height) in [(1440.0, 900.0), (1280.0, 800.0), (1100.0, 700.0)] {
+            let mut issue = fleet::issue(IssueReason::CannotStart, "Pod", "kd-it-app", name);
+            issue.cause.state = Some("CreateContainerConfigError".to_string());
+            let fixture = page_of(fleet::snapshot(40), vec![issue], OverviewRange::Day);
+            let mut ui = overview_ui();
+            ui.window = WindowSize { width, height };
+            let html = render("cannot-start", fixture, ui);
+            let list = between(&html, "id=\"stop-problems\"", "</section>");
+            let title = between(list, "class=\"pb-t\">", "<");
+            assert!(title.ends_with(&end), "{width}: {title}");
+            assert!(title.contains(kept), "{width}: {title}");
+            let say = format!("1. {name} ne peut pas démarrer{end}, kd-it-app/{name}");
+            for whole in ["title", "aria-label"] {
+                assert!(list.contains(&format!("{whole}=\"{say}")), "{list}");
+            }
+        }
+    }
+}
+
+/// The line of the object keeps its `/`, and what tells two names apart.
+#[test]
+fn two_objects_of_a_namespace_are_told_apart_in_the_small_window() {
+    let day = 24 * 60 * MINUTE;
+    let issues = ["crash-loop-back-off", "init-crash-loop-back-off"].map(|name| {
+        let reason = IssueReason::CrashLoopBackOff;
+        let mut issue = fleet::issue(reason, "Pod", "kd-it-golden", name);
+        issue.since = Some(fixture::NOW - 3 * day);
+        issue
+    });
+    let fixture = page_of(fleet::snapshot(40), issues.to_vec(), OverviewRange::Day);
+    let mut ui = overview_ui();
+    ui.window = SMALL;
+    let html = render("two-objects", fixture, ui);
+    let list = between(&html, "id=\"stop-problems\"", "</section>");
+    let objects: Vec<&str> = list
+        .split("class=\"pb-o\">")
+        .skip(1)
+        .map(|rest| &rest[..rest.find('<').expect("its end")])
+        .collect();
+    assert_eq!(objects.len(), 2);
+    assert_ne!(objects[0], objects[1]);
+    for object in objects {
+        let cut = object.starts_with("kd-it-golden/") && object.contains('…');
+        assert!(cut, "{object}");
+    }
 }
 
 /// An account that may list no Pod: the page says what could not be read, with its check. It
@@ -726,6 +781,18 @@ fn the_room_of_a_node_that_takes_no_pod_is_not_free() {
     let closed = format!("{} sur des Nodes indisponibles", places(false));
     assert!(free.contains(&closed), "{closed} in {free}");
     assert_eq!(count(free, "class=\"closed\""), 3);
+
+    // A Pod that ended in failure is still on its Node, and leaves its place.
+    let (mut ended, issues) = fleet::with_issues(6);
+    let mut nodes = ended.seats.iter_mut().flatten().map(Arc::make_mut);
+    let node = nodes
+        .find(|node| node.ready == Some(true) && !node.cordoned)
+        .expect("an open Node");
+    node.requested.as_mut().expect("read").pods -= 1;
+    let ended = page_of(ended, issues, OverviewRange::Day);
+    let html = render("small-room-ended", ended, overview_ui());
+    let free = text_of(between(&html, "id=\"stop-free\"", "</section>"));
+    assert!(free.contains(&format!("{} libres", places(true) + 1)));
 
     let seat = (0..snapshot.seats.len())
         .find(|seat| {
@@ -1473,14 +1540,19 @@ fn nodes_lane(html: &str) -> String {
 /// What the last period of the open table says of the Nodes.
 fn nodes_cell(html: &str) -> String {
     let table = between(html, "class=\"deck-table-rows", "</table>");
+    last_cell(table, "Nodes non prêts ou isolés")
+}
+
+/// What the last period of `table` says under `column`.
+fn last_cell(table: &str, column: &str) -> String {
     let (head, body) = table.split_once("<tbody>").expect("the rows");
-    let column = head
+    let place = head
         .split("</th>")
-        .position(|name| text_of(name).ends_with("Nodes non prêts ou isolés"))
-        .expect("the column of the Nodes");
+        .position(|name| text_of(name).ends_with(column))
+        .expect("the column");
     // The first cell of a row is a `th`.
     let row = between(body, "</th>", "</tr>");
-    let cell = row.split("</td>").nth(column - 1).expect("a cell");
+    let cell = row.split("</td>").nth(place - 1).expect("a cell");
     text_of(cell)
 }
 
@@ -1537,6 +1609,59 @@ fn a_period_without_a_count_of_the_nodes_does_not_say_zero() {
     };
     let html = render("nodes-past", page(ready(1)).0, ui);
     assert_eq!(nodes_lane(&html).trim_start_matches('>'), name);
+}
+
+/// The lanes and the last row of the table count nothing while their source did not answer, nor
+/// once it is lost. A minute that was read has a true zero.
+#[test]
+fn a_period_that_nobody_counted_has_no_zero() {
+    let lost = Freshness::PossiblyStale {
+        last_proof: fixture::NOW - 5 * MINUTE,
+    };
+    let page = |pods: &Freshness, events: &Freshness, covered: i64| {
+        let mut fixture = page_of(fleet::calm(2), Vec::new(), OverviewRange::Hour);
+        let series = fixture.data.overview_series.as_mut().expect("a history");
+        // The lanes write the period before while the last one holds no minute.
+        for bucket in series.buckets.iter_mut().rev().take(2) {
+            *bucket = OverviewBucket {
+                start: bucket.start,
+                ..OverviewBucket::default()
+            };
+        }
+        series.buckets.last_mut().expect("a period").covered = covered;
+        let summary = fixture.data.overview_summary.as_mut().expect("a summary");
+        summary.pods.freshness = pods.clone();
+        summary.warnings.freshness = events.clone();
+        fixture
+    };
+    let mut ui = overview_ui();
+    ui.overview.range = OverviewRange::Hour;
+    let mut table = ui.clone();
+    table.marks.table = Some(Stop::Lead);
+    let (live, unread) = (Freshness::Live, Freshness::Untracked);
+    let cases = [
+        ("unread", &unread, &unread, 0, false, false),
+        ("pods-only", &live, &unread, 0, true, false),
+        ("both", &live, &live, 0, true, true),
+        ("lost", &lost, &lost, 0, false, false),
+        ("lost-later", &lost, &lost, MINUTE, true, true),
+    ];
+    for (name, pods, events, covered, restarts, warnings) in cases {
+        let html = render(name, page(pods, events, covered), ui.clone());
+        let lead = between(&html, "id=\"stop-lead\"", "id=\"stop-problems\"");
+        let text = text_of(lead);
+        assert_eq!(text.contains("0 redémarrage"), restarts, "{name}: {text}");
+        assert_eq!(text.contains("0 Warning Event"), warnings, "{name}: {text}");
+        if !restarts {
+            assert!(text.contains("Redémarrages"), "{name}: {text}");
+        }
+        let html = render(name, page(pods, events, covered), table.clone());
+        let table = between(&html, "class=\"deck-table-rows", "</table>");
+        for (column, counted) in [("Redémarrages", restarts), ("Warning Events", warnings)] {
+            let cell = last_cell(table, column);
+            assert_eq!(cell, if counted { "0" } else { "–" }, "{name}: {column}");
+        }
+    }
 }
 
 /// "Tout va bien" is said of what was read: not before every source of the problems answered.
@@ -1599,6 +1724,75 @@ fn all_is_well_once_every_source_of_the_problems_has_answered() {
             assert!(!text.contains(words), "{name}, {words}: {text}");
         }
         assert!(text.contains("Lecture du cluster…"), "{name}: {text}");
+    }
+}
+
+/// A source that was refused, or that failed, may hold problems: the headline says what was not
+/// read, in the words of "Problèmes", and not that all is well.
+#[test]
+fn all_is_not_well_when_a_source_could_not_be_read() {
+    type Change = fn(&mut IssueList, &mut OverviewSummary);
+    let page = |name: &str, change: Change, ui: UiState| {
+        let mut fixture = page_of(fleet::calm(40), Vec::new(), OverviewRange::Day);
+        let list = fixture.data.issues.as_mut().expect("the issues");
+        let summary = fixture.data.overview_summary.as_mut().expect("a summary");
+        change(list, summary);
+        render(name, fixture, ui)
+    };
+    let failed: Change = |list, _| list.failed = vec![IssueSource::Nodes];
+    let refused: Change = |list, _| {
+        list.unreadable = vec![IssueSource::Applications, IssueSource::Deployments];
+        list.failed = vec![IssueSource::Nodes];
+    };
+    let summary: Change = |list, own| {
+        list.failed = vec![IssueSource::Deployments];
+        own.kinds.deployments = Reading::Failed {
+            code: Code::WatchError,
+            at: fixture::NOW,
+        };
+        own.warnings.freshness = Freshness::Forbidden { at: fixture::NOW };
+    };
+    let apps = "les Applications Argo CD, les Deployments";
+    let cases = [
+        ("failed", failed, "Impossible de lire les Nodes".to_string()),
+        (
+            "refused",
+            refused,
+            format!("Impossible de lire {apps}{NBSP}: accès refusé · Impossible de lire les Nodes"),
+        ),
+        (
+            "events",
+            summary,
+            format!(
+                "Impossible de lire les Events{NBSP}: accès refusé · \
+                 Impossible de lire les Deployments"
+            ),
+        ),
+    ];
+    for (name, change, missing) in cases {
+        for small in [false, true] {
+            let mut ui = overview_ui();
+            if small {
+                ui.window = SMALL;
+            }
+            let html = page(name, change, ui);
+            let text = text_of(&html);
+            for wrong in [
+                "Tout va bien",
+                "Vérifié à",
+                "0 problème",
+                "Lecture du cluster",
+            ] {
+                assert!(!text.contains(wrong), "{name}, {wrong}: {text}");
+            }
+            assert!(!html.contains("class=\"hero calm"), "{name}: not in green");
+            let title = between(&html, "<h2 ", ">");
+            let said = "Rien ne requiert votre attention dans ce qui a pu être lu";
+            assert!(title.contains(&format!("title=\"{said}\"")), "{title}");
+            let cause = text_of(between(&html, "class=\"hero-cause", "</p>"));
+            assert!(cause.ends_with(&missing), "{name}: {cause}");
+            assert!(text.contains("Voir les Pods"), "{name}: {text}");
+        }
     }
 }
 

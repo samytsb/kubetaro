@@ -495,6 +495,7 @@ fn readings(now: UnixMillis) -> KindReadings {
             ready: Some(ready.to_string()),
             secret: Some(format!("{name}-secret")),
             message: Some("Certificate is up to date".to_string()),
+            not_before: None,
             not_after: days_left.map(|days| now + days * DAY),
             renewal_at: renewal.map(|days| now + days * DAY),
             never_issued: name == "never",
@@ -666,6 +667,32 @@ fn the_readings_give_their_issues_and_severities() {
         issues.iter().all(|issue| issue.cause.key != cert("fine")),
         "60 days left: nothing"
     );
+}
+
+/// A certificate that lives less than the threshold did not exist 7 (or 30) days before its end.
+#[test]
+fn a_certificate_expires_soon_since_it_is_valid_at_the_earliest() {
+    const MINUTE: i64 = 60_000;
+    let since = |from: UnixMillis, to: UnixMillis| {
+        let mut readings = readings(NOW);
+        let Reading::Ready { value, .. } = &mut readings.certificates else {
+            panic!("the Certificates are read");
+        };
+        value.attention.retain(|of| of.key.name == "soon");
+        value.attention[0].not_before = Some(NOW + from);
+        value.attention[0].not_after = Some(NOW + to);
+        value.attention[0].renewal_at = None;
+        let issues = issues(&State::new(), &readings, NOW);
+        let expiring = (issues.iter()).find(|of| of.reason == IssueReason::CertificateExpiring);
+        expiring.expect("it expires soon").since
+    };
+    assert_eq!(
+        since(-4 * MINUTE, 56 * MINUTE),
+        Some(NOW - 4 * MINUTE),
+        "of one hour"
+    );
+    assert_eq!(since(-4 * DAY, 10 * DAY), Some(NOW - 4 * DAY), "of 14 days");
+    assert_eq!(since(-85 * DAY, 5 * DAY), Some(NOW - 2 * DAY), "of 90 days");
 }
 
 #[test]
@@ -1792,6 +1819,7 @@ fn a_reason_that_changes_is_not_a_resolution() {
         ready: Some("True".to_string()),
         secret: Some("shop-tls".to_string()),
         message: None,
+        not_before: None,
         not_after: Some(not_after),
         renewal_at: None,
         never_issued: false,

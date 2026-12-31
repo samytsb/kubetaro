@@ -346,6 +346,7 @@ impl ComplianceBoard<'_> {
             .cloned()
             .collect();
         ComplianceReport {
+            namespaces: self.namespaces.to_vec(),
             engines: self.definitions.engines.clone(),
             rules: made,
             rules_total,

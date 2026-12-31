@@ -28,12 +28,13 @@ use kd_api::assistant::{
 };
 use kd_api::codes::param;
 use kd_api::detail::DetailEventType;
+use kd_api::issues::IssueList;
 use kd_api::port_forward::ForwardKind;
 use kd_api::resources::CellValue;
 use kd_api::rows::Severity;
 use kd_api::text::display_safe;
 use kd_api::{
-    Code, Command, Event, EventMessage, Generation, Kind, ObjectKey, Params, ResourceId,
+    Code, Command, Event, EventMessage, Generation, Kind, KindList, ObjectKey, Params, ResourceId,
     ResourceKind, UnixMillis,
 };
 use kd_catalog::Catalog;
@@ -47,7 +48,7 @@ use kd_core::chain::compute_chain;
 use kd_core::detail::{container_views, default_log_container};
 use kd_core::engine::Engine;
 use kd_core::model::event::EventType;
-use kd_core::model::{EventCompact, KeyNames, Sym, Uid};
+use kd_core::model::{EventCompact, KeyNames, State, Sym, Uid};
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::oneshot;
@@ -437,7 +438,10 @@ impl AssistantHost {
             },
             HeldQuery::ScopeEvents { namespace } => scope_events(held, namespace.as_deref()),
             HeldQuery::Why(args) => why(held, &args),
-            HeldQuery::Issues => issues(held.engine.issue_list()),
+            HeldQuery::Issues => {
+                let engine = held.engine;
+                issues(engine.issue_list(), engine.state(), held.kinds.kinds())
+            }
             HeldQuery::ProposeDelete { turn, call, args } => {
                 match propose_delete(held.kinds, &args) {
                     Ok(proposal) => {
@@ -872,7 +876,8 @@ fn scope_events(held: &Held<'_>, namespace: Option<&str>) -> HeldAnswer {
                 && namespace.is_none_or(|namespace| event_namespace(event) == Some(namespace))
         })
         .collect();
-    if events.is_empty() && held.engine.state().events_refused(namespace) {
+    let state = held.engine.state();
+    if events.is_empty() && state.events_refused(namespace) {
         return HeldAnswer::Refused(Refusal::events(namespace));
     }
     events.sort_by(|first, second| first.newest_first(second));
@@ -885,7 +890,9 @@ fn scope_events(held: &Held<'_>, namespace: Option<&str>) -> HeldAnswer {
         .take(Caps::SCOPE_EVENTS)
         .map(|event| held_event_line(event))
         .collect();
-    let text = if lines.is_empty() {
+    let text = if lines.is_empty() && state.awaits_events() {
+        "The app has not read the events yet.".to_string()
+    } else if lines.is_empty() {
         format!("No Warning event held for {scope}.")
     } else {
         format!(
@@ -919,9 +926,36 @@ fn why(held: &Held<'_>, args: &WhyArgs) -> HeldAnswer {
     }
 }
 
-/// The open issues: what fails and since when. The numbers of an issue
-/// ([`kd_api::issues::IssueFacts`]) stay in the app.
-pub(crate) fn issues(list: &kd_api::issues::IssueList) -> HeldAnswer {
+/// The kinds the list of the issues says nothing of, by their names alone.
+fn not_read(list: &IssueList, state: &State, kinds: &KindList) -> Map<String, Value> {
+    // Until its discovery nobody knows what the cluster serves.
+    let is_discovered = kinds.discovered_at.is_some() || kinds.failure.is_some();
+    let not_yet = list.unanswered.iter().copied();
+    let not_yet = not_yet.filter(|source| !is_discovered || source.is_served(kinds));
+    let mut not_read = Map::new();
+    for (why, sources, events) in [
+        (
+            "refused_403",
+            list.unreadable.clone(),
+            state.events_refused(None),
+        ),
+        ("failed", list.failed.clone(), false),
+        ("not_read_yet", not_yet.collect(), state.awaits_events()),
+    ] {
+        let mut names: Vec<Value> = sources.iter().map(|source| json!(source)).collect();
+        if events {
+            names.push(json!("events"));
+        }
+        if !names.is_empty() {
+            not_read.insert(why.to_string(), Value::Array(names));
+        }
+    }
+    not_read
+}
+
+/// The open issues: what fails and since when, and the kinds that were not read. The numbers of
+/// an issue ([`kd_api::issues::IssueFacts`]) stay in the app.
+pub(crate) fn issues(list: &IssueList, state: &State, kinds: &KindList) -> HeldAnswer {
     let items: Vec<Value> = list
         .open
         .iter()
@@ -942,8 +976,13 @@ pub(crate) fn issues(list: &kd_api::issues::IssueList) -> HeldAnswer {
             })
         })
         .collect();
+    let mut answer = Map::from_iter([("open".to_string(), Value::Array(items))]);
+    let not_read = not_read(list, state, kinds);
+    if !not_read.is_empty() {
+        answer.insert("not_read".to_string(), Value::Object(not_read));
+    }
     HeldAnswer::Text {
-        text: pretty(&Value::Array(items)),
+        text: pretty(&Value::Object(answer)),
         kind_name: None,
     }
 }

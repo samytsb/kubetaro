@@ -361,6 +361,15 @@ impl Pod {
         matches!(self.phase, Some(PodPhase::Succeeded | PodPhase::Failed))
     }
 
+    /// Whether it asks for the same as `other`, each container too.
+    pub fn has_same_size(&self, other: &Pod) -> bool {
+        self.requests == other.requests
+            && self
+                .all_containers()
+                .map(|container| container.resources)
+                .eq(other.all_containers().map(|container| container.resources))
+    }
+
     /// Every container spec: init, regular, then ephemeral.
     pub fn all_containers(&self) -> impl Iterator<Item = &ContainerSpec> {
         self.init_containers

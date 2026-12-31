@@ -46,10 +46,10 @@ impl Engine {
             let (coverage, list) = self.pods_seen();
             self.fleet.tracker.coverage(coverage, list);
         }
-        // What a Node offers and is asked for does not wait for the next reading of
-        // metrics-server. What is lost does: it is often back at once.
+        // What a Node offers and is asked for, and the new size of a Pod, do not wait for the
+        // next reading of metrics-server. What is lost does: it is often back at once.
         let rooms_known = self.fleet.tracker.rooms_known();
-        if rooms_known > self.fleet.rooms_known {
+        if rooms_known > self.fleet.rooms_known || self.usage.resized {
             self.recount_usage();
         }
         self.fleet.rooms_known = rooms_known;

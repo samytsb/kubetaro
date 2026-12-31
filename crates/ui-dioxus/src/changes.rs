@@ -25,7 +25,7 @@ use kd_api::{Command, Kind, ObjectKey, UnixMillis};
 use kd_catalog::Catalog;
 use kd_catalog::changes::keys;
 
-use crate::issues::{duration, kind_word};
+use crate::issues::{Unread, duration, kind_word};
 use crate::keys::{Effect, KeyContext, KeyInput, KeyName, KeyOutcome};
 use crate::state::{Region, Screen, UiState};
 use crate::text::display_safe;
@@ -202,21 +202,23 @@ pub fn items<'a>(
     items
 }
 
-/// The sources of the page the account may not read, as the Issues screen says them.
-pub fn unreadable(issues: Option<&IssueList>) -> Vec<IssueSource> {
-    let read = |source: &IssueSource| {
+/// The sources of the page that were refused or could not be read, as the Issues screen says
+/// them.
+pub fn unread(issues: Option<&IssueList>) -> Vec<Unread> {
+    let mut unread = crate::issues::unread(issues, None);
+    unread.retain(|unread| {
         matches!(
-            source,
-            IssueSource::Pods
-                | IssueSource::ExternalSecrets
-                | IssueSource::SecretStores
-                | IssueSource::Deployments
-                | IssueSource::Applications
+            unread.source,
+            Some(
+                IssueSource::Pods
+                    | IssueSource::ExternalSecrets
+                    | IssueSource::SecretStores
+                    | IssueSource::Deployments
+                    | IssueSource::Applications
+            )
         )
-    };
-    issues.map_or_else(Vec::new, |issues| {
-        issues.unreadable.iter().copied().filter(read).collect()
-    })
+    });
+    unread
 }
 
 // ---------------------------------------------------------------- around a failure

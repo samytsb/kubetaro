@@ -83,6 +83,11 @@ pub(super) fn render(page: &Page<'_>) -> Element {
                 keys::UNREAD_PODS
             })
         }
+        // What was not read may hold a problem.
+        Story::Partly => {
+            cause = Some(crate::issues::not_read(catalog, &page.unread_sources()));
+            catalog.text(kd_catalog::issues::keys::NOTHING_OPEN_PARTLY)
+        }
         Story::Calm => {
             good = true;
             // What is kept from before was not checked now: its own time stands there.
@@ -225,7 +230,7 @@ fn buttons(page: &Page<'_>) -> Vec<Button> {
     };
     match page.story() {
         Story::Waiting | Story::Past(_) | Story::Unread { .. } => Vec::new(),
-        Story::Calm => {
+        Story::Calm | Story::Partly => {
             let events = Target::Kind {
                 kind: kinds::events(),
                 namespace: None,
@@ -373,7 +378,7 @@ mod tests {
             assert_eq!(fit("checkout-api redémarre en boucle", size), Fit::One);
             assert_eq!(fit("", size), Fit::One);
             // The longest sentence of the catalog, in German, on a long name.
-            let long = "payment-reconciliation-worker schlägt immer wieder fehl: \
+            let long = "payment-reconciliation-worker ist fehlgeschlagen: \
                 CreateContainerConfigError";
             assert_eq!(fit(long, size), Fit::Two);
         }

@@ -1622,9 +1622,10 @@ it stands (G11). "Supprimer…", with a trash icon and its label in
 critical text, is on every object of a listed kind (an owner of the chain has none):
 protected, it only opens the confirmation popup of L8. "Afficher les valeurs" of a
 Secret stays in its Keys section (D4), not on the bar. A button that cannot run
-(Shell, "Redirection de port…", "Mettre à l'échelle…", "Redémarrer…", "Éditer" or "Supprimer…" without a confirmed identity or offline,
+("Redirection de port…", "Mettre à l'échelle…", "Redémarrer…", "Éditer" or "Supprimer…" without a confirmed identity or offline,
 or refused by the host for this object, or the object is gone: "Cet objet n'existe plus") is dimmed, its reason its tooltip and the
-accessible description of its button, not a line of the bar. "⋯" ("Copier le nom",
+accessible description of its button, not a line of the bar. Shell is dimmed for the same reasons but
+one: offline it stays, and opens kubectl in the terminal, which says it itself (T1). "⋯" ("Copier le nom",
 "Copier la chaîne `y`" where a chain applies) ends the line. The line never wraps: the
 actions it has no room for go into "⋯", above the copies, each with its key and its
 reason: those of the kind first, from the right, then "Éditer", then "Supprimer…"; a long
@@ -1644,8 +1645,8 @@ V3; none for a cluster-scoped object), "Node kwok-node-4307", "Prêts 0/1", "Cr�
 2h 41m" (an ExternalSecret: its store, its Secret, its last sync; a Secret or a ConfigMap:
 its key count; any kind: its namespace and its age), and "Terminating" once it is being
 deleted (B1). It is the same on every tab. A Certificate has two badges, the ones of its row, whether
-its list is under it or not, once it was read: "Prêt" in green, "Pas prêt" in red, then when it
-expires, red under 7 days and amber under 30.
+its list is under it or not, once it was read: "Prêt" in green, "Pas prêt" and "Prêt · inconnu" (its
+Ready is unknown or absent) in red, then when it expires, red under 7 days and amber under 30.
 
 **D3. The tabs.** "Vue d'ensemble", "Pourquoi", "Événements" with their count, "Logs"
 (a Pod; a Deployment, a StatefulSet, a DaemonSet, a ReplicaSet or a Job: the lines of its
@@ -1961,8 +1962,9 @@ the area (the sidebar section of its kind), "N concernés", the age ("2h 41m", "
 kubectl units in every language) over "depuis HH:MM" ("vu depuis" when the cluster did not
 give the start), then "⋮", the menu of that object (V9; none when it is an owner the
 app cannot open). A title or a name too long is cut in its middle, so that what is wrong
-and the end of the name stay in sight; the area is there when it fits whole; "N concernés"
-and the times never move. A resolved row says "résolu à HH:MM" over "a duré 2h 41m" in
+and the end of the name stay in sight: in a title the name gives way first, then the words, never the
+state; in `ns/name` the name first, then the namespace, never the `/`; the area is there when it
+fits whole; "N concernés" and the times never move. A resolved row says "résolu à HH:MM" over "a duré 2h 41m" in
 place of the age. The highlighted row has the ground and the ring of the current row of a
 list. More issues than the list holds: the
 host sends at most 100 open issues, of which at least 25 Needs attention when there are
@@ -1998,11 +2000,13 @@ en observation" and "Rien de résolu aujourd'hui". When a source was refused, co
 or has not answered yet (I1), none has a check, and "Ouverts" says "Rien ne requiert votre
 attention dans ce qui a pu être lu". While the issues of a tab are all in the namespaces not
 picked, it says "Rien dans le namespace web", without a check. Before the first list (not connected,
-the Pods not read yet): four skeleton rows, and nothing says that the rest is well (I1). A source refused with a 403 (a watch or a
+the Pods not read yet): four skeleton rows, tabs without a number, and nothing says that the rest is well (I1). A source refused with a 403 (a watch or a
 reading): one quiet line under the list ("Impossible de lire les Applications Argo CD :
-accès refusé"); its issues are missing. Refused Events are said the same way in "Événements
+accès refusé"); its issues are missing. So are those of a source whose reading failed: "Impossible de
+lire les Nodes". Refused Events are said the same way in "Événements
 récents", which never says then that there is no recent warning; until the Events are read, it says
-"Lecture en cours…".
+"Lecture en cours…". The Events are read once both of their lists have answered: those of External
+Secrets, then the Warning Events.
 
 **I3. Where the issues come from.** The host computes the list from what it already
 holds, and from one small question to the Prometheus of the context when one is picked
@@ -2021,15 +2025,18 @@ each run: one problem, with one title and the earliest start it had, resolved on
 is 15 minutes old. An end that nobody saw (`Unknown`, what containerd says of each container of
 a Node that restarted) is not a crash, nor is one from before the kubelet said, with its Event
 `Rebooted`, that the Node had restarted, whatever the runtime calls it (`Error`, 137 or 255 with
-Docker): a container that loops ends again after it. The Status of the Pod stays the one of the
-cluster; a failed Pod of a Job that a later Pod of the same Job completed is not failing);
+Docker): a container that loops ends again after it. Until the Events are read for the first time, a
+container that runs again after an error is not said to loop; refused, they keep nothing back. The Status of the Pod stays the one of the
+cluster; a failed Pod of a Job that a later Pod of the same Job completed is not failing; only a crash loop is
+said to go on: a container or a Pod that failed "est en échec : OutOfcpu");
 ExternalSecrets failing or late, SecretStores and ClusterSecretStores
 not ready; Deployments with unavailable replicas, Nodes NotReady and pending claims
 from the bounded lists of the dashboard readings (a NotReady node is named cordoned or
 not); Argo CD Applications (Degraded,
 Missing, OutOfSync, Progressing, Suspended) and cert-manager Certificates (not ready,
 expired, expiring, renewal overdue; one that is not ready "ne peut pas être renouvelé", or "ne peut
-pas être émis" when it never had a certificate: neither `status.notAfter` nor `status.revision`),
+pas être émis" when it never had a certificate: neither `status.notAfter` nor `status.revision`; one
+that expires soon does so since 7, or 30, days before its end, never before it was valid),
 two more readings of the live host when their CRD is served (Table pages, the limits of the
 other readings, a 403 kept as "forbidden", never a GET per object). Warning Events date the issues and count their warnings; they
 never make one. Severity: Critical (failing Pods, an ExternalSecret failing, a store not
@@ -2251,7 +2258,8 @@ minutes it is not said: the lists read again give what changed. It is never draw
 - The end of the list says since when this cluster is followed, when that is inside the period.
   Of what an older app recorded, the page can use the ExternalSecrets only: it says so for the
   time before the first launch of this one.
-- A source that the account may not read is a quiet line under the list, as in I2.
+- A source that the account may not read, or whose reading failed, is a quiet line under the list,
+  as in I2.
 
 **J5. Around a failure.** "Ce qui a changé juste avant", in the pane of a problem (I5) and in the
 Overview of an object that fails, opens the page around that failure: from 1 hour before to 5
@@ -2303,7 +2311,8 @@ wrong, and since when. From top to bottom:
   External Secrets on "En échec", the Nodes.
 - "Problèmes", at its right: the first five open issues, in the order and with the numbers of
   the lead chart: title, object, since when and for how long, in the words of the periods ("3 min",
-  "2 h 43 min", "42 j"). A click opens the issue as
+  "2 h 43 min", "42 j"). What has no room is cut: in the title the name first, then the words, never
+  the state; in `ns/name` the name first, in its middle, and the `/` stays. A click opens the issue as
   "Pourquoi ?" does. Its row is then in sight in the list, under the filter row, whatever the scroll the list was left
   at and the groups that were folded. With more than five, "Voir les 40 problèmes" opens the Issues screen.
   When nothing is open, it lists what ended in the period of the chart, the newest first, from
@@ -2322,7 +2331,8 @@ height than the window has, they scroll under the header.
 
 "Libre" is what a new Pod could still take. What is left on a Node that is not ready or
 that is cordoned is not free: it is the hatched end of the bar, a sentence in its tooltip
-and a column of its table.
+and a column of its table. A Pod that ended in failure takes nothing: neither cores, nor memory, nor
+a place.
 
 Each figure has one source, and two figures of one thing never disagree for longer than
 one refresh: the number, the last point of its curve, the legend, the namespaces and the
@@ -2330,10 +2340,15 @@ cabinets are the same count of the same second; the past of the curves is the
 history the app keeps in whole periods (a minute, an hour or six hours, in UTC), so a
 figure of the period under way names its start ("depuis 08:00") and never says "last
 hour". A period without a count (the app was closed, or a list was being read again) is
-hatched and says "rien de compté", never a zero; a history begins at its first minute, and
-what is before it is no such period. The restarts,
-the Warning Events and the syncs of a time nobody watched (a lost connection, a sleep) are
-not counted: they would all fall in the minute the app is back. The failing count is the
+hatched and says "rien de compté", never a zero; nor has a lane a number, in its text or in the
+table, for the period under way while its source has not answered or is lost: it has its name alone.
+A history begins at its first minute, and
+what is before it is no such period. A minute has no count when the Pods or the Events were not
+followed for 15 s of it or more, all in all: a watch that ends and is read again at once, as the
+API server asks for in the normal course of things, leaves no hole, and what happened meanwhile
+is counted once, in the minute its new list is read. The restarts,
+the Warning Events and the syncs of a longer time nobody watched (a lost connection, a sleep) are
+not counted: they would all fall in the minute the app is back, which has no count either. The failing count is the
 one of the sidebar and of the list.
 
 What the page says when it has no answer: "Lecture du cluster…" until the first Pods are
@@ -2356,7 +2371,10 @@ is the one of P2 or the waiting sentence, without the picture of the header.
 An add-on that appears while the app is open is awaited too, for a second or two: its first reading
 comes at the pace of the first ones.
 
-"Tout va bien" is said of what was read, never of what could not be. An account that reads some
+"Tout va bien" is said of what was read, never of what could not be. With a source of the problems
+refused, or whose reading failed (I2), the title is the one of "Problèmes", "Rien ne requiert votre
+attention dans ce qui a pu être lu", over what is missing: "Impossible de lire les Nodes, les Events :
+accès refusé". It is not in green, and says neither "Vérifié à" nor "0 problème". An account that reads some
 namespaces only reads "1 426 Pods dans 3 namespaces visibles, aucun en échec." under it, and a
 cache or a watch that fell silent has its own time ("cache 07:12") in the place of "Vérifié à
 HH:MM". When the account may list neither the Nodes nor any Pod, the title is "Ni les Nodes ni
@@ -2449,7 +2467,7 @@ by the range. While one is pointed at or pinned:
   zones count "52 encore", the list "3 problèmes encore ouverts". A Pod whose start is not
   known counts as failing before any moment; an issue whose start is not known is not listed.
 - "Rien n'a été compté à HH:MM : app fermée, ou liste en cours de relecture." for a period
-  without a count, and "HH:MM est avant l'historique de cette app." before its first one: never a zero.
+  without a count (O1), and "HH:MM est avant l'historique de cette app." before its first one: never a zero.
 
 The live data goes on arriving meanwhile, and shows at once when the moment is released.
 
@@ -3059,7 +3077,7 @@ place of the one before.
 audit log of the cluster may keep its path. So the arrows that pass over the tab run
 nothing: it then shows "Lire les fichiers `f`" with that sentence. A click on the tab, `f` or
 Enter reads. Nothing is read again by itself, except the folder a file was just sent to. A folder
-asked for in a container that does not run is read once it does. Offline
+asked for in a container that does not run is read once it does. Offline, or once the Pod is gone,
 the folder on screen stays: "Relire le dossier" is dimmed with the reason, and `r` says it.
 
 **F3. The folder.** One row per entry: its name, its size, when it changed, its owner and
@@ -3396,7 +3414,8 @@ ready. The metadata of a trigger can hold a
 connection string that somebody typed: it is dropped when it is read, its values are taken out of
 every message, and neither is ever on screen, in the copy, in a log or in the diagnostic report. A
 TriggerAuthentication is a name; it is not read, nor the Secrets it uses. The page of a ScaledJob
-says its triggers and its pause; it creates Jobs, so the road ends there.
+says its triggers and its pause; it creates Jobs, so the road ends there. A pause is its annotation:
+the condition `Paused` can stay after it, and is not one.
 
 **A7. It does not go down either.** One line, when the metrics are well under their target and the
 Pods are still there: they are at the minimum, the scale-down is off, the window has not passed
@@ -4235,6 +4254,8 @@ percentage, no grade, no green and no red anywhere.
   the reports only speak of objects that its engine left out, the cluster keeps no report, some
   reports are not read yet, they could not be read, its engine says that it is not ready, its engine
   could not check everything, or its engine does not apply it any more.
+- The title says "On ne sait pas encore" while an answer can come. Once every report is read and none
+  speaks of the namespaces picked, it says so: "Aucun rapport ne parle de checkout".
 - Kyverno 1.20 keeps the rules of `kyverno.io` and applies none of them. They are said "Plus
   appliquée", whatever their mode, with what to do about it.
 - A rule that changes, creates or deletes objects has nothing to respect: it is under a fold,
@@ -4511,6 +4532,9 @@ the assistant, and the values the app shows you (D4) are never sent; a value you
 paste into a question passes only through the heuristic redaction. The key goes only in
 the `Authorization` header of
 those requests.
+
+The issues come with the names of the kinds that they say nothing of: refused, failed or not read
+yet. An empty list alone does not tell the assistant that all is well.
 
 **C4. Reads and limits.** The assistant reads through the app only, and every read is a
 line in the conversation ("Lu : …", a dot that pulses while it runs, red with its reason

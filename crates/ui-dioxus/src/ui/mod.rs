@@ -1269,7 +1269,11 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
                 );
             }
             Effect::ReadFolder | Effect::CopyFile => {
-                if let Some((code, params)) = crate::protected::offline(&view.frame) {
+                let gone = view.state.peek().detail.as_ref().and_then(|detail| {
+                    crate::protected::gone_block(&view.frame, &view.data.protected, &detail.key)
+                });
+                let away = gone.or_else(|| crate::protected::offline(&view.frame));
+                if let Some((code, params)) = away {
                     protected::show_reason(view, code, params);
                 } else {
                     let mut state = view.state;
@@ -3690,12 +3694,30 @@ mod tests {
         }
     }
 
-    /// Offline the folder on screen stays: its button and `r` say why it is not read again.
+    /// The Pod of a Files tab: there, out of reach, or gone from the cluster.
+    const REACHES: [Option<(Code, &str)>; 3] = [
+        None,
+        Some((Code::ProtectedOffline, "Hors ligne")),
+        Some((Code::ProtectedObjectGone, "Cet objet n&#39;existe plus")),
+    ];
+
+    /// A Pod with its detail open that nothing reaches for `why`.
+    fn out_of_reach(why: Option<Code>) -> crate::source::Fixture {
+        let detail = crate::fixture::pod_detail();
+        let pod = detail.key.clone();
+        let mut fixture = crate::protected::fixture::live_fixture(detail);
+        fixture.status.connection.unreachable = why == Some(Code::ProtectedOffline);
+        fixture.data.protected.gone = (why == Some(Code::ProtectedObjectGone)).then_some(pod);
+        fixture
+    }
+
+    /// Offline, or once the Pod is gone, the folder on screen stays: its button and `r` say why
+    /// it is not read again.
     #[test]
     fn offline_a_folder_is_not_read_again_and_says_why() {
-        for offline in [false, true] {
-            let mut fixture = crate::protected::fixture::live_fixture(crate::fixture::pod_detail());
-            fixture.status.connection.unreachable = offline;
+        for why in REACHES {
+            let away = why.is_some();
+            let fixture = out_of_reach(why.map(|(code, _)| code));
             let ui = crate::pod_files::tests::reading("/srv");
             let shown = ui
                 .detail
@@ -3710,14 +3732,12 @@ mod tests {
                 .expect("its button");
             let start = html[..at].rfind("<button").expect("its tag");
             let tag = &html[start..start + html[start..].find('>').expect("its end")];
-            assert_eq!(tag.contains("aria-disabled=\"true\""), offline, "{tag}");
-            assert_eq!(tag.contains("title=\"Hors ligne"), offline, "{tag}");
-            assert!(!tag.contains(" disabled"), "{tag}");
+            dimmed_for(tag, why.map(|(_, reason)| reason));
             let (_, said) = window.act(|view| {
                 assert!(key_down(view, &KeyInput::char("r")));
             });
-            assert_eq!(files.folder() == shown, offline, "what was read stays");
-            assert_eq!(said, offline.then_some(Code::ProtectedOffline));
+            assert_eq!(files.folder() == shown, away, "what was read stays");
+            assert_eq!(said, why.map(|(code, _)| code));
         }
     }
 
@@ -3733,8 +3753,17 @@ mod tests {
 
     /// Asserts that `tag` is dimmed offline, with the reason, and that it keeps the focus.
     fn dimmed_offline(tag: &str, offline: bool) {
-        assert_eq!(tag.contains("aria-disabled=\"true\""), offline, "{tag}");
-        assert_eq!(tag.contains("title=\"Hors ligne"), offline, "{tag}");
+        dimmed_for(tag, offline.then_some("Hors ligne"));
+    }
+
+    /// Asserts that `tag` is dimmed with `reason`, or not dimmed, and that it keeps the focus.
+    fn dimmed_for(tag: &str, reason: Option<&str>) {
+        let dimmed = tag.contains("aria-disabled=\"true\"");
+        assert_eq!(dimmed, reason.is_some(), "{tag}");
+        for (_, known) in REACHES.into_iter().flatten() {
+            let says = tag.contains(&format!("title=\"{known}"));
+            assert_eq!(says, reason == Some(known), "{tag}");
+        }
         assert!(!tag.contains(" disabled"), "{tag}");
     }
 
@@ -4160,12 +4189,12 @@ mod tests {
         }
     }
 
-    /// Offline nothing is copied: the buttons of the Files tab say why, and so does ⌘S.
+    /// Offline, or from a Pod that is gone, nothing is copied: the buttons of the Files tab say
+    /// why, and so does ⌘S.
     #[test]
     fn offline_no_file_is_copied_and_the_buttons_say_why() {
-        for offline in [false, true] {
-            let mut fixture = crate::protected::fixture::live_fixture(crate::fixture::pod_detail());
-            fixture.status.connection.unreachable = offline;
+        for why in REACHES {
+            let fixture = out_of_reach(why.map(|(code, _)| code));
             let ui = crate::pod_files::tests::reading("/srv");
             let shown = ui
                 .detail
@@ -4180,7 +4209,7 @@ mod tests {
                 "Envoyer un fichier…",
                 "Télécharger app.log",
             ] {
-                dimmed_offline(button_of(&html, label), offline);
+                dimmed_for(button_of(&html, label), why.map(|(_, reason)| reason));
             }
             let (_, said) = window.act(|view| {
                 view.update(|ui| {
@@ -4193,8 +4222,8 @@ mod tests {
                 };
                 assert!(key_down(view, &save));
             });
-            assert_eq!(files.copy().is_some(), !offline);
-            assert_eq!(said, offline.then_some(Code::ProtectedOffline));
+            assert_eq!(files.copy().is_some(), why.is_none());
+            assert_eq!(said, why.map(|(code, _)| code));
         }
     }
 

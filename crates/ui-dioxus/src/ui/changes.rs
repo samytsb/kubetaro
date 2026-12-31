@@ -308,10 +308,7 @@ fn rows(view: &View, list: &ChangeList) -> Element {
         })
         .collect();
     let nothing = crate::changes::nothing(catalog, list, tab);
-    let quiet: Vec<String> = crate::changes::unreadable(view.data.issues.as_deref())
-        .into_iter()
-        .map(|source| crate::issues::unreadable(catalog, source))
-        .collect();
+    let unread = crate::changes::unread(view.data.issues.as_deref());
     let ending = crate::changes::ending(catalog, list);
     let see_all = list
         .query
@@ -324,13 +321,7 @@ fn rows(view: &View, list: &ChangeList) -> Element {
         if let Some(nothing) = nothing {
             p { class: "chg-none", role: "status", "{nothing}" }
         }
-        if !quiet.is_empty() {
-            div { class: "iquiet", role: "status",
-                for (index , line) in quiet.into_iter().enumerate() {
-                    p { key: "{index}", {icons::lock(12)} span { "{line}" } }
-                }
-            }
-        }
+        {super::issues::quiet_sources(catalog, &unread)}
         if !ending.is_empty() {
             div { class: "chg-start",
                 for (index , line) in ending.into_iter().enumerate() {

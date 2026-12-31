@@ -115,23 +115,61 @@ fn a_pod_at_its_limit_stays_near_it_while_its_new_size_waits() {
             )],
         }]),
     });
-    let mut load = pod("shop", "load", None, 0, PodState::Running);
+    let mut load = pod("shop", "load", Some("load-7f9"), 0, PodState::Running);
     let size = |cpu: &str| json!({"requests": {"cpu": cpu}, "limits": {"cpu": cpu}});
     load["spec"]["containers"][0]["resources"] = size("4");
     load["status"]["containerStatuses"][0]["resources"] = size("100m");
     load["status"]["conditions"] =
         json!([{"type": "PodResizePending", "status": "True", "reason": "Deferred"}]);
-    list_of(&mut engine, load, now);
+    let now = list_of(&mut engine, load.clone(), now);
 
+    let key = ObjectKey::namespaced(Kind::Pod, "shop", "load");
     let usage = handles.usage.load();
-    let load = &usage.pods[&ObjectKey::namespaced(Kind::Pod, "shop", "load")];
+    let held = &usage.pods[&key];
     for (what, meters) in [
-        ("the Pod", &load.meters),
-        ("its container", &load.containers[0].meters),
+        ("the Pod", &held.meters),
+        ("its container", &held.containers[0].meters),
     ] {
         assert_eq!(meters.cpu.limit, Some(100), "{what}");
         assert!(meters.cpu.is_near_limit(), "{what}");
     }
+
+    // The size is taken back: what the Pod asks for does not wait for the next reading.
+    engine.tick(now);
+    let mut apply = |pod: &Value, at: UnixMillis| {
+        let before = engine.usage_revision();
+        let delta = Delta {
+            seq: 4,
+            at_ms: at,
+            kind: Kind::Pod,
+            namespace: None,
+            op: DeltaOp::Applied,
+            object: Some(serde_json::value::to_raw_value(pod).expect("JSON")),
+            error: None,
+        };
+        engine.apply_delta(&delta, at);
+        engine.tick(at);
+        engine.usage_revision() != before
+    };
+    load["spec"]["containers"][0]["resources"] =
+        json!({"requests": {"cpu": "50m"}, "limits": {"cpu": "100m"}});
+    load["status"]["conditions"] = json!([]);
+    assert!(apply(&load, now + 20), "the window is told");
+    let usage = handles.usage.load();
+    let held = &usage.pods[&key];
+    let replica_set = &usage.workloads[&WorkloadKey {
+        namespace: Arc::from("shop"),
+        kind: Arc::from("ReplicaSet"),
+        name: Arc::from("load-7f9"),
+    }];
+    for (what, meters) in [
+        ("the Pod", &held.meters),
+        ("its container", &held.containers[0].meters),
+        ("its workload", &replica_set.meters),
+    ] {
+        assert_eq!(meters.cpu.request, Some(50), "{what}");
+    }
+    assert!(!apply(&load, now + 40), "the size is the same");
 }
 
 /// What a Node offers comes from the list of the Nodes, and what is asked of it from the whole

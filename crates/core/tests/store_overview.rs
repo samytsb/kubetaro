@@ -567,6 +567,103 @@ fn minutes_without_a_live_pod_watch_are_not_covered() {
     assert_eq!(covered(start + 5 * MINUTE), MINUTE);
 }
 
+/// The app is opened as a minute begins: it holds no count until something is read, then the
+/// whole of it does.
+#[test]
+fn a_minute_counts_nothing_before_the_first_list() {
+    let start = session_start();
+    let (mut engine, handles) = memory_engine(1_024);
+    subscribe(&mut engine, OverviewRange::Hour);
+    engine.tick(start + 100);
+    let series = last_series(&handles).expect("the first series");
+    let covered = series.buckets.iter().map(|bucket| bucket.covered);
+    assert_eq!(covered.sum::<i64>(), 0, "nothing was read yet");
+    list_pods(&mut engine, start + 5_000, 1);
+    for second in 5..=60 {
+        engine.tick(start + second * 1_000);
+    }
+    let minutes = &engine.overview_sampler().history().minutes;
+    assert!(minutes.contains_key(&start), "{minutes:?}");
+}
+
+/// The server ends a watch in the normal course of things (410): its list is read again at once.
+#[test]
+fn a_watch_that_is_read_again_at_once_leaves_no_hole_and_loses_no_count() {
+    let start = session_start();
+    let (mut engine, _handles) = memory_engine(1_024);
+    let events = |count: u32, at: UnixMillis| {
+        let event = warning("db.1", 10, "Pod", count, 5);
+        [
+            event_delta(1, at, DeltaOp::InitStarted, None),
+            event_delta(2, at, DeltaOp::InitApplied, Some(event)),
+            event_delta(3, at, DeltaOp::InitDone, None),
+        ]
+    };
+    let secrets = |refreshed: i64, at: UnixMillis| {
+        let object = database_secret(refreshed, "True", -7_200);
+        [
+            es_delta(1, at, DeltaOp::InitStarted, None),
+            es_delta(2, at, DeltaOp::InitApplied, Some(object)),
+            es_delta(3, at, DeltaOp::InitDone, None),
+        ]
+    };
+    // The three lists at `seconds`, then the ticks of the host until `until`.
+    let list = |engine: &mut Engine, seconds: i64, count: u32| {
+        let at = start + seconds * 1_000;
+        list_pods(engine, at, count);
+        for item in events(count, at).iter().chain(&secrets(seconds - 1, at)) {
+            engine.apply_delta(item, at);
+        }
+    };
+    let run = |engine: &mut Engine, from: i64, until: i64| {
+        for step in from * 10..until * 10 {
+            engine.tick(start + step * 100);
+        }
+    };
+    let lose = |engine: &mut Engine, seconds: i64| {
+        let at = start + seconds * 1_000;
+        let error = Some(Code::WatchRelist);
+        for lost in [
+            delta(9, at, DeltaOp::WatchError, None),
+            event_delta(9, at, DeltaOp::WatchError, None),
+            es_delta(9, at, DeltaOp::WatchError, None),
+        ] {
+            engine.apply_delta(&Delta { error, ..lost }, at);
+        }
+    };
+    list(&mut engine, 0, 1);
+    run(&mut engine, 0, 90);
+    // Two seconds in the middle of a minute, then two around the end of one.
+    for (lost, back, count, until) in [(90, 92, 3, 179), (179, 181, 4, 250)] {
+        lose(&mut engine, lost);
+        run(&mut engine, lost, back);
+        list(&mut engine, back, count);
+        run(&mut engine, back, until);
+    }
+    // Twenty seconds are a real part of a minute: what happened in them is not known.
+    lose(&mut engine, 250);
+    run(&mut engine, 250, 270);
+    list(&mut engine, 270, 9);
+    run(&mut engine, 270, 301);
+    let minutes = &engine.overview_sampler().history().minutes;
+    let counted = |minute: i64| {
+        minutes.get(&(start + minute * MINUTE)).map(|sample| {
+            let pods = sample.pods.map(|pods| pods.running);
+            (
+                sample.restarts,
+                sample.warnings,
+                sample.syncs_succeeded,
+                pods,
+            )
+        })
+    };
+    assert_eq!(counted(0), Some((0, 1, 0, Some(1))), "a first list");
+    assert_eq!(counted(1), Some((2, 2, 1, Some(1))), "counted once");
+    assert_eq!(counted(2), Some((0, 0, 0, Some(1))), "lost at its end");
+    assert_eq!(counted(3), Some((1, 1, 1, Some(1))), "when it is read");
+    assert_eq!(counted(4), None, "a hole");
+}
+
 #[test]
 fn a_clock_jump_and_back_within_the_grace_period_loses_no_row() {
     let directory = tempfile::tempdir().expect("temporary directory");

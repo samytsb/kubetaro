@@ -26,6 +26,7 @@ use kd_api::detail::DetailTab;
 use kd_api::issues::{Issue, IssueList, IssueSeverity, ResolvedIssue};
 use kd_api::overview::OverviewWarning;
 use kd_api::resources::ResourceId;
+use kd_catalog::Catalog;
 use kd_catalog::issues::keys;
 use kd_catalog::keys as ui_keys;
 use kd_catalog::overview::keys as ov_keys;
@@ -35,14 +36,14 @@ use super::charts::{self, Tone};
 use super::why::FullWhy;
 use super::{View, icons};
 use crate::issues::{
-    IssueGroup, IssueTab, Stat, group_count, group_issues, group_more, groups, resolved_more,
-    shown, tab_issues,
+    IssueGroup, IssueTab, Stat, Unread, group_count, group_issues, group_more, groups,
+    resolved_more, shown, tab_issues,
 };
 use crate::keys::{Effect, FocusTarget, chain_click, focus_region};
 use crate::overview::Target;
 use crate::state::Region;
 use crate::text::{
-    Face, display_safe, face_width, middle_fit, middle_truncate, mono_chars_in, mono_text_width,
+    Face, display_safe, face_width, middle_truncate, mono_chars_in, mono_text_width,
 };
 
 /// The id of the `kubectl auth can-i` command of the pane (the webview copies it).
@@ -56,13 +57,19 @@ fn events_kind() -> ResourceId {
     ResourceId::of("", "events")
 }
 
+/// The problems of the namespaces picked, once the list has been read.
+fn read_list(view: &View) -> Option<&IssueList> {
+    let list = view.data.shown_issues()?;
+    (list.pods != Freshness::Untracked).then_some(list)
+}
+
 // ---------------------------------------------------------------- main bar
 
-/// The tabs of the main bar: Open, Watching, Resolved today, each with its count
-/// (keys `1` to `3`). A click sends nothing.
+/// The tabs of the main bar: Open, Watching, Resolved today, each with its count once the
+/// list is read (keys `1` to `3`). A click sends nothing.
 pub fn tabs(view: &View) -> Element {
     let catalog = view.catalog();
-    let list = view.data.shown_issues();
+    let read = read_list(view);
     let active = view.ui.issues.tab;
     let label = catalog.text(keys::TABS);
     let items: Vec<Element> = IssueTab::ALL
@@ -75,7 +82,7 @@ pub fn tabs(view: &View) -> Element {
                 kd_catalog::lists::keys::VIEW_TITLE,
                 &[("view", &name), ("key", &digit)],
             );
-            let count = list.map(|list| catalog.count(u64::from(tab.count(list))));
+            let count = read.map(|list| catalog.count(u64::from(tab.count(list))));
             let on = tab == active;
             let click_view = view.clone();
             rsx! {
@@ -130,19 +137,17 @@ pub fn issues_screen(view: &View) -> Element {
     let mut scroll = view.handles.issues_scroll;
     let restore_top = *scroll.peek();
     let focus_view = view.clone();
-    let list = view.data.shown_issues();
-    let loading = list.is_none_or(|list| list.pods == kd_api::Freshness::Untracked);
     let class = if view.ui.focus == Region::Table {
         "center issues on-slab has-focus"
     } else {
         "center issues on-slab"
     };
-    let content = match list {
-        Some(list) if !loading => rsx! {
+    let content = match read_list(view) {
+        Some(list) => rsx! {
             {list_rows(view, list)}
-            {quiet_lines(view, list)}
+            {quiet_lines(view)}
         },
-        _ => skeleton(view),
+        None => skeleton(view),
     };
     rsx! {
         main {
@@ -385,10 +390,15 @@ fn issue_row(view: &View, issue: &Issue, resolved: Option<&ResolvedIssue>) -> El
     // Cut in their middle: the end of a name tells two objects apart, and the end of the
     // title says what is wrong.
     let room = view.ui.page_width() - ROW_BESIDE_NAME;
-    let title = crate::issues::title(catalog, issue, now);
-    let title = middle_fit(&title, room, 14.0, Face::Strong).into_owned();
+    let title = crate::issues::cut_title(catalog, issue, now, room, 14.0);
     let object = crate::issues::qualified(&issue.cause.key);
-    let object = middle_truncate(&object, mono_chars_in(room, 12.0)).into_owned();
+    // In letters: they all have the same width.
+    let object = crate::issues::cut_object(
+        &object,
+        mono_chars_in(room, 12.0) as f64,
+        |text| text.chars().count() as f64,
+        |text, room| middle_truncate(text, room as usize).into_owned(),
+    );
     let chip = crate::issues::affected_chip(catalog, &issue.affected);
     // The area is there when it fits whole beside the name.
     let area = crate::issues::area(catalog, issue.area);
@@ -492,23 +502,33 @@ fn issue_row(view: &View, issue: &Issue, resolved: Option<&ResolvedIssue>) -> El
 
 /// The quiet lines of the sources the list could not read ("Can't read Argo CD
 /// Applications: forbidden").
-fn quiet_lines(view: &View, list: &IssueList) -> Element {
+fn quiet_lines(view: &View) -> Element {
     let catalog = view.catalog();
-    let lines: Vec<(usize, String)> = list
-        .unreadable
-        .iter()
-        .map(|source| crate::issues::unreadable(catalog, *source))
-        .enumerate()
-        .collect();
-    if lines.is_empty() {
+    let summary = view.data.overview_summary.as_deref();
+    let mut unread = crate::issues::unread(view.data.issues.as_deref(), summary);
+    // The recent events say it in their own place.
+    unread.retain(|unread| unread.source.is_some());
+    quiet_sources(catalog, &unread)
+}
+
+/// One quiet line per source of `unread`, with a lock when it was refused.
+pub(super) fn quiet_sources(catalog: &Catalog, unread: &[Unread]) -> Element {
+    if unread.is_empty() {
         return rsx! {};
     }
-    rsx! {
-        div { class: "iquiet", role: "status",
-            for (index , line) in lines {
-                p { key: "{index}", {icons::lock(12)} span { "{line}" } }
-            }
+    let lines = unread.iter().enumerate().map(|(index, unread)| {
+        let icon = if unread.refused {
+            icons::lock(12)
+        } else {
+            icons::alert_circle(12)
+        };
+        let line = crate::issues::not_read(catalog, std::slice::from_ref(unread));
+        rsx! {
+            p { key: "{index}", {icon} span { "{line}" } }
         }
+    });
+    rsx! {
+        div { class: "iquiet", role: "status", {lines} }
     }
 }
 
@@ -943,7 +963,6 @@ mod tests {
     use kd_api::issues::{IssueArea, IssueId, IssueReason, IssueSeverity, ResolvedIssue};
     use kd_api::view::NamespaceFilter;
     use kd_api::{Kind, ObjectKey};
-    use kd_catalog::Catalog;
 
     use super::*;
     use crate::fixture;
@@ -1100,6 +1119,42 @@ mod tests {
         let title = title.expect("the title of the first row");
         assert!(title.ends_with("CreateContainerConfigError"), "{title}");
         assert!(title.contains('…'), "cut in its middle: {title}");
+    }
+
+    /// `ns/name` keeps its `/` and both sides of it: the end of the name tells two Pods apart,
+    /// and a long namespace does not take its place.
+    #[test]
+    fn a_long_object_keeps_its_name_and_its_namespace() {
+        let object = |namespace: &str, name: &str| {
+            let mut fixture = fixture::issues_view();
+            let list = fixture.data.issues.as_mut().expect("the issues");
+            let key = &mut list.open[0].cause.key;
+            key.namespace = Some(namespace.to_string());
+            key.name = name.to_string();
+            let mut ui = fixture::issues_ui();
+            ui.window.width = 1_100.0;
+            let html = page(fixture, ui);
+            let (_, object) = html.split_once("<span class=\"obj\">").expect("a row");
+            object.split_once("</span>").expect("its end").0.to_string()
+        };
+        let name = "d783ec0c-d27c-45f4-803a-47d5fd158acf.answers.1";
+        let short = object("kd-win-rollouts", &format!("{name}-{name}"));
+        assert!(short.starts_with("kd-win-rollouts/d783ec0c-"), "{short}");
+        assert!(
+            short.contains('…') && short.ends_with("answers.1"),
+            "{short}"
+        );
+        let long = object(&"a-long-namespace-".repeat(3), name);
+        let (namespace, cut) = long.split_once('/').expect("ns/name");
+        assert!(
+            namespace.starts_with("a-long-") && namespace.ends_with("space-"),
+            "{long}"
+        );
+        assert!(
+            cut.starts_with("d783ec0c-") && cut.ends_with("answers.1"),
+            "{long}"
+        );
+        assert_eq!(object("payments", "api-0"), "payments/api-0");
     }
 
     /// How many rows the list draws.
@@ -1785,11 +1840,21 @@ system:serviceaccount:checkout:eso-reader --context";
         assert!(html.contains("Impossible de lire les Applications Argo CD\u{a0}: accès refusé"));
         let html = change(
             &mut dom,
+            |list| list.failed = vec![kd_api::issues::IssueSource::Nodes],
+            |_| {},
+        );
+        assert!(html.contains("<span>Impossible de lire les Nodes</span>"));
+        let html = change(
+            &mut dom,
             |list| list.pods = kd_api::Freshness::Untracked,
             |_| {},
         );
         assert!(html.contains("aria-busy=\"true\""));
         assert_eq!(html.matches("class=\"irow wait\"").count(), SKELETON_ROWS);
+        // Nor does a tab count what nobody read.
+        for tab in ["Ouverts", "En observation", "Résolus aujourd&#39;hui"] {
+            assert!(html.contains(&format!(">{tab}</span></button>")), "{tab}");
+        }
     }
 
     /// Until each source answered once, nobody knows that the rest is well.

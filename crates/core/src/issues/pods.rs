@@ -115,7 +115,7 @@ const UNSEEN_END: &str = "Unknown";
 
 /// Whether a container of `pod` restarted after a run that ended in error less than
 /// [`CRASH_LOOP_WINDOW_MS`] ago. The end of a Node is not a crash of its containers: one that
-/// loops ends again after it.
+/// loops ends again after it. Until the Events are read, nobody knows which of the two it was.
 fn is_crash_looping(state: &State, pod: &Pod, status: &ContainerStatus, now: UnixMillis) -> bool {
     let with_its_node = |at: UnixMillis| {
         let rebooted = |node: &Sym| state.node_rebooted_at(node.as_str());
@@ -131,6 +131,7 @@ fn is_crash_looping(state: &State, pod: &Pod, status: &ContainerStatus, now: Uni
                     .finished_at
                     .is_some_and(|at| now - at <= CRASH_LOOP_WINDOW_MS && !with_its_node(at))
         })
+        && !state.awaits_events()
 }
 
 /// What is wrong with `pod` of `state` at `now`, `None` when it is not failing.

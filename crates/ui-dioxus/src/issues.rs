@@ -57,7 +57,7 @@ use kd_api::issues::{
     ResolvedIssue, VolumeFill,
 };
 use kd_api::overview::{OverviewBucket, OverviewSeries, OverviewSummary, Reading};
-use kd_api::resources::{KindCategory, KindList, ResourceId, argo, cert_manager};
+use kd_api::resources::{KindCategory, KindList, argo, cert_manager};
 use kd_api::search::{SearchQuery, Searchable};
 use kd_api::view::{ListView, NamespaceFilter, TableId};
 use kd_api::volume_usage::VolumeLimit;
@@ -68,6 +68,7 @@ use kd_catalog::issues::keys;
 use crate::chain::{ChainFocus, CopyFormat};
 use crate::keys::{Effect, FocusTarget, KeyContext, KeyInput, KeyName, KeyOutcome, focus_region};
 use crate::state::{Region, Screen, UiState};
+use crate::text::{Face, display_safe, face_width, middle_fit};
 
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
@@ -1092,7 +1093,7 @@ fn provider_name(catalog: &Catalog, provider: Option<&str>) -> String {
     let provider = provider.unwrap_or_default();
     match kd_catalog::issues::provider_key(provider) {
         Some(key) => catalog.text(key),
-        None => crate::text::display_safe(provider).into_owned(),
+        None => display_safe(provider).into_owned(),
     }
 }
 
@@ -1190,7 +1191,7 @@ pub fn title(catalog: &Catalog, issue: &Issue, now: UnixMillis) -> String {
             catalog.text_with(keys::TITLE_UNKNOWN, &[("kind", kind), ("name", name)])
         }
     };
-    crate::text::display_safe(&text).into_owned()
+    display_safe(&text).into_owned()
 }
 
 /// `ns/name` of the cause, in mono (the name alone for a cluster-scoped object).
@@ -1199,7 +1200,7 @@ pub fn qualified(key: &ObjectKey) -> String {
         Some(namespace) => format!("{namespace}/{}", key.name),
         None => key.name.clone(),
     };
-    crate::text::display_safe(&text).into_owned()
+    display_safe(&text).into_owned()
 }
 
 /// The area column: the sidebar section of the kind of the cause.
@@ -1238,7 +1239,7 @@ pub fn breakdown(catalog: &Catalog, affected: &Affected) -> Option<String> {
     if part.count <= 1 && affected.count <= 1 {
         return None;
     }
-    let kinds = kind_word(&crate::text::display_safe(&part.kind), part.count);
+    let kinds = kind_word(&display_safe(&part.kind), part.count);
     Some(catalog.text_count(key, u64::from(part.count), &[("kinds", &kinds)]))
 }
 
@@ -1325,9 +1326,52 @@ pub fn resolved_times(
     (cleared, lasted)
 }
 
-/// "Can't read Argo CD Applications: forbidden".
-pub fn unreadable(catalog: &Catalog, source: IssueSource) -> String {
-    let name = catalog.text(match source {
+/// [`title`] within `room` px at `size`: the name gives way in its middle first, then the words
+/// before the state, and the state stays whole.
+pub fn cut_title(
+    catalog: &Catalog,
+    issue: &Issue,
+    now: UnixMillis,
+    room: f64,
+    size: f64,
+) -> String {
+    let width = |text: &str| face_width(text, size, Face::Strong);
+    let fit = |text: &str, room: f64| middle_fit(text, room, size, Face::Strong).into_owned();
+    let title = title(catalog, issue, now);
+    let name = display_safe(&issue.cause.key.name);
+    let over = width(&title) - room;
+    let title = title.replacen(&*name, &fit(&name, width(&name) - over), 1);
+    let state = display_safe(issue.cause.state.as_deref().unwrap_or_default());
+    let words = title.strip_suffix(&*state).unwrap_or(&title);
+    let state = &title[words.len()..];
+    // The width of the state without its pixel for the rounding, which the words have too.
+    let left = room - (width(state) - 1.0);
+    format!("{}{state}", fit(words, left))
+}
+
+/// `object`, `ns/name`, within `room`: the name gives way in its middle first, then the
+/// namespace, and the `/` stays. Half of the room is for the name: it tells two objects apart.
+/// `width` measures a text in the unit of `room`, and `fit` cuts one.
+pub fn cut_object(
+    object: &str,
+    room: f64,
+    width: impl Fn(&str) -> f64,
+    fit: impl Fn(&str, f64) -> String,
+) -> String {
+    let Some((namespace, name)) = object.split_once('/') else {
+        return fit(object, room);
+    };
+    let name = fit(name, (room - width(namespace) - width("/")).max(room / 2.0));
+    let namespace = fit(namespace, room - width("/") - width(&name));
+    format!("{namespace}/{name}")
+}
+
+/// The name of a source; `None`: the Events.
+fn source_key(source: Option<IssueSource>) -> &'static str {
+    let Some(source) = source else {
+        return keys::SOURCE_EVENTS;
+    };
+    match source {
         IssueSource::Pods => keys::SOURCE_PODS,
         IssueSource::ExternalSecrets => keys::SOURCE_EXTERNAL_SECRETS,
         IssueSource::SecretStores => keys::SOURCE_SECRET_STORES,
@@ -1336,38 +1380,93 @@ pub fn unreadable(catalog: &Catalog, source: IssueSource) -> String {
         IssueSource::PersistentVolumeClaims => keys::SOURCE_CLAIMS,
         IssueSource::Applications => keys::SOURCE_APPLICATIONS,
         IssueSource::Certificates => keys::SOURCE_CERTIFICATES,
-    });
-    catalog.text_with(keys::UNREADABLE, &[("source", &name)])
+    }
 }
 
 /// "Can't read Events: forbidden", in place of the word that says there is none.
 pub fn events_refused(catalog: &Catalog) -> String {
-    let events = catalog.text(keys::SOURCE_EVENTS);
+    let events = catalog.text(source_key(None));
     catalog.text_with(keys::UNREADABLE, &[("source", &events)])
 }
 
 // ---------------------------------------------------------------- the healthy strip
 
-/// Whether a source of the page was refused, or could not be read. A kind that the cluster
-/// does not serve has nothing to read.
-pub fn read_in_part(list: Option<&IssueList>, summary: Option<&OverviewSummary>) -> bool {
-    fn missing<T>(reading: &Reading<T>) -> bool {
+/// A source of the page that was not read, and why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unread {
+    /// The source; `None`: the Events.
+    pub source: Option<IssueSource>,
+    /// The account may not read it; else its reading failed.
+    pub refused: bool,
+}
+
+/// The sources of the page that were refused, then those that could not be read. A kind that the
+/// cluster does not serve has nothing to read.
+pub fn unread(list: Option<&IssueList>, summary: Option<&OverviewSummary>) -> Vec<Unread> {
+    /// Whether `reading` was refused, or failed.
+    fn missing<T>(reading: &Reading<T>) -> Option<bool> {
         match reading {
-            Reading::Forbidden { .. } => true,
-            Reading::Failed { code, .. } => *code != Code::DetailNotFound,
-            _ => false,
+            Reading::Forbidden { .. } => Some(true),
+            Reading::Failed { code, .. } if *code != Code::DetailNotFound => Some(false),
+            _ => None,
         }
     }
-    list.is_some_and(|list| !(list.unreadable.is_empty() && list.failed.is_empty()))
-        || summary.is_some_and(|summary| {
-            let kinds = &summary.kinds;
-            matches!(summary.warnings.freshness, Freshness::Forbidden { .. })
-                || missing(&kinds.nodes)
-                || missing(&kinds.deployments)
-                || missing(&kinds.persistent_volume_claims)
-                || missing(&kinds.applications)
-                || missing(&kinds.certificates)
-        })
+    let mut found: Vec<Unread> = Vec::new();
+    let mut add = |source: Option<IssueSource>, refused: bool| {
+        if !found.iter().any(|own| own.source == source) {
+            found.push(Unread { source, refused });
+        }
+    };
+    if let Some(list) = list {
+        for source in &list.unreadable {
+            add(Some(*source), true);
+        }
+        for source in &list.failed {
+            add(Some(*source), false);
+        }
+    }
+    if let Some(summary) = summary {
+        let kinds = &summary.kinds;
+        for (source, missing) in [
+            (IssueSource::Nodes, missing(&kinds.nodes)),
+            (IssueSource::Deployments, missing(&kinds.deployments)),
+            (
+                IssueSource::PersistentVolumeClaims,
+                missing(&kinds.persistent_volume_claims),
+            ),
+            (IssueSource::Applications, missing(&kinds.applications)),
+            (IssueSource::Certificates, missing(&kinds.certificates)),
+        ] {
+            if let Some(refused) = missing {
+                add(Some(source), refused);
+            }
+        }
+        if matches!(summary.warnings.freshness, Freshness::Forbidden { .. }) {
+            add(None, true);
+        }
+    }
+    found.sort_by_key(|unread| !unread.refused);
+    found
+}
+
+/// "Can't read Nodes, Events: forbidden · Can't read Deployments".
+pub fn not_read(catalog: &Catalog, unread: &[Unread]) -> String {
+    let said = |refused: bool, key: &str| {
+        let own = unread.iter().filter(|unread| unread.refused == refused);
+        let names: Vec<String> = own
+            .map(|unread| catalog.text(source_key(unread.source)))
+            .collect();
+        (!names.is_empty()).then(|| catalog.text_with(key, &[("source", &names.join(", "))]))
+    };
+    let refused = said(true, keys::UNREADABLE);
+    let failed = said(false, keys::UNREAD);
+    let said: Vec<String> = refused.into_iter().chain(failed).collect();
+    said.join(" · ")
+}
+
+/// Whether a source of the page was refused, or could not be read ([`unread`]).
+pub fn read_in_part(list: Option<&IssueList>, summary: Option<&OverviewSummary>) -> bool {
+    !unread(list, summary).is_empty()
 }
 
 /// Whether a source of the page has not answered yet: the list says from what it was made, the
@@ -1381,14 +1480,7 @@ pub fn unanswered(
     let (Some(list), Some(summary)) = (list, summary) else {
         return true;
     };
-    let is_read = |id: ResourceId, version: &str| {
-        (served.get(id)).is_some_and(|kind| kind.version == version)
-    };
-    let awaited = |source: &IssueSource| match source {
-        IssueSource::Applications => is_read(argo::applications(), argo::VERSION),
-        IssueSource::Certificates => is_read(cert_manager::certificates(), cert_manager::VERSION),
-        _ => true,
-    };
+    let awaited = |source: &IssueSource| source.is_served(served);
     let kinds = &summary.kinds;
     let kept = summary.pods.freshness.dated_at().is_some();
     // Until its discovery nobody knows whether the cluster serves them. Offline there is none.
@@ -1488,12 +1580,15 @@ fn spark(buckets: &[OverviewBucket], pick: impl Fn(&OverviewBucket) -> Option<f6
         .collect()
 }
 
-/// Why a reading has no value: "Reading…", "Can't read Nodes: forbidden".
+/// Why a reading has no value: "Reading…", "Can't read Nodes: forbidden", "Can't read Nodes".
 fn reading_reason<T>(catalog: &Catalog, reading: &Reading<T>, source: IssueSource) -> String {
-    match reading {
-        Reading::Forbidden { .. } => unreadable(catalog, source),
-        _ => catalog.text(kd_catalog::overview::keys::READING_PENDING),
-    }
+    let source = Some(source);
+    let refused = match reading {
+        Reading::Forbidden { .. } => true,
+        Reading::Failed { .. } => false,
+        _ => return catalog.text(kd_catalog::overview::keys::READING_PENDING),
+    };
+    not_read(catalog, &[Unread { source, refused }])
 }
 
 /// The stats of the healthy strip, from the dashboard summary and series: running Pods,
@@ -1515,8 +1610,9 @@ pub fn stats(
         if held > 0 {
             return None;
         }
-        if list.is_some_and(|list| list.unreadable.contains(&source)) {
-            return Some(unreadable(catalog, source));
+        let unread = unread(list, None);
+        if let Some(unread) = unread.iter().find(|unread| unread.source == Some(source)) {
+            return Some(not_read(catalog, std::slice::from_ref(unread)));
         }
         (*freshness == Freshness::Untracked).then(|| catalog.text(untracked))
     };
