@@ -2743,6 +2743,59 @@ fn a_certificate_that_ends_soon_looks_the_same_without_its_row() {
     }
 }
 
+/// One whose Ready is unknown or absent is critical, in its header as in its row.
+#[test]
+fn a_certificate_that_nobody_knows_ready_is_critical_in_its_header() {
+    use kd_api::detail::{ConditionState, ConditionView, DetailSummary, DetailTab};
+    use kd_api::resources::{CellValue, KindView, cert_manager};
+    let certificates = Kind::Resource(cert_manager::certificates());
+    let key = ObjectKey::namespaced(certificates, "web", "search-tls");
+    let unknown = ConditionView {
+        condition_type: "Ready".to_string(),
+        status: ConditionState::Unknown,
+        reason: None,
+        message: None,
+        last_transition_at: None,
+    };
+    for (cell, conditions) in [("", Vec::new()), ("Unknown", vec![unknown])] {
+        let mut detail = fixture::resource_detail(key.clone(), Vec::new(), None);
+        if let DetailSummary::Resource(summary) = &mut detail.summary {
+            // What kd-core gives to one that is not known to be ready.
+            summary.severity = Severity::Failing;
+            summary.conditions = conditions;
+        }
+        for listed in [true, false] {
+            let mut fixture = cert_manager_fixture();
+            fixture.data.detail = Some(Box::new(detail.clone()));
+            if listed {
+                let view = std::sync::Arc::make_mut(&mut fixture.kind_view);
+                let ready = view
+                    .columns
+                    .iter()
+                    .position(|column| column.name == "Ready");
+                let ready = ready.expect("a column");
+                let rows = view.table.rows.iter().cloned().map(|mut row| {
+                    if row.key == key {
+                        row.severity = Severity::Failing;
+                        row.cells[ready] = CellValue::Text(cell.to_string());
+                    }
+                    row
+                });
+                view.table.rows = rows.collect();
+            } else {
+                fixture.kind_view = std::sync::Arc::new(KindView::closed());
+            }
+            let ui = UiState {
+                screen: certificates_screen(),
+                ..fixture::detail_ui(key.clone(), DetailTab::Overview)
+            };
+            let html = render(fixture, ui, "cert-manager-unknown");
+            let badge = "<span class=\"pbadge bad\"><i></i>Prêt · inconnu</span>";
+            assert!(html.contains(badge), "listed: {listed}, {cell:?}");
+        }
+    }
+}
+
 /// The delete pages (spec "Delete a resource", section 14): the dialog of a bare Pod,
 /// of a Pod managed by a ReplicaSet and of a Namespace (French, and German for the
 /// last two), the banners of a refused (403) and of a conflicting (409) delete, and the

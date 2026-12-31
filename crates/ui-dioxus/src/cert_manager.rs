@@ -133,7 +133,8 @@ pub fn stats(kind_view: &KindView, now: UnixMillis) -> CertStats {
 
 /// The tone of a `Ready` cell printing `True` or `False` (cert-manager, and the other
 /// CRDs that print their `Ready` condition so) in a row of `severity`: a request that waits
-/// is not ready and did not fail. `None` for any other column or text.
+/// is not ready and did not fail, and a Certificate that nobody knows ready fails. `None` for
+/// any other column or text.
 pub fn ready_tone(column: &str, text: &str, severity: Severity) -> Option<StatusTone> {
     if !column.eq_ignore_ascii_case(columns::READY) {
         return None;
@@ -142,6 +143,7 @@ pub fn ready_tone(column: &str, text: &str, severity: Severity) -> Option<Status
         "True" => Some(StatusTone::Good),
         "False" if severity == Severity::Warning => Some(StatusTone::Warning),
         "False" => Some(StatusTone::Critical),
+        "Unknown" if severity == Severity::Failing => Some(StatusTone::Critical),
         "Unknown" => Some(StatusTone::Done),
         _ => None,
     }
@@ -237,6 +239,13 @@ mod tests {
             (Severity::Unknown, StatusTone::Critical),
         ] {
             assert_eq!(ready_tone("Ready", "False", severity), Some(expected));
+        }
+        // Nobody knows whether a Certificate is ready: its row is red.
+        for (severity, expected) in [
+            (Severity::Failing, StatusTone::Critical),
+            (Severity::Unknown, StatusTone::Done),
+        ] {
+            assert_eq!(ready_tone("Ready", "Unknown", severity), Some(expected));
         }
     }
 
