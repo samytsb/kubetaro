@@ -3455,6 +3455,7 @@
   "issues.title.app_out_of_sync": "{name} está OutOfSync",
   "issues.title.app_progressing": "{name} está Progressing",
   "issues.title.app_suspended": "{name} está Suspended",
+  "issues.title.cannot_issue": "{name} não pode ser emitido",
   "issues.title.cannot_renew": "{name} não consegue renovar",
   "issues.title.cannot_start": "{name} não consegue iniciar: {reason}",
   "issues.title.claim_pending": "{name} está aguardando um volume",

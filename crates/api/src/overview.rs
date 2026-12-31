@@ -349,6 +349,9 @@ pub struct CertificateState {
     pub not_after: Option<UnixMillis>,
     /// `status.renewalTime`.
     pub renewal_at: Option<UnixMillis>,
+    /// It never had a certificate: neither `status.notAfter` nor `status.revision`.
+    #[serde(default)]
+    pub never_issued: bool,
 }
 
 /// Whether a Certificate is critical: nothing says that it is ready, or it expired. `ready` is

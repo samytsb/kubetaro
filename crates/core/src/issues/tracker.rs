@@ -56,6 +56,7 @@ fn source_of(reason: IssueReason) -> Option<IssueSource> {
         R::NodeNotReady => IssueSource::Nodes,
         R::ClaimPending => IssueSource::PersistentVolumeClaims,
         R::CertificateNotReady
+        | R::CertificateNeverIssued
         | R::CertificateRenewalOverdue
         | R::CertificateExpired
         | R::CertificateExpiring => IssueSource::Certificates,

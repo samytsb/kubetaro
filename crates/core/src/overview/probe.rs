@@ -12,7 +12,7 @@
 //! | Endpoints | `Table`, pages of 500, `includeObject=None` | `Endpoints` (ready addresses only) |
 //! | Ingresses, ConfigMaps, ServiceAccounts, Roles, RoleBindings, ClusterRoles, ClusterRoleBindings | metadata list, `limit=1` | `remainingItemCount` + 1 |
 //! | Argo CD Applications (when served) | `Table`, pages of 500, `includeObject=Metadata` | `Sync Status`, `Health Status`, `Revision`, names of those not synced and healthy |
-//! | cert-manager Certificates (when served) | `Table`, pages of 500, `includeObject=Object`, `status` only read | `Ready`, `Secret`, `Status`, `status.notAfter`, `status.renewalTime`, names of those not ready or ending within 30 days |
+//! | cert-manager Certificates (when served) | `Table`, pages of 500, `includeObject=Object`, `status` only read | `Ready`, `Secret`, `Status`, `status.notAfter`, `status.renewalTime`, whether `status.revision` is there, names of those not ready or ending within 30 days |
 //!
 //! The two CRD readings ([`Probe::CRDS`]) are asked only when discovery found their
 //! kind at the version of their path ([`ServedCrds`]); a cluster without Argo CD or
@@ -977,11 +977,28 @@ impl Failure {
     }
 }
 
+/// The `status` columns read for the problems of the Certificates: those of their list, and the
+/// number of the last certificate issued.
+const CERTIFICATE_PROBE_COLUMNS: &[StatusColumn] = &[
+    CERTIFICATE_STATUS_COLUMNS[0],
+    CERTIFICATE_STATUS_COLUMNS[1],
+    StatusColumn {
+        name: REVISION,
+        column_type: ColumnType::Integer,
+        path: &["revision"],
+        priority: 1,
+        cell: None,
+    },
+];
+
+/// The column of `status.revision`.
+const REVISION: &str = "Revision";
+
 /// The `status` columns of `probe`, when its pages carry the full objects.
 fn status_columns(probe: Probe, form: Form) -> &'static [StatusColumn] {
     match (probe, form) {
         (Probe::Nodes, Form::CellsAndStatus) => NODE_STATUS_COLUMNS,
-        (_, Form::CellsAndStatus) => CERTIFICATE_STATUS_COLUMNS,
+        (_, Form::CellsAndStatus) => CERTIFICATE_PROBE_COLUMNS,
         _ => &[],
     }
 }
@@ -1534,6 +1551,9 @@ impl TableTally {
                 .map(|text| clean_message(text).trim().to_string())
                 .filter(|text| !text.is_empty());
             let secret = self.word(row, cert_manager::columns::SECRET);
+            let never_issued = not_after.is_none()
+                && self.cell(row, REVISION).is_some()
+                && self.integer(row, REVISION).is_none();
             self.certificates.attention.push(CertificateState {
                 key: ObjectKey {
                     kind: Kind::Resource(cert_manager::certificates()),
@@ -1545,6 +1565,7 @@ impl TableTally {
                 message,
                 not_after,
                 renewal_at,
+                never_issued,
             });
         }
     }
@@ -2631,8 +2652,8 @@ mod tests {
             "a bidi control is dropped"
         );
 
-        // Certificates come with their full objects: only the metadata and the two
-        // `status` paths are read; a witness in `spec` never reaches the reading.
+        // Certificates come with their full objects: only the metadata and three `status`
+        // paths are read; a witness in `spec` never reaches the reading.
         let now = 1_794_643_200_000_i64;
         let day = 86_400_000_i64;
         let time = |at: i64| crate::model::time::format_rfc3339(at).unwrap_or_default();
@@ -2656,7 +2677,7 @@ mod tests {
                 certificate("old", "False", "Certificate expired", now - 2 * day, now - 32 * day),
             ]})
         .to_string();
-        let page = parse_table_with(body.as_bytes(), CERTIFICATE_STATUS_COLUMNS).unwrap();
+        let page = parse_table_with(body.as_bytes(), CERTIFICATE_PROBE_COLUMNS).unwrap();
         let ProbeValue::Certificates(certificates) = tally_page(Probe::Certificates, &page, now)
         else {
             panic!("certificates");
@@ -2692,6 +2713,33 @@ mod tests {
             "{message}"
         );
         assert!(!format!("{certificates:?}").contains("kd-witness-spec"));
+
+        // Neither an end nor a revision: it was never issued.
+        let waiting = |name: &str, status: Value| {
+            json!({"cells": [name, "False", name, "letsencrypt", "Issuing", "5d"],
+                "object": {"kind": "Certificate", "apiVersion": "cert-manager.io/v1",
+                    "metadata": {"name": name, "namespace": "web"}, "status": status}})
+        };
+        let body = json!({"kind": "Table", "apiVersion": "meta.k8s.io/v1", "metadata": {},
+        "columnDefinitions": columns, "rows": [
+            waiting("a-first", json!({"nextPrivateKeySecretName": "a-first-x"})),
+            waiting("b-again", json!({"revision": 3})),
+            waiting("c-ends", json!({"notAfter": time(now + 40 * day)})),
+        ]})
+        .to_string();
+        let page = parse_table_with(body.as_bytes(), CERTIFICATE_PROBE_COLUMNS).unwrap();
+        let ProbeValue::Certificates(certificates) = tally_page(Probe::Certificates, &page, now)
+        else {
+            panic!("certificates");
+        };
+        let mut never: Vec<(&str, bool)> = (certificates.attention.iter())
+            .map(|state| (state.key.name.as_str(), state.never_issued))
+            .collect();
+        never.sort();
+        assert_eq!(
+            never,
+            [("a-first", true), ("b-again", false), ("c-ends", false)]
+        );
     }
 
     #[test]

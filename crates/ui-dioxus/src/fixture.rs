@@ -2460,6 +2460,7 @@ pub fn add_on_readings(summary: &mut kd_api::overview::OverviewSummary, at: Unix
         message: None,
         not_after: Some(at + days * DAY),
         renewal_at: None,
+        never_issued: false,
     };
     summary.kinds.applications = Reading::Ready {
         value: ApplicationCounts {

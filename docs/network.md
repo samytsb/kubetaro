@@ -163,8 +163,8 @@ The app sends these requests for as long as a context is connected, on any scree
       other. Only the revisions, the times and the results of its syncs, whether each was
       automatic, and the namespace it deploys to are kept: not who started them, nor a
       message;
-    - cert-manager Certificates (`includeObject=Object`; only the metadata, `notAfter`
-      and `renewalTime` are kept).
+    - cert-manager Certificates (`includeObject=Object`; only the metadata, `notAfter`,
+      `renewalTime` and whether there is a `revision` are kept).
   - **When the server says no:**
     - A refused kind (403) is asked again only after skipping ten of its turns.
     - A count the server cannot answer in metadata form is not asked again until the

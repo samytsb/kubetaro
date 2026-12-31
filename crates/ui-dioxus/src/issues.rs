@@ -1164,6 +1164,7 @@ pub fn title(catalog: &Catalog, issue: &Issue, now: UnixMillis) -> String {
         IssueReason::CertificateNotReady | IssueReason::CertificateRenewalOverdue => {
             named(keys::TITLE_CANNOT_RENEW)
         }
+        IssueReason::CertificateNeverIssued => named(keys::TITLE_CANNOT_ISSUE),
         IssueReason::CertificateExpired => named(keys::TITLE_EXPIRED),
         IssueReason::CertificateExpiring => {
             let left = issue

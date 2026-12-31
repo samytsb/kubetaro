@@ -310,6 +310,7 @@ mod tests {
             ClaimPending,
             VolumeNearlyFull,
             CertificateNotReady,
+            CertificateNeverIssued,
             CertificateRenewalOverdue,
             CertificateExpired,
             CertificateExpiring,

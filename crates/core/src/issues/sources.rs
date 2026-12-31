@@ -332,7 +332,11 @@ fn certificate_issue(certificate: &CertificateState, now: UnixMillis) -> Option<
             certificate.not_after,
         ),
         _ if certificate_fails(certificate.ready.as_deref(), left) => (
-            IssueReason::CertificateNotReady,
+            if certificate.never_issued {
+                IssueReason::CertificateNeverIssued
+            } else {
+                IssueReason::CertificateNotReady
+            },
             IssueSeverity::Critical,
             None,
         ),

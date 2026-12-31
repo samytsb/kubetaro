@@ -223,6 +223,8 @@ pub enum IssueReason {
     VolumeNearlyFull,
     /// A Certificate with `Ready` not `True` (not expired): "{name} cannot renew".
     CertificateNotReady,
+    /// The same for one that was never issued: "{name} cannot be issued".
+    CertificateNeverIssued,
     /// A ready Certificate within 7 days of its end whose renewal time passed: "{name}
     /// cannot renew".
     CertificateRenewalOverdue,
@@ -273,6 +275,7 @@ impl IssueReason {
             IssueReason::ClaimPending => "claim_pending",
             IssueReason::VolumeNearlyFull => "volume_nearly_full",
             IssueReason::CertificateNotReady => "certificate_not_ready",
+            IssueReason::CertificateNeverIssued => "certificate_never_issued",
             IssueReason::CertificateRenewalOverdue => "certificate_renewal_overdue",
             IssueReason::CertificateExpired => "certificate_expired",
             IssueReason::CertificateExpiring => "certificate_expiring",

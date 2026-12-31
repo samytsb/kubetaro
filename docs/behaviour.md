@@ -2028,9 +2028,10 @@ not ready; Deployments with unavailable replicas, Nodes NotReady and pending cla
 from the bounded lists of the dashboard readings (a NotReady node is named cordoned or
 not); Argo CD Applications (Degraded,
 Missing, OutOfSync, Progressing, Suspended) and cert-manager Certificates (not ready,
-expired, expiring, renewal overdue), two more readings of the live host when their CRD
-is served (Table pages, the limits of the other readings, a 403 kept as "forbidden",
-never a GET per object). Warning Events date the issues and count their warnings; they
+expired, expiring, renewal overdue; one that is not ready "ne peut pas être renouvelé", or "ne peut
+pas être émis" when it never had a certificate: neither `status.notAfter` nor `status.revision`),
+two more readings of the live host when their CRD is served (Table pages, the limits of the
+other readings, a 403 kept as "forbidden", never a GET per object). Warning Events date the issues and count their warnings; they
 never make one. Severity: Critical (failing Pods, an ExternalSecret failing, a store not
 ready, a Deployment without an available replica, a Node NotReady, an Application
 Degraded or Missing, a Certificate not ready or expired, a volume 97 % full); Needs
