@@ -1001,7 +1001,9 @@ def not_read(other):
         other.shot("the overview without its Nodes and its Services")
         # The tree has the whole sentence when the page cuts it: then its "…" is at the end of its column.
         left, _, width, _ = other.find(re.compile(r"\d namespaces?$"), role="heading").box
-        _, top, _, height = other.find(services, role="status bar").box
+        # The reason is its tooltip, which takes the place of its name.
+        _, top, _, height = next(node.box for node in other.nodes()
+                                 if node.role == "status bar" and services.search(f"{node.name} {node.text}"))
         end = other.colours(left + width - 24, top, 24, height)
         assert len(end) == 1, f"the sentence of the Services is cut: {len(end)} colours at the end of its column"
 
