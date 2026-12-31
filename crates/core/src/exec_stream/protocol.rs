@@ -153,16 +153,17 @@ pub fn not_opened(status: StatusCode, body: &[u8]) -> ShellEnd {
 /// container runtimes only have their words to say what is wrong, so these are read too.
 fn failure(status: Option<StatusCode>, message: Option<&str>) -> ShellEnd {
     let message = clean(message.unwrap_or_default());
-    // The words of a gateway are about itself, not about the container.
-    let gateway = matches!(
+    // The words of a gateway are about itself, and those of an API server that does not reach the
+    // kubelet about the way there: neither speaks of the container.
+    let elsewhere = matches!(
         status,
         Some(
             StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT
         )
-    );
+    ) || message.contains("error dialing backend");
     let says = |words: &[&str]| {
         let lower = message.to_lowercase();
-        !gateway && words.iter().any(|word| lower.contains(word))
+        !elsewhere && words.iter().any(|word| lower.contains(word))
     };
     match status {
         Some(StatusCode::UNAUTHORIZED) => return ShellEnd::Refused { message },

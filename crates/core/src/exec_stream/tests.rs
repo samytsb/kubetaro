@@ -317,6 +317,12 @@ async fn a_container_that_does_not_run_is_not_a_refusal() {
             "error dialing backend: No agent available\n",
             "error dialing backend: No agent available",
         ),
+        // The socket of the tunnel to the Nodes, not a program of the image.
+        (
+            500,
+            "error dialing backend: dial unix /run/tunnel.sock: connect: no such file or directory",
+            "error dialing backend: dial unix /run/tunnel.sock: connect: no such file or directory",
+        ),
         (500, "<html>the backend is not running</html>", ""),
         (500, "{\"error\":\"witness\"}", ""),
         (
