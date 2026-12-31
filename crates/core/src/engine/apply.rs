@@ -492,6 +492,8 @@ impl Engine {
                     detail
                         .note_pod_change(&key, self.state.pods.get(&key).into_iter().chain([&pod]));
                 }
+                let held = self.state.pods.get(&key);
+                self.usage.resized |= held.is_some_and(|held| !held.has_same_size(&pod));
                 self.state.upsert_pod(pod);
             }
             Decoded::ExternalSecret(external_secret) => {
