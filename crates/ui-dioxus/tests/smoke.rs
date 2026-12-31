@@ -2696,6 +2696,67 @@ fn a_certificate_badge_reads_its_ready_state() {
     }
 }
 
+/// The page of a Certificate opened from its list, then over another one: the same two badges.
+#[test]
+fn a_certificate_that_ends_soon_looks_the_same_without_its_row() {
+    use kd_api::detail::{ConditionState, ConditionView, DetailSummary, DetailTab};
+    use kd_api::resources::{KindView, SummaryField, cert_manager};
+    let key = ObjectKey::namespaced(
+        Kind::Resource(cert_manager::certificates()),
+        "web",
+        "search-tls",
+    );
+    // 21 days after the clock of the fixtures.
+    let ends = SummaryField {
+        label: cert_manager::fields::NOT_AFTER.to_string(),
+        value: "2026-12-05 09:12:00 UTC".to_string(),
+    };
+    let mut detail = fixture::resource_detail(key.clone(), vec![ends], None);
+    if let DetailSummary::Resource(summary) = &mut detail.summary {
+        // What kd-core gives to one that ends within 30 days.
+        summary.severity = Severity::Warning;
+        summary.conditions = vec![ConditionView {
+            condition_type: "Ready".to_string(),
+            status: ConditionState::True,
+            reason: None,
+            message: None,
+            last_transition_at: None,
+        }];
+    }
+    for listed in [true, false] {
+        let mut fixture = cert_manager_fixture();
+        fixture.data.detail = Some(Box::new(detail.clone()));
+        if !listed {
+            fixture.kind_view = std::sync::Arc::new(KindView::closed());
+        }
+        let ui = UiState {
+            screen: certificates_screen(),
+            ..fixture::detail_ui(key.clone(), DetailTab::Overview)
+        };
+        let html = render(fixture, ui, &format!("cert-manager-badges-{listed}"));
+        for badge in [
+            "<span class=\"pbadge ok\"><i></i>Prêt</span>",
+            "<span class=\"pbadge warn\"><i></i>Expire dans 21d</span>",
+        ] {
+            assert!(html.contains(badge), "listed: {listed}, {badge}");
+        }
+    }
+    // The page opens before the cluster gave the Certificate: nobody knows when it ends.
+    if let DetailSummary::Resource(summary) = &mut detail.summary {
+        summary.conditions.clear();
+        summary.fields.clear();
+    }
+    let mut fixture = cert_manager_fixture();
+    fixture.data.detail = Some(Box::new(detail));
+    fixture.kind_view = std::sync::Arc::new(KindView::closed());
+    let ui = UiState {
+        screen: certificates_screen(),
+        ..fixture::detail_ui(key, DetailTab::Overview)
+    };
+    let html = render(fixture, ui, "cert-manager-badges-loading");
+    assert!(!html.contains("class=\"pbadge"), "a badge before the read");
+}
+
 /// The delete pages (spec "Delete a resource", section 14): the dialog of a bare Pod,
 /// of a Pod managed by a ReplicaSet and of a Namespace (French, and German for the
 /// last two), the banners of a refused (403) and of a conflicting (409) delete, and the

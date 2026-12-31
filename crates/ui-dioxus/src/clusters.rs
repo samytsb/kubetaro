@@ -250,8 +250,13 @@ impl<'a> World<'a> {
         let open = frame.open_context().map(|context| Open {
             context: &context.name,
             reading: data.issues.as_deref().and_then(|issues| {
-                let nodes = data.overview_summary.as_deref();
-                let nodes = nodes.and_then(|summary| summary.kinds.nodes.value());
+                let summary = data.overview_summary.as_deref();
+                if issues.counts.open() == 0
+                    && !crate::issues::answered(Some(issues), summary, &frame.kinds)
+                {
+                    return None;
+                }
+                let nodes = summary.and_then(|summary| summary.kinds.nodes.value());
                 let nodes = nodes.map(|nodes| kd_api::clusters::ClusterNodes {
                     total: nodes.total(),
                     not_ready: u32::try_from(nodes.not_ready_nodes.len())
@@ -281,14 +286,20 @@ fn live_reading(
     nodes: Option<kd_api::clusters::ClusterNodes>,
     version: Option<String>,
 ) -> Option<ClusterReading> {
-    let gaps: Vec<_> = issues
-        .unreadable
-        .iter()
-        .map(|source| kd_api::clusters::ClusterGap {
-            part: part_of(*source),
-            why: GapWhy::Forbidden,
-            within: Vec::new(),
-        })
+    let gap = |source: &IssueSource, why| kd_api::clusters::ClusterGap {
+        part: part_of(*source),
+        why,
+        within: Vec::new(),
+    };
+    let refused = issues.unreadable.iter();
+    let gaps: Vec<_> = refused
+        .map(|source| gap(source, GapWhy::Forbidden))
+        .chain(
+            issues
+                .failed
+                .iter()
+                .map(|source| gap(source, GapWhy::Failed)),
+        )
         .collect();
     if issues.pods == Freshness::Untracked && gaps.is_empty() {
         return None;

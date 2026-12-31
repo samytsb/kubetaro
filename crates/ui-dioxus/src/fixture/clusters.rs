@@ -316,6 +316,8 @@ fn open_issues() -> IssueList {
         resolved: Vec::new(),
         resolved_since: NOW - 60 * MINUTE,
         unreadable: Vec::new(),
+        failed: Vec::new(),
+        unanswered: Vec::new(),
     }
 }
 

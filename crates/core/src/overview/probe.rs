@@ -12,7 +12,7 @@
 //! | Endpoints | `Table`, pages of 500, `includeObject=None` | `Endpoints` (ready addresses only) |
 //! | Ingresses, ConfigMaps, ServiceAccounts, Roles, RoleBindings, ClusterRoles, ClusterRoleBindings | metadata list, `limit=1` | `remainingItemCount` + 1 |
 //! | Argo CD Applications (when served) | `Table`, pages of 500, `includeObject=Metadata` | `Sync Status`, `Health Status`, `Revision`, names of those not synced and healthy |
-//! | cert-manager Certificates (when served) | `Table`, pages of 500, `includeObject=Object`, `status` only read | `Ready`, `Secret`, `Status`, `status.notAfter`, `status.renewalTime`, names of those not ready or ending within 30 days |
+//! | cert-manager Certificates (when served) | `Table`, pages of 500, `includeObject=Object`, `status` only read | `Ready`, `Secret`, `Status`, `status.notAfter`, `status.renewalTime`, whether `status.revision` is there, names of those not ready or ending within 30 days |
 //!
 //! The two CRD readings ([`Probe::CRDS`]) are asked only when discovery found their
 //! kind at the version of their path ([`ServedCrds`]); a cluster without Argo CD or
@@ -49,9 +49,9 @@
 //!
 //! [`ProbeSchedule`] gives the order: a first pass over every built-in probe, with each
 //! served CRD once right after the Nodes, the Deployments and the claims (or as soon as
-//! discovery found it: no page says that all is well before the kinds of the issues have
-//! answered), then a rotation where Nodes and claims come every minute, Deployments every
-//! two minutes, the served CRDs in turn every two minutes (each one every four minutes when
+//! discovery found it, at the pace of the first pass whenever that is: no page says that all is
+//! well before the kinds of the issues have answered), then a rotation where Nodes and claims
+//! come every minute, Deployments every two minutes, the served CRDs in turn every two minutes (each one every four minutes when
 //! both are served) and each other kind every six minutes (every nine when a CRD takes its
 //! slot), at the default pace of one probe every 15 s: 4 requests per minute plus the extra
 //! pages of big lists. The CRD
@@ -86,6 +86,8 @@ use kd_api::{Code, Kind, ObjectKey, UnixMillis};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::Value;
+use tokio::sync::Notify;
+use tokio::time::Instant;
 
 use crate::changes::{ApplicationReading, DeploymentReading};
 use crate::decode_meta::METADATA_MEDIA_TYPE;
@@ -386,7 +388,14 @@ pub struct NodeFacts {
 /// discovery answered, nor after a failed discovery: a CRD reading is never asked
 /// blindly.
 #[derive(Debug, Clone, Default)]
-pub struct ServedCrds(Arc<AtomicU8>);
+pub struct ServedCrds(Arc<Served>);
+
+#[derive(Debug, Default)]
+struct Served {
+    bits: AtomicU8,
+    /// One more is served.
+    more: Notify,
+}
 
 impl ServedCrds {
     /// Nothing served yet.
@@ -407,16 +416,25 @@ impl ServedCrds {
     pub fn set(&self, probe: Probe, served: bool) {
         let bit = ServedCrds::bit(probe);
         if served {
-            self.0.fetch_or(bit, Ordering::SeqCst);
+            if self.0.bits.fetch_or(bit, Ordering::SeqCst) & bit != bit {
+                self.0.more.notify_one();
+            }
         } else {
-            self.0.fetch_and(!bit, Ordering::SeqCst);
+            self.0.bits.fetch_and(!bit, Ordering::SeqCst);
+        }
+    }
+
+    /// Waits until `schedule` has a first reading to ask for.
+    async fn first_read_due(&self, schedule: &ProbeSchedule) {
+        while schedule.first_read(self).is_none() {
+            self.0.more.notified().await;
         }
     }
 
     /// Whether `probe` may run: always for a built-in kind, only when served for a CRD.
     pub fn serves(&self, probe: Probe) -> bool {
         let bit = ServedCrds::bit(probe);
-        bit == 0 || self.0.load(Ordering::SeqCst) & bit != 0
+        bit == 0 || self.0.bits.load(Ordering::SeqCst) & bit != 0
     }
 
     /// Records what discovery found: a CRD reading is served when its kind is listed at
@@ -674,19 +692,11 @@ impl ProbeSchedule {
     /// the probe of this slot waits after a refusal, was stopped, or reads a CRD the
     /// cluster does not serve (the caller just waits for the next slot).
     pub fn next_served(&mut self, served: &ServedCrds) -> Option<Probe> {
-        if self.given >= Probe::OF_ISSUES {
-            // A served CRD never read in this session comes first, outside the first pass and
-            // the rotation: right after the built-in kinds that the issues are read from, or at
-            // the next slot once discovery found it.
-            let first_read = Probe::CRDS.into_iter().find(|probe| {
-                served.serves(*probe)
-                    && !self.crds_asked.contains(probe)
-                    && !self.stopped.contains(probe)
-            });
-            if let Some(probe) = first_read {
-                self.crds_asked.insert(probe);
-                return Some(probe);
-            }
+        // One that went away is read first again when it comes back.
+        self.crds_asked.retain(|probe| served.serves(*probe));
+        if let Some(probe) = self.first_read(served) {
+            self.crds_asked.insert(probe);
+            return Some(probe);
         }
         let candidate = if self.in_first_pass() {
             Probe::ALL[self.given]
@@ -714,6 +724,18 @@ impl ProbeSchedule {
             }
             _ => Some(candidate),
         }
+    }
+
+    /// The served CRD to read before anything else: one not read since the cluster serves it,
+    /// outside the first pass and the rotation, right after the built-in kinds that the issues
+    /// are read from.
+    fn first_read(&self, served: &ServedCrds) -> Option<Probe> {
+        Probe::CRDS.into_iter().find(|probe| {
+            self.given >= Probe::OF_ISSUES
+                && served.serves(*probe)
+                && !self.crds_asked.contains(probe)
+                && !self.stopped.contains(probe)
+        })
     }
 
     /// The next of the other kinds.
@@ -873,11 +895,13 @@ pub async fn run_probes<F>(
             pacing.every
         };
         let mut wait = gap;
+        let mut pushed_back = false;
         if let Some(probe) = schedule.next_served(&served) {
             let form = schedule.form_of(probe, now_millis());
             let run = run_once(&*transport, &scheduler, probe, form).await;
             let at = now_millis();
             wait = backoff.wait_after(&run, gap, pacing.every);
+            pushed_back = run.pushback.is_some();
             schedule.note(probe, form, &run.result, at);
             let result = match run.result {
                 ProbeResult::Failed(code) => ProbeResult::Failed(asked_again(code)),
@@ -885,7 +909,15 @@ pub async fn run_probes<F>(
             };
             sink(ProbeOutcome { probe, at, result });
         }
-        tokio::time::sleep(wait).await;
+        let ended = Instant::now();
+        // A CRD that discovery finds meanwhile is read at the pace of the first pass, unless the
+        // server asked to slow down.
+        tokio::select! {
+            () = tokio::time::sleep_until(ended + wait) => {}
+            () = served.first_read_due(&schedule), if !pushed_back => {
+                tokio::time::sleep_until(ended + pacing.first_pass_gap).await;
+            }
+        }
     }
 }
 
@@ -945,11 +977,28 @@ impl Failure {
     }
 }
 
+/// The `status` columns read for the problems of the Certificates: those of their list, and the
+/// number of the last certificate issued.
+const CERTIFICATE_PROBE_COLUMNS: &[StatusColumn] = &[
+    CERTIFICATE_STATUS_COLUMNS[0],
+    CERTIFICATE_STATUS_COLUMNS[1],
+    StatusColumn {
+        name: REVISION,
+        column_type: ColumnType::Integer,
+        path: &["revision"],
+        priority: 1,
+        cell: None,
+    },
+];
+
+/// The column of `status.revision`.
+const REVISION: &str = "Revision";
+
 /// The `status` columns of `probe`, when its pages carry the full objects.
 fn status_columns(probe: Probe, form: Form) -> &'static [StatusColumn] {
     match (probe, form) {
         (Probe::Nodes, Form::CellsAndStatus) => NODE_STATUS_COLUMNS,
-        (_, Form::CellsAndStatus) => CERTIFICATE_STATUS_COLUMNS,
+        (_, Form::CellsAndStatus) => CERTIFICATE_PROBE_COLUMNS,
         _ => &[],
     }
 }
@@ -1502,6 +1551,9 @@ impl TableTally {
                 .map(|text| clean_message(text).trim().to_string())
                 .filter(|text| !text.is_empty());
             let secret = self.word(row, cert_manager::columns::SECRET);
+            let never_issued = not_after.is_none()
+                && self.cell(row, REVISION).is_some()
+                && self.integer(row, REVISION).is_none();
             self.certificates.attention.push(CertificateState {
                 key: ObjectKey {
                     kind: Kind::Resource(cert_manager::certificates()),
@@ -1513,6 +1565,7 @@ impl TableTally {
                 message,
                 not_after,
                 renewal_at,
+                never_issued,
             });
         }
     }
@@ -2599,8 +2652,8 @@ mod tests {
             "a bidi control is dropped"
         );
 
-        // Certificates come with their full objects: only the metadata and the two
-        // `status` paths are read; a witness in `spec` never reaches the reading.
+        // Certificates come with their full objects: only the metadata and three `status`
+        // paths are read; a witness in `spec` never reaches the reading.
         let now = 1_794_643_200_000_i64;
         let day = 86_400_000_i64;
         let time = |at: i64| crate::model::time::format_rfc3339(at).unwrap_or_default();
@@ -2624,7 +2677,7 @@ mod tests {
                 certificate("old", "False", "Certificate expired", now - 2 * day, now - 32 * day),
             ]})
         .to_string();
-        let page = parse_table_with(body.as_bytes(), CERTIFICATE_STATUS_COLUMNS).unwrap();
+        let page = parse_table_with(body.as_bytes(), CERTIFICATE_PROBE_COLUMNS).unwrap();
         let ProbeValue::Certificates(certificates) = tally_page(Probe::Certificates, &page, now)
         else {
             panic!("certificates");
@@ -2660,6 +2713,33 @@ mod tests {
             "{message}"
         );
         assert!(!format!("{certificates:?}").contains("kd-witness-spec"));
+
+        // Neither an end nor a revision: it was never issued.
+        let waiting = |name: &str, status: Value| {
+            json!({"cells": [name, "False", name, "letsencrypt", "Issuing", "5d"],
+                "object": {"kind": "Certificate", "apiVersion": "cert-manager.io/v1",
+                    "metadata": {"name": name, "namespace": "web"}, "status": status}})
+        };
+        let body = json!({"kind": "Table", "apiVersion": "meta.k8s.io/v1", "metadata": {},
+        "columnDefinitions": columns, "rows": [
+            waiting("a-first", json!({"nextPrivateKeySecretName": "a-first-x"})),
+            waiting("b-again", json!({"revision": 3})),
+            waiting("c-ends", json!({"notAfter": time(now + 40 * day)})),
+        ]})
+        .to_string();
+        let page = parse_table_with(body.as_bytes(), CERTIFICATE_PROBE_COLUMNS).unwrap();
+        let ProbeValue::Certificates(certificates) = tally_page(Probe::Certificates, &page, now)
+        else {
+            panic!("certificates");
+        };
+        let mut never: Vec<(&str, bool)> = (certificates.attention.iter())
+            .map(|state| (state.key.name.as_str(), state.never_issued))
+            .collect();
+        never.sort();
+        assert_eq!(
+            never,
+            [("a-first", true), ("b-again", false), ("c-ends", false)]
+        );
     }
 
     #[test]
@@ -2742,6 +2822,41 @@ mod tests {
             deployments.unavailable[0].key.kind,
             Kind::Resource(ResourceId::of("apps", "deployments"))
         );
+    }
+
+    /// Until it was read no page says that all is well (O1).
+    #[tokio::test(start_paused = true)]
+    async fn a_crd_found_while_the_app_is_open_is_read_at_the_pace_of_the_first_pass() {
+        let server = FakeApiServer::new();
+        let transport: Arc<dyn ApiTransport> = Arc::new(server.clone());
+        let scheduler = Arc::new(ListScheduler::new(6));
+        let crds = ServedCrds::new();
+        let pacing = ProbePacing::default();
+        let run = run_probes(transport, scheduler, pacing, crds.clone(), |_| {});
+        let asked = |probe: Probe| server.requests_to(probe.collection()).len();
+        let watched = async {
+            // The first pass is over, and a reading of the rotation has just been asked for.
+            tokio::time::sleep(Duration::from_millis(28_500)).await;
+            for probe in Probe::CRDS {
+                crds.set(probe, true);
+            }
+            tokio::time::sleep(Duration::from_millis(2_500)).await;
+            assert_eq!(Probe::CRDS.map(asked), [1, 1]);
+            // Then the rotation goes on at its pace.
+            let requests = server.requests().len();
+            tokio::time::sleep(Duration::from_secs(12)).await;
+            assert_eq!(server.requests().len(), requests);
+            // One that was away is found again as a new one.
+            crds.set(Probe::Certificates, false);
+            tokio::time::sleep(Duration::from_secs(15)).await;
+            crds.set(Probe::Certificates, true);
+            tokio::time::sleep(Duration::from_millis(1_500)).await;
+            assert_eq!(asked(Probe::Certificates), 2);
+        };
+        tokio::select! {
+            () = run => {}
+            () = watched => {}
+        }
     }
 
     #[tokio::test(start_paused = true)]

@@ -1334,6 +1334,7 @@ impl EngineLoop {
                 } else {
                     0
                 };
+                self.engine.note_watched(&scope);
                 self.reaching.entry(scope).or_insert(failed);
                 self.note_reach();
             }
@@ -1811,9 +1812,17 @@ impl EngineLoop {
     /// Tells the engine whether the cluster has External Secrets. What the connection found is
     /// old once they are installed: the kinds are read again then.
     fn note_external_secrets(&mut self) {
-        let absent = self.connection.eso_api == Some(EsoApiState::Absent)
-            && self.kinds.kinds().by_kind(Kind::ExternalSecret).is_none();
+        let kinds = self.kinds.kinds();
+        let found = |kind: Kind| kinds.by_kind(kind).is_some();
+        let installed = found(Kind::ExternalSecret);
+        let absent = self.connection.eso_api == Some(EsoApiState::Absent) && !installed;
+        // An installation may leave a kind of store out.
+        let stores = [Kind::SecretStore, Kind::ClusterSecretStore]
+            .map(|kind| (kind, found(kind) || !installed));
         self.engine.note_served(Kind::ExternalSecret, !absent);
+        for (kind, served) in stores {
+            self.engine.note_served(kind, served);
+        }
     }
 
     /// Replaces the engine with one on `store`, keeping the UI handles, the filters,
@@ -4039,6 +4048,16 @@ mod tests {
             version: "v1".to_string(),
         };
         assert!(!say(&mut engine_loop, api(served)));
+
+        // Installed without the ClusterSecretStores.
+        let stores = |engine_loop: &EngineLoop| {
+            let unserved = &engine_loop.engine.state().unserved;
+            [Kind::SecretStore, Kind::ClusterSecretStore].map(|kind| unserved.contains(&kind))
+        };
+        assert_eq!(stores(&engine_loop), [false; 2], "nobody read its kinds");
+        let store = ("external-secrets.io", "secretstores", Kind::SecretStore);
+        engine_loop.apply_input(kinds(&[installed[0], store]), now);
+        assert_eq!(stores(&engine_loop), [false, true]);
     }
 
     #[test]

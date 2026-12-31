@@ -203,8 +203,8 @@ impl Outbox {
         self.overview_series = None;
     }
 
-    /// Sends what is pending, in order (Resyncs, notices, summary, chain, detail,
-    /// overview summary and series, ESO history), until the channel is full.
+    /// Sends what is pending, in order (Resyncs, notices, summary, chain, detail, issues,
+    /// overview summary and series, ESO history, changes), until the channel is full.
     pub(crate) fn flush(&mut self, generation: Generation) {
         while let Some(scope) = self.resyncs.pop_first() {
             let event = Event::Resync {
@@ -254,6 +254,16 @@ impl Outbox {
                 return;
             }
         }
+        // Before the summary, which says what was read.
+        if let Some(issues) = self.issues.take() {
+            let event = Event::IssuesUpdated {
+                issues: Box::new(issues.clone()),
+            };
+            if self.try_send(generation, event) == Sent::Full {
+                self.issues = Some(issues);
+                return;
+            }
+        }
         if let Some(summary) = self.overview_summary.take() {
             let event = Event::OverviewUpdated {
                 summary: Box::new(summary.clone()),
@@ -278,15 +288,6 @@ impl Outbox {
             };
             if self.try_send(generation, event) == Sent::Full {
                 self.eso_history = Some(history);
-                return;
-            }
-        }
-        if let Some(issues) = self.issues.take() {
-            let event = Event::IssuesUpdated {
-                issues: Box::new(issues.clone()),
-            };
-            if self.try_send(generation, event) == Sent::Full {
-                self.issues = Some(issues);
                 return;
             }
         }

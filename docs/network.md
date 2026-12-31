@@ -133,7 +133,8 @@ The app sends these requests for as long as a context is connected, on any scree
 - **The overview readings.** These are cluster-wide `LIST`s, one at a time, one every
   15 s. The first pass over the twelve kinds goes one second apart, right after
   connecting. The two extra readings below come in it after the Nodes, the Deployments and
-  the PersistentVolumeClaims, when the cluster serves them.
+  the PersistentVolumeClaims, when the cluster serves them. When their kind appears later, its
+  first reading comes about a second after the app found it.
   - **What is read for each kind:**
     - Nodes: `Table` pages. Every minute with cells only
       (`limit=500&includeObject=None`). With the full object (`includeObject=Object`) at
@@ -162,8 +163,8 @@ The app sends these requests for as long as a context is connected, on any scree
       other. Only the revisions, the times and the results of its syncs, whether each was
       automatic, and the namespace it deploys to are kept: not who started them, nor a
       message;
-    - cert-manager Certificates (`includeObject=Object`; only the metadata, `notAfter`
-      and `renewalTime` are kept).
+    - cert-manager Certificates (`includeObject=Object`; only the metadata, `notAfter`,
+      `renewalTime` and whether there is a `revision` are kept).
   - **When the server says no:**
     - A refused kind (403) is asked again only after skipping ten of its turns.
     - A count the server cannot answer in metadata form is not asked again until the

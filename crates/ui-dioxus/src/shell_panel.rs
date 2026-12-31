@@ -386,6 +386,16 @@ pub fn end_line(catalog: &Catalog, tab: &ShellSummary) -> Option<EndLine> {
         ),
         ShellEnd::Unreachable => (catalog.text(texts::END_UNREACHABLE), None),
         ShellEnd::Refused { message } => (catalog.text(texts::END_REFUSED), said(message)),
+        ShellEnd::Failed { status, message } => {
+            let text = match status {
+                Some(status) => {
+                    let status = status.to_string();
+                    catalog.text_with(texts::END_FAILED_STATUS, &[("status", &status)])
+                }
+                None => catalog.text(texts::END_FAILED),
+            };
+            (text, said(message))
+        }
         ShellEnd::Debug(end) => {
             let said = crate::debug_shell::end_said(catalog, end);
             command = said.command;

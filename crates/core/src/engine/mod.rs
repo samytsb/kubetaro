@@ -576,9 +576,10 @@ impl Engine {
         self.publish_views(now, false);
         self.flush_store(now, false);
         self.maintain_store(now);
+        // Before the summary, which says what was read.
+        self.tick_issues(now);
         self.tick_overview(now);
         self.tick_eso_history(now);
-        self.tick_issues(now);
         self.tick_changes(now);
         self.tick_fleet(now);
         self.outbox.flush(self.generation());

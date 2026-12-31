@@ -79,8 +79,15 @@ pub enum ShellEnd {
     Unreachable,
     /// Its debug container could not be added, or never ran.
     Debug(DebugEnd),
-    /// Anything else the cluster, or what stands before it, answered.
+    /// The cluster does not know this identity (401), or a rule of the cluster refuses it (403).
     Refused {
+        /// What it said, cleaned for display (empty: nothing).
+        message: String,
+    },
+    /// Anything else the cluster, or what stands before it, answered; or nothing was sent.
+    Failed {
+        /// The HTTP status of the answer, when there is one.
+        status: Option<u16>,
         /// What it said, cleaned for display (empty: nothing).
         message: String,
     },

@@ -52,6 +52,7 @@ use crate::model::State;
 
 pub use self::merge::{ChainCache, MergeStats, main_cause, merge};
 pub(crate) use self::pods::{PodOwner, PodProblem, not_ready_since, pod_owner, pod_problem};
+pub(crate) use self::sources::Answers;
 pub use self::tracker::{IssueMemory, IssueTiming, IssueTracker, RESOLVE_AFTER_MS};
 pub use self::volumes::FullVolume;
 
@@ -273,14 +274,6 @@ impl IssueReadings {
             certificates: part(&readings.certificates),
         }
     }
-}
-
-/// The sources of the list that are refused (403).
-pub fn unreadable_sources(
-    state: &State,
-    readings: &KindReadings,
-) -> Vec<kd_api::issues::IssueSource> {
-    sources::unreadable(state, readings)
 }
 
 /// The freshness of the Pod source as a whole: live when one Pod scope is live, else the

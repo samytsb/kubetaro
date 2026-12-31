@@ -410,12 +410,9 @@ impl<'a> Page<'a> {
     }
 
     /// Every source of the problems has answered: until then nothing says that all is well.
-    /// What is kept from before is not being read, and has its own time.
     pub fn answered(&self) -> bool {
         let issues = self.view.data.issues.as_deref();
-        let kept = |summary: &OverviewSummary| summary.pods.freshness.dated_at().is_some();
-        !crate::issues::unanswered(issues, self.summary, &self.view.frame.kinds)
-            || issues.is_some() && self.summary.is_some_and(kept)
+        crate::issues::answered(issues, self.summary, &self.view.frame.kinds)
     }
 
     /// What `lane` counts in `bucket`, in words: "1 440 redémarrages". The syncs say what failed

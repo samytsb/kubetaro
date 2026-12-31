@@ -83,6 +83,8 @@ pub mod keys {
     pub const TITLE_VOLUME_INODES: &str = "issues.title.volume_no_inodes";
     /// "{name} cannot renew".
     pub const TITLE_CANNOT_RENEW: &str = "issues.title.cannot_renew";
+    /// "{name} cannot be issued": a Certificate that never was.
+    pub const TITLE_CANNOT_ISSUE: &str = "issues.title.cannot_issue";
     /// "{name} expired".
     pub const TITLE_EXPIRED: &str = "issues.title.expired";
     /// "{name} expires in {duration}".
@@ -247,6 +249,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::TITLE_VOLUME_FULL,
     keys::TITLE_VOLUME_INODES,
     keys::TITLE_CANNOT_RENEW,
+    keys::TITLE_CANNOT_ISSUE,
     keys::TITLE_EXPIRED,
     keys::TITLE_EXPIRES,
     keys::TITLE_APP_DEGRADED,

@@ -497,6 +497,7 @@ fn readings(now: UnixMillis) -> KindReadings {
             message: Some("Certificate is up to date".to_string()),
             not_after: days_left.map(|days| now + days * DAY),
             renewal_at: renewal.map(|days| now + days * DAY),
+            never_issued: name == "never",
         };
     let application = |name: &str, sync: &str, health: &str| ApplicationState {
         key: ObjectKey {
@@ -556,6 +557,7 @@ fn readings(now: UnixMillis) -> KindReadings {
             attention: vec![
                 certificate("old", "False", Some(-2), Some(-32)),
                 certificate("never", "False", None, None),
+                certificate("broken", "False", Some(40), Some(10)),
                 certificate("stuck", "True", Some(5), Some(-25)),
                 certificate("soon", "True", Some(5), Some(6)),
                 certificate("later", "True", Some(20), Some(-10)),
@@ -639,7 +641,11 @@ fn the_readings_give_their_issues_and_severities() {
     assert_eq!(expired.since, Some(NOW - 2 * DAY), "since its end");
     assert_eq!(expired.affected.count, 2, "the Certificate and its Secret");
     assert_eq!(
-        severity(&cert("never"), IssueReason::CertificateNotReady),
+        severity(&cert("never"), IssueReason::CertificateNeverIssued),
+        IssueSeverity::Critical
+    );
+    assert_eq!(
+        severity(&cert("broken"), IssueReason::CertificateNotReady),
         IssueSeverity::Critical
     );
     let stuck = find(
@@ -1788,6 +1794,7 @@ fn a_reason_that_changes_is_not_a_resolution() {
         message: None,
         not_after: Some(not_after),
         renewal_at: None,
+        never_issued: false,
     };
     let readings = |not_after| KindReadings {
         certificates: ready(CertificateCounts {

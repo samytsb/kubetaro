@@ -329,6 +329,8 @@ fn keep(list: &IssueList, stays: impl Fn(&Issue) -> bool) -> IssueList {
         resolved,
         resolved_since: list.resolved_since,
         unreadable: list.unreadable.clone(),
+        failed: list.failed.clone(),
+        unanswered: list.unanswered.clone(),
     }
 }
 
@@ -1164,6 +1166,7 @@ pub fn title(catalog: &Catalog, issue: &Issue, now: UnixMillis) -> String {
         IssueReason::CertificateNotReady | IssueReason::CertificateRenewalOverdue => {
             named(keys::TITLE_CANNOT_RENEW)
         }
+        IssueReason::CertificateNeverIssued => named(keys::TITLE_CANNOT_ISSUE),
         IssueReason::CertificateExpired => named(keys::TITLE_EXPIRED),
         IssueReason::CertificateExpiring => {
             let left = issue
@@ -1355,7 +1358,7 @@ pub fn read_in_part(list: Option<&IssueList>, summary: Option<&OverviewSummary>)
             _ => false,
         }
     }
-    list.is_some_and(|list| !list.unreadable.is_empty())
+    list.is_some_and(|list| !(list.unreadable.is_empty() && list.failed.is_empty()))
         || summary.is_some_and(|summary| {
             let kinds = &summary.kinds;
             matches!(summary.warnings.freshness, Freshness::Forbidden { .. })
@@ -1367,9 +1370,9 @@ pub fn read_in_part(list: Option<&IssueList>, summary: Option<&OverviewSummary>)
         })
 }
 
-/// Whether a source of the page has not answered yet. Those of Argo CD and cert-manager count
-/// where the cluster serves them (`served`) in the version that the app reads: elsewhere they
-/// never answer.
+/// Whether a source of the page has not answered yet: the list says from what it was made, the
+/// summary what its figures hold. Those of Argo CD and cert-manager count where the cluster
+/// serves them (`served`) in the version that the app reads: elsewhere they never answer.
 pub fn unanswered(
     list: Option<&IssueList>,
     summary: Option<&OverviewSummary>,
@@ -1381,16 +1384,35 @@ pub fn unanswered(
     let is_read = |id: ResourceId, version: &str| {
         (served.get(id)).is_some_and(|kind| kind.version == version)
     };
+    let awaited = |source: &IssueSource| match source {
+        IssueSource::Applications => is_read(argo::applications(), argo::VERSION),
+        IssueSource::Certificates => is_read(cert_manager::certificates(), cert_manager::VERSION),
+        _ => true,
+    };
     let kinds = &summary.kinds;
-    list.pods == Freshness::Untracked
+    let kept = summary.pods.freshness.dated_at().is_some();
+    // Until its discovery nobody knows whether the cluster serves them. Offline there is none.
+    (!kept && served.discovered_at.is_none() && served.failure.is_none())
+        || list.pods == Freshness::Untracked
+        || list.unanswered.iter().any(awaited)
         || summary.warnings.freshness == Freshness::Untracked
         || matches!(kinds.nodes, Reading::Pending)
         || matches!(kinds.deployments, Reading::Pending)
         || matches!(kinds.persistent_volume_claims, Reading::Pending)
-        || matches!(kinds.applications, Reading::Pending)
-            && is_read(argo::applications(), argo::VERSION)
-        || matches!(kinds.certificates, Reading::Pending)
-            && is_read(cert_manager::certificates(), cert_manager::VERSION)
+        || matches!(kinds.applications, Reading::Pending) && awaited(&IssueSource::Applications)
+        || matches!(kinds.certificates, Reading::Pending) && awaited(&IssueSource::Certificates)
+}
+
+/// Whether a list without a problem may be called well: every source has answered. What is
+/// kept from before is not being read, and has its own time.
+pub fn answered(
+    list: Option<&IssueList>,
+    summary: Option<&OverviewSummary>,
+    served: &KindList,
+) -> bool {
+    let kept = summary.is_some_and(|summary| summary.pods.freshness.dated_at().is_some())
+        && list.is_some_and(|list| !list.unanswered.contains(&IssueSource::Pods));
+    kept || !unanswered(list, summary, served)
 }
 
 /// The four stats of the healthy strip.

@@ -56,7 +56,7 @@ use kd_api::detail::{
     EventsRead, ExternalSecretSummary, KeyList, KeysSummary, MetadataView, PodSummary,
     StoreSummary,
 };
-use kd_api::resources::{RelationKind, ResourceSummary};
+use kd_api::resources::{RelationKind, ResourceSummary, cert_manager};
 use kd_api::rows::Severity;
 use kd_api::scaling::ScalingState;
 use kd_api::scans::ScanTools;
@@ -542,9 +542,9 @@ fn status_badge(view: &View, detail: &DetailView) -> Element {
 }
 
 /// The badge of an object of the generic browser: the phase of a Rollout, else the statuses of
-/// its row when the list under the detail holds it (the sync and health of an Application, the
-/// `Ready` and the expiry of a Certificate), else the Status of a Node, else its `Ready` condition
-/// in its tone.
+/// its row when the list under the detail holds it (the sync and health of an Application), else
+/// the Status of a Node, else its `Ready` condition in its tone. A Certificate has its `Ready` and
+/// its expiry from its row or from its summary.
 fn generic_badge(view: &View, detail: &DetailView, summary: &ResourceSummary) -> Element {
     if let Some((severity, word)) = super::argo_rollout::status(detail) {
         return super::badges::badge(super::helm::tone_of(severity), word);
@@ -569,6 +569,17 @@ fn generic_badge(view: &View, detail: &DetailView, summary: &ResourceSummary) ->
         .conditions
         .iter()
         .find(|condition| condition.condition_type == "Ready");
+    if detail.key.kind == Kind::Resource(cert_manager::certificates()) {
+        // Not read yet: nobody knows when it ends.
+        if summary.fields.is_empty() {
+            return rsx! {};
+        }
+        let ready = ready.map_or("", |ready| ready_text(&ready.status));
+        let ends = (summary.fields.iter())
+            .find(|field| field.label == cert_manager::fields::NOT_AFTER)
+            .and_then(|field| crate::why_chain::parse_utc(&field.value));
+        return super::badges::certificate_badges(view, ready, summary.severity, ends);
+    }
     match ready {
         Some(ready) => {
             let tone = match summary.severity {
@@ -593,14 +604,18 @@ fn node_status(summary: &ResourceSummary) -> Option<(StatusTone, &str)> {
     Some((tone, &field.value))
 }
 
-/// A `Ready` condition as a state ("Prêt", "Pas prêt"), as the lists write it.
-fn ready_word(catalog: &Catalog, ready: &ConditionState) -> String {
-    let raw = match ready {
+/// The status of a `Ready` condition, as the cluster writes it in the cell of a list.
+fn ready_text(ready: &ConditionState) -> &'static str {
+    match ready {
         ConditionState::True => "True",
         ConditionState::False => "False",
         ConditionState::Unknown => "Unknown",
-    };
-    super::why::status_word(catalog, "Ready", raw).unwrap_or_default()
+    }
+}
+
+/// A `Ready` condition as a state ("Prêt", "Pas prêt"), as the lists write it.
+fn ready_word(catalog: &Catalog, ready: &ConditionState) -> String {
+    super::why::status_word(catalog, "Ready", ready_text(ready)).unwrap_or_default()
 }
 
 /// One fact: its label, its value in the first ink, and its tooltip (the date and time of

@@ -102,6 +102,7 @@ impl Engine {
         if matches!(scope.kind, Kind::Owner | Kind::Resource(_)) {
             return;
         }
+        self.state.awaited.remove(scope);
         if !refused_cluster_wide && self.covered_cluster_wide(scope.kind) {
             self.relists.abandon(scope);
             self.watches.forget(scope);
@@ -310,6 +311,9 @@ impl Engine {
                 }
             }
         }
+        self.state
+            .awaited
+            .retain(|awaited| !covers(scope, awaited.kind, awaited.namespace.as_deref()));
         self.set_scope_freshness(scope, Freshness::Live);
     }
 
@@ -340,6 +344,7 @@ impl Engine {
     fn fail_watch(&mut self, scope: &Scope, code: Code, now: UnixMillis) {
         self.relists.abandon(scope);
         let freshness = if code == Code::RbacForbidden {
+            self.state.awaited.remove(scope);
             Freshness::Forbidden { at: now }
         } else {
             Freshness::PossiblyStale {

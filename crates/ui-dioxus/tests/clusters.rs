@@ -7,7 +7,7 @@
 use dioxus::prelude::*;
 use kd_api::clusters::{ClusterGap, ClusterPart, ClusterReading, GapWhy};
 use kd_api::connection::{ConnectionFailure, ConnectionState};
-use kd_api::issues::{IssueList, IssueReason};
+use kd_api::issues::{IssueList, IssueReason, IssueSource};
 use kd_api::{Code, Params};
 use kd_catalog::{Catalog, Locale};
 use kd_shell::clusters::{ClusterState, ClusterStep};
@@ -515,6 +515,24 @@ fn the_open_cluster_is_never_an_old_reading() {
         ],
     );
     assert!(!html.contains(" old\""), "no row is dimmed");
+}
+
+/// A list without a problem that still waits for a source does not say that there is none.
+#[test]
+fn the_open_cluster_has_nothing_to_report_once_all_of_it_was_read() {
+    let ui = ui_of(&[OPEN], Default::default());
+    for (name, waits) in [("read", false), ("first", true)] {
+        let mut host = fixture(true);
+        let list = host.data.issues.as_mut().expect("its problems");
+        list.open.clear();
+        list.counts = Default::default();
+        if waits {
+            list.unanswered = vec![IssueSource::Deployments];
+        }
+        let html = hosted(&format!("clusters-open-{name}"), host, &ui);
+        let own = text(center(&html));
+        assert_eq!(own.contains("Rien à signaler"), !waits, "{name}: {own}");
+    }
 }
 
 /// What is wrong with the connection of the open cluster is on its row. It is neither a

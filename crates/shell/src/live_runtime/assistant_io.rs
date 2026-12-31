@@ -856,10 +856,15 @@ impl Question<'_> {
                 code: Code::RbacForbidden,
                 params,
             }),
-            Ok(ObjectOutcome::Failed(code, _)) => Err(Refusal::new(
-                format!("the read failed ({}).", code.as_str()),
-                code,
-            )),
+            Ok(ObjectOutcome::Failed(code, params)) => {
+                let status = params.get(param::STATUS);
+                let status = status.map_or(String::new(), |status| format!(", HTTP {status}"));
+                Err(Refusal {
+                    sentence: format!("the read failed ({}{status}).", code.as_str()),
+                    code,
+                    params,
+                })
+            }
         };
         Executed {
             kind_name,

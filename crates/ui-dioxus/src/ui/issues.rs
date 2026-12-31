@@ -1827,7 +1827,7 @@ system:serviceaccount:checkout:eso-reader --context";
             "{all_read}"
         );
         assert!(said(|_, _| {}).contains(">Tout le reste va bien<"));
-        let unread: [Edit; 5] = [
+        let unread: [Edit; 6] = [
             // The skeleton of the first reading, whatever was refused so far.
             |list, _| {
                 *list = IssueList::empty(list.at);
@@ -1837,19 +1837,44 @@ system:serviceaccount:checkout:eso-reader --context";
             |_, summary| summary.kinds.nodes = Reading::Pending,
             |_, summary| summary.kinds.deployments = Reading::Pending,
             |_, summary| summary.kinds.persistent_volume_claims = Reading::Pending,
+            // The summary has them, and the list was made before.
+            |list, _| list.unanswered = vec![kd_api::issues::IssueSource::Deployments],
         ];
         for edit in unread {
             assert_eq!(said(edit), "<span>Dans tout le cluster</span>");
             let open = nothing_open(edit);
             assert!(!open.contains("<svg") && !open.contains(calm), "{open}");
         }
+        // What failed was not read: only what was is called well.
+        let failed: Edit = |list, _| list.failed = vec![kd_api::issues::IssueSource::Nodes];
+        assert!(!said(failed).contains(">Tout le reste va bien<"));
         // A cluster without Argo CD nor cert-manager (none is in its kinds) never answers for them.
-        let without: Edit = |_, summary| {
+        let without: Edit = |list, summary| {
+            use kd_api::issues::IssueSource::{Applications, Certificates};
+            list.unanswered = vec![Applications, Certificates];
             summary.kinds.applications = Reading::Pending;
             summary.kinds.certificates = Reading::Pending;
         };
         assert!(said(without).contains(">Tout le reste va bien<"));
         assert!(nothing_open(without).contains(calm));
+    }
+
+    /// Offline, nobody asks what the cluster serves: what the cache kept does not wait for it.
+    #[test]
+    fn what_the_cache_kept_does_not_wait_for_the_kinds_of_the_cluster() {
+        let drawn = |kept: bool| {
+            let mut fixture = read_view();
+            std::sync::Arc::make_mut(&mut fixture.kinds).discovered_at = None;
+            if kept {
+                let at = kd_api::Freshness::Cache { at: fixture.now };
+                let summary = fixture.data.overview_summary.as_mut().expect("a summary");
+                summary.pods.freshness = at.clone();
+                fixture.data.issues.as_mut().expect("the issues").pods = at;
+            }
+            page(fixture, fixture::issues_ui())
+        };
+        assert!(drawn(true).contains(">Tout le reste va bien<"));
+        assert!(!drawn(false).contains(">Tout le reste va bien<"));
     }
 
     /// The Applications and the Certificates are waited for where the cluster serves them.

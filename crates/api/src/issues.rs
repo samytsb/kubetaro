@@ -223,6 +223,8 @@ pub enum IssueReason {
     VolumeNearlyFull,
     /// A Certificate with `Ready` not `True` (not expired): "{name} cannot renew".
     CertificateNotReady,
+    /// The same for one that was never issued: "{name} cannot be issued".
+    CertificateNeverIssued,
     /// A ready Certificate within 7 days of its end whose renewal time passed: "{name}
     /// cannot renew".
     CertificateRenewalOverdue,
@@ -273,6 +275,7 @@ impl IssueReason {
             IssueReason::ClaimPending => "claim_pending",
             IssueReason::VolumeNearlyFull => "volume_nearly_full",
             IssueReason::CertificateNotReady => "certificate_not_ready",
+            IssueReason::CertificateNeverIssued => "certificate_never_issued",
             IssueReason::CertificateRenewalOverdue => "certificate_renewal_overdue",
             IssueReason::CertificateExpired => "certificate_expired",
             IssueReason::CertificateExpiring => "certificate_expiring",
@@ -547,6 +550,13 @@ pub struct IssueList {
     pub resolved_since: UnixMillis,
     /// The sources refused with a 403 (watch or reading): their issues are missing.
     pub unreadable: Vec<IssueSource>,
+    /// The sources that could not be read for another reason: their issues are missing too.
+    #[serde(default)]
+    pub failed: Vec<IssueSource>,
+    /// The sources that had not answered when the list was made: it says nothing of them. A
+    /// kind the cluster does not serve may stay here.
+    #[serde(default)]
+    pub unanswered: Vec<IssueSource>,
 }
 
 impl IssueList {
@@ -563,6 +573,8 @@ impl IssueList {
             resolved: Vec::new(),
             resolved_since: at,
             unreadable: Vec::new(),
+            failed: Vec::new(),
+            unanswered: Vec::new(),
         }
     }
 

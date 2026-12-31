@@ -12,7 +12,7 @@ use std::sync::Arc;
 use dioxus::prelude::*;
 use kd_api::connection::IdentityStatus;
 use kd_api::fleet::{FleetSnapshot, NodeSource, NodesUnread, PodCoverage, PodTrouble};
-use kd_api::issues::{Issue, IssueReason};
+use kd_api::issues::{Issue, IssueList, IssueReason, IssueSource};
 use kd_api::overview::{NodeCounts, OverviewBucket, OverviewSummary, PodCounts, Reading};
 use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind, argo, cert_manager};
 use kd_api::{Code, Freshness, Kind, OverviewRange};
@@ -74,6 +74,7 @@ fn page_of(fleet: FleetSnapshot, issues: Vec<Issue>, range: OverviewRange) -> Fi
                 KindCategory::Storage,
             ),
         ],
+        discovered_at: Some(fixture::NOW),
         ..KindList::default()
     });
     fixture
@@ -1541,23 +1542,55 @@ fn a_period_without_a_count_of_the_nodes_does_not_say_zero() {
 /// "Tout va bien" is said of what was read: not before every source of the problems answered.
 #[test]
 fn all_is_well_once_every_source_of_the_problems_has_answered() {
-    type Change = fn(&mut OverviewSummary);
+    type Change = fn(&mut Fixture);
+    fn own(fixture: &mut Fixture) -> &mut OverviewSummary {
+        fixture.data.overview_summary.as_mut().expect("a summary")
+    }
+    fn list(fixture: &mut Fixture) -> &mut IssueList {
+        fixture.data.issues.as_mut().expect("the issues")
+    }
     let page = |name: &str, change: Change| {
         let mut fixture = page_of(fleet::calm(40), Vec::new(), OverviewRange::Day);
-        change(fixture.data.overview_summary.as_mut().expect("a summary"));
+        change(&mut fixture);
         text_of(&render(name, fixture, overview_ui()))
     };
     let calm = ["Tout va bien", "Vérifié à", "0 problème"];
-    let text = page("answered", |_| {});
-    for words in calm {
-        assert!(text.contains(words), "{words}: {text}");
+    // The list names the sources that this cluster does not serve too: nothing waits for them.
+    let not_served: Change = |fixture| {
+        list(fixture).unanswered = vec![IssueSource::Applications, IssueSource::Certificates];
+    };
+    for (name, change) in [("answered", (|_| {}) as Change), ("not-served", not_served)] {
+        let text = page(name, change);
+        for words in calm {
+            assert!(text.contains(words), "{name}, {words}: {text}");
+        }
     }
-    let waits: [(&str, Change); 2] = [
-        ("waits-deployments", |own| {
-            own.kinds.deployments = Reading::Pending;
+    let waits: [(&str, Change); 6] = [
+        ("waits-deployments", |fixture| {
+            own(fixture).kinds.deployments = Reading::Pending;
         }),
-        ("waits-claims", |own| {
-            own.kinds.persistent_volume_claims = Reading::Pending;
+        ("waits-claims", |fixture| {
+            own(fixture).kinds.persistent_volume_claims = Reading::Pending;
+        }),
+        // The summary has them, and the list was made before.
+        ("waits-list", |fixture| {
+            list(fixture).unanswered = vec![IssueSource::Deployments];
+        }),
+        ("waits-external-secrets", |fixture| {
+            list(fixture).unanswered = vec![IssueSource::ExternalSecrets];
+        }),
+        // Pods that are listed again, in a namespace picked a moment ago.
+        ("waits-pods", |fixture| {
+            let at = Freshness::PossiblyStale {
+                last_proof: fixture::NOW,
+            };
+            own(fixture).pods.freshness = at.clone();
+            list(fixture).pods = at;
+            list(fixture).unanswered = vec![IssueSource::Pods];
+        }),
+        // Nobody knows yet what the cluster serves.
+        ("waits-discovery", |fixture| {
+            Arc::make_mut(&mut fixture.kinds).discovered_at = None;
         }),
     ];
     for (name, change) in waits {

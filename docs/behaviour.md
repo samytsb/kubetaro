@@ -1643,7 +1643,9 @@ the list of the object with the namespace of every list set to it, as the token 
 V3; none for a cluster-scoped object), "Node kwok-node-4307", "Prêts 0/1", "Créé il y a
 2h 41m" (an ExternalSecret: its store, its Secret, its last sync; a Secret or a ConfigMap:
 its key count; any kind: its namespace and its age), and "Terminating" once it is being
-deleted (B1). It is the same on every tab.
+deleted (B1). It is the same on every tab. A Certificate has two badges, the ones of its row, whether
+its list is under it or not, once it was read: "Prêt" in green, "Pas prêt" in red, then when it
+expires, red under 7 days and amber under 30.
 
 **D3. The tabs.** "Vue d'ensemble", "Pourquoi", "Événements" with their count, "Logs"
 (a Pod; a Deployment, a StatefulSet, a DaemonSet, a ReplicaSet or a Job: the lines of its
@@ -2026,9 +2028,10 @@ not ready; Deployments with unavailable replicas, Nodes NotReady and pending cla
 from the bounded lists of the dashboard readings (a NotReady node is named cordoned or
 not); Argo CD Applications (Degraded,
 Missing, OutOfSync, Progressing, Suspended) and cert-manager Certificates (not ready,
-expired, expiring, renewal overdue), two more readings of the live host when their CRD
-is served (Table pages, the limits of the other readings, a 403 kept as "forbidden",
-never a GET per object). Warning Events date the issues and count their warnings; they
+expired, expiring, renewal overdue; one that is not ready "ne peut pas être renouvelé", or "ne peut
+pas être émis" when it never had a certificate: neither `status.notAfter` nor `status.revision`),
+two more readings of the live host when their CRD is served (Table pages, the limits of the
+other readings, a 403 kept as "forbidden", never a GET per object). Warning Events date the issues and count their warnings; they
 never make one. Severity: Critical (failing Pods, an ExternalSecret failing, a store not
 ready, a Deployment without an available replica, a Node NotReady, an Application
 Degraded or Missing, a Certificate not ready or expired, a volume 97 % full); Needs
@@ -2066,8 +2069,8 @@ assistant is told which claim is nearly full and how serious it is, never its nu
 **I4. Grouping by root cause.** For each issue whose cause the chain covers (a Pod, an
 ExternalSecret), the core computes the chain from its cached state only (no chain
 request, no new namespace of interest, nothing sent; at most 64 chains per recompute,
-a recompute at most every 5 s and only when an input changed or chains are left to
-compute, or every minute for the states that change with time; first the issues the
+a recompute at most every 5 s, but for a source that answers (I7), and only when an input changed or
+chains are left to compute, or every minute for the states that change with time; first the issues the
 list will send, its Needs attention places included, then those whose chain finds a
 merge; at most 2 048 chains kept, none computed past that). Issues whose main track ends on the same certain cause
 merge into one issue rooted at that cause: its title is the cause's ("AWS refuse le
@@ -2122,7 +2125,11 @@ app copies text ("Copié"); the app never runs it.
 **I7. What is sent.** Once a context is open the app sends `SubscribeIssues` (with
 the overview subscription of the session), once per context, whatever the screen, so
 that the sidebar entry shows the count of open issues everywhere; the host answers at
-its next tick and then sends the list when it changed, at most every 5 s. With a Prometheus
+its next tick and then sends the list when it changed, at most every 5 s. The list says which of
+its sources have answered, were refused or failed. A source that answers does not wait for the 5 s,
+nor do the Pods read again after the cache or a silence, and the list leaves before the counts of the
+Overview: what says "Tout va bien" or "Tout le reste va bien" never knows more than the list it stands
+beside. With a Prometheus
 picked it also sends `WatchVolumes`, once per context and when the choice changes: the only
 thing of this list that asks for something by itself, one request every 10 minutes (I3, M24).
 Showing the
@@ -2331,8 +2338,11 @@ one of the sidebar and of the list.
 
 What the page says when it has no answer: "Lecture du cluster…" until the first Pods are
 read and, while no Pod fails and no issue is open, until the Events and the kinds the issues
-are read from have answered too (the Applications of Argo CD and the Certificates of cert-manager
-among them where the cluster serves them; what the cache kept does not wait); "Lecture en
+are read from have answered too (External Secrets and its stores where the app watches them, but for a
+kind of store that the cluster does not serve, the Applications of Argo CD and the Certificates of
+cert-manager where the cluster serves them, once the app knows what it serves; what the cache kept
+does not wait), and while the Pods of a namespace
+picked a moment ago are listed, for an account that reads some namespaces only; "Lecture en
 cours…" at a chart whose reading has not answered; "Tout va bien", "Vérifié à HH:MM" and the totals once
 all have answered, when no issue is open and no Pod fails, with "Voir les Pods" and "Voir les
 Events" as its buttons; the number of failing Pods as the title, and no cause, while Pods
@@ -2342,6 +2352,9 @@ figure whose reading was refused, the refusal and its `kubectl auth can-i` comma
 "Copier la commande". A chart whose data the app does not have is not drawn, and the others
 close up: never an empty meter. With no context open, or a host that never answered, the page
 is the one of P2 or the waiting sentence, without the picture of the header.
+
+An add-on that appears while the app is open is awaited too, for a second or two: its first reading
+comes at the pace of the first ones.
 
 "Tout va bien" is said of what was read, never of what could not be. An account that reads some
 namespaces only reads "1 426 Pods dans 3 namespaces visibles, aucun en échec." under it, and a
@@ -2918,7 +2931,8 @@ neither open these pages nor propose any of this.
 
 **T1. Opening one.** `s` on a Pod, and every "Shell" button, start the same flow (L8):
 the container, then the popup, which names the program that will run and not where it was
-chosen: "Ouvrir un shell sh dans le conteneur main". "Ouvrir le shell" opens the shell in
+chosen: "Ouvrir un shell sh dans le conteneur main". The list of the containers starts on the one
+that "Fichiers" starts with (F1). "Ouvrir le shell" opens the shell in
 the app; "Dans mon terminal", beside it, opens `kubectl exec` in the terminal of the
 system, and is there only when kubectl was found. Tab goes round the three buttons. When the app cannot open
 it itself, "Ouvrir le shell" opens the terminal and one line says why: the app is not
@@ -2963,7 +2977,9 @@ screen, in memory only.
 the shell is closed (with the code when it is not 0), the program was killed, the
 connection is lost (what ran may still run), the image has no such program, the account
 may not (403, with what the cluster said), the container does not run, the cluster does
-not answer or refuses. The line has "Rouvrir…", which asks again with the same popup
+not answer. It refuses only with a 401 or a 403; any other answer is a failure, with its HTTP status
+and what the cluster said, a plain text of the kubelet too ("error dialing backend: …") but never a
+page. The line has "Rouvrir…", which asks again with the same popup
 ("Conteneur de debug…" when the image has no shell (T7), "Ouvrir dans mon terminal…" after a
 403: kubectl may do with less), and "Fermer", as Enter does. Nothing reconnects by itself: it
 would be another shell.
@@ -3064,7 +3080,8 @@ container starts at its own `/`. Leaving the tab forgets what was read and keeps
 **F5. When it cannot.** One sentence in the place of the list, never an empty one, with
 "Réessayer": the image has no shell, or no `stat`; the account may not (403, with what the
 cluster said, or the rights of the folder); nothing is at that path, or it is not a folder;
-the container does not run; the connection is lost. When the detail says that the container waits
+the container does not run; the connection is lost; the cluster could not run the command, with its
+HTTP status and what it said (T5). When the detail says that the container waits
 or ended, the cluster is not asked, and a folder read before stays until "Relire le dossier"
 (`r`). Without `tar`, files are still copied one
 by one, and "Télécharger le dossier" is off and says why.
@@ -4403,7 +4420,8 @@ Before it was read, how the context signs in stands in place of the version.
 **Z8. "Rien à signaler" only when all was read.** A cluster where a kind was refused, came too late or
 passed a limit is "Lu à moitié": the row says which kinds and why, its numbers begin with "Au moins",
 and without a problem it says "Aucun problème dans ce qui a été lu". Nothing at all is "Rien n'a pu être
-lu". The sentence over the rows follows the same rule: "Rien à signaler sur 6 clusters" needs the six of
+lu". The open cluster is "Lecture en cours" while it has no problem and a source has not answered
+(O1). The sentence over the rows follows the same rule: "Rien à signaler sur 6 clusters" needs the six of
 them, read whole and lately.
 
 **Z9. A cluster that cannot be read** is a row that says why, in the words of the live mode, and when it
@@ -4496,7 +4514,8 @@ those requests.
 
 **C4. Reads and limits.** The assistant reads through the app only, and every read is a
 line in the conversation ("Lu : …", a dot that pulses while it runs, red with its reason
-when it failed). Lists, the issues and the "Why?" chain come from what the app already
+when it failed, in the words of the tab YAML for an object: "Échec de la lecture de Pod web/api
+(HTTP 500)"). Lists, the issues and the "Why?" chain come from what the app already
 holds (no request); one object is the metadata GET the detail sends (a Secret in
 metadata form, never its values; never the full GET of "Afficher les valeurs" or of the
 YAML tab);

@@ -8,16 +8,20 @@
 //! - While subscribed, the list is sent at the first tick after the subscription (a
 //!   recompute is allowed at once), then when it changed, at most every
 //!   [`ISSUES_INTERVAL_MS`].
+//! - A source that answers, is refused or fails, and Pods that are live again after the cache or
+//!   a silence, wait for neither interval, and the list is sent before the overview summary: the
+//!   page that knows from the summary that everything was read holds the problems of it.
 //! - Nothing here sends a request, opens a detail, asks for a chain or changes the
 //!   namespaces of interest: phase 2 computes its chains from the state only.
 
 use kd_api::issues::{ISSUES_INTERVAL_MS, Issue, IssueList};
 use kd_api::overview::DeletingObject;
 use kd_api::time::is_due;
-use kd_api::{Kind, Scope, UnixMillis};
+use kd_api::{Freshness, Kind, Scope, UnixMillis};
 
 use super::Engine;
-use crate::issues::{FullVolume, IssueMemory, IssueTracker};
+use super::relist::covers;
+use crate::issues::{Answers, FullVolume, IssueMemory, IssueTracker};
 
 /// The tracker and the subscription.
 #[derive(Debug)]
@@ -84,21 +88,49 @@ impl Engine {
         self.issues.tracker.note_volumes(volumes);
     }
 
+    /// The host starts the watch of `scope`: the issues say that they wait for its first list
+    /// ([`crate::model::State::awaited`]). What the cache kept of it does not wait.
+    pub fn note_watched(&mut self, scope: &Scope) {
+        if scope.namespace.is_none() {
+            // A new session: it says again which namespaces it watches one by one, and one that
+            // was dropped meanwhile is not awaited for ever.
+            let cluster_wide = |of: &Scope| of.kind != scope.kind || of.namespace.is_none();
+            self.state.awaited.retain(cluster_wide);
+        }
+        let held = |(of, freshness): (&Scope, &Freshness)| match freshness {
+            // Of a namespace, it says nothing of another one.
+            Freshness::Cache { .. } => {
+                of.kind == scope.kind
+                    && (scope.namespace.is_none()
+                        || covers(of, scope.kind, scope.namespace.as_deref()))
+            }
+            Freshness::Forbidden { .. } => of == scope,
+            _ => false,
+        };
+        if !self.watches.is_listed(scope) && !self.state.freshness.iter().any(held) {
+            self.state.awaited.insert(scope.clone());
+        }
+    }
+
     /// Recomputes the list when due; sends it when subscribed and due.
     pub(super) fn tick_issues(&mut self, now: UnixMillis) {
-        if self.issues.tracker.due(now) {
-            self.issues
-                .tracker
-                .recompute(&self.state, self.overview.sampler.readings(), now);
+        let readings = self.overview.sampler.readings();
+        let tracker = &mut self.issues.tracker;
+        tracker.note_answers(&self.state, readings);
+        if tracker.due(now) {
+            tracker.recompute(&self.state, readings, now);
         }
         let generation = self.generation();
         let Some(subscription) = self.issues.subscription.as_mut() else {
             return;
         };
-        if !is_due(subscription.sent_at, now, ISSUES_INTERVAL_MS) {
+        let list = self.issues.tracker.list();
+        let sent = subscription.last_sent.as_ref();
+        let answered = sent.is_some_and(|sent| Answers::of(sent) != Answers::of(list));
+        if !answered && !is_due(subscription.sent_at, now, ISSUES_INTERVAL_MS) {
             return;
         }
-        let list = self.issues.tracker.list().clone();
+        let list = list.clone();
         let comparable = IssueList {
             at: 0,
             ..list.clone()
@@ -135,5 +167,69 @@ impl Engine {
     /// Takes over the issues of the previous engine of this context.
     pub fn restore_issue_memory(&mut self, memory: IssueMemory) {
         self.issues.tracker.restore(memory);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kd_api::Code;
+    use kd_api::issues::IssueSource;
+
+    use super::*;
+    use crate::engine::EngineConfig;
+    use crate::model::{Delta, DeltaOp};
+
+    fn engine() -> Engine {
+        let config = EngineConfig {
+            store_path: None,
+            event_capacity: 16,
+        };
+        Engine::new(config, 0).expect("an engine in memory").0
+    }
+
+    fn scope(kind: Kind, namespace: Option<&str>) -> Scope {
+        Scope {
+            kind,
+            namespace: namespace.map(str::to_string),
+        }
+    }
+
+    /// The cache kept the Pods of `shop`: it says nothing of a namespace picked since.
+    #[test]
+    fn the_cache_of_a_namespace_says_nothing_of_another_one() {
+        let mut engine = engine();
+        let shop = scope(Kind::Pod, Some("shop"));
+        let kept = Freshness::Cache { at: 0 };
+        engine.state.freshness.insert(shop.clone(), kept);
+        engine.note_watched(&scope(Kind::Pod, None));
+        engine.note_watched(&shop);
+        engine.tick(1);
+        assert!(!engine.issue_list().unanswered.contains(&IssueSource::Pods));
+        engine.note_watched(&scope(Kind::Pod, Some("web")));
+        engine.tick(2);
+        assert!(engine.issue_list().unanswered.contains(&IssueSource::Pods));
+    }
+
+    /// External Secrets may be installed without the ClusterSecretStores: nothing is missing.
+    #[test]
+    fn a_kind_of_store_that_the_cluster_does_not_serve_is_not_missing() {
+        let mut engine = engine();
+        let stores = scope(Kind::ClusterSecretStore, None);
+        engine.note_watched(&stores);
+        let not_found = Delta {
+            seq: 1,
+            at_ms: 1,
+            kind: stores.kind,
+            namespace: None,
+            op: DeltaOp::WatchError,
+            object: None,
+            error: Some(Code::WatchError),
+        };
+        engine.apply_delta(&not_found, 1);
+        engine.tick(1);
+        assert_eq!(engine.issue_list().failed, [IssueSource::SecretStores]);
+        engine.note_served(stores.kind, false);
+        engine.tick(2);
+        assert_eq!(engine.issue_list().failed, []);
     }
 }

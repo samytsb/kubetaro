@@ -363,7 +363,7 @@ fn the_exec_popup_names_the_program_and_the_container() {
 // ------------------------------------------------------------------ exec
 
 #[test]
-fn the_chooser_starts_on_the_default_container() {
+fn the_chooser_starts_on_the_container_that_runs() {
     let mut fixture = live_fixture(pod_detail());
     let mut ui = detail_ui(detail_pod(), DetailTab::Overview);
     ui.protected.chooser = chooser_for(&pod_detail());
@@ -378,7 +378,7 @@ fn the_chooser_starts_on_the_default_container() {
         .find("class=\"option sel\"")
         .map(|at| &html[at..at + 200])
         .unwrap_or_default();
-    assert!(selected.contains(">app</span>"), "{selected}");
+    assert!(selected.contains(">envoy</span>"), "{selected}");
 }
 
 fn press(ui: &mut UiState, input: KeyInput, exec_block: Option<(Code, Params)>) -> KeyOutcome {
@@ -447,7 +447,7 @@ fn s_in_the_detail_opens_the_chooser_and_enter_asks_the_host() {
     assert!(outcome.effects.is_empty(), "the detail is already open");
     open_pending_exec(&mut ui, Some(&pod_detail()));
     let chooser = ui.protected.chooser.clone().expect("the chooser opens");
-    assert_eq!(chooser.selected(), Some(DETAIL_APP_CONTAINER));
+    assert_eq!(chooser.selected(), Some("envoy"));
     let modal = ProtectedModal::Chooser(chooser.clone());
     let key = |input: KeyInput| modal_key(&modal, None, &input);
     assert_eq!(key(KeyInput::plain(KeyName::Enter)), ProtectedKey::Choose);
@@ -463,7 +463,7 @@ fn s_in_the_detail_opens_the_chooser_and_enter_asks_the_host() {
         Some(Command::RequestProtectedAction {
             action: ProtectedAction::Exec {
                 pod: detail_pod(),
-                container: DETAIL_APP_CONTAINER.to_string(),
+                container: "envoy".to_string(),
                 shell: ExecShellChoice::Settings,
                 language: "fr".to_string(),
             },

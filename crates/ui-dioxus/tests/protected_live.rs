@@ -431,16 +431,13 @@ fn exec_goes_through_the_chooser_and_the_confirmation_to_the_launcher() {
     let mut data = HostData::default();
     open_detail(&host, &mut data, &pod);
 
-    // `s` in the detail: the chooser opens on the default container.
+    // `s` in the detail: the chooser opens on the container of the files.
     let mut ui = detail_ui(pod.clone(), DetailTab::Overview);
     ui.protected.exec_pending = Some(pod.clone());
     open_pending_exec(&mut ui, data.detail.as_deref());
     let chooser = ui.protected.chooser.clone().expect("the chooser");
-    let default = match data.detail.as_ref().map(|detail| &detail.summary) {
-        Some(kd_api::detail::DetailSummary::Pod(summary)) => summary.default_container.clone(),
-        _ => None,
-    };
-    assert_eq!(chooser.selected().map(str::to_string), default);
+    let first = (data.detail.as_deref()).and_then(kd_ui_dioxus::pod_files::first_container);
+    assert_eq!(chooser.selected().map(str::to_string), first);
     let html = render(&host, &data, ui.clone());
     assert!(html.contains("class=\"dialog exec-chooser on-slab\""));
 

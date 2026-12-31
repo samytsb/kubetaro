@@ -342,6 +342,7 @@ fn end_name(end: &ShellEnd) -> &'static str {
         ShellEnd::NotRunning => "not_running",
         ShellEnd::Unreachable => "unreachable",
         ShellEnd::Refused { .. } => "refused",
+        ShellEnd::Failed { .. } => "failed",
         ShellEnd::Debug(end) => end.name(),
     }
 }

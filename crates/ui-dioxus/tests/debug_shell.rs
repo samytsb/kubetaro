@@ -253,7 +253,7 @@ fn the_list_of_containers_offers_a_debug_container_beside_those_that_run() {
         ["migrate", "envoy", "app", "debugger-runs"],
         "the one that ended never runs again"
     );
-    assert_eq!(chooser.selected(), Some("app"));
+    assert_eq!(chooser.selected(), Some("envoy"));
     let request = |container: &str| {
         Some(Command::RequestProtectedAction {
             action: ProtectedAction::Exec {
