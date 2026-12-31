@@ -75,6 +75,7 @@ use crate::chain::{Certainty, ChainDocument};
 use crate::codes::Code;
 use crate::freshness::Freshness;
 use crate::key::ObjectKey;
+use crate::resources::{KindList, argo, cert_manager};
 use crate::time::{DurationMillis, UnixMillis};
 use crate::volume_usage::{Filled, VolumeLimit};
 
@@ -498,6 +499,19 @@ pub enum IssueSource {
     Applications,
     /// The cert-manager Certificates reading.
     Certificates,
+}
+
+impl IssueSource {
+    /// Whether the cluster serves its kind in the version that the app reads: elsewhere it never
+    /// answers. Those that every cluster has, and the ones the engine follows, always are.
+    pub fn is_served(self, kinds: &KindList) -> bool {
+        let (id, version) = match self {
+            IssueSource::Applications => (argo::applications(), argo::VERSION),
+            IssueSource::Certificates => (cert_manager::certificates(), cert_manager::VERSION),
+            _ => return true,
+        };
+        kinds.get(id).is_some_and(|kind| kind.version == version)
+    }
 }
 
 /// The number of issues of each tab, all of them (the list sends the first ones only).

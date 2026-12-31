@@ -1643,6 +1643,72 @@ fn refused_events_are_not_told_as_none_to_the_assistant() {
     host.shutdown().expect("host stops");
 }
 
+/// An empty list says that nothing is wrong only when everything was read: the assistant is told
+/// the kinds that were not, by their names alone.
+#[test]
+fn the_list_of_the_problems_says_which_kinds_were_not_read() {
+    use kd_api::issues::{IssueList, IssueSource};
+    use kd_api::resources::{KindCategory, argo};
+    use kd_api::{Freshness, KindList, ResourceKind, Scope};
+    use kd_core::model::State;
+
+    let told = |list: &IssueList, state: &State, kinds: &KindList| -> serde_json::Value {
+        match crate::assistant_host::issues(list, state, kinds) {
+            crate::assistant_host::HeldAnswer::Text { text, .. } => {
+                serde_json::from_str(&text).expect("JSON")
+            }
+            _ => panic!("the issues"),
+        }
+    };
+    let served = KindList {
+        discovered_at: Some(0),
+        ..KindList::default()
+    };
+    let mut list = IssueList::empty(0);
+    let mut state = State::new();
+    // The cluster has neither Argo CD nor cert-manager: nobody waits for them.
+    list.unanswered = vec![IssueSource::Applications, IssueSource::Certificates];
+    assert_eq!(told(&list, &state, &served), json!({"open": []}));
+    let not_yet = json!({"not_read": {"not_read_yet": ["applications", "certificates"]},
+        "open": []});
+    assert_eq!(told(&list, &state, &KindList::default()), not_yet);
+    let mut with_argo = served.clone();
+    with_argo.kinds.push(ResourceKind {
+        id: argo::applications(),
+        kind: Kind::Resource(argo::applications()),
+        name: "Application".to_string(),
+        group: argo::GROUP.to_string(),
+        version: argo::VERSION.to_string(),
+        plural: "applications".to_string(),
+        namespaced: true,
+        can_list: true,
+        can_watch: true,
+        category: KindCategory::Custom,
+        dedicated_page: false,
+    });
+    let argo_alone = json!({"not_read": {"not_read_yet": ["applications"]}, "open": []});
+    assert_eq!(told(&list, &state, &with_argo), argo_alone);
+
+    let events = Scope {
+        kind: Kind::Event,
+        namespace: None,
+    };
+    list.unreadable = vec![IssueSource::Nodes, IssueSource::SecretStores];
+    list.failed = vec![IssueSource::Deployments];
+    list.unanswered = vec![IssueSource::Pods];
+    state.awaited.insert(events.clone());
+    let each = json!({"not_read": {"failed": ["deployments"],
+        "not_read_yet": ["pods", "events"],
+        "refused_403": ["nodes", "secret_stores"]}, "open": []});
+    assert_eq!(told(&list, &state, &served), each);
+    list = IssueList::empty(0);
+    state.awaited.clear();
+    let refused = Freshness::Forbidden { at: 0 };
+    state.freshness.insert(events, refused);
+    let refused = json!({"not_read": {"refused_403": ["events"]}, "open": []});
+    assert_eq!(told(&list, &state, &served), refused);
+}
+
 /// The scheduler writes a fraction of a second and the kubelet none: within one second the last
 /// Event written is told first, of an object and of a namespace.
 #[test]

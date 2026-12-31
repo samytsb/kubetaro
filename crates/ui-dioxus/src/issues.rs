@@ -57,7 +57,7 @@ use kd_api::issues::{
     ResolvedIssue, VolumeFill,
 };
 use kd_api::overview::{OverviewBucket, OverviewSeries, OverviewSummary, Reading};
-use kd_api::resources::{KindCategory, KindList, ResourceId, argo, cert_manager};
+use kd_api::resources::{KindCategory, KindList, argo, cert_manager};
 use kd_api::search::{SearchQuery, Searchable};
 use kd_api::view::{ListView, NamespaceFilter, TableId};
 use kd_api::volume_usage::VolumeLimit;
@@ -1469,14 +1469,7 @@ pub fn unanswered(
     let (Some(list), Some(summary)) = (list, summary) else {
         return true;
     };
-    let is_read = |id: ResourceId, version: &str| {
-        (served.get(id)).is_some_and(|kind| kind.version == version)
-    };
-    let awaited = |source: &IssueSource| match source {
-        IssueSource::Applications => is_read(argo::applications(), argo::VERSION),
-        IssueSource::Certificates => is_read(cert_manager::certificates(), cert_manager::VERSION),
-        _ => true,
-    };
+    let awaited = |source: &IssueSource| source.is_served(served);
     let kinds = &summary.kinds;
     // Until its discovery nobody knows whether the cluster serves them.
     (served.discovered_at.is_none() && served.failure.is_none())
