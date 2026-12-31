@@ -1524,6 +1524,42 @@ async fn a_scaled_job_says_what_keda_says_of_it() {
     let scaling = road_of(routes, &start, &with_keda(), &state(&[])).await;
     assert_eq!(cause(&scaling), &BlockKind::KedaNotReady);
     assert_eq!(scaling.road.len(), 1);
+
+    // KEDA can leave its condition after the annotation of the pause is gone.
+    let job = |annotations: Value| {
+        json!({
+            "metadata": {"name": "ship", "namespace": "shop", "uid": "sj-1",
+                "annotations": annotations},
+            "spec": {"triggers": [{"type": "kafka", "metadata": {}}]},
+            "status": {"conditions": [
+                condition("Ready", "False", "TriggerError", "no topic"),
+                condition("Paused", "True", "ScaledJobPaused", "ScaledJob is paused")]},
+        })
+    };
+    let paused = KedaPause::Whole { replicas: None };
+    let of = |name: &str, value: &str| json!({ format!("autoscaling.keda.sh/{name}"): value });
+    for (annotations, block, pause) in [
+        (
+            json!({}),
+            BlockKind::TriggersFail { indexes: vec![0] },
+            None,
+        ),
+        (
+            of("paused", "true"),
+            BlockKind::KedaPaused { replicas: None },
+            Some(paused),
+        ),
+        (
+            of("paused-replicas", "none"),
+            BlockKind::KedaPaused { replicas: None },
+            Some(paused),
+        ),
+    ] {
+        let routes = vec![(path, ok(&job(annotations))), (EVENTS, list(&[]))];
+        let scaling = road_of(routes, &start, &with_keda(), &state(&[])).await;
+        assert_eq!(cause(&scaling), &block);
+        assert_eq!(scaling.keda.expect("KEDA").paused, pause);
+    }
 }
 
 // ---- what cannot be known ----

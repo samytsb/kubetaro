@@ -3394,7 +3394,8 @@ ready. The metadata of a trigger can hold a
 connection string that somebody typed: it is dropped when it is read, its values are taken out of
 every message, and neither is ever on screen, in the copy, in a log or in the diagnostic report. A
 TriggerAuthentication is a name; it is not read, nor the Secrets it uses. The page of a ScaledJob
-says its triggers and its pause; it creates Jobs, so the road ends there.
+says its triggers and its pause; it creates Jobs, so the road ends there. A pause is its annotation:
+the condition `Paused` can stay after it, and is not one.
 
 **A7. It does not go down either.** One line, when the metrics are well under their target and the
 Pods are still there: they are at the minimum, the scale-down is off, the window has not passed
