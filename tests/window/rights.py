@@ -634,6 +634,15 @@ def what_it_tries(small, cluster):
         small.see("Impossible de lire les Events : accès refusé")
         assert "Aucun avertissement" not in small.said(), "it says that there is none, and it does not know"
 
+    with small.step("a small account: the page of a Secret that a Pod names says that it is refused"):
+        assert not can(cluster, SMALL, "get", "secrets", namespace=SMALL_NAMESPACE), "it may read it"
+        small.open_object("Pods", "api-s1", "Vue d'ensemble")
+        small.click(tipped(small, "Ouvrir Secret db", role="link"))
+        small.wait_for("the Secret does not open", lambda: small.object() == "db")
+        small.wait_for(lambda: f"nothing beside its name says it: {small.header()}",
+                       lambda: "non lisible (403)" in small.header(), timeout=60)
+        small.shot("the page of a Secret that is refused")
+
     with small.step("a small account: a shell is refused, and the app says which right is missing"):
         refused("create", "--subresource", "exec")
         small.open_object("Pods", POD)
