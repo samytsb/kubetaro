@@ -88,13 +88,27 @@ impl Engine {
     }
 
     /// The host starts the watch of `scope`: the issues say that they wait for its first list
-    /// ([`crate::model::State::awaited`]). What the cache kept of the kind does not wait.
+    /// ([`crate::model::State::awaited`]). What the cache kept of the kind does not wait, but
+    /// the Events: the first of their two lists takes the place of all those kept.
     pub fn note_watched(&mut self, scope: &Scope) {
-        let held = |(of, freshness): (&Scope, &Freshness)| {
-            of == scope || of.kind == scope.kind && matches!(freshness, Freshness::Cache { .. })
+        let held = |(of, freshness): (&Scope, &Freshness)| match freshness {
+            Freshness::Cache { .. } => of.kind == scope.kind && scope.kind != Kind::Event,
+            _ => of == scope,
         };
         if !self.state.freshness.iter().any(held) {
             self.state.awaited.insert(scope.clone());
+        }
+    }
+
+    /// The second list of the Events of the whole cluster, the Warning Events, has answered: it
+    /// was read, refused or it failed. The Events now hold all that they will.
+    pub fn note_events_answered(&mut self) {
+        let events = Scope {
+            kind: Kind::Event,
+            namespace: None,
+        };
+        if self.state.awaited.remove(&events) {
+            self.note_scope_change(&events);
         }
     }
 

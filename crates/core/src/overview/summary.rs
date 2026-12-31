@@ -112,7 +112,10 @@ pub fn build_summary(state: &State, sampler: &Sampler, now: UnixMillis) -> Overv
         secrets: secrets_overview(state),
         external_secrets: external_secrets_overview(state, now),
         warnings: WarningsOverview {
-            freshness: kind_freshness(state, Kind::Event),
+            freshness: match kind_freshness(state, Kind::Event) {
+                Freshness::Live if state.awaits_events() => Freshness::Untracked,
+                freshness => freshness,
+            },
             latest: latest_warnings(state),
         },
         collecting_since: sampler.history().oldest(),

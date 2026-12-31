@@ -1338,6 +1338,7 @@ impl EngineLoop {
                 self.reaching.entry(scope).or_insert(failed);
                 self.note_reach();
             }
+            EngineInput::EventsAnswered => self.engine.note_events_answered(),
             EngineInput::Unwatched {
                 scope,
                 refused_cluster_wide,

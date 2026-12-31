@@ -312,9 +312,12 @@ impl Engine {
                 }
             }
         }
-        self.state
-            .awaited
-            .retain(|awaited| !covers(scope, awaited.kind, awaited.namespace.as_deref()));
+        // The Events of the whole cluster have a second list (`note_events_answered`).
+        let has_second = scope.kind == Kind::Event && scope.namespace.is_none();
+        self.state.awaited.retain(|awaited| {
+            has_second && awaited == scope
+                || !covers(scope, awaited.kind, awaited.namespace.as_deref())
+        });
         self.set_scope_freshness(scope, Freshness::Live);
     }
 

@@ -44,6 +44,8 @@ pub struct State {
     /// One that is not here is served, or nobody knows yet.
     pub unserved: BTreeSet<Kind>,
     /// The scopes that the host started to watch and that were neither listed nor refused yet.
+    /// The Events of the whole cluster have two lists: they are here until the second one, of
+    /// the Warning Events, has answered.
     pub awaited: BTreeSet<Scope>,
 }
 
@@ -188,6 +190,20 @@ impl State {
             self.freshness_for(Kind::Event, namespace),
             Freshness::Forbidden { .. }
         )
+    }
+
+    /// Whether the Events of the whole cluster are still to come for the first time: a list of
+    /// them was not read yet, and none was refused nor failed. That none is held says nothing.
+    pub fn awaits_events(&self) -> bool {
+        let events = Scope {
+            kind: Kind::Event,
+            namespace: None,
+        };
+        let not_read = matches!(
+            self.freshness.get(&events),
+            Some(Freshness::Forbidden { .. } | Freshness::PossiblyStale { .. })
+        );
+        !not_read && self.awaited.contains(&events)
     }
 
     /// Records an undecoded object in its scope.

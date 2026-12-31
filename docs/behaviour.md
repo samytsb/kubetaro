@@ -2005,7 +2005,8 @@ reading): one quiet line under the list ("Impossible de lire les Applications Ar
 accès refusé"); its issues are missing. So are those of a source whose reading failed: "Impossible de
 lire les Nodes". Refused Events are said the same way in "Événements
 récents", which never says then that there is no recent warning; until the Events are read, it says
-"Lecture en cours…".
+"Lecture en cours…". The Events are read once both of their lists have answered: those of External
+Secrets, then the Warning Events.
 
 **I3. Where the issues come from.** The host computes the list from what it already
 holds, and from one small question to the Prometheus of the context when one is picked

@@ -195,6 +195,9 @@ pub(crate) enum EngineInput {
     Delta(Delta),
     /// The watch of this scope starts. Its first word may be long to come.
     Watched(kd_api::Scope),
+    /// The list of the Warning Events of the whole cluster has answered: it was read, refused
+    /// or it failed (see `Engine::note_events_answered`).
+    EventsAnswered,
     /// A per-namespace watch left the plan (its namespace is no longer of interest, or
     /// its kind left its per-namespace fallback) and was stopped: the engine forgets its
     /// scope (see `Engine::unwatch`).
