@@ -83,7 +83,9 @@ FAILURES = [
     ("a key that no ExternalSecret writes", APP, "api-s2", "Ouvrir l'ExternalSecret", [
         "est absente : l'ExternalSecret ne la mappe pas", "ExternalSecret kd-it-app/api-keys"]),
     ("an image that does not come", APP, "image-pull", None, [
-        UNTRACKED.format("app"), "Pod kd-it-app/image-pull", "ImagePullBackOff"]),
+        UNTRACKED.format("app"), "Pod kd-it-app/image-pull",
+        # The kubelet goes from one to the other at each of its tries.
+        re.compile("Conteneur app en (ErrImagePull|ImagePullBackOff)")]),
     ("an image that may not be pulled", APP, "never-pull", None, [
         UNTRACKED.format("app"), "Pod kd-it-app/never-pull"]),
     ("a crash loop", "back-off", "crash-loop-back-off", None, [
