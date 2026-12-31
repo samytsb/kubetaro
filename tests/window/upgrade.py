@@ -582,6 +582,12 @@ class OlderCluster(socketserver.StreamRequestHandler):
             if len(head) < 2:
                 return
             path = head[0].split()[1].split(b"?")[0]
+            if path in self.server.broken:
+                self.answer(b"500 Internal Server Error", {
+                    "apiVersion": "v1", "kind": "Status", "status": "Failure", "reason": "InternalError",
+                    "message": "etcd is gone", "code": 500,
+                })
+                return
             if path == b"/metrics":
                 # It has the counter of the calls to the deprecated APIs, which a step holds back.
                 self.server.counter.wait(120)
@@ -589,9 +595,7 @@ class OlderCluster(socketserver.StreamRequestHandler):
                 # A step holds them back. The app gives an answer 30 s to begin.
                 self.server.lists.wait(25)
             if path == b"/version":
-                body = json.dumps(self.server.version).encode()
-                self.wfile.write(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n"
-                                 b"Content-Length: %d\r\n\r\n%s" % (len(body), body))
+                self.answer(b"200 OK", self.server.version)
                 return
             lines = [line for line in head[:-1] if not line.lower().startswith(b"connection:")]
             with socket.create_connection(self.server.behind) as there:
@@ -601,6 +605,12 @@ class OlderCluster(socketserver.StreamRequestHandler):
                     self.wfile.write(data)
             # It wakes `send`, which holds the reader that is closed after this.
             self.connection.shutdown(socket.SHUT_RDWR)
+
+    def answer(self, status, value):
+        """An answer that is not the one of the cluster."""
+        body = json.dumps(value).encode()
+        self.wfile.write(b"HTTP/1.1 %s\r\nContent-Type: application/json\r\nConnection: close\r\n"
+                         b"Content-Length: %d\r\n\r\n%s" % (status, len(body), body))
 
     def send(self, there):
         """The body of the request; then the app went away, and the answer stops too."""
@@ -612,8 +622,8 @@ class OlderCluster(socketserver.StreamRequestHandler):
 
 @contextlib.contextmanager
 def older_cluster(cluster):
-    """The kubeconfig of the same cluster, that says it is in version 1.34, the relay that is its network,
-    and the events that let its metrics and its objects through."""
+    """The kubeconfig of the same cluster, that says it is in version 1.34, the relay that is its network, and
+    its server: two events let its metrics and its objects through, and it fails the paths of `broken`."""
     proxy = subprocess.Popen(
         ["kubectl", "--kubeconfig", cluster.kubeconfig, "--context", cluster.context, "proxy", "--port=0"],
         stdout=subprocess.PIPE, text=True,
@@ -628,6 +638,7 @@ def older_cluster(cluster):
         server.behind, server.counter, server.lists = ("127.0.0.1", port), threading.Event(), threading.Event()
         server.counter.set()
         server.lists.set()
+        server.broken = set()
         server.version = json.loads(cluster.kubectl("get", "--raw", "/version"))
         server.version.update(minor="34", gitVersion="v1.34.0")
         relay = Relay("127.0.0.1", server.port)
@@ -639,7 +650,7 @@ def older_cluster(cluster):
             "users": [{"name": "nobody", "user": {}}],
             "contexts": [{"name": "older", "context": {"cluster": "older", "user": "nobody"}}],
         }))
-        yield config, relay, server.counter, server.lists
+        yield config, relay, server
 
 
 @contextlib.contextmanager
@@ -948,6 +959,33 @@ def key_of_the_assistant(other, asked, settings):
         assert asked == [GITHUB], f"something was sent: {asked}"
 
 
+# What the API server fails in the last window: two readings of the overview, and the Events of a Pod.
+NOT_READ = {b"/api/v1/nodes", b"/api/v1/services", b"/api/v1/namespaces/%s/events" % NS.encode()}
+
+
+def not_read(other, broken):
+    """An API server that is there and fails: neither a right that misses nor the network."""
+    with other.step("a reading that the API server fails: the overview names what it could not read (O3)"):
+        other.go("Vue d'ensemble")
+        # A reading that fails holds the next ones back for 30 s at most.
+        other.see("Nodes non lus (La surveillance des objets nodes a échoué)",
+                  "Lecture impossible (La surveillance des objets services a échoué), nouvel essai", timeout=90)
+        other.shot("the overview without its Nodes and its Services")
+
+    with other.step("the Events of a Pod that the API server fails: the tab says so, and Réessayer reads them"):
+        other.go("Pods")
+        name = other.wait_for("no Pod of `never` in the list", lambda: next(
+            (row[0] for row in other.rows() if row[0].startswith("never-")), None), timeout=60)
+        other.open_object("Pods", name, "Événements")
+        other.see("Impossible de lire les Events (read.failed)", timeout=60)
+        other.shot("the Events of a Pod that could not be read")
+        broken.clear()
+        other.click("Réessayer", role="push button")
+        other.see("Scheduled", timeout=60)
+        other.gone("Impossible de lire les Events")
+        assert other.find("Réessayer", role="push button") is None, "it still offers to read them again"
+
+
 def play(window, cluster):
     try:
         before_an_upgrade(window, cluster)
@@ -960,15 +998,17 @@ def play(window, cluster):
     with contextlib.ExitStack() as held:
         config = None
         with window.step("a way to the cluster that says it is in 1.34"):
-            config, relay, counter, lists = held.enter_context(older_cluster(cluster))
+            config, relay, server = held.enter_context(older_cluster(cluster))
         if config is None:
             return
-        lists.clear()
+        server.lists.clear()
         with without_github(window, "older", "open the app on the older cluster", config) as (other, asked, settings):
-            first_page(other, lists)
+            first_page(other, server.lists)
             older(other, asked, settings)
-            offline(other, relay, counter)
+            offline(other, relay, server.counter)
         relay.open()
+        # Before this window is there: a reading that fails later keeps the figures it had.
+        server.broken.update(NOT_READ)
         two_days = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=2)
         old = two_days.strftime("%Y-%m-%dT%H:%M:%SZ")
         saved = f'[new_version]\non = true\nchecked = "{old}"\nlatest = "9.9.9"\n'
@@ -976,3 +1016,4 @@ def play(window, cluster):
                             saved) as (other, asked, settings):
             told_before(other, asked, settings, old)
             key_of_the_assistant(other, asked, settings)
+            not_read(other, server.broken)
