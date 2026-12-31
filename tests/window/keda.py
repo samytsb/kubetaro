@@ -13,7 +13,7 @@ import re
 from capacity import FILTER, answer, line, open_object, why
 from cluster import BUSYBOX
 from second import app_behind_relay
-from window import clipboard
+from window import Failed, clipboard
 
 NS = "kd-win-keda"
 LOGS = pathlib.Path(os.environ["XDG_STATE_HOME"], "kubetaro", "logs")
@@ -163,6 +163,24 @@ def play(window, cluster):
     def annotate(kind, name, annotation):
         cluster.kubectl("-n", NS, "annotate", kind, name, annotation, "--overwrite")
 
+    def paused_condition():
+        """The conditions of the ScaledJob, and the one of its pause."""
+        conditions = cluster.get("scaledjob", "orders", NS)["status"]["conditions"]
+        return conditions, next(one for one in conditions if one["type"] == "Paused")
+
+    def condition_is(status, reason, message):
+        """Writes the condition of its pause until it holds: the next write of KEDA may put it back."""
+        def written():
+            conditions, paused = paused_condition()
+            if paused["status"] == status:
+                return True
+            paused |= {"status": status, "reason": reason, "message": message}
+            cluster.kubectl("-n", NS, "patch", "scaledjob", "orders", "--subresource=status", "--type=merge",
+                            "-p", json.dumps({"status": {"conditions": conditions}}))
+            return False
+
+        cluster.wait(f"KEDA does not let its pause be {status}", written)
+
     with window.step("make ScaledObjects whose triggers fail, one with nothing to do, and a ScaledJob"):
         items = {"apiVersion": "v1", "kind": "List", "items": OBJECTS}
         cluster.apply(json.dumps(items), NS)
@@ -268,21 +286,19 @@ def play(window, cluster):
         annotate("scaledjob", "orders", "autoscaling.keda.sh/paused=true")
         answer(window, "KEDA est en pause : orders reste comme il est", timeout=120)
         annotate("scaledjob", "orders", "autoscaling.keda.sh/paused-")
-        answer(window, FAILS.format(name="orders", kind="ScaledJob"), timeout=120)
+        # KEDA may leave its condition as it was, or not. A page that is read beside it proves that it does not count.
+        for _ in range(5):
+            condition_is("True", "ScaledJobPaused", "ScaledJob is paused")
+            why(window, "ScaledJob", "orders", FAILS.format(name="orders", kind="ScaledJob"))
+            if paused_condition()[1]["status"] == "True":
+                break
+        else:
+            raise Failed("KEDA takes its condition back each time")
+        annotations = cluster.get("scaledjob", "orders", NS)["metadata"].get("annotations", {})
+        assert "autoscaling.keda.sh/paused" not in annotations, annotations
 
     with window.step("a ScaledJob that is not paused any more: its conditions do not say it as a failure"):
-        # KEDA may leave this condition as it was, which the step before sees. Its next write may put it back.
-        def let_go():
-            conditions = cluster.get("scaledjob", "orders", NS)["status"]["conditions"]
-            paused = next(one for one in conditions if one["type"] == "Paused")
-            if paused["status"] != "True":
-                return True
-            paused |= {"status": "False", "reason": "ScaledJobUnpaused", "message": "ScaledJob is unpaused"}
-            cluster.kubectl("-n", NS, "patch", "scaledjob", "orders", "--subresource=status", "--type=merge",
-                            "-p", json.dumps({"status": {"conditions": conditions}}))
-            return False
-
-        cluster.wait("KEDA keeps its pause", let_go)
+        condition_is("False", "ScaledJobUnpaused", "ScaledJob is unpaused")
         open_object(window, "ScaledJob", "orders", "Vue d'ensemble")
         paused = window.wait_for("no condition 'Paused'", lambda: line(window, "Paused non"))
         # The message of a condition is written under it in its bad state, and in its tooltip else.
