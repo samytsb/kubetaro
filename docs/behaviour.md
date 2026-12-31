@@ -1644,8 +1644,8 @@ V3; none for a cluster-scoped object), "Node kwok-node-4307", "Prêts 0/1", "Cr�
 2h 41m" (an ExternalSecret: its store, its Secret, its last sync; a Secret or a ConfigMap:
 its key count; any kind: its namespace and its age), and "Terminating" once it is being
 deleted (B1). It is the same on every tab. A Certificate has two badges, the ones of its row, whether
-its list is under it or not: "Prêt" in green, "Pas prêt" in red, then when it expires, red under 7 days
-and amber under 30.
+its list is under it or not, once it was read: "Prêt" in green, "Pas prêt" in red, then when it
+expires, red under 7 days and amber under 30.
 
 **D3. The tabs.** "Vue d'ensemble", "Pourquoi", "Événements" with their count, "Logs"
 (a Pod; a Deployment, a StatefulSet, a DaemonSet, a ReplicaSet or a Job: the lines of its

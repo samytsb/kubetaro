@@ -570,6 +570,10 @@ fn generic_badge(view: &View, detail: &DetailView, summary: &ResourceSummary) ->
         .iter()
         .find(|condition| condition.condition_type == "Ready");
     if detail.key.kind == Kind::Resource(cert_manager::certificates()) {
+        // Not read yet: nobody knows when it ends.
+        if summary.fields.is_empty() {
+            return rsx! {};
+        }
         let ready = ready.map_or("", |ready| ready_text(&ready.status));
         let ends = (summary.fields.iter())
             .find(|field| field.label == cert_manager::fields::NOT_AFTER)

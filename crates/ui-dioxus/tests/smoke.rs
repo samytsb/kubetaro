@@ -2741,6 +2741,20 @@ fn a_certificate_that_ends_soon_looks_the_same_without_its_row() {
             assert!(html.contains(badge), "listed: {listed}, {badge}");
         }
     }
+    // The page opens before the cluster gave the Certificate: nobody knows when it ends.
+    if let DetailSummary::Resource(summary) = &mut detail.summary {
+        summary.conditions.clear();
+        summary.fields.clear();
+    }
+    let mut fixture = cert_manager_fixture();
+    fixture.data.detail = Some(Box::new(detail));
+    fixture.kind_view = std::sync::Arc::new(KindView::closed());
+    let ui = UiState {
+        screen: certificates_screen(),
+        ..fixture::detail_ui(key, DetailTab::Overview)
+    };
+    let html = render(fixture, ui, "cert-manager-badges-loading");
+    assert!(!html.contains("class=\"pbadge"), "a badge before the read");
 }
 
 /// The delete pages (spec "Delete a resource", section 14): the dialog of a bare Pod,
