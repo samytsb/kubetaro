@@ -51,10 +51,17 @@ pub fn problem(name: &str) -> Issue {
     issue
 }
 
-/// The report of `issue`, as the page of the problems opens it.
-pub fn subject(catalog: &Catalog, issue: &Issue, unreadable: Vec<IssueSource>) -> Subject {
+/// The report of `issue`, as the page of the problems opens it: the account may not read the
+/// sources `unreadable`, and the reading of the sources `failed` did not end well.
+pub fn subject(
+    catalog: &Catalog,
+    issue: &Issue,
+    unreadable: Vec<IssueSource>,
+    failed: Vec<IssueSource>,
+) -> Subject {
     let issues = IssueList {
         unreadable,
+        failed,
         ..issue_list()
     };
     let contexts = fixture_contexts(ESO_NOW);
@@ -230,7 +237,12 @@ fn readings() -> Readings {
 
 /// The report of the Deployment that crashes, every part in.
 pub fn crash(catalog: &Catalog) -> IncidentUi {
-    let mut report = IncidentUi::new(subject(catalog, &problem("checkout-api"), Vec::new()));
+    let mut report = IncidentUi::new(subject(
+        catalog,
+        &problem("checkout-api"),
+        Vec::new(),
+        Vec::new(),
+    ));
     let image = |tag: &str| Some(format!("registry.example.com/checkout/api:{tag}"));
     let failing = ChangeWhat::Failing {
         pods: 4,
@@ -306,10 +318,16 @@ pub fn crash(catalog: &Catalog) -> IncidentUi {
 }
 
 /// The report of the SecretStore that AWS refuses: its Pods never started, so there is no log
-/// and nothing was measured, and the account may not read the Applications.
+/// and nothing was measured, the account may not read the Applications, and the reading of the
+/// Deployments failed.
 pub fn denied(catalog: &Catalog) -> IncidentUi {
     let store = problem(super::FAILING_STORE);
-    let mut report = IncidentUi::new(subject(catalog, &store, vec![IssueSource::Applications]));
+    let mut report = IncidentUi::new(subject(
+        catalog,
+        &store,
+        vec![IssueSource::Applications],
+        vec![IssueSource::Deployments],
+    ));
     report.changes = Some(Arc::new(changes(&report.subject.focus, Vec::new())));
     let pod = "checkout-api-7f9c4d-x2k8q";
     report.facts = Some(Arc::new(IncidentFacts {

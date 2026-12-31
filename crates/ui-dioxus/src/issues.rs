@@ -1366,12 +1366,6 @@ pub fn cut_object(
     format!("{namespace}/{name}")
 }
 
-/// "Can't read Argo CD Applications: forbidden".
-pub fn unreadable(catalog: &Catalog, source: IssueSource) -> String {
-    let name = catalog.text(source_key(Some(source)));
-    catalog.text_with(keys::UNREADABLE, &[("source", &name)])
-}
-
 /// The name of a source; `None`: the Events.
 fn source_key(source: Option<IssueSource>) -> &'static str {
     let Some(source) = source else {
@@ -1585,12 +1579,15 @@ fn spark(buckets: &[OverviewBucket], pick: impl Fn(&OverviewBucket) -> Option<f6
         .collect()
 }
 
-/// Why a reading has no value: "Reading…", "Can't read Nodes: forbidden".
+/// Why a reading has no value: "Reading…", "Can't read Nodes: forbidden", "Can't read Nodes".
 fn reading_reason<T>(catalog: &Catalog, reading: &Reading<T>, source: IssueSource) -> String {
-    match reading {
-        Reading::Forbidden { .. } => unreadable(catalog, source),
-        _ => catalog.text(kd_catalog::overview::keys::READING_PENDING),
-    }
+    let source = Some(source);
+    let refused = match reading {
+        Reading::Forbidden { .. } => true,
+        Reading::Failed { .. } => false,
+        _ => return catalog.text(kd_catalog::overview::keys::READING_PENDING),
+    };
+    not_read(catalog, &[Unread { source, refused }])
 }
 
 /// The stats of the healthy strip, from the dashboard summary and series: running Pods,
@@ -1612,8 +1609,9 @@ pub fn stats(
         if held > 0 {
             return None;
         }
-        if list.is_some_and(|list| list.unreadable.contains(&source)) {
-            return Some(unreadable(catalog, source));
+        let unread = unread(list, None);
+        if let Some(unread) = unread.iter().find(|unread| unread.source == Some(source)) {
+            return Some(not_read(catalog, std::slice::from_ref(unread)));
         }
         (*freshness == Freshness::Untracked).then(|| catalog.text(untracked))
     };

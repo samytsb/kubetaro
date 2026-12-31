@@ -2257,7 +2257,8 @@ minutes it is not said: the lists read again give what changed. It is never draw
 - The end of the list says since when this cluster is followed, when that is inside the period.
   Of what an older app recorded, the page can use the ExternalSecrets only: it says so for the
   time before the first launch of this one.
-- A source that the account may not read is a quiet line under the list, as in I2.
+- A source that the account may not read, or whose reading failed, is a quiet line under the list,
+  as in I2.
 
 **J5. Around a failure.** "Ce qui a changé juste avant", in the pane of a problem (I5) and in the
 Overview of an object that fails, opens the page around that failure: from 1 hour before to 5

@@ -242,26 +242,33 @@ fn an_empty_page_never_says_more_than_what_was_seen() {
     assert!(text(center(&html)).contains("Rien n'a changé depuis 24 heures"));
 }
 
-/// A source the account may not read is said: what it holds is not seen.
+/// A source the account may not read is said, and one whose reading failed: what it holds is not
+/// seen.
 #[test]
-fn a_refused_source_is_said() {
+fn a_source_that_was_not_read_is_said() {
     let refused = || {
         let mut fixture = changes_view(Some(change_list()));
         if let Some(issues) = &mut fixture.data.issues {
             issues.unreadable = vec![IssueSource::Applications, IssueSource::Nodes];
+            issues.failed = vec![IssueSource::Deployments, IssueSource::Certificates];
         }
         fixture
     };
     let html = page("changes-refused", refused, &changes_ui());
     let page = center(&html);
     let quiet = &page[page.find("iquiet").expect("the line")..];
-    assert!(text(quiet).contains("Argo CD"), "{}", text(quiet));
+    for line in [
+        "Impossible de lire les Applications Argo CD : accès refusé",
+        "Impossible de lire les Deployments",
+    ] {
+        assert!(quiet.contains(&format!("<span>{line}</span>")), "{quiet}");
+    }
     assert_eq!(
         quiet[..quiet.find("chg-start").expect("the end")]
             .matches("<p>")
             .count(),
-        1,
-        "the Nodes are not of this page"
+        2,
+        "the Nodes and the Certificates are not of this page"
     );
 }
 

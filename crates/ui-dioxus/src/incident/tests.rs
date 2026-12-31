@@ -144,7 +144,8 @@ fn a_container_that_never_started_says_why_there_is_no_log() {
         "### Logs\nAucun : le conteneur `api` n'a pas démarré (`CreateContainerConfigError`)\n",
         "### CPU et mémoire\nRien de mesuré : le conteneur n'a pas démarré\n",
         "### Ce que l'app n'a pas vu\n\
-         - Impossible de lire les Applications Argo CD : accès refusé\n",
+         - Impossible de lire les Applications Argo CD : accès refusé\n\
+         - Impossible de lire les Deployments\n",
     ] {
         let at = text[last..].find(piece);
         last +=
@@ -158,7 +159,14 @@ fn a_container_that_never_started_says_why_there_is_no_log() {
 /// The summary names the cause as the pane does, then the chain follows with its tag.
 #[test]
 fn the_summary_names_the_cause_that_the_chain_tags() {
-    let report = |issue: &Issue| text(&IncidentUi::new(subject(&french(), issue, Vec::new())));
+    let report = |issue: &Issue| {
+        text(&IncidentUi::new(subject(
+            &french(),
+            issue,
+            Vec::new(),
+            Vec::new(),
+        )))
+    };
     let store = "SecretStore `checkout/aws-sm-checkout`";
     let sure = report(&lone_issue());
     assert!(
@@ -423,7 +431,8 @@ fn hostile(text: &str) -> [IncidentUi; 2] {
     ]
     .map(|(report, name)| {
         let issue = with_text_everywhere(&crate::fixture::incident::problem(name), text);
-        let mut subject = crate::fixture::incident::subject(&catalog, &issue, Vec::new());
+        let mut subject =
+            crate::fixture::incident::subject(&catalog, &issue, Vec::new(), Vec::new());
         subject.context = subject.context.map(|context| format!("{context}{text}"));
         IncidentUi {
             subject: Arc::new(subject),

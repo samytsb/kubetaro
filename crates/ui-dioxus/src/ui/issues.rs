@@ -26,6 +26,7 @@ use kd_api::detail::DetailTab;
 use kd_api::issues::{Issue, IssueList, IssueSeverity, ResolvedIssue};
 use kd_api::overview::OverviewWarning;
 use kd_api::resources::ResourceId;
+use kd_catalog::Catalog;
 use kd_catalog::issues::keys;
 use kd_catalog::keys as ui_keys;
 use kd_catalog::overview::keys as ov_keys;
@@ -35,8 +36,8 @@ use super::charts::{self, Tone};
 use super::why::FullWhy;
 use super::{View, icons};
 use crate::issues::{
-    IssueGroup, IssueTab, Stat, group_count, group_issues, group_more, groups, resolved_more,
-    shown, tab_issues,
+    IssueGroup, IssueTab, Stat, Unread, group_count, group_issues, group_more, groups,
+    resolved_more, shown, tab_issues,
 };
 use crate::keys::{Effect, FocusTarget, chain_click, focus_region};
 use crate::overview::Target;
@@ -504,16 +505,18 @@ fn issue_row(view: &View, issue: &Issue, resolved: Option<&ResolvedIssue>) -> El
 fn quiet_lines(view: &View) -> Element {
     let catalog = view.catalog();
     let summary = view.data.overview_summary.as_deref();
-    let unread = crate::issues::unread(view.data.issues.as_deref(), summary);
+    let mut unread = crate::issues::unread(view.data.issues.as_deref(), summary);
     // The recent events say it in their own place.
-    let mut lines = unread
-        .iter()
-        .filter(|unread| unread.source.is_some())
-        .peekable();
-    if lines.peek().is_none() {
+    unread.retain(|unread| unread.source.is_some());
+    quiet_sources(catalog, &unread)
+}
+
+/// One quiet line per source of `unread`, with a lock when it was refused.
+pub(super) fn quiet_sources(catalog: &Catalog, unread: &[Unread]) -> Element {
+    if unread.is_empty() {
         return rsx! {};
     }
-    let lines = lines.enumerate().map(|(index, unread)| {
+    let lines = unread.iter().enumerate().map(|(index, unread)| {
         let icon = if unread.refused {
             icons::lock(12)
         } else {
@@ -960,7 +963,6 @@ mod tests {
     use kd_api::issues::{IssueArea, IssueId, IssueReason, IssueSeverity, ResolvedIssue};
     use kd_api::view::NamespaceFilter;
     use kd_api::{Kind, ObjectKey};
-    use kd_catalog::Catalog;
 
     use super::*;
     use crate::fixture;
