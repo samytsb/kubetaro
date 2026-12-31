@@ -8,10 +8,11 @@ use std::sync::Arc;
 
 use dioxus::prelude::*;
 use kd_api::detail::DetailTab;
+use kd_api::resources::cert_manager::columns;
 use kd_api::resources::{CellValue, GenericRow, KindView};
 use kd_api::rows::Severity;
 use kd_api::view::{HasKey, TableSnapshot};
-use kd_api::{Kind, ObjectKey};
+use kd_api::{Kind, ObjectKey, UnixMillis};
 use kd_catalog::detail::keys as dkeys;
 
 use super::View;
@@ -66,9 +67,34 @@ fn cell_text(view: &View, cell: Option<&CellValue>) -> Option<String> {
     }
 }
 
-/// The badges of a generic row: the statuses its columns carry with a tone (the sync
-/// and health of an Application, the `Ready` of a Certificate and its expiry), else
-/// its `Status` cell in the tone of its severity.
+/// The badges of a Certificate: its `Ready` as a state, then its expiry, as its "Pourquoi ?"
+/// says it ("Expire dans 4d23h", red under 7 days, as its row and its "Expiring" view). Its page
+/// has the same ones whether its list holds its row or not.
+pub(crate) fn certificate_badges(
+    view: &View,
+    ready: &str,
+    severity: Severity,
+    expires: Option<UnixMillis>,
+) -> Element {
+    let now = view.frame.now;
+    let catalog = view.catalog();
+    let state = crate::cert_manager::ready_tone(columns::READY, ready, severity).map(|tone| {
+        let word = super::why::status_word(catalog, columns::READY, ready);
+        badge(tone, &word.unwrap_or_else(|| ready.to_string()))
+    });
+    let tone = crate::cert_manager::Expiry::of(expires, now)
+        .tone()
+        .unwrap_or(StatusTone::Done);
+    let expiry = super::cert_manager::expiry_text(catalog, expires, now);
+    rsx! {
+        {state}
+        {badge(tone, &expiry)}
+    }
+}
+
+/// The badges of a generic row: those of a Certificate, the statuses its columns carry with a
+/// tone (the sync and health of an Application, the `Ready` of an issuer), else its `Status`
+/// cell in the tone of its severity.
 pub(crate) fn generic_badges(
     view: &View,
     kind_view: &KindView,
@@ -77,6 +103,11 @@ pub(crate) fn generic_badges(
     let Some(row) = row else {
         return rsx! {};
     };
+    if kind_view.kind == Some(kd_api::resources::cert_manager::certificates()) {
+        let columns = crate::cert_manager::Columns::of(kind_view);
+        let expires = columns.expires(row);
+        return certificate_badges(view, columns.ready(row), row.severity, expires);
+    }
     let mut badges: Vec<(String, StatusTone, String)> = Vec::new();
     for (index, column) in kind_view.columns.iter().enumerate() {
         let Some(text) = cell_text(view, row.cells.get(index)) else {
@@ -91,20 +122,6 @@ pub(crate) fn generic_badges(
                 super::why::status_word(view.catalog(), &column.name, &text).unwrap_or(text);
             badges.push((column.name.clone(), tone, shown));
         }
-    }
-    // A Certificate: its expiry, as its "Pourquoi ?" says it ("Expire dans 4d23h", red
-    // under 7 days, as its row and its "Expiring" view).
-    if kind_view.kind == Some(kd_api::resources::cert_manager::certificates()) {
-        let now = view.frame.now;
-        let expires = crate::cert_manager::Columns::of(kind_view).expires(row);
-        let tone = crate::cert_manager::Expiry::of(expires, now)
-            .tone()
-            .unwrap_or(StatusTone::Done);
-        badges.push((
-            "expiry".to_string(),
-            tone,
-            super::cert_manager::expiry_text(view.catalog(), expires, now),
-        ));
     }
     if badges.is_empty()
         && let Some(text) = row
