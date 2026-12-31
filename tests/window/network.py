@@ -3,6 +3,7 @@ talk to whom (E1 to E12). Nothing listens for a long time here: the app only rea
 """
 
 import re
+import time
 
 from capacity import another_minute, read_at
 from cluster import BUSYBOX
@@ -14,7 +15,7 @@ HERE, FAR = "kd-win-network", "kd-win-network-far"
 TALK = "Qui peut parler à qui"
 # What a page only says once everything that the problems are read from has answered (O1, I2).
 REST = "Tout le reste va bien"
-WELL = ("Tout va bien", REST, "Rien ne requiert votre attention pour l'instant",
+WELL = ("Tout va bien", "Vérifié à", REST, "Rien ne requiert votre attention pour l'instant",
         re.compile(r"\b0 problème"))
 
 
@@ -661,3 +662,22 @@ def offline(window, cluster):
             second.see("L'historique se remplit")
             # The minute in which the network went may have a count: the next one has none.
             without_a_count(second, "Nodes non prêts ou isolés", timeout=90)
+
+        with second.step("the network is back: until its problems are read again, nothing says that all is well (I7)"):
+            late, live = "late a 1 réplica indisponible", None
+            relay.cut()
+            second.go("Vue d'ensemble")
+            second.see(away, late, timeout=90)
+            relay.open()
+
+            def live_for_a_while():
+                """The page is read all along, and for 10 s more: the Pods come back before the rest."""
+                nonlocal live
+                not_well(second, late)
+                said = second.said()
+                here = "Hors ligne" not in said and re.search(r"live · \d\d:\d\d", said)
+                live = (live or time.time()) if here else None
+                return live and time.time() > live + 10
+
+            second.wait_for("the page does not say that it is live", live_for_a_while, timeout=100)
+            second.see(late)
