@@ -18,6 +18,8 @@ WITNESS = "kd-win-witness-understand"
 STORE = "Kubernetes refuse le SecretStore source"
 CHANGES, PROBLEMS, EVENTS, OVERVIEW = "Ce qui a changé", "Problèmes", "Événements", "Vue d'ensemble"
 REPORT = "Rapport d'incident"
+# What a period of the overview says to a screen reader, where the app counted.
+COUNTED = r"^\d\d:\d\d : [\d ]+ hors Running$"
 
 # `shop` runs, and the scenario changes it. `api` writes its password in its log, then fails, as in
 # crates/shell/tests/kind_incident.rs. No Node has the room that `too-big` asks for.
@@ -826,19 +828,27 @@ def overview(window, cluster):
             opened(window, STORE)
 
     with window.step("a moment of the graph, pinned with the keyboard, then released (O4, O5)"):
-        def bar(pattern):
-            """What the overview tells a screen reader about the mark of the keyboard."""
-            window.wait_for(f"nothing says {pattern!r}", lambda: any(
-                node.role == "status bar" and re.search(pattern, node.name) for node in window.nodes()))
+        def bar(pattern, but=None):
+            """What the overview tells a screen reader about the mark of the keyboard, once it is not `but`."""
+            return window.wait_for(f"nothing says {pattern!r}", lambda: next(
+                (node.name for node in window.nodes() if node.role == "status bar" and node.name != but
+                 and re.search(pattern, node.name)), None))
 
         window.go(OVERVIEW)
         # Over an hour a period is a minute: the app has seen a few of them.
         window.key("1")
         window.key("Home", "j")
         bar("^Pods hors Running$")
-        # The mark comes on the period under way, which is now; the one before is a moment.
+        # The mark comes on the period under way, which is now; the ones before are moments. The last of them may
+        # be one that nobody counted (O5): the mark goes on to one that has a number.
         window.key("l", "h")
-        bar(r"^\d\d:\d\d : [\d ]+ hors Running$")
+        said = None
+        for _ in range(10):
+            said = bar(rf"{COUNTED}|^Rien n'a été compté à \d\d:\d\d", but=said)
+            if re.search(COUNTED, said):
+                break
+            window.key("h")
+        bar(COUNTED)
         window.key("space")
         window.see("État à ", "Épinglé. Échap le relâche.")
         window.shot("a moment pinned")
