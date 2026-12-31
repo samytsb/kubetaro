@@ -215,11 +215,20 @@ impl State {
     }
 
     fn first_events(&self) -> Option<FirstList> {
-        let events = Scope {
-            kind: Kind::Event,
-            namespace: None,
+        self.first_list(Kind::Event, None)
+    }
+
+    /// Where the first list of `kind` in `namespace` is, else the one of the whole cluster;
+    /// `None` when neither is awaited.
+    pub fn first_list(&self, kind: Kind, namespace: Option<&str>) -> Option<FirstList> {
+        let of = |namespace: Option<&str>| {
+            let scope = Scope {
+                kind,
+                namespace: namespace.map(str::to_string),
+            };
+            self.awaited.get(&scope).copied()
         };
-        self.awaited.get(&events).copied()
+        of(namespace).or_else(|| of(None))
     }
 
     /// Records an undecoded object in its scope.

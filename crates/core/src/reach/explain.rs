@@ -11,7 +11,7 @@ use kd_api::reach::{
 };
 use kd_api::resources::cert_manager::ChainRead;
 use kd_api::time::UnixMillis;
-use kd_api::{Kind, ObjectKey};
+use kd_api::{Code, Kind, ObjectKey};
 
 use super::gateway_breaks::{backend_breaks, route_breaks};
 use super::read::{
@@ -20,7 +20,7 @@ use super::read::{
 };
 use crate::model::pod::ContainerPort;
 use crate::model::pod_status::display_status;
-use crate::model::{Pod, State};
+use crate::model::{FirstList, Pod, State};
 
 /// The way of a request and its breaks, the one where it stops first.
 ///
@@ -112,6 +112,7 @@ pub fn pods_mark(facts: &ReachFacts, state: &State) -> u64 {
         let pods = pods_hop(&service.key, &found.selector, state).0;
         // Not the number of Pods of the namespace: those of others come and go.
         (pods.live, pods.selected, pods.ready, pods.ended).hash(&mut hasher);
+        std::mem::discriminant(&pods.read).hash(&mut hasher);
         (&pods.ready_pods, &pods.declared).hash(&mut hasher);
         for pod in &pods.not_ready {
             (&pod.key, &pod.status).hash(&mut hasher);
@@ -544,6 +545,13 @@ fn declared_text(port: &ContainerPort) -> String {
 pub(crate) fn pods_read(state: &State, namespace: Option<&str>) -> ChainRead {
     match state.freshness_for(Kind::Pod, namespace) {
         Freshness::Forbidden { .. } => forbidden("list", "pods"),
+        Freshness::Untracked
+            if state.first_list(Kind::Pod, namespace) == Some(FirstList::Failed) =>
+        {
+            ChainRead::Failed {
+                code: Code::ReadFailed,
+            }
+        }
         Freshness::Untracked => ChainRead::Loading,
         _ => ChainRead::Listed,
     }
