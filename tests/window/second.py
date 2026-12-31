@@ -124,7 +124,10 @@ def opened_offline(window, cluster, page):
             relay.cut()
             second.see("Hors ligne · cache local", timeout=90)
             second.go(page)
-            second.see("Serveur injoignable.", timeout=60)
+            second.see("Serveur injoignable.", "Essayé à ", timeout=60)
+            said = second.said()
+            assert not re.search(r"\b0 règle", said), f"it counts rules that nobody read: {said}"
+            assert "Lu à " not in said, f"it read nothing, and says when it did: {said}"
             second.shot(f"{page} without a network")
 
 

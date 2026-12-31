@@ -37,10 +37,10 @@ FIELDS = ("entry", "text", "password text", "terminal")
 # What is around the whole page: it has the focus with every element, and the sidebar in its text.
 AROUND = ("scroll pane", "document web")
 # The copies that the page keeps for the clipboard and that nobody sees, as its text has them: the
-# Markdown of a page, up to "Lu à 21:50" that comes after it, the Markdown and the JSON of a chain,
-# which end the text of the page, and the command of a deletion that waits.
+# Markdown of a page, up to "Lu à 21:50" or "Essayé à 21:50" that comes after it, the Markdown and the
+# JSON of a chain, which end the text of the page, and the command of a deletion that waits.
 HIDDEN = (
-    re.compile(r"(?<!\S)# [^#]*?[Ll]u le \d.*?(?=Lu à \d|Lecture d)"),
+    re.compile(r"(?<!\S)# [^#]*?(?:[Ll]u|[Ee]ssayé) le \d.*?(?=(?:Lu|Essayé) à \d|Lecture d)"),
     re.compile(r'### [^#]*? ?: `.*?(?:"conclusion_updated_at": \S+ \} \}|$)'),
     re.compile(r"kubectl patch .*? -p '\[.*?\]'"),
 )
