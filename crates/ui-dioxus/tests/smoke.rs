@@ -2761,7 +2761,7 @@ fn a_certificate_that_ends_soon_looks_the_same_without_its_row() {
 #[test]
 fn a_certificate_that_nobody_knows_ready_is_critical_in_its_header() {
     use kd_api::detail::{ConditionState, ConditionView, DetailSummary, DetailTab};
-    use kd_api::resources::{CellValue, KindView, cert_manager};
+    use kd_api::resources::{CellValue, KindView, SummaryField, cert_manager};
     let certificates = Kind::Resource(cert_manager::certificates());
     let key = ObjectKey::namespaced(certificates, "web", "search-tls");
     let unknown = ConditionView {
@@ -2772,7 +2772,12 @@ fn a_certificate_that_nobody_knows_ready_is_critical_in_its_header() {
         last_transition_at: None,
     };
     for (cell, conditions) in [("", Vec::new()), ("Unknown", vec![unknown])] {
-        let mut detail = fixture::resource_detail(key.clone(), Vec::new(), None);
+        // Every one that was read names its Secret.
+        let secret = SummaryField {
+            label: cert_manager::fields::SECRET.to_string(),
+            value: "search-tls".to_string(),
+        };
+        let mut detail = fixture::resource_detail(key.clone(), vec![secret], None);
         if let DetailSummary::Resource(summary) = &mut detail.summary {
             // What kd-core gives to one that is not known to be ready.
             summary.severity = Severity::Failing;
