@@ -23,7 +23,7 @@ import time
 
 from capacity import another_minute, claim, deployment, kept, read_at, tab_named
 from cluster import BUSYBOX
-from network import never_well, not_well
+from network import never_well, not_well, without_a_count
 from rights import every_namespace, only_namespace
 from second import Relay, second_app
 from window import FIELDS, clipboard, flat, says
@@ -670,10 +670,14 @@ def first_page(other, lists):
         with other.step("nothing is read yet: neither the overview nor Problèmes says that all is well (O1, I2)"):
             other.see("Lecture du cluster…")
             not_well(other)
+            without_a_count(other, timeout=2)
             other.shot("the overview, before the cluster has answered")
             other.go("Problèmes")
             other.see("Dans tout le cluster", "Nodes prêts —")
             not_well(other)
+            # A number after one of these names would be a count of what nobody read.
+            other.wait_for("a view counts its problems", lambda: all(other.find(name, role="page tab") for name in (
+                "Ouverts", "En observation", "Résolus aujourd'hui")), timeout=2)
     finally:
         lists.set()
 

@@ -158,6 +158,13 @@ def never_well(window, problem, timeout=60):
     window.wait_for(f"the page does not name {problem!r}", lambda: not_well(window, problem), timeout)
 
 
+def without_a_count(window, timeout):
+    """The overview has no count of the period under way: its lanes have their name alone, never a zero (O5)."""
+    window.wait_for("a lane counts what nobody counted", lambda: all(
+        window.find(name, role="push button") for name in ("Redémarrages", "Warning Events")), timeout)
+    says_not(window, "0 redémarrage", "0 Warning Event")
+
+
 def opened(window, name):
     """The detail of `name` is open, by another way than its list."""
     window.wait_for(f"the detail of {name!r} is not open", lambda: window.object() == name)
@@ -650,3 +657,5 @@ def offline(window, cluster):
             second.key("t")
             second.wait_for("the table stays", lambda: not second.rows())
             second.see("L'historique se remplit", "0 Node indisponible")
+            # The minute in which the network went may have a count: the next one has none.
+            without_a_count(second, timeout=90)
