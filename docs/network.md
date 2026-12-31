@@ -480,8 +480,8 @@ The app sends these requests for as long as a context is connected, on any scree
   nothing. "Read", "Read again", "Retry" and "Read them all" contact the clusters they name, once each:
   - the app runs the exec plugin of the context, if you approved it as for any context, one login at a
     time, and sends one `SelfSubjectReview` (`POST`, which creates nothing) for the name of your account;
-  - then GETs only: `/version`, `/apis/external-secrets.io`, `/apis/argoproj.io/v1alpha1` and
-    `/apis/cert-manager.io/v1`; a LIST of the Pods, of the ExternalSecrets and their stores, of the
+  - then GETs only: `/version`, `/apis/external-secrets.io` and the version of it that the app reads,
+    `/apis/argoproj.io/v1alpha1` and `/apis/cert-manager.io/v1`; a LIST of the Pods, of the ExternalSecrets and their stores, of the
     Events with `involvedObject.kind=ExternalSecret` and of those with `type=Warning`; the metadata of the
     Namespaces; the Nodes, the Deployments, the PersistentVolumeClaims, the Applications and the
     Certificates as a `Table`. Those that are refused in the whole cluster are asked for in a few

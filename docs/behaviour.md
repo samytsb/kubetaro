@@ -4442,7 +4442,8 @@ Before it was read, how the context signs in stands in place of the version.
 - The sentence over the rows adds up what was read, and the one under it says what it leaves out.
 
 **Z8. "Rien à signaler" only when all was read.** A cluster where a kind was refused, came too late or
-passed a limit is "Lu à moitié": the row says which kinds and why, its numbers begin with "Au moins",
+passed a limit is "Lu à moitié" (one that the cluster does not serve is not missing, a kind of store of
+External Secrets neither, O1): the row says which kinds and why, its numbers begin with "Au moins",
 and without a problem it says "Aucun problème dans ce qui a été lu". Nothing at all is "Rien n'a pu être
 lu". The open cluster is "Lecture en cours" while it has no problem and a source has not answered
 (O1). The sentence over the rows follows the same rule: "Rien à signaler sur 6 clusters" needs the six of

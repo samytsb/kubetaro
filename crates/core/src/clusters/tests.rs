@@ -61,6 +61,7 @@ const CLAIMS: &str = "/api/v1/persistentvolumeclaims";
 const NAMESPACES: &str = "/api/v1/namespaces";
 const PODS: &str = "/api/v1/pods";
 const SECRETS: &str = "/api/v1/namespaces/payments/secrets";
+const ESO: &str = "/apis/external-secrets.io/v1";
 
 fn collection(kind: Kind, namespace: Option<&str>) -> String {
     let (root, plural) = match kind {
@@ -90,6 +91,20 @@ fn list_body(kind: &str, items: &[Value]) -> String {
         }
     }
     json!({"kind": kind, "apiVersion": "v1", "metadata": {}, "items": items}).to_string()
+}
+
+/// The kinds of External Secrets that a cluster serves, as its discovery gives them.
+fn eso_kinds(plurals: &[&str]) -> FakeResponse {
+    let kinds: Vec<Value> = plurals
+        .iter()
+        .map(|plural| {
+            json!({"name": plural, "singularName": "", "kind": plural, "verbs": ["list", "watch"],
+                "namespaced": *plural != "clustersecretstores"})
+        })
+        .collect();
+    let list = json!({"kind": "APIResourceList", "apiVersion": "v1",
+        "groupVersion": "external-secrets.io/v1", "resources": kinds});
+    FakeResponse::json(200, &list.to_string())
 }
 
 fn heads_response(items: &[Value]) -> FakeResponse {
@@ -178,6 +193,10 @@ impl Cluster {
         server.always(
             RouteMatch::get("/version"),
             FakeResponse::json(200, r#"{"gitVersion":"v1.31.4-eks-7f9249a"}"#),
+        );
+        server.always(
+            RouteMatch::get(ESO),
+            eso_kinds(&["externalsecrets", "secretstores", "clustersecretstores"]),
         );
         for ((kind, namespace), items) in &self.lists {
             let path = collection(*kind, namespace.as_deref());
@@ -616,6 +635,44 @@ async fn a_cluster_where_nothing_can_be_read_says_so() {
     assert!(reading.blank && !reading.quiet());
     assert_eq!(reading.problems(), 0);
     assert_eq!(reading.gaps.len(), 5);
+}
+
+/// External Secrets can be installed without one of its kinds of store: nothing of it is missing.
+#[tokio::test(start_paused = true)]
+async fn a_kind_of_store_that_the_cluster_does_not_serve_is_no_gap() {
+    let cluster = Cluster::quiet();
+    let server = cluster.serve();
+    let served = [
+        collection(Kind::ExternalSecret, None),
+        collection(Kind::SecretStore, None),
+    ];
+    let absent = collection(Kind::ClusterSecretStore, None);
+    server.always(
+        RouteMatch::get(ESO),
+        eso_kinds(&["externalsecrets", "secretstores"]),
+    );
+    server.always(
+        RouteMatch::get(&absent),
+        FakeResponse::kube_status(404, "NotFound", "the server could not find it"),
+    );
+    let reading = facts(&server).await.reading(cluster.now);
+    assert_eq!(reading.gaps, Vec::new());
+    assert!(reading.quiet());
+    assert!(
+        served
+            .iter()
+            .all(|path| server.requests_to(path).len() == 1)
+    );
+    // When the cluster does not say what it serves, each kind is asked for.
+    server.always(
+        RouteMatch::get(ESO),
+        FakeResponse::kube_status(500, "InternalError", "no"),
+    );
+    let reading = facts(&server).await.reading(cluster.now);
+    assert_eq!(
+        reading.gaps,
+        vec![gap(ClusterPart::SecretStores, GapWhy::Failed)]
+    );
 }
 
 #[tokio::test(start_paused = true)]
