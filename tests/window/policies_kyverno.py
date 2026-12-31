@@ -742,6 +742,9 @@ def play(window, cluster):
             window.tab("Règles")
             row = window.wait_for("the rule went with the namespace", lambda: rule(window, TEAM))
             assert "bare" not in row.said(), "the row names a workload of another namespace"
+            # They are all read, and no other answer comes: nothing is promised.
+            window.see("Aucun rapport ne parle de default", "Tous les rapports sont lus.", timeout=60)
+            assert "pas encore" not in window.said(), "the page still waits for an answer"
             window.shot("the rules in a namespace where nothing runs")
         finally:
             every_namespace(window)
