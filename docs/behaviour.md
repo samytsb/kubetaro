@@ -4202,8 +4202,8 @@ only the first ones are not folded:
 - An image that several workloads run is one row. A report is about a ReplicaSet or a Job: the row
   names the Deployment, the Rollout or the CronJob it comes from.
 - The reports of what has no Pod any more, such as the ReplicaSets of old revisions, are left out,
-  and their number is said. Without the right to list the Pods, the page says that it cannot tell
-  what runs, and shows the images of every report.
+  and their number is said. Without the right to list the Pods, or while their list fails, the page
+  says that it cannot tell what runs, and shows the images of every report.
 
 **X6. The rules that are broken.** They are on the page "Conformité" (X11 to X14), and in the tab of
 a workload (X9). There, the policies come first, then the checks of Trivy, with what the engine says
