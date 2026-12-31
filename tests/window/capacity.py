@@ -487,6 +487,9 @@ def usage(window, cluster):
         finally:
             asks_for(cluster, "50m", "100m")
         window.gone("PodResizePending", timeout=120)
+        # At once: the next reading of metrics-server puts it right, and comes 30 s later at the most.
+        window.wait_for("the curve keeps the size that was taken back", lambda: window.find(
+            re.compile(r"^CPU : Utilisé : \d+m, Demandé : 50m, Limite : 100m\. ")), timeout=10)
 
     with window.step("a new size that its Node puts off is in amber, one that never fits in red"):
         # All the CPU that the Node offers fits an empty Node: its other Pods are what is in the way.
