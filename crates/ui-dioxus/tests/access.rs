@@ -561,7 +561,11 @@ fn the_detail_of_a_pod_and_of_a_service_account_lead_to_its_rights() {
     let mut ui = detail_ui(key, DetailTab::Overview);
     ui.screen = Screen::Kind(ResourceId::of("", "serviceaccounts"));
     let html = render_in("access-link", with_kinds(detail), ui, Locale::Fr, WINDOW);
-    assert!(html.contains("full-why rgt-its"));
+    // In the box of the first buttons of a detail, which has their place under the tabs.
+    assert!(
+        html.contains("class=\"inc-links\"><button class=\"full-why rgt-its\""),
+        "{html}"
+    );
 }
 
 /// The first tab again after an account: its question is the one it had.

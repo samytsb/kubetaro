@@ -1015,15 +1015,15 @@ fn account_of(key: &ObjectKey) -> Option<Account> {
 pub fn rights_link(view: &View, key: &ObjectKey) -> Option<Element> {
     let label = view.catalog().text(keys::OF_OBJECT);
     let icon = FrameIcon::Rights.draw(14);
-    rights_button(
-        view,
-        key,
-        "full-why rgt-its",
+    let words = rsx! {
+        {icon}
+        span { "{label}" }
+    };
+    rights_button(view, key, "full-why rgt-its", words).map(|button| {
         rsx! {
-            {icon}
-            span { "{label}" }
-        },
-    )
+            div { class: "inc-links", {button} }
+        }
+    })
 }
 
 /// The same after the name of a ServiceAccount among the related objects of a detail (the one
