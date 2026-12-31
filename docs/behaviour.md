@@ -2069,8 +2069,8 @@ assistant is told which claim is nearly full and how serious it is, never its nu
 **I4. Grouping by root cause.** For each issue whose cause the chain covers (a Pod, an
 ExternalSecret), the core computes the chain from its cached state only (no chain
 request, no new namespace of interest, nothing sent; at most 64 chains per recompute,
-a recompute at most every 5 s and only when an input changed or chains are left to
-compute, or every minute for the states that change with time; first the issues the
+a recompute at most every 5 s, but for a source that answers (I7), and only when an input changed or
+chains are left to compute, or every minute for the states that change with time; first the issues the
 list will send, its Needs attention places included, then those whose chain finds a
 merge; at most 2 048 chains kept, none computed past that). Issues whose main track ends on the same certain cause
 merge into one issue rooted at that cause: its title is the cause's ("AWS refuse le
@@ -2127,8 +2127,9 @@ the overview subscription of the session), once per context, whatever the screen
 that the sidebar entry shows the count of open issues everywhere; the host answers at
 its next tick and then sends the list when it changed, at most every 5 s. The list says which of
 its sources have answered, were refused or failed. A source that answers does not wait for the 5 s,
-and the list leaves before the counts of the Overview: what says "Tout va bien" or "Tout le reste
-va bien" never knows more than the list it stands beside. With a Prometheus
+nor do the Pods read again after the cache or a silence, and the list leaves before the counts of the
+Overview: what says "Tout va bien" or "Tout le reste va bien" never knows more than the list it stands
+beside. With a Prometheus
 picked it also sends `WatchVolumes`, once per context and when the choice changes: the only
 thing of this list that asks for something by itself, one request every 10 minutes (I3, M24).
 Showing the

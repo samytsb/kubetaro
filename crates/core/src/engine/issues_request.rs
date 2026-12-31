@@ -8,9 +8,9 @@
 //! - While subscribed, the list is sent at the first tick after the subscription (a
 //!   recompute is allowed at once), then when it changed, at most every
 //!   [`ISSUES_INTERVAL_MS`].
-//! - A source that answers, is refused or fails waits for neither interval, and the list is
-//!   sent before the overview summary: the page that knows from the summary that everything
-//!   was read holds the problems of it.
+//! - A source that answers, is refused or fails, and Pods that are live again after the cache or
+//!   a silence, wait for neither interval, and the list is sent before the overview summary: the
+//!   page that knows from the summary that everything was read holds the problems of it.
 //! - Nothing here sends a request, opens a detail, asks for a chain or changes the
 //!   namespaces of interest: phase 2 computes its chains from the state only.
 

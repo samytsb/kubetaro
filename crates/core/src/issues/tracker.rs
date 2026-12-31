@@ -278,8 +278,8 @@ impl IssueTracker {
     }
 
     /// Compares what the sources say now with what the last list was made from: one that
-    /// answered, was refused or failed since is not an ordinary change, and does not wait for
-    /// the throttle.
+    /// answered, was refused or failed since, or Pods that are live again, are not an ordinary
+    /// change, and do not wait for the throttle.
     pub(crate) fn note_answers(&mut self, state: &State, readings: &KindReadings) {
         if Answers::now(state, readings) != Answers::of(&self.list) {
             self.changed = true;

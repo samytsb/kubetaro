@@ -554,6 +554,72 @@ fn the_list_says_which_watches_did_not_answer_yet() {
     assert_eq!(watched(&page), []);
 }
 
+/// A Pod of `shop` that cannot pull its image.
+fn stuck_pod(number: i64) -> serde_json::Value {
+    json!({
+        "metadata": {"name": format!("web-{number}"), "namespace": "shop",
+            "uid": format!("00000000-0000-0000-0000-{number:012}")},
+        "spec": {"containers": [{"name": "app"}]},
+        "status": {"phase": "Pending", "containerStatuses": [{"name": "app",
+            "ready": false, "restartCount": 0, "image": "app", "imageID": "",
+            "state": {"waiting": {"reason": "ImagePullBackOff"}}}]},
+    })
+}
+
+fn tell_pod(engine: &mut Engine, op: DeltaOp, pod: &serde_json::Value, now: UnixMillis) {
+    let delta = Delta {
+        seq: 1,
+        at_ms: now,
+        kind: Kind::Pod,
+        namespace: None,
+        op,
+        object: Some(serde_json::value::to_raw_value(pod).expect("JSON")),
+        error: None,
+    };
+    engine.apply_delta(&delta, now);
+}
+
+/// Pods read again after a silence (a sleep, a lost connection): "Vérifié à" is not said over a
+/// list made from the old ones, whenever the other sources made the list leave.
+#[test]
+fn pods_that_come_back_are_in_the_list_before_the_summary_says_that_they_are_live() {
+    for shift in 0..ISSUES_INTERVAL_MS / TICK {
+        let (mut engine, events) = open_pages();
+        let pods = scope(Kind::Pod, None);
+        list_nothing(&mut engine, &pods, START);
+        let mut page = Page::default();
+        for step in 0..180 {
+            let now = START + step * TICK;
+            if step == 20 {
+                let lost = Some(Code::WatchError);
+                tell(&mut engine, &pods, DeltaOp::WatchError, lost, now);
+            }
+            if step == 70 {
+                engine.apply_overview_reading(&ProbeOutcome {
+                    probe: Probe::Nodes,
+                    at: now,
+                    result: no_problem(Probe::Nodes),
+                });
+            }
+            if step == 72 + shift {
+                tell(&mut engine, &pods, DeltaOp::InitStarted, None, now);
+                tell_pod(&mut engine, DeltaOp::InitApplied, &stuck_pod(1), now);
+                tell(&mut engine, &pods, DeltaOp::InitDone, None, now);
+            }
+            engine.tick(now);
+            page.take(&events, |list, summary| {
+                let live = step > 70 && summary.pods.freshness.is_live();
+                assert!(
+                    !live || list.counts.open() == 1,
+                    "live at {step}, shift {shift}: {list:?}"
+                );
+            });
+        }
+        let summary = page.summary.expect("a summary");
+        assert!(summary.pods.freshness.is_live());
+    }
+}
+
 /// Pods that move all the time send a list every 5 s at most, not one per tick.
 #[test]
 fn an_ordinary_change_waits_for_the_interval() {
@@ -567,24 +633,7 @@ fn an_ordinary_change_waits_for_the_interval() {
     let steps = 200;
     for step in 1..=steps {
         let now = START + step * TICK;
-        let pod = json!({
-            "metadata": {"name": format!("web-{step}"), "namespace": "shop",
-                "uid": format!("00000000-0000-0000-0000-{step:012}")},
-            "spec": {"containers": [{"name": "app"}]},
-            "status": {"phase": "Pending", "containerStatuses": [{"name": "app",
-                "ready": false, "restartCount": 0, "image": "app", "imageID": "",
-                "state": {"waiting": {"reason": "ImagePullBackOff"}}}]},
-        });
-        let delta = Delta {
-            seq: 1,
-            at_ms: now,
-            kind: Kind::Pod,
-            namespace: None,
-            op: DeltaOp::Applied,
-            object: Some(serde_json::value::to_raw_value(&pod).expect("JSON")),
-            error: None,
-        };
-        engine.apply_delta(&delta, now);
+        tell_pod(&mut engine, DeltaOp::Applied, &stuck_pod(step), now);
         engine.tick(now);
         page.take(&events, |_, _| {});
     }

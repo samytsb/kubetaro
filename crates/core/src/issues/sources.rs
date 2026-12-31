@@ -396,6 +396,8 @@ pub(crate) struct Answers {
     pub(crate) failed: Vec<IssueSource>,
     /// [`IssueList::unanswered`].
     pub(crate) unanswered: Vec<IssueSource>,
+    /// The Pods are the ones of the cache, or of a watch that fell silent ([`IssueList::pods`]).
+    pub(crate) pods_dated: bool,
 }
 
 impl Answers {
@@ -405,6 +407,7 @@ impl Answers {
             unreadable: list.unreadable.clone(),
             failed: list.failed.clone(),
             unanswered: list.unanswered.clone(),
+            pods_dated: list.pods.dated_at().is_some(),
         }
     }
 
@@ -448,7 +451,9 @@ impl Answers {
                 self.unreadable.push(source);
             }
         }
-        if pod_freshness(state) == Freshness::Untracked {
+        let pods = pod_freshness(state);
+        self.pods_dated = pods.dated_at().is_some();
+        if pods == Freshness::Untracked {
             self.unanswered.push(IssueSource::Pods);
         }
         for scope in &state.awaited {
