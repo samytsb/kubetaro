@@ -9,6 +9,7 @@ import json
 import os
 import pathlib
 import re
+import time
 
 from capacity import FILTER, answer, line, open_object, why
 from cluster import BUSYBOX
@@ -45,6 +46,23 @@ NO_QUEUE = {
 NEW_YEAR = {
     "type": "cron",
     "metadata": {"timezone": "Etc/UTC", "start": "0 0 1 1 *", "end": "1 0 1 1 *", "desiredReplicas": "3"},
+}
+# What tells the app that a cluster has Argo CD.
+APPLICATIONS = {
+    "apiVersion": "apiextensions.k8s.io/v1",
+    "kind": "CustomResourceDefinition",
+    "metadata": {"name": "applications.argoproj.io"},
+    "spec": {
+        "group": "argoproj.io",
+        "names": {"kind": "Application", "plural": "applications", "singular": "application"},
+        "scope": "Namespaced",
+        "versions": [{
+            "name": "v1alpha1",
+            "served": True,
+            "storage": True,
+            "schema": {"openAPIV3Schema": {"type": "object", "x-kubernetes-preserve-unknown-fields": True}},
+        }],
+    },
 }
 IDLE = r"KEDA ne voit rien à faire : {name} reste à \d Pods?"
 # KEDA says one or the other of a ScaledJob, by where the connection of its trigger fails.
@@ -154,6 +172,33 @@ def without_the_autoscaler(window, cluster):
     finally:
         for kind in ("clusterrolebinding", "clusterrole"):
             cluster.kubectl("delete", kind, READER, "--ignore-not-found", check=False)
+
+
+def an_add_on(window, cluster):
+    """The cluster of KEDA has no Argo CD: the definition of its Applications alone is what the app looks for."""
+    with window.step("an add-on that comes while the app is open: the overview waits for it a moment only (O1)"):
+        window.go("Vue d'ensemble")
+        window.see("Tout va bien", timeout=60)
+        cluster.kubectl("create", "-f", "-", text=json.dumps(APPLICATIONS))
+        try:
+            cluster.wait("it does not serve the Applications",
+                         lambda: "argoproj.io" in cluster.kubectl("get", "--raw", "/apis"))
+            window.go("DaemonSets")
+
+            def found():
+                """A list that is read again asks what the cluster serves, every 30 s at most."""
+                window.key("r")
+                time.sleep(2)
+                return window.find(re.compile(r"^argoproj\.io\b"), role="push button")
+
+            window.wait_for("the app does not find the add-on", found, timeout=90)
+            window.go("Vue d'ensemble")
+            # Its first reading comes a second after it was found: the turn of the others is 15 s long.
+            window.see("Tout va bien", timeout=8)
+            window.shot("the overview, a moment after an add-on came")
+        finally:
+            cluster.kubectl("delete", "crd", APPLICATIONS["metadata"]["name"], "--ignore-not-found", "--wait=false",
+                            check=False)
 
 
 def play(window, cluster):
@@ -330,3 +375,5 @@ def play(window, cluster):
             hidden(path.read_text(errors="replace"))
         window.click("Fermer", role="push button")
         window.closed("Rapport de diagnostic")
+
+    an_add_on(window, cluster)
