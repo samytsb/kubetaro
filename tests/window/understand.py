@@ -614,20 +614,28 @@ def between_crashes(window, cluster):
     finally:
         cluster.kubectl("-n", HERE, "delete", "pod", "between", "ready-again", "--wait=false", check=False)
 
-    with window.step("the page of a Node names the Pods that fail there, and opens one (D5)"):
-        # A text that hides every Pod stays in their list.
+    nothing = re.compile(r"^0 / \d+$")
+
+    def from_its_node():
+        """The Pod `api-s1`, opened from the page of its Node while a text hides every Pod of their list."""
         every_pod(window)
         filter_by(window, "no-pod-has-this-name")
-        window.wait_for("the list still has rows", lambda: not window.rows())
+        # An empty list has a row too, which says that nothing matches: its count tells.
+        window.wait_for("the list still has rows", lambda: window.find(nothing))
         window.open_object("Nodes", "kd-it-control-plane", OVERVIEW)
         window.see("Pods à regarder d'abord")
         window.shot("the Pods that fail on a Node")
         window.click(f"{APP}/api-s1", role="link")
         opened(window, "api-s1")
-        window.wait_for("its list hides it", lambda: not window.find(re.compile(r"^0 / \d+$")))
+
+    with window.step("the page of a Node names the Pods that fail there, and opens one (D5)"):
+        from_its_node()
+        window.wait_for("its list hides it", lambda: not window.find(nothing))
         window.shot("a Pod opened from its Node")
 
     with window.step("Escape shows the list of that Pod, and its row is the current one (V4)"):
+        if window.object() != "api-s1":
+            from_its_node()
         window.key("Escape")
         window.wait_for("its page stays", lambda: not window.object())
         titled(window, "Pods")
