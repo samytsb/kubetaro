@@ -312,6 +312,7 @@ fn one_problem(probe: Probe) -> ProbeResult {
                 ready: Some("False".to_string()),
                 secret: None,
                 message: None,
+                not_before: None,
                 not_after: None,
                 renewal_at: None,
                 never_issued: false,

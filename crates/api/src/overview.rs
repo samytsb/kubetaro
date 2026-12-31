@@ -345,6 +345,9 @@ pub struct CertificateState {
     pub secret: Option<String>,
     /// The `Status` cell (the message of the `Ready` condition), sanitized.
     pub message: Option<String>,
+    /// `status.notBefore`: since when the certificate in use is valid.
+    #[serde(default)]
+    pub not_before: Option<UnixMillis>,
     /// `status.notAfter`.
     pub not_after: Option<UnixMillis>,
     /// `status.renewalTime`.

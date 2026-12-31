@@ -2029,7 +2029,8 @@ from the bounded lists of the dashboard readings (a NotReady node is named cordo
 not); Argo CD Applications (Degraded,
 Missing, OutOfSync, Progressing, Suspended) and cert-manager Certificates (not ready,
 expired, expiring, renewal overdue; one that is not ready "ne peut pas être renouvelé", or "ne peut
-pas être émis" when it never had a certificate: neither `status.notAfter` nor `status.revision`),
+pas être émis" when it never had a certificate: neither `status.notAfter` nor `status.revision`; one
+that expires soon does so since 7, or 30, days before its end, never before it was valid),
 two more readings of the live host when their CRD is served (Table pages, the limits of the
 other readings, a 403 kept as "forbidden", never a GET per object). Warning Events date the issues and count their warnings; they
 never make one. Severity: Critical (failing Pods, an ExternalSecret failing, a store not

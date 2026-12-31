@@ -12,7 +12,7 @@
 //! | Endpoints | `Table`, pages of 500, `includeObject=None` | `Endpoints` (ready addresses only) |
 //! | Ingresses, ConfigMaps, ServiceAccounts, Roles, RoleBindings, ClusterRoles, ClusterRoleBindings | metadata list, `limit=1` | `remainingItemCount` + 1 |
 //! | Argo CD Applications (when served) | `Table`, pages of 500, `includeObject=Metadata` | `Sync Status`, `Health Status`, `Revision`, names of those not synced and healthy |
-//! | cert-manager Certificates (when served) | `Table`, pages of 500, `includeObject=Object`, `status` only read | `Ready`, `Secret`, `Status`, `status.notAfter`, `status.renewalTime`, whether `status.revision` is there, names of those not ready or ending within 30 days |
+//! | cert-manager Certificates (when served) | `Table`, pages of 500, `includeObject=Object`, `status` only read | `Ready`, `Secret`, `Status`, `status.notBefore`, `status.notAfter`, `status.renewalTime`, whether `status.revision` is there, names of those not ready or ending within 30 days |
 //!
 //! The two CRD readings ([`Probe::CRDS`]) are asked only when discovery found their
 //! kind at the version of their path ([`ServedCrds`]); a cluster without Argo CD or
@@ -977,11 +977,18 @@ impl Failure {
     }
 }
 
-/// The `status` columns read for the problems of the Certificates: those of their list, and the
-/// number of the last certificate issued.
+/// The `status` columns read for the problems of the Certificates: those of their list, since
+/// when the certificate in use is valid, and the number of the last one issued.
 const CERTIFICATE_PROBE_COLUMNS: &[StatusColumn] = &[
     CERTIFICATE_STATUS_COLUMNS[0],
     CERTIFICATE_STATUS_COLUMNS[1],
+    StatusColumn {
+        name: VALID_FROM,
+        column_type: ColumnType::Date,
+        path: &["notBefore"],
+        priority: 1,
+        cell: None,
+    },
     StatusColumn {
         name: REVISION,
         column_type: ColumnType::Integer,
@@ -990,6 +997,9 @@ const CERTIFICATE_PROBE_COLUMNS: &[StatusColumn] = &[
         cell: None,
     },
 ];
+
+/// The column of `status.notBefore`.
+const VALID_FROM: &str = "Valid from";
 
 /// The column of `status.revision`.
 const REVISION: &str = "Revision";
@@ -1563,6 +1573,7 @@ impl TableTally {
                 ready,
                 secret,
                 message,
+                not_before: self.date(row, VALID_FROM),
                 not_after,
                 renewal_at,
                 never_issued,
@@ -2652,7 +2663,7 @@ mod tests {
             "a bidi control is dropped"
         );
 
-        // Certificates come with their full objects: only the metadata and three `status`
+        // Certificates come with their full objects: only the metadata and four `status`
         // paths are read; a witness in `spec` never reaches the reading.
         let now = 1_794_643_200_000_i64;
         let day = 86_400_000_i64;
@@ -2663,7 +2674,8 @@ mod tests {
                     "metadata": {"name": name, "namespace": "web"},
                     "spec": {"secretName": format!("{name}-tls"),
                         "privateKey": {"rotationPolicy": "kd-witness-spec"}},
-                    "status": {"notAfter": time(end), "renewalTime": time(renewal)}}})
+                    "status": {"notBefore": time(end - 90 * day), "notAfter": time(end),
+                        "renewalTime": time(renewal)}}})
         };
         let columns: Vec<Value> = ["Name", "Ready", "Secret", "Issuer", "Status", "Age"]
             .iter()
@@ -2701,6 +2713,7 @@ mod tests {
             "failing first, then the soonest end"
         );
         let soon = &certificates.attention[2];
+        assert_eq!(soon.not_before, Some(now - 85 * day));
         assert_eq!(soon.not_after, Some(now + 5 * day));
         assert_eq!(soon.renewal_at, Some(now - 25 * day));
         assert_eq!(soon.secret.as_deref(), Some("soon-tls"));

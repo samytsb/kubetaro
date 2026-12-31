@@ -325,6 +325,11 @@ fn application_issue(application: &ApplicationState) -> Option<Draft> {
 fn certificate_issue(certificate: &CertificateState, now: UnixMillis) -> Option<Draft> {
     let left = certificate.not_after.map(|end| end - now);
     let renewal_due = certificate.renewal_at.is_some_and(|at| at <= now);
+    // One that lives less than `before` its end was not there to expire.
+    let expires_since = |before: i64| {
+        let from = certificate.not_after.map(|end| end - before);
+        from.map(|from| from.max(certificate.not_before.unwrap_or(from)))
+    };
     let (reason, severity, since) = match left {
         Some(left) if left <= 0 => (
             IssueReason::CertificateExpired,
@@ -351,14 +356,14 @@ fn certificate_issue(certificate: &CertificateState, now: UnixMillis) -> Option<
                 (
                     IssueReason::CertificateExpiring,
                     IssueSeverity::NeedsAttention,
-                    certificate.not_after.map(|end| end - URGENT_MILLIS),
+                    expires_since(URGENT_MILLIS),
                 )
             }
         }
         Some(left) if left < SOON_MILLIS => (
             IssueReason::CertificateExpiring,
             IssueSeverity::Watching,
-            certificate.not_after.map(|end| end - SOON_MILLIS),
+            expires_since(SOON_MILLIS),
         ),
         _ => return None,
     };
