@@ -183,11 +183,11 @@ def an_add_on(window, cluster):
         try:
             cluster.wait("it does not serve the Applications",
                          lambda: "argoproj.io" in cluster.kubectl("get", "--raw", "/apis"))
-            window.go("DaemonSets")
+            window.go("Droits d'accès")
 
             def found():
-                """A list that is read again asks what the cluster serves, every 30 s at most."""
-                window.key("r")
+                """This page has a button to read again, which asks what the cluster serves too, every 30 s at most."""
+                window.click("Actualiser", role="push button")
                 time.sleep(2)
                 return window.find(re.compile(r"^argoproj\.io\b"), role="push button")
 
