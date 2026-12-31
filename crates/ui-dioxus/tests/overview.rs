@@ -727,6 +727,18 @@ fn the_room_of_a_node_that_takes_no_pod_is_not_free() {
     assert!(free.contains(&closed), "{closed} in {free}");
     assert_eq!(count(free, "class=\"closed\""), 3);
 
+    // A Pod that ended in failure is still on its Node, and leaves its place.
+    let (mut ended, issues) = fleet::with_issues(6);
+    let mut nodes = ended.seats.iter_mut().flatten().map(Arc::make_mut);
+    let node = nodes
+        .find(|node| node.ready == Some(true) && !node.cordoned)
+        .expect("an open Node");
+    node.requested.as_mut().expect("read").pods -= 1;
+    let ended = page_of(ended, issues, OverviewRange::Day);
+    let html = render("small-room-ended", ended, overview_ui());
+    let free = text_of(between(&html, "id=\"stop-free\"", "</section>"));
+    assert!(free.contains(&format!("{} libres", places(true) + 1)));
+
     let seat = (0..snapshot.seats.len())
         .find(|seat| {
             let node = snapshot.node(*seat as u16);

@@ -97,6 +97,8 @@ pub struct NodeRequests {
     pub memory_mib: u32,
     /// Pods that ask for nothing.
     pub without_request: u16,
+    /// Pods that hold a place: one that ended holds none.
+    pub pods: u16,
 }
 
 /// A cabinet: the seats `first..first + size`.

@@ -2321,7 +2321,8 @@ height than the window has, they scroll under the header.
 
 "Libre" is what a new Pod could still take. What is left on a Node that is not ready or
 that is cordoned is not free: it is the hatched end of the bar, a sentence in its tooltip
-and a column of its table.
+and a column of its table. A Pod that ended in failure takes nothing: neither cores, nor memory, nor
+a place.
 
 Each figure has one source, and two figures of one thing never disagree for longer than
 one refresh: the number, the last point of its curve, the legend, the namespaces and the

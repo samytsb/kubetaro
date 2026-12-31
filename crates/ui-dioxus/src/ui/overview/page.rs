@@ -190,7 +190,7 @@ impl Free {
                     u64::from(offer.memory_mib?),
                     asked.memory_mib,
                 ),
-                (&mut sum.pods, u64::from(offer.pods?), u32::from(node.pods)),
+                (&mut sum.pods, u64::from(offer.pods?), u32::from(asked.pods)),
             ] {
                 let taken = u64::from(taken);
                 amounts.offered += offered;
