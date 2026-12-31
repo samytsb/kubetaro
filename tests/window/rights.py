@@ -407,6 +407,11 @@ def raw_rules(window, cluster):
         window.shot("a binding that names a ServiceAccount")
         window.click(named)
         window.wait_for("the ServiceAccount does not open", lambda: window.object() == "robot")
+        first = pane = tipped(window, "Ce que le ServiceAccount robot peut faire")
+        while pane.role != "scroll pane":
+            pane = pane.parent
+        room = first.box[1] - pane.box[1]
+        assert room >= 16, f"the first button of the page is stuck under its tabs: {room} px"
 
     with window.step("the rights of the ServiceAccount of a Pod, from the page of the Pod"):
         window.open_object("Pods", "web")
