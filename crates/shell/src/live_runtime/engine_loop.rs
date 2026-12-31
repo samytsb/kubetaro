@@ -1334,6 +1334,7 @@ impl EngineLoop {
                 } else {
                     0
                 };
+                self.engine.note_watched(&scope);
                 self.reaching.entry(scope).or_insert(failed);
                 self.note_reach();
             }

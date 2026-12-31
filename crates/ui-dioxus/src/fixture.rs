@@ -2332,6 +2332,8 @@ pub fn issue_list() -> kd_api::issues::IssueList {
         }],
         resolved_since: ESO_NOW - 9 * 60 * MINUTE,
         unreadable: Vec::new(),
+        failed: Vec::new(),
+        unanswered: Vec::new(),
     }
 }
 

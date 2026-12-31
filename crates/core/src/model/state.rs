@@ -43,6 +43,8 @@ pub struct State {
     /// The kinds the cluster does not serve, as its discovery said: it has no object of them.
     /// One that is not here is served, or nobody knows yet.
     pub unserved: BTreeSet<Kind>,
+    /// The scopes that the host started to watch and that were neither listed nor refused yet.
+    pub awaited: BTreeSet<Scope>,
 }
 
 impl State {

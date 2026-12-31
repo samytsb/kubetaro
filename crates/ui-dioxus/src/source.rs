@@ -268,7 +268,10 @@ impl Fixture {
             data: HostData::default(),
             sent: Mutex::new(Vec::new()),
             switched: Mutex::new(Vec::new()),
-            kinds: Arc::new(KindList::default()),
+            kinds: Arc::new(KindList {
+                discovered_at: Some(now),
+                ..KindList::default()
+            }),
             kind_view: Arc::new(KindView::closed()),
             offline: None,
             palette: kd_shell::palette::PaletteCell::new(),

@@ -2125,7 +2125,10 @@ app copies text ("Copié"); the app never runs it.
 **I7. What is sent.** Once a context is open the app sends `SubscribeIssues` (with
 the overview subscription of the session), once per context, whatever the screen, so
 that the sidebar entry shows the count of open issues everywhere; the host answers at
-its next tick and then sends the list when it changed, at most every 5 s. With a Prometheus
+its next tick and then sends the list when it changed, at most every 5 s. The list says which of
+its sources have answered, were refused or failed. A source that answers does not wait for the 5 s,
+and the list leaves before the counts of the Overview: what says "Tout va bien" or "Tout le reste
+va bien" never knows more than the list it stands beside. With a Prometheus
 picked it also sends `WatchVolumes`, once per context and when the choice changes: the only
 thing of this list that asks for something by itself, one request every 10 minutes (I3, M24).
 Showing the
@@ -2334,8 +2337,10 @@ one of the sidebar and of the list.
 
 What the page says when it has no answer: "Lecture du cluster…" until the first Pods are
 read and, while no Pod fails and no issue is open, until the Events and the kinds the issues
-are read from have answered too (the Applications of Argo CD and the Certificates of cert-manager
-among them where the cluster serves them; what the cache kept does not wait); "Lecture en
+are read from have answered too (External Secrets and its stores where the app watches them, the
+Applications of Argo CD and the Certificates of cert-manager where the cluster serves them, once the
+app knows what it serves; what the cache kept does not wait), and while the Pods of a namespace
+picked a moment ago are listed, for an account that reads some namespaces only; "Lecture en
 cours…" at a chart whose reading has not answered; "Tout va bien", "Vérifié à HH:MM" and the totals once
 all have answered, when no issue is open and no Pod fails, with "Voir les Pods" and "Voir les
 Events" as its buttons; the number of failing Pods as the title, and no cause, while Pods
@@ -4413,7 +4418,8 @@ Before it was read, how the context signs in stands in place of the version.
 **Z8. "Rien à signaler" only when all was read.** A cluster where a kind was refused, came too late or
 passed a limit is "Lu à moitié": the row says which kinds and why, its numbers begin with "Au moins",
 and without a problem it says "Aucun problème dans ce qui a été lu". Nothing at all is "Rien n'a pu être
-lu". The sentence over the rows follows the same rule: "Rien à signaler sur 6 clusters" needs the six of
+lu". The open cluster is "Lecture en cours" while it has no problem and a source has not answered
+(O1). The sentence over the rows follows the same rule: "Rien à signaler sur 6 clusters" needs the six of
 them, read whole and lately.
 
 **Z9. A cluster that cannot be read** is a row that says why, in the words of the live mode, and when it

@@ -1827,7 +1827,7 @@ system:serviceaccount:checkout:eso-reader --context";
             "{all_read}"
         );
         assert!(said(|_, _| {}).contains(">Tout le reste va bien<"));
-        let unread: [Edit; 5] = [
+        let unread: [Edit; 6] = [
             // The skeleton of the first reading, whatever was refused so far.
             |list, _| {
                 *list = IssueList::empty(list.at);
@@ -1837,14 +1837,21 @@ system:serviceaccount:checkout:eso-reader --context";
             |_, summary| summary.kinds.nodes = Reading::Pending,
             |_, summary| summary.kinds.deployments = Reading::Pending,
             |_, summary| summary.kinds.persistent_volume_claims = Reading::Pending,
+            // The summary has them, and the list was made before.
+            |list, _| list.unanswered = vec![kd_api::issues::IssueSource::Deployments],
         ];
         for edit in unread {
             assert_eq!(said(edit), "<span>Dans tout le cluster</span>");
             let open = nothing_open(edit);
             assert!(!open.contains("<svg") && !open.contains(calm), "{open}");
         }
+        // What failed was not read: only what was is called well.
+        let failed: Edit = |list, _| list.failed = vec![kd_api::issues::IssueSource::Nodes];
+        assert!(!said(failed).contains(">Tout le reste va bien<"));
         // A cluster without Argo CD nor cert-manager (none is in its kinds) never answers for them.
-        let without: Edit = |_, summary| {
+        let without: Edit = |list, summary| {
+            use kd_api::issues::IssueSource::{Applications, Certificates};
+            list.unanswered = vec![Applications, Certificates];
             summary.kinds.applications = Reading::Pending;
             summary.kinds.certificates = Reading::Pending;
         };

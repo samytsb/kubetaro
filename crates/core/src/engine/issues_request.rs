@@ -8,16 +8,19 @@
 //! - While subscribed, the list is sent at the first tick after the subscription (a
 //!   recompute is allowed at once), then when it changed, at most every
 //!   [`ISSUES_INTERVAL_MS`].
+//! - A source that answers, is refused or fails waits for neither interval, and the list is
+//!   sent before the overview summary: the page that knows from the summary that everything
+//!   was read holds the problems of it.
 //! - Nothing here sends a request, opens a detail, asks for a chain or changes the
 //!   namespaces of interest: phase 2 computes its chains from the state only.
 
 use kd_api::issues::{ISSUES_INTERVAL_MS, Issue, IssueList};
 use kd_api::overview::DeletingObject;
 use kd_api::time::is_due;
-use kd_api::{Kind, Scope, UnixMillis};
+use kd_api::{Freshness, Kind, Scope, UnixMillis};
 
 use super::Engine;
-use crate::issues::{FullVolume, IssueMemory, IssueTracker};
+use crate::issues::{Answers, FullVolume, IssueMemory, IssueTracker};
 
 /// The tracker and the subscription.
 #[derive(Debug)]
@@ -84,21 +87,36 @@ impl Engine {
         self.issues.tracker.note_volumes(volumes);
     }
 
+    /// The host starts the watch of `scope`: the issues say that they wait for its first list
+    /// ([`crate::model::State::awaited`]). What the cache kept of the kind does not wait.
+    pub fn note_watched(&mut self, scope: &Scope) {
+        let held = |(of, freshness): (&Scope, &Freshness)| {
+            of == scope || of.kind == scope.kind && matches!(freshness, Freshness::Cache { .. })
+        };
+        if !self.state.freshness.iter().any(held) {
+            self.state.awaited.insert(scope.clone());
+        }
+    }
+
     /// Recomputes the list when due; sends it when subscribed and due.
     pub(super) fn tick_issues(&mut self, now: UnixMillis) {
-        if self.issues.tracker.due(now) {
-            self.issues
-                .tracker
-                .recompute(&self.state, self.overview.sampler.readings(), now);
+        let readings = self.overview.sampler.readings();
+        let tracker = &mut self.issues.tracker;
+        tracker.note_answers(&self.state, readings);
+        if tracker.due(now) {
+            tracker.recompute(&self.state, readings, now);
         }
         let generation = self.generation();
         let Some(subscription) = self.issues.subscription.as_mut() else {
             return;
         };
-        if !is_due(subscription.sent_at, now, ISSUES_INTERVAL_MS) {
+        let list = self.issues.tracker.list();
+        let sent = subscription.last_sent.as_ref();
+        let answered = sent.is_some_and(|sent| Answers::of(sent) != Answers::of(list));
+        if !answered && !is_due(subscription.sent_at, now, ISSUES_INTERVAL_MS) {
             return;
         }
-        let list = self.issues.tracker.list().clone();
+        let list = list.clone();
         let comparable = IssueList {
             at: 0,
             ..list.clone()
