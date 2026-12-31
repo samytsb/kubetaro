@@ -620,6 +620,47 @@ fn pods_that_come_back_are_in_the_list_before_the_summary_says_that_they_are_liv
     }
 }
 
+/// An account that reads some namespaces only drops one while the app is away: the next session
+/// does not watch it, and nothing waits for it.
+#[test]
+fn a_namespace_dropped_while_the_app_was_away_is_not_awaited() {
+    let (mut engine, _events) = open_pages();
+    let mut now = START;
+    let mut unanswered = |engine: &mut Engine| {
+        now += TICK;
+        engine.tick(now);
+        let pods = |source: &&IssueSource| **source == IssueSource::Pods;
+        engine.issue_list().unanswered.iter().filter(pods).count()
+    };
+    let pods = scope(Kind::Pod, None);
+    let web = scope(Kind::Pod, Some("web"));
+    let data = scope(Kind::Pod, Some("data"));
+    let refused = |engine: &mut Engine| {
+        engine.note_watched(&pods);
+        let code = Some(Code::RbacForbidden);
+        tell(engine, &pods, DeltaOp::WatchError, code, START);
+    };
+    refused(&mut engine);
+    engine.note_watched(&web);
+    list_nothing(&mut engine, &web, START);
+    engine.note_watched(&data);
+    assert_eq!(unanswered(&mut engine), 1);
+    for of in [&web, &data] {
+        let lost = Some(Code::WatchError);
+        tell(&mut engine, of, DeltaOp::WatchError, lost, START);
+    }
+
+    refused(&mut engine);
+    engine.note_watched(&web);
+    list_nothing(&mut engine, &web, START);
+    assert_eq!(unanswered(&mut engine), 0);
+    // Picked again: it was never read.
+    engine.note_watched(&data);
+    assert_eq!(unanswered(&mut engine), 1);
+    list_nothing(&mut engine, &data, START);
+    assert_eq!(unanswered(&mut engine), 0);
+}
+
 /// Pods that move all the time send a list every 5 s at most, not one per tick.
 #[test]
 fn an_ordinary_change_waits_for_the_interval() {
