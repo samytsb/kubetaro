@@ -609,10 +609,11 @@ class OlderCluster(socketserver.StreamRequestHandler):
             self.connection.shutdown(socket.SHUT_RDWR)
 
     def answer(self, status, value):
-        """An answer that is not the one of the cluster."""
-        body = json.dumps(value).encode()
-        self.wfile.write(b"HTTP/1.1 %s\r\nContent-Type: application/json\r\nConnection: close\r\n"
-                         b"Content-Length: %d\r\n\r\n%s" % (status, len(body), body))
+        """An answer that is not the one of the cluster: an object, or a plain text as the kubelet writes it."""
+        plain = isinstance(value, str)
+        kind, body = b"text/plain" if plain else b"application/json", (value if plain else json.dumps(value)).encode()
+        self.wfile.write(b"HTTP/1.1 %s\r\nContent-Type: %s\r\nConnection: close\r\n"
+                         b"Content-Length: %d\r\n\r\n%s" % (status, kind, len(body), body))
 
     def send(self, there):
         """The body of the request; then the app went away, and the answer stops too."""
@@ -986,6 +987,8 @@ NOT_READ = dict.fromkeys((b"/api/v1/nodes", b"/api/v1/services", EVENTS), {
     "apiVersion": "v1", "kind": "Status", "status": "Failure", "reason": "InternalError",
     "message": "etcd is gone", "code": 500,
 })
+# What it says when the tunnel to the Nodes is down. A runtime has the same last words for an image without a shell.
+NO_WAY = "error dialing backend: dial unix /run/tunnel.sock: connect: no such file or directory"
 
 
 def not_read(other):
@@ -1023,12 +1026,26 @@ def not_read(other):
 
 
 def pod_not_reached(other, broken):
-    """What the API server fails about one Pod."""
-    with other.step("the Events of a Pod that the API server fails: the tab says so, and Réessayer reads them"):
+    """What the API server fails about one Pod: its Events, then the way to its Node."""
+    def never():
         other.go("Pods")
-        name = other.wait_for("no Pod of `never` in the list", lambda: next(
+        return other.wait_for("no Pod of `never` in the list", lambda: next(
             (row[0] for row in other.rows() if row[0].startswith("never-")), None), timeout=60)
-        other.open_object("Pods", name, "Événements")
+
+    def without_a_way():
+        """The same Pod, whose Node the API server does not reach."""
+        name = never()
+        broken[f"/api/v1/namespaces/{NS}/pods/{name}/exec".encode()] = NO_WAY
+        return name
+
+    def not_the_image(sentence):
+        """The page has the words of the cluster, and blames neither the image nor the rights."""
+        other.see(f"{sentence} (HTTP 500)", NO_WAY, timeout=60)
+        wrong = re.search("Cette image n'a pas|Le cluster a refusé|Ce compte ne peut pas", other.said())
+        assert not wrong, f"the page says {wrong[0]!r}"
+
+    with other.step("the Events of a Pod that the API server fails: the tab says so, and Réessayer reads them"):
+        other.open_object("Pods", never(), "Événements")
         other.see("Impossible de lire les Events (read.failed)", timeout=60)
         other.shot("the Events of a Pod that could not be read")
         broken.pop(EVENTS)
@@ -1036,6 +1053,23 @@ def pod_not_reached(other, broken):
         other.see("Scheduled", timeout=60)
         other.gone("Impossible de lire les Events")
         assert other.find("Réessayer", role="push button") is None, "it still offers to read them again"
+
+    with other.step("a shell while the API server does not reach the Node: neither the image nor a refusal (T5)"):
+        name = without_a_way()
+        other.open_object("Pods", name)
+        other.click("Shell", role="push button", whole=False)
+        other.click("never", role="list item", within=other.popup(f"Shell {NS}/{name}"))
+        protected = "Action protégée sur older"
+        other.press("Ouvrir le shell", within=other.popup(protected, "Ouvrir un shell sh dans le conteneur never"))
+        other.closed(protected)
+        not_the_image("Le cluster n'a pas pu faire tourner le shell")
+        other.shot("a shell without a way to the Node")
+        other.click(re.compile(f"^Fermer {name}"), role="push button")
+        other.gone(NO_WAY)
+
+    with other.step("the files of that Pod: neither the image nor a refusal either (F5)"):
+        other.open_object("Pods", without_a_way(), "Fichiers")
+        not_the_image("Le cluster n'a pas pu lancer la commande")
 
 
 def nothing_but_unread(other):
