@@ -553,8 +553,6 @@ fn two_objects_of_a_namespace_are_told_apart_in_the_small_window() {
     }
 }
 
-/// An account that may list no Pod: the page says what could not be read, with its check. It
-/// never says that all is well, and it counts nothing.
 /// The first list of the Pods failed for another reason than a missing right: nothing is being
 /// read any more, no right is to be checked, and nothing says how the cluster is.
 #[test]
@@ -605,6 +603,8 @@ fn pods_that_failed_are_said_not_awaited() {
     }
 }
 
+/// An account that may list no Pod: the page says what could not be read, with its check. It
+/// never says that all is well, and it counts nothing.
 #[test]
 fn what_nobody_could_read_is_not_called_well() {
     for (name, nodes, title) in [
