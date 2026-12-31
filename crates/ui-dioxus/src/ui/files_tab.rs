@@ -1081,6 +1081,13 @@ fn end_text(view: &View, end: &FilesEnd, container: &str) -> String {
             ShellEnd::Killed => catalog.text_with(keys::END_KILLED, &named),
             ShellEnd::Unreachable => catalog.text(keys::END_UNREACHABLE),
             ShellEnd::Refused { .. } | ShellEnd::Debug(_) => catalog.text(keys::END_REFUSED),
+            ShellEnd::Failed { status, .. } => match status {
+                Some(status) => {
+                    let status = status.to_string();
+                    catalog.text_with(keys::END_FAILED_STATUS, &[("status", &status)])
+                }
+                None => catalog.text(keys::END_FAILED),
+            },
             ShellEnd::Exited { .. } => catalog.text(keys::END_PROGRAM),
         },
         FilesEnd::NoTool { name } => catalog.text_with(keys::END_NO_TOOL, &[("program", name)]),
@@ -1110,7 +1117,11 @@ fn end_text(view: &View, end: &FilesEnd, container: &str) -> String {
 /// What the cluster, or a program of the container, said of it.
 fn said_by_cluster(end: &FilesEnd) -> Option<String> {
     let said = match end {
-        FilesEnd::Cluster(ShellEnd::Forbidden { message } | ShellEnd::Refused { message })
+        FilesEnd::Cluster(
+            ShellEnd::Forbidden { message }
+            | ShellEnd::Refused { message }
+            | ShellEnd::Failed { message, .. },
+        )
         | FilesEnd::Program { message } => message,
         _ => return None,
     };

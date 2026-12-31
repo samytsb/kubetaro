@@ -2963,7 +2963,9 @@ screen, in memory only.
 the shell is closed (with the code when it is not 0), the program was killed, the
 connection is lost (what ran may still run), the image has no such program, the account
 may not (403, with what the cluster said), the container does not run, the cluster does
-not answer or refuses. The line has "Rouvrir…", which asks again with the same popup
+not answer. It refuses only with a 401 or a 403; any other answer is a failure, with its HTTP status
+and what the cluster said, a plain text of the kubelet too ("error dialing backend: …") but never a
+page. The line has "Rouvrir…", which asks again with the same popup
 ("Conteneur de debug…" when the image has no shell (T7), "Ouvrir dans mon terminal…" after a
 403: kubectl may do with less), and "Fermer", as Enter does. Nothing reconnects by itself: it
 would be another shell.
@@ -3064,7 +3066,8 @@ container starts at its own `/`. Leaving the tab forgets what was read and keeps
 **F5. When it cannot.** One sentence in the place of the list, never an empty one, with
 "Réessayer": the image has no shell, or no `stat`; the account may not (403, with what the
 cluster said, or the rights of the folder); nothing is at that path, or it is not a folder;
-the container does not run; the connection is lost. When the detail says that the container waits
+the container does not run; the connection is lost; the cluster could not run the command, with its
+HTTP status and what it said (T5). When the detail says that the container waits
 or ended, the cluster is not asked, and a folder read before stays until "Relire le dossier"
 (`r`). Without `tar`, files are still copied one
 by one, and "Télécharger le dossier" is off and says why.

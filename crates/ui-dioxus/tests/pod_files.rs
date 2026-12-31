@@ -390,6 +390,14 @@ fn a_folder_that_cannot_be_read_says_why_in_one_sentence() {
             FilesEnd::Cluster(ShellEnd::ConnectionLost),
             "La connexion au conteneur est perdue.",
         ),
+        (
+            "files-failed",
+            FilesEnd::Cluster(ShellEnd::Failed {
+                status: Some(500),
+                message: String::from("error dialing backend: No agent available"),
+            }),
+            "Le cluster n'a pas pu lancer la commande (HTTP 500).",
+        ),
         ("files-not-found", FilesEnd::NotFound, "Rien à cet endroit"),
         (
             "files-denied",
@@ -400,6 +408,8 @@ fn a_folder_that_cannot_be_read_says_why_in_one_sentence() {
         let html = render(name, showing(at("/srv/api", FolderState::Failed(end))));
         assert!(html.contains(text), "{name}: {text}");
         assert!(html.contains("Réessayer"), "{name}");
+        let said = html.contains("error dialing backend: No agent available");
+        assert_eq!(said, name == "files-failed", "{name}");
         // Never an empty list.
         assert!(!html.contains("Ce dossier est vide."), "{name}");
         assert!(!html.contains("role=\"grid\""), "{name}");

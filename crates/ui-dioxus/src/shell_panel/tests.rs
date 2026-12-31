@@ -241,6 +241,18 @@ fn each_end_is_said_in_plain_words() {
         Some("pods \"api-0\" is forbidden")
     );
 
+    let dialing = "error dialing backend: No agent available";
+    let failed = |status| {
+        line(ShellEnd::Failed {
+            status,
+            message: String::from(dialing),
+        })
+    };
+    let said = failed(Some(500));
+    assert_eq!(said.text, "The cluster could not run the shell (HTTP 500).");
+    assert_eq!(said.detail.as_deref(), Some(dialing));
+    assert_eq!(failed(None).text, "The shell could not open.");
+
     assert!(line(ShellEnd::NoProgram).text.contains("no sh"));
     for end in [
         ShellEnd::Killed,
@@ -249,6 +261,10 @@ fn each_end_is_said_in_plain_words() {
         ShellEnd::NotRunning,
         ShellEnd::Unreachable,
         ShellEnd::Refused {
+            message: String::new(),
+        },
+        ShellEnd::Failed {
+            status: Some(502),
             message: String::new(),
         },
     ] {
