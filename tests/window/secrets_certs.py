@@ -160,6 +160,21 @@ def open_object(window, page, name, tab=None):
     window.open_object(page, name, tab)
 
 
+def badges(window):
+    """The badges beside the name of the open object, without their number, and the colour of the mark of each:
+    the most vivid one, since the others are its edge."""
+    def vivid(colour):
+        parts = [int(colour[at:at + 2], 16) for at in (1, 3, 5)]
+        return max(parts) - min(parts), colour
+
+    nodes = window.nodes()
+    start = next(at for at, node in enumerate(nodes) if node.id == "detail-name")
+    header = nodes[start + 1:next(at for at, node in enumerate(nodes) if at > start and node.role == "page tab list")]
+    return {re.sub(r" \d.*", "", words.name): max(window.colours(*mark.box), key=vivid)
+            for mark, words in zip(header, header[1:])
+            if mark.role == words.role == "section" and not mark.name and words.name}
+
+
 def says(window, name, text, timeout=60):
     """The row of `name` says `text`. A state comes with the next event of the watch."""
     window.wait_for(
@@ -452,6 +467,28 @@ stringData: {{one-key: {ALONE}}}
         window.see("Liés CertificateRequest Prêt")
         assert "Ready=" not in window.said(), "a linked object has its raw condition"
         assert window.find("Pourquoi", role="page tab", whole=False) is None, "nothing fails here"
+
+    with window.step("a Certificate that ends soon has the same badges from its list and from Problèmes"):
+        open_object(window, "Certificates", "short")
+        window.see("Révision 1")
+        from_its_list = badges(window)
+        assert list(from_its_list) == ["Prêt", "Expire dans"], from_its_list
+        window.go("Problèmes")
+        problem = re.compile("^short expire dans")
+        window.click(problem, role="list item")
+        window.wait_for("the problem is not open", lambda: window.find(problem, role="heading"))
+        window.click("Ouvrir le Certificate", role="push button")
+
+        def read():
+            """Its page is there before the cluster gave the Certificate."""
+            said = window.header()
+            assert "Non émis" not in said, f"not issued, before it is read: {said}"
+            return window.object() == "short" and any(name.startswith("Expire dans") for name in said)
+
+        window.wait_for("its badges do not come", read)
+        window.see("Révision 1")
+        window.shot("a Certificate that ends soon, from its problem")
+        assert badges(window) == from_its_list, f"from Problèmes {badges(window)}, from its list {from_its_list}"
 
     with window.step("ask for a renewal from the menu of the row, then cancel it"):
         whole_list(window, "Certificates")
