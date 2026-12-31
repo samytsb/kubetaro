@@ -901,6 +901,11 @@ def failing_pod_gone(window, cluster):
             window.key("Down", "Return")
             window.see("other ne tourne pas en ce moment, ou son Pod n'existe plus.")
             window.shot("the files of a container that does not run")
+            # The shell does not follow the files there: its list starts with the container that runs (T1).
+            act(window, "Shell")
+            window.popup(f"Shell {NAMESPACE}/leaving-files")
+            window.key("Return")
+            cancel(window, window.popup(PROTECTED, "Ouvrir un shell sh dans le conteneur main"))
             window.click("Conteneur", role="combo box")
             window.key("Up", "Return")
             window.row("etc")
