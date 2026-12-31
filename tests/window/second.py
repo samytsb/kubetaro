@@ -109,6 +109,23 @@ def connected_again(second, relay):
                     and "live" in second.said(), timeout=90)
 
 
+def opened_offline(window, cluster, page):
+    """The page `page`, that an app without a network opens for the first time: it holds nothing of it, and
+    says why."""
+    with app_behind_relay(window, cluster, "offline", "open the app on a network that goes down") as (second, relay):
+        with second.step(f"without a network, a page that nobody read says that the server is away: {page}"):
+            # Its entry comes once the app knows what the cluster serves. The page reads after that, and
+            # after the list of the Pods.
+            second.entry(page, timeout=60)
+            second.go("Pods")
+            connected_again(second, relay)
+            relay.cut()
+            second.see("Hors ligne · cache local", timeout=90)
+            second.go(page)
+            second.see("Serveur injoignable.", timeout=60)
+            second.shot(f"{page} without a network")
+
+
 @contextlib.contextmanager
 def app_behind_relay(window, cluster, name, title, token=None, more=None):
     """`second_app` on the same cluster, and the relay that is its network. `token`: the one of a

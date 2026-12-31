@@ -10,6 +10,7 @@ import json
 import re
 
 from cluster import KIND
+from second import opened_offline
 from window import Failed, clipboard
 
 SPACE = "kd-win-scans"
@@ -422,3 +423,5 @@ def play(window, cluster):
             cluster.kubectl("-n", SPACE, "delete", FLAWS, "replicaset-by-hand", "--ignore-not-found")
         read_again(window)
         window.see("1 n'a pas de rapport")
+
+    opened_offline(window, cluster, PAGE)

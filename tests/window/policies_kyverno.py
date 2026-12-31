@@ -10,6 +10,7 @@ import re
 import time
 
 from cluster import BUSYBOX, KIND
+from second import opened_offline
 from window import GUARD, Failed, clipboard, flat, put_clipboard
 
 NAMESPACE = "kd-win-policies"
@@ -951,3 +952,5 @@ def play(window, cluster):
         cluster.kubectl("-n", NAMESPACE, "delete", EXCEPTIONS, name, "--ignore-not-found", check=False)
         cluster.kubectl("-n", NAMESPACE, "delete", "deployment", "late", "--ignore-not-found", check=False)
         cluster.kubectl("delete", "namespace", elsewhere, "--ignore-not-found", "--wait=false", check=False)
+
+    opened_offline(window, cluster, "Conformité")
