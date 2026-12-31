@@ -525,6 +525,34 @@ fn what_is_wrong_is_never_cut_in_the_title_of_a_problem() {
     }
 }
 
+/// The line of the object keeps its `/`, and what tells two names apart.
+#[test]
+fn two_objects_of_a_namespace_are_told_apart_in_the_small_window() {
+    let day = 24 * 60 * MINUTE;
+    let issues = ["crash-loop-back-off", "init-crash-loop-back-off"].map(|name| {
+        let reason = IssueReason::CrashLoopBackOff;
+        let mut issue = fleet::issue(reason, "Pod", "kd-it-golden", name);
+        issue.since = Some(fixture::NOW - 3 * day);
+        issue
+    });
+    let fixture = page_of(fleet::snapshot(40), issues.to_vec(), OverviewRange::Day);
+    let mut ui = overview_ui();
+    ui.window = SMALL;
+    let html = render("two-objects", fixture, ui);
+    let list = between(&html, "id=\"stop-problems\"", "</section>");
+    let objects: Vec<&str> = list
+        .split("class=\"pb-o\">")
+        .skip(1)
+        .map(|rest| &rest[..rest.find('<').expect("its end")])
+        .collect();
+    assert_eq!(objects.len(), 2);
+    assert_ne!(objects[0], objects[1]);
+    for object in objects {
+        let cut = object.starts_with("kd-it-golden/") && object.contains('…');
+        assert!(cut, "{object}");
+    }
+}
+
 /// An account that may list no Pod: the page says what could not be read, with its check. It
 /// never says that all is well, and it counts nothing.
 #[test]

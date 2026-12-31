@@ -2306,7 +2306,8 @@ wrong, and since when. From top to bottom:
   External Secrets on "En échec", the Nodes.
 - "Problèmes", at its right: the first five open issues, in the order and with the numbers of
   the lead chart: title, object, since when and for how long, in the words of the periods ("3 min",
-  "2 h 43 min", "42 j"). A click opens the issue as
+  "2 h 43 min", "42 j"). What has no room is cut: in the title the name first, then the words, never
+  the state; in `ns/name` the name first, in its middle, and the `/` stays. A click opens the issue as
   "Pourquoi ?" does. Its row is then in sight in the list, under the filter row, whatever the scroll the list was left
   at and the groups that were folded. With more than five, "Voir les 40 problèmes" opens the Issues screen.
   When nothing is open, it lists what ended in the period of the chart, the newest first, from

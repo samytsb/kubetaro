@@ -182,7 +182,7 @@ fn open(page: &Page<'_>, rows: &[(usize, &Issue)], count: u64, still: bool) -> E
             let since = face_width(since, small, Face::Cell);
             since + face_width(&lasted, small, Face::Strong) + 20.0
         });
-        let object = middle_fit(&object, room - beside, small, Face::Cell);
+        let object = cut_object(&object, room - beside, small);
         rsx! {
             li { key: "{index}", height: "{height}px",
                 button {
@@ -222,6 +222,20 @@ fn open(page: &Page<'_>, rows: &[(usize, &Issue)], count: u64, still: bool) -> E
         }
         {all}
     }
+}
+
+/// `object`, `ns/name`, within `room`: the name gives way in its middle first, then the
+/// namespace, and the `/` stays. Half of the room is for the name: it tells two objects apart.
+fn cut_object(object: &str, room: f64, size: f64) -> String {
+    let fit = |text: &str, room: f64| middle_fit(text, room, size, Face::Cell).into_owned();
+    let Some((namespace, name)) = object.split_once('/') else {
+        return fit(object, room);
+    };
+    // The pixel that a width has more is counted once for the two parts.
+    let width = |text: &str| face_width(text, size, Face::Cell) - 1.0;
+    let name = fit(name, (room - width(namespace) - width("/")).max(room / 2.0));
+    let namespace = fit(namespace, room - width("/") - width(&name));
+    format!("{namespace}/{name}")
 }
 
 /// "Voir les 40 problèmes": more than have a row, so never one.
