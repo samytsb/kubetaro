@@ -582,11 +582,9 @@ class OlderCluster(socketserver.StreamRequestHandler):
             if len(head) < 2:
                 return
             path = head[0].split()[1].split(b"?")[0]
-            if path in self.server.broken:
-                self.answer(b"500 Internal Server Error", {
-                    "apiVersion": "v1", "kind": "Status", "status": "Failure", "reason": "InternalError",
-                    "message": "etcd is gone", "code": 500,
-                })
+            failure = self.server.broken.get(path)
+            if failure is not None:
+                self.answer(b"500 Internal Server Error", failure)
                 return
             if path == b"/metrics":
                 # It has the counter of the calls to the deprecated APIs, which a step holds back.
@@ -628,7 +626,7 @@ class OlderCluster(socketserver.StreamRequestHandler):
 def older_cluster(cluster):
     """The kubeconfig of the same cluster, that says it is in version 1.34, the relay that is its network, and
     its server: events let its metrics, its objects and its Warning Events through, it fails the paths of
-    `broken`, and `given` has those that it answered."""
+    `broken` with what they hold, and `given` has those that it answered."""
     proxy = subprocess.Popen(
         ["kubectl", "--kubeconfig", cluster.kubeconfig, "--context", cluster.context, "proxy", "--port=0"],
         stdout=subprocess.PIPE, text=True,
@@ -644,7 +642,7 @@ def older_cluster(cluster):
         server.counter, server.lists, server.warnings = (threading.Event() for _ in range(3))
         for held_back in (server.counter, server.lists, server.warnings):
             held_back.set()
-        server.broken, server.given = set(), set()
+        server.broken, server.given = {}, set()
         server.version = json.loads(cluster.kubectl("get", "--raw", "/version"))
         server.version.update(minor="34", gitVersion="v1.34.0")
         relay = Relay("127.0.0.1", server.port)
@@ -931,8 +929,8 @@ def told_before(other, asked, settings, old):
 
 
 def key_of_the_assistant(other, asked, settings):
-    """The runner has no keyring. The key is none, its address is nobody's, and no question is sent: this
-    window is closed right after."""
+    """The runner has no keyring. The key is none, its address is nobody's, and no question is sent as long as
+    this window is there."""
     title, field, key = "Réglages de l'assistant", "Clé d'API", "witness-of-nobody"
 
     def open_settings():
@@ -983,18 +981,49 @@ def key_of_the_assistant(other, asked, settings):
 
 
 # What the API server fails in the last window: two readings of the overview, and the Events of a Pod.
-NOT_READ = {b"/api/v1/nodes", b"/api/v1/services", b"/api/v1/namespaces/%s/events" % NS.encode()}
+EVENTS = b"/api/v1/namespaces/%s/events" % NS.encode()
+NOT_READ = dict.fromkeys((b"/api/v1/nodes", b"/api/v1/services", EVENTS), {
+    "apiVersion": "v1", "kind": "Status", "status": "Failure", "reason": "InternalError",
+    "message": "etcd is gone", "code": 500,
+})
 
 
-def not_read(other, broken):
+def not_read(other):
     """An API server that is there and fails: neither a right that misses nor the network."""
     with other.step("a reading that the API server fails: the overview names what it could not read (O3)"):
         other.go("Vue d'ensemble")
-        # A reading that fails holds the next ones back for 30 s at most.
-        other.see("Nodes non lus (La surveillance des objets nodes a échoué)",
-                  "Lecture impossible (La surveillance des objets services a échoué), nouvel essai", timeout=90)
+        services = re.compile(r"Lecture impossible \(services\), nouvel essai", re.I)
+        # What fails is asked for again after a pause, 30 s at most.
+        other.see("Nodes non lus (La surveillance des objets nodes a échoué)", services, timeout=90)
         other.shot("the overview without its Nodes and its Services")
+        # The tree has the whole sentence when the page cuts it: then its "…" is at the end of its column.
+        left, _, width, _ = other.find(re.compile(r"\d namespaces?$"), role="heading").box
+        _, top, _, height = other.find(services, role="status bar").box
+        end = other.colours(left + width - 24, top, 24, height)
+        assert len(end) == 1, f"the sentence of the Services is cut: {len(end)} colours at the end of its column"
 
+    with other.step("Problèmes and the report of a problem name what the API server failed too (I2, Y4)"):
+        unread = "Impossible de lire les Nodes"
+        other.go("Problèmes")
+        other.see(unread, "Rien d'autre dans ce qui a pu être lu", timeout=60)
+        not_well(other)
+        assert "accès refusé" not in other.said(), "it says that a right misses"
+        other.point(other.find(re.compile("^Nodes prêts"), role="push button"))
+        other.see(f"Nodes prêts — {unread}")
+        other.shot("Problèmes without the Nodes")
+        late = "late a 1 réplica indisponible"
+        other.click(re.compile(f"^{late}"), role="list item")
+        other.wait_for("the problem is not open", lambda: other.find(late, role="heading"))
+        other.key("shift+y")
+        report = other.popup("Rapport d'incident", re.compile(rf"### Ce que l'app n'a pas vu\b[^#]*{unread}"))
+        assert not says(report.said(), "rien ne manque"), report.said()
+        other.shot("a report that names the Nodes")
+        other.key("Escape")
+        other.closed("Rapport d'incident")
+
+
+def pod_not_reached(other, broken):
+    """What the API server fails about one Pod."""
     with other.step("the Events of a Pod that the API server fails: the tab says so, and Réessayer reads them"):
         other.go("Pods")
         name = other.wait_for("no Pod of `never` in the list", lambda: next(
@@ -1002,11 +1031,25 @@ def not_read(other, broken):
         other.open_object("Pods", name, "Événements")
         other.see("Impossible de lire les Events (read.failed)", timeout=60)
         other.shot("the Events of a Pod that could not be read")
-        broken.clear()
+        broken.pop(EVENTS)
         other.click("Réessayer", role="push button")
         other.see("Scheduled", timeout=60)
         other.gone("Impossible de lire les Events")
         assert other.find("Réessayer", role="push button") is None, "it still offers to read them again"
+
+
+def nothing_but_unread(other):
+    """The last problem is gone, and the Nodes are still not read."""
+    with other.step("nothing is wrong in what was read, and a reading fails: not all is well (O1, I2)"):
+        partly = ("Rien ne requiert votre attention dans ce qui a pu être lu", "Impossible de lire les Nodes")
+        other.go("Vue d'ensemble")
+        # The Deployments are read every two minutes.
+        other.see(*partly, timeout=200)
+        not_well(other)
+        other.shot("the overview, when only the Nodes are not read")
+        other.go("Problèmes")
+        other.see(*partly)
+        not_well(other)
 
 
 def play(window, cluster):
@@ -1039,5 +1082,9 @@ def play(window, cluster):
         with without_github(window, "newer", "open the app that already knows a newer version", config,
                             saved) as (other, asked, settings):
             told_before(other, asked, settings, old)
+            not_read(other)
+            # Its problem goes away during the next steps.
+            cluster.kubectl("-n", NS, "delete", "deployment", "late", "--wait=false", check=False)
             key_of_the_assistant(other, asked, settings)
-            not_read(other, server.broken)
+            pod_not_reached(other, server.broken)
+            nothing_but_unread(other)
