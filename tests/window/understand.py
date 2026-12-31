@@ -9,6 +9,7 @@ import pathlib
 import re
 import stat
 import tempfile
+import time
 
 from cluster import BUSYBOX
 from second import second_app
@@ -111,6 +112,24 @@ spec:
       volumeMounts: [{{name: kept, mountPath: /kept}}]
       {more}
 ---"""
+
+
+def warnings(pod, messages):
+    """Warnings about `pod`, all of the same second and written in this order."""
+    about, now = pod["metadata"], time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    return json.dumps({"apiVersion": "v1", "kind": "List", "items": [{
+        "apiVersion": "v1",
+        "kind": "Event",
+        "metadata": {"name": f"{about['name']}.{number}"},
+        "involvedObject": {"apiVersion": "v1", "kind": "Pod", "name": about["name"],
+                           "namespace": about["namespace"], "uid": about["uid"]},
+        "type": "Warning",
+        "reason": "Counted",
+        "message": message,
+        "count": 1,
+        "firstTimestamp": now,
+        "lastTimestamp": now,
+    } for number, message in enumerate(messages)]})
 
 
 # --- what the hand does, and what the page says ------------------------------------------------
@@ -485,11 +504,14 @@ def report(window, cluster):
         has_copied(window, "Rapport de Kubetaro")
         return clipboard()
 
-    def pulled(pod):
+    # In the order of the alphabet: a report that puts them in it has the first one written on top.
+    written = ["a first warning", "a second warning"]
+
+    def warned(pod):
         """What the warnings of the Pod say in its tab, from the top."""
         open_pod(window, pod, pod)
         window.tab(EVENTS)
-        window.see("Error: ErrImagePull")
+        window.see("Error: ErrImagePull", *written)
         nodes = window.nodes()
         # A mark, the reason, then the message.
         return [nodes[at + 2].name for at, node in enumerate(nodes)
@@ -499,25 +521,33 @@ def report(window, cluster):
         def waits():
             """The Pod of `shop` that has no image: the one of the version before runs."""
             pods = json.loads(cluster.kubectl("-n", HERE, "get", "pods", "-l", "app=shop", "-o", "json"))["items"]
-            return next((pod["metadata"]["name"] for pod in pods if any(
+            return next((pod for pod in pods if any(
                 "waiting" in one["state"] for one in pod["status"].get("containerStatuses", []))), None)
 
-        pod = cluster.wait("no Pod of shop waits for its image", waits)
+        found = cluster.wait("no Pod of shop waits for its image", waits)
+        cluster.kubectl("-n", HERE, "create", "-f", "-", text=warnings(found, written))
+        pod = found["metadata"]["name"]
         # The kubelet goes on trying: the tab says the same before the report and after it, or this is another turn.
         for _ in range(5):
-            before = pulled(pod)
+            before = warned(pod)
             open_report("shop ne peut pas télécharger son image")
+            # "Court" cuts the sentence of a pull that fails, and has five warnings at the most.
+            window.click("Complet", role="toggle button")
+            becomes(window, "pressed", "Complet", "toggle button")
+            window.wait_for("the warnings are not read",
+                            lambda: part(EVENTS) and re.search(r"\d+ avertissement", part(EVENTS).name))
             text = copy()
             window.shot("a report with several warnings")
             window.key("Escape")
             window.closed(REPORT)
-            if len(set(before)) > 1 and pulled(pod) == before:
+            if warned(pod) == before:
                 break
         else:
             raise Failed(f"the warnings do not stay the same for the time of a report: {before}")
         lines = re.findall(r"(?m)^- .+$", text.split("### Événements")[1].split("\n### ")[0])
         told = [next((said for said in before if says(line, said)), line) for line in lines]
         assert told == list(dict.fromkeys(before)), f"the tab says {before}, the report {lines}"
+        assert [said for said in told if said in written] == written[::-1], f"the first one written is first: {lines}"
 
     with window.step("the report of a crash, without the password that the log holds (Y4, Y7)"):
         ask()
