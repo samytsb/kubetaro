@@ -315,16 +315,14 @@ fn read_at(view: &View) -> Element {
     let report = report(view);
     let whole = report.is_some_and(|report| report.reading_whole);
     let reading = whole || report.is_none_or(|report| report.reading);
+    let nothing_read = report.is_some_and(|report| report.nothing_read);
     let text = match report.map(|report| (report.read_at, report.reports_read)) {
         Some((Some(_), progress)) if whole && progress.total > 0 => {
             let values = [progress.read, progress.total].map(|n| catalog.count(u64::from(n)));
             let values = [("read", &*values[0]), ("total", &*values[1])];
             catalog.text_with(scan_keys::READING_WHOLE, &values)
         }
-        Some((Some(at), _)) if !reading => {
-            let time = catalog.date_time(at, view.frame.now);
-            catalog.text_with(kd_catalog::rights::keys::READ_AT, &[("time", &time)])
-        }
+        Some((Some(at), _)) if !reading => super::read_at(view, at, nothing_read),
         _ if reading => catalog.text(keys::READING),
         _ => String::new(),
     };

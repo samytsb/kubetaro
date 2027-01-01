@@ -475,6 +475,16 @@ fn the_page_is_copied_as_tasks_with_nothing_the_cluster_wrote_left_raw() {
     });
     assert!(who.contains("- [ ] CronJob `nightly-export`"), "{who}");
     assert!(who.contains("require-app-label"));
+    assert!(who.contains("**shop**, lu le"), "{who}");
+    // Nothing could be read: the moment is the one of the try.
+    let tried = ComplianceReport {
+        nothing_read: true,
+        ..report()
+    };
+    let ui = ComplianceUi::default();
+    let tried = copy::markdown(&catalog(), &tried, &ui, Some("shop"), COMPLIANCE_NOW);
+    let tried = tried.expect("something to copy");
+    assert!(tried.contains("**shop**, essayé le"), "{tried}");
     let reading = copy::markdown(
         &catalog(),
         &reading_report(),

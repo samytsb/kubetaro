@@ -225,7 +225,9 @@ pub async fn read_workload(
         images,
         rules,
         mut missing,
+        answered,
     } = read_lists(transport, kinds, namespaces).await;
+    let nothing_read = !answered && !missing.is_empty();
 
     // Owned: the futures of a borrowed list are not `Send`.
     let placed: Vec<(ContainerScan, Option<ReportRef>)> = subject
@@ -301,6 +303,7 @@ pub async fn read_workload(
         tools: kinds.tools(),
         reading: false,
         read_at: Some(now),
+        nothing_read,
         gaps: Vec::new(),
         containers,
         rules: broken(results),

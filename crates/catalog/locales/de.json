@@ -5291,6 +5291,7 @@
   "scans.limit.rows.other": "{count} weitere Images werden nicht angezeigt: Wählen Sie einen Namespace.",
   "scans.limit.tag": "Die App vergleicht die Namen der Images: Ein verschobener Tag fällt nicht auf.",
   "scans.markdown.head": "{context}, gelesen am {datetime}",
+  "scans.markdown.tried": "{context}, versucht am {datetime}",
   "scans.more_flaws.one": "Und {count} weitere, nicht aufgeführt.",
   "scans.more_flaws.other": "Und {count} weitere, nicht aufgeführt.",
   "scans.more_objects.one": "Und {count} weiteres Objekt.",

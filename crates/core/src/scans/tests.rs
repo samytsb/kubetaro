@@ -459,6 +459,34 @@ async fn an_answer_that_is_not_the_columns_is_not_an_empty_list() {
     }
 }
 
+/// An empty list was read, one that fails was not.
+#[tokio::test(start_paused = true)]
+async fn the_lists_say_whether_one_of_them_was_read() {
+    let broken = || FakeResponse::kube_status(500, "InternalError", "etcd is gone");
+    let lost = |paths: &[&str]| {
+        let answers = paths.iter().map(|path| (path.to_string(), broken()));
+        server(answers.collect())
+    };
+    let reports = [
+        format!("{TRIVY}/namespaces/shop/vulnerabilityreports"),
+        format!("{TRIVY}/namespaces/shop/configauditreports"),
+        format!("{POLICY}/namespaces/shop/policyreports"),
+    ];
+    let reports = reports.each_ref().map(String::as_str);
+    let served = ReportKinds::of(&kinds(true, true));
+    let key = deployment("api");
+    let state = shop();
+    for (missing, nothing_read) in [(3, true), (2, false), (0, false)] {
+        let server = lost(&reports[..missing]);
+        let lists = read_lists(&server, &served, &["shop".to_string()]).await;
+        assert_eq!(lists.missing.len(), missing);
+        assert_eq!(lists.answered, !nothing_read, "{missing}");
+        let subject = Subject::of(&state, &key, "Deployment").expect("it is in a namespace");
+        let (scans, _) = read_workload(&server, &served, &subject, now()).await;
+        assert_eq!(scans.nothing_read, nothing_read, "{missing}");
+    }
+}
+
 // ---------------------------------------------------------------- the images
 
 #[tokio::test(start_paused = true)]

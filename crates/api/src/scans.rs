@@ -469,6 +469,8 @@ pub struct ScansReport {
     pub reading_whole: bool,
     /// When the lists were read; `None` before.
     pub read_at: Option<UnixMillis>,
+    /// None of them could be: `read_at` is when they were asked for.
+    pub nothing_read: bool,
     /// What could not be read.
     pub gaps: Vec<ScanGap>,
     /// The images, the worst first; those without a report last. Cut at [`SCANS_MAX_ROWS`].
@@ -568,6 +570,8 @@ pub struct WorkloadScans {
     pub reading: bool,
     /// When it was read; `None` before.
     pub read_at: Option<UnixMillis>,
+    /// No list could be: `read_at` is when they were asked for.
+    pub nothing_read: bool,
     /// What could not be read.
     pub gaps: Vec<ScanGap>,
     /// Its containers, in the order of its newest Pod. Without a Pod, those of its own reports:
@@ -589,6 +593,7 @@ impl WorkloadScans {
             tools: ScanTools::default(),
             reading: false,
             read_at: None,
+            nothing_read: false,
             gaps: Vec::new(),
             containers: Vec::new(),
             rules: Vec::new(),

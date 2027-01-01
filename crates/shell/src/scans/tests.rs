@@ -410,14 +410,20 @@ fn a_list_that_was_refused_is_asked_again_for_the_namespaces_picked() {
         command: None,
         user: None,
     };
+    // Another list was read, and is empty.
     let answer = |id: u64, gaps: Vec<ScanGap>| ScansInput::Lists {
         id,
-        lists: Box::default(),
+        lists: Box::new(Lists {
+            answered: true,
+            ..Lists::default()
+        }),
         gaps,
     };
     bench.host.apply(answer(id, vec![gap.clone()]), NOW);
     bench.tick();
-    assert_eq!(bench.page().gaps, [gap]);
+    let page = bench.page();
+    assert_eq!(page.gaps, [gap]);
+    assert!(!page.nothing_read);
 
     bench.send(&ask(&["shop"]));
     let id = lists_of(&bench.tick(), &["shop"]);
@@ -666,6 +672,7 @@ fn lists_that_the_network_cuts_leave_the_page_as_it_was() {
     let kept = bench.page();
     assert_eq!((kept.read_at, kept.reading), (Some(NOW), false));
     assert_eq!((kept.images.len(), kept.gaps.len()), (2, 0));
+    assert!(!kept.nothing_read);
     bench.connected = true;
     lists_of(&bench.tick(), &[]);
 
@@ -679,6 +686,7 @@ fn lists_that_the_network_cuts_leave_the_page_as_it_was() {
     assert_eq!(bench.tick(), []);
     let said = bench.page();
     assert_eq!((said.gaps.len(), said.reading), (1, false));
+    assert!(said.nothing_read, "the page was only tried");
     bench.connected = true;
     let id = lists_of(&bench.tick(), &[]);
     assert!(bench.host.cut(lost(id), NOW));

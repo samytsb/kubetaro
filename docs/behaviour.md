@@ -4230,10 +4230,13 @@ of what was read.
   line says how many are not there.
 - A part that is refused says so, with the command that checks the right and "Copier". The other
   parts still show.
+- "Lu à 14:06" is when a list was read, an empty one too. When none could be, the page was only
+  tried: "Essayé à 14:06", in the tab of a workload (X9) as well.
 
 **X8. The copy.** "Copier en Markdown" (`y`) copies the page, with its filters: the cluster and the
-time, the sentence, then a list of tasks with what to update, 20 for each at most. What was not read
-is in it. Every name and every text of the cluster is escaped.
+time ("lu le", or "essayé le" when nothing could be read, X7), the sentence, then a list of tasks with
+what to update, 20 for each at most. What was not read is in it. Every name and every text of the
+cluster is escaped.
 
 **X9. The tab of a workload.** A Pod, a Deployment, a StatefulSet, a DaemonSet, a ReplicaSet, a Job,
 a CronJob and a Rollout have the tab "Scans" (`c`) when the cluster has one of the tools. For each container
@@ -4400,10 +4403,11 @@ checks of Trivy apart. The button reads the next ones, and the page says how man
   not there.
 - A part that is refused says so, with the command that checks the right and "Copier". The other
   parts still show, and the rules without their reports say that nobody knows who breaks them.
+- "Lu à", or "Essayé à" when neither the rules nor the reports could be read (X7).
 
 **X20. The copy.** "Copier en Markdown" (`y`) copies the tab that shows, with its filter: the
-cluster and the time, the sentence, then each rule with its mode and who breaks it, or each workload
-with the rules it breaks. Every name and every text of the cluster is escaped.
+cluster and the time as in X8, the sentence, then each rule with its mode and who breaks it, or each
+workload with the rules it breaks. Every name and every text of the cluster is escaped.
 
 ## Z1 to Z12: all my clusters
 

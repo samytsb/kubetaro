@@ -283,6 +283,8 @@ pub mod keys {
     pub const SHORTCUT_WHERE: &str = "scans.shortcut.where";
     /// "{context}, read on {datetime}".
     pub const MARKDOWN_HEAD: &str = "scans.markdown.head";
+    /// "{context}, tried on {datetime}": nothing could be read then.
+    pub const MARKDOWN_TRIED: &str = "scans.markdown.tried";
 }
 
 /// Every key of [`keys`] (counted keys without their suffix).
@@ -425,4 +427,5 @@ pub const ALL_KEYS: &[&str] = &[
     keys::SHORTCUT_FIX,
     keys::SHORTCUT_WHERE,
     keys::MARKDOWN_HEAD,
+    keys::MARKDOWN_TRIED,
 ];

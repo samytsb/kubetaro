@@ -37,7 +37,7 @@ pub fn markdown(
     let title = format!("# {}", markdown_text(&catalog.text(keys::TITLE)));
     let mut blocks = vec![title];
     if let (Some(context), Some(at)) = (context, report.read_at) {
-        blocks.push(moment(catalog, context, at, now));
+        blocks.push(moment(catalog, context, (at, report.nothing_read), now));
     }
     let mut lede = vec![format!("**{}.**", markdown_text(&shown.lede))];
     lede.extend(shown.facts.iter().map(|fact| markdown_text(fact)));
@@ -84,13 +84,20 @@ pub fn markdown(
     Some(blocks.join("\n\n") + "\n")
 }
 
-/// The line of the cluster and of the moment of the reading.
-pub(crate) fn moment(catalog: &Catalog, context: &str, at: UnixMillis, now: UnixMillis) -> String {
+/// The line of the cluster and of the moment of the reading, or of the try when nothing could be
+/// read.
+pub(crate) fn moment(
+    catalog: &Catalog,
+    context: &str,
+    (at, nothing_read): (UnixMillis, bool),
+    now: UnixMillis,
+) -> String {
     let moment = format!("{} {}", catalog.date(at, now), catalog.time(at));
-    let head = catalog.text_segments(
-        keys::MARKDOWN_HEAD,
-        &[("context", context), ("datetime", &moment)],
-    );
+    let key = match nothing_read {
+        true => keys::MARKDOWN_TRIED,
+        false => keys::MARKDOWN_HEAD,
+    };
+    let head = catalog.text_segments(key, &[("context", context), ("datetime", &moment)]);
     let bold = |text: &str| format!("**{}**", markdown_text(text));
     let head = head.iter().map(|segment| match segment.text == context {
         true => bold(context),

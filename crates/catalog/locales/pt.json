@@ -5291,6 +5291,7 @@
   "scans.limit.rows.other": "Mais {count} imagens não são exibidas: escolha um namespace.",
   "scans.limit.tag": "O app compara os nomes das imagens: uma tag movida não aparece.",
   "scans.markdown.head": "{context}, lido em {datetime}",
+  "scans.markdown.tried": "{context}, tentado em {datetime}",
   "scans.more_flaws.one": "E mais {count}, não listada.",
   "scans.more_flaws.other": "E mais {count}, não listadas.",
   "scans.more_objects.one": "E mais {count} objeto.",

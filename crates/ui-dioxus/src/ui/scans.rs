@@ -264,23 +264,21 @@ fn reading(view: &View) -> String {
     format!("{read:?}")
 }
 
-/// "Lu à 14:06" and the button that reads the reports again.
+/// "Lu à 14:06" ([`super::read_at`]) and the button that reads the reports again.
 fn read_at(view: &View) -> Element {
     let catalog = view.catalog();
     let report = report(view);
     let whole = report.is_some_and(|report| report.reading_whole);
     let reading = whole || report.is_none_or(|report| report.reading);
     let progress = report.map(|report| report.images_read);
+    let nothing_read = report.is_some_and(|report| report.nothing_read);
     let text = match (report.and_then(|report| report.read_at), progress) {
         (Some(_), Some(progress)) if whole && progress.total > 0 => {
             let values = [progress.read, progress.total].map(|n| catalog.count(u64::from(n)));
             let values = [("read", &*values[0]), ("total", &*values[1])];
             catalog.text_with(keys::READING_WHOLE, &values)
         }
-        (Some(at), _) if !reading => {
-            let time = catalog.date_time(at, view.frame.now);
-            catalog.text_with(kd_catalog::rights::keys::READ_AT, &[("time", &time)])
-        }
+        (Some(at), _) if !reading => super::read_at(view, at, nothing_read),
         _ if reading => catalog.text(keys::READING),
         _ => String::new(),
     };

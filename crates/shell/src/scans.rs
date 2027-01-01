@@ -636,6 +636,7 @@ impl ScansHost {
         report.reading_whole = self.reading_wholes.is_some() || (!self.queue.is_empty() && !waits);
         if let Some(kept) = self.kept.as_ref().filter(|_| self.board.is_some()) {
             report.read_at = Some(kept.at);
+            report.nothing_read = !kept.lists.answered && !kept.gaps.is_empty();
             report.gaps.clone_from(&kept.gaps);
         }
         report

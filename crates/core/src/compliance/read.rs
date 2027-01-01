@@ -202,6 +202,8 @@ pub struct Definitions {
     pub(super) engines: Vec<PolicyEngine>,
     /// What could not be read.
     pub missing: Vec<NotRead>,
+    /// One of the lists could be, empty or not.
+    pub answered: bool,
 }
 
 impl Definitions {
@@ -293,7 +295,10 @@ pub async fn read_definitions(
         .filter(|kind| kind.role == Role::Template)
     {
         match objects(transport, &kind.list(None), "").await {
-            Ok(objects) => templates.extend(objects.iter().filter_map(read_template)),
+            Ok(objects) => {
+                found.answered = true;
+                templates.extend(objects.iter().filter_map(read_template));
+            }
             Err(why) => found.missing.push(not_read(kind, None, why)),
         }
     }
@@ -338,6 +343,7 @@ pub async fn read_definitions(
                 continue;
             }
         };
+        found.answered = true;
         match kind.role {
             Role::Rule(family) => found.rules.extend(
                 objects
@@ -364,7 +370,10 @@ pub async fn read_definitions(
     let mut unread = None;
     for (tool, read) in engines {
         match read {
-            Ok(engine) => found.engines.push(engine),
+            Ok(engine) => {
+                found.answered = true;
+                found.engines.push(engine);
+            }
             Err(why) => {
                 found.engines.push(PolicyEngine::unknown(tool));
                 unread = Some(why);
