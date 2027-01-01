@@ -14,7 +14,7 @@
 //!   process has once;
 //! - `public_api`: reads the sources and links nothing;
 //! - `testkit`: its feature, off by default;
-//! - `kind_*`: a real cluster, skipped without `KD_IT_KIND=1`.
+//! - `kind`: a real cluster, skipped without `KD_IT_KIND=1`.
 
 mod app_startup;
 mod catalog_keys;

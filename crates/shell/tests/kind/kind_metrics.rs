@@ -7,14 +7,14 @@
 //! Opt-in: `KD_IT_KIND=1 KD_IT_TOOLS=metrics` after `tests/kind/it.sh up` and
 //! `KD_IT_PULL=1 tests/kind/tools.sh metrics` (see `kind_support`).
 
-mod kind_support;
-
+use crate::kind_support::drive::{
+    LONG, Session, apply, deployment, field, namespace, until, wants,
+};
 use kd_api::overview::OverviewRange;
 use kd_api::sizing::{SizingReason, SizingReport, SizingVerdict, WorkloadSizing};
 use kd_api::usage::UsageState;
 use kd_api::usage_history::{HistoryState, PrometheusSearch, PrometheusTarget};
 use kd_api::{Command, Event, Kind, ObjectKey};
-use kind_support::drive::{LONG, Session, apply, deployment, field, namespace, until, wants};
 
 /// The namespace of the two Pods of the invented week.
 const NS: &str = "kd-it-usage";

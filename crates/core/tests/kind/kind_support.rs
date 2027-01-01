@@ -15,8 +15,6 @@
 //! server is `https://127.0.0.1:<port>`. Every `kubectl` call passes `--kubeconfig` and
 //! `--context kind-kd-it` explicitly.
 
-#![allow(dead_code)]
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -93,7 +91,6 @@ pub fn enabled(test: &str) -> bool {
 /// A resolved context of the kd-it cluster.
 pub struct KindCluster {
     pub spec: ContextSpec,
-    pub kubeconfig: PathBuf,
 }
 
 impl KindCluster {
@@ -114,10 +111,7 @@ impl KindCluster {
         );
         let spec = loaded.resolve(Some(CONTEXT)).expect("kind-kd-it resolves");
         assert_local_server(&spec.target.server);
-        KindCluster {
-            spec,
-            kubeconfig: kubeconfig.to_path_buf(),
-        }
+        KindCluster { spec }
     }
 
     /// The admin context.
@@ -254,7 +248,6 @@ pub fn witnesses_in(text: &str) -> Vec<String> {
 /// One request and the media type of its answer, as a [`RecordingTransport`] saw it.
 #[derive(Debug, Clone)]
 pub struct Exchange {
-    pub method: String,
     pub path_and_query: String,
     pub accept: String,
     pub status: Option<u16>,
@@ -296,7 +289,6 @@ impl ApiTransport for RecordingTransport {
                 .to_string()
         };
         let mut exchange = Exchange {
-            method: request.method().to_string(),
             path_and_query: request
                 .uri()
                 .path_and_query()

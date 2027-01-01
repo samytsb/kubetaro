@@ -6,16 +6,14 @@
 //! Opt-in: `KD_IT_KIND=1 KD_IT_TOOLS=gatekeeper` after `tests/kind/it.sh up` and
 //! `KD_IT_PULL=1 tests/kind/tools.sh gatekeeper` (see `kind_support`).
 
-mod kind_support;
-
-use kd_api::codes::param;
-use kd_api::compliance::{ExceptionFor, PolicyMode, PolicyOrder, PolicyStance};
-use kd_api::{Code, Event, ObjectKey, ProtectedAction, ResourceId};
-use kind_support::drive::{
+use crate::kind_support::drive::{
     LONG, Session, accepts, apply, assert_applied, deployment, field, kind_of, namespace, resource,
     until, wants, with_facts,
 };
-use kind_support::kubectl;
+use crate::kind_support::kubectl;
+use kd_api::codes::param;
+use kd_api::compliance::{ExceptionFor, PolicyMode, PolicyOrder, PolicyStance};
+use kd_api::{Code, Event, ObjectKey, ProtectedAction, ResourceId};
 use serde_json::json;
 
 const CONSTRAINTS: &str = "constraints.gatekeeper.sh";

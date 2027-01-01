@@ -8,17 +8,16 @@
 //!
 //! Opt-in: `KD_IT_KIND=1` after `tests/kind/it.sh up` and `load` (see `kind_support`).
 
-mod kind_support;
-
 use std::time::Duration;
 
-use kd_api::connection::{AccessLimitReason, ConnectionState, IdentityStatus};
-use kd_api::{Code, ConnectionCommand, Freshness, Kind};
-use kd_shell::{HostStatus, LiveHost};
-use kind_support::{
+use crate::kind_support;
+use crate::kind_support::{
     CONTEXT, Fixture, NS_APP, SA_USER, STEP, exec_kubeconfig_with_marker, kubectl_count,
     plugin_runs, pod_statuses, restricted_kubeconfig, wait_live,
 };
+use kd_api::connection::{AccessLimitReason, ConnectionState, IdentityStatus};
+use kd_api::{Code, ConnectionCommand, Freshness, Kind};
+use kd_shell::{HostStatus, LiveHost};
 
 /// The limit of `kind`, if any.
 fn limit_of(status: &HostStatus, kind: Kind) -> Option<AccessLimitReason> {

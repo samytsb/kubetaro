@@ -2,7 +2,7 @@
 
 Rules A1 to A4 and A6 of docs/behaviour.md. The app only shows: nothing in it pauses or repairs a
 ScaledObject, so this scenario does it with kubectl and looks at the page that is open. The triggers
-are the ones of crates/shell/tests/kind_keda.rs: they ask servers that nobody runs.
+are the ones of crates/shell/tests/kind/kind_keda.rs: they ask servers that nobody runs.
 """
 
 import json

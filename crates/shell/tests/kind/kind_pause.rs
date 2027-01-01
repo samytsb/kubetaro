@@ -4,19 +4,17 @@
 //! connections, so the watches see silence, not an error. Every watched scope must
 //! become "possibly stale"; after `docker unpause`, they must come back live.
 //!
-//! This binary holds one test only: while the node is paused, no other test can talk
-//! to the cluster (cargo runs test binaries one after another).
+//! While the node is paused no other test can talk to the cluster: this subject runs alone.
 //!
 //! Opt-in: `KD_IT_KIND=1` after `tests/kind/it.sh up` and `load` (see `kind_support`).
-
-mod kind_support;
 
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use crate::kind_support;
+use crate::kind_support::{Fixture, NS_APP, STEP, admin_kubeconfig, wait_live};
 use kd_api::{Code, Freshness, Kind};
 use kd_shell::{HostStatus, LiveHost};
-use kind_support::{Fixture, NS_APP, STEP, admin_kubeconfig, wait_live};
 
 /// The container of the kind node (`<cluster>-control-plane`).
 const NODE_CONTAINER: &str = "kd-it-control-plane";

@@ -14,7 +14,7 @@
 #   down     delete the kd-it cluster (and kd-it-two, the second one that
 #            `tools.sh clusters` makes) and the private files of this script
 #
-# Then: KD_IT_KIND=1 cargo test -p kd-core -p kd-shell --test 'kind_*'
+# Then: KD_IT_KIND=1 cargo test -p kd-core -p kd-shell --test kind -- --test-threads=1
 #
 # Safety (every context of the author is production):
 # - the only clusters this script touches are the local kind clusters kd-it and kd-it-two;

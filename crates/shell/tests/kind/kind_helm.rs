@@ -9,22 +9,22 @@
 //! The releases are installed by the test, with the `helm` of the `PATH`.
 #![cfg(unix)]
 
-mod kind_support;
-
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command as Process, Stdio};
 
+use crate::kind_support::drive::{
+    LONG, Session, field, image, resource, secret_value, until, wants,
+};
+use crate::kind_support::{CONTEXT, admin_kubeconfig, repo_root};
 use kd_api::helm::{columns, release_key, releases};
 use kd_api::helm_change::{
     ChangeGoal, ChangeProblem, ChangeStep, ChangeView, ChartSource, HelmProgram, KeptChart,
     OperationState, ReleaseOperation,
 };
 use kd_api::{Command, Event, ObjectKey, ProtectedAction};
-use kind_support::drive::{LONG, Session, field, image, resource, secret_value, until, wants};
-use kind_support::{CONTEXT, admin_kubeconfig, repo_root};
 
 /// The passwords given to the charts.
 const FIRST: &str = "kd-it-witness-helm-first-4d1f";

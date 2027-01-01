@@ -5,11 +5,14 @@
 //!
 //! Opt-in: `KD_IT_KIND=1` after `tests/kind/it.sh up` and `load` (see `kind_support`).
 
-mod kind_support;
-
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::kind_support;
+use crate::kind_support::{
+    KindCluster, NS_APP, NS_GONE, RecordingTransport, describe, events_until, kubectl, object_name,
+    summary, witnesses_in,
+};
 use kd_api::Code;
 use kd_core::decode_meta::{
     METADATA_LIST_KIND, METADATA_MEDIA_TYPE, METADATA_OBJECT_MEDIA_TYPE, decode_secret_meta,
@@ -18,10 +21,6 @@ use kd_core::live::{ApiTransport, ResourceSpec, WatchEvent};
 use kd_core::model::Interner;
 use kd_core::watch::{
     GetOutcome, ListPriority, ListScheduler, StreamingList, WatchConfig, get_metadata, watch,
-};
-use kind_support::{
-    KindCluster, NS_APP, NS_GONE, RecordingTransport, describe, events_until, kubectl, object_name,
-    summary, witnesses_in,
 };
 
 /// The longest wait of a list.

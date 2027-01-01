@@ -13,16 +13,15 @@
 //!
 //! Opt-in: `KD_IT_KIND=1` after `tests/kind/it.sh up` and `load` (see `kind_support`).
 
-mod common;
-mod kind_support;
-
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use crate::common;
+use crate::kind_support;
+use crate::kind_support::{KindCluster, NS_APP, NS_GOLDEN, NS_OTHER, kubectl};
 use kd_core::decode_pod::decode_pod;
 use kd_core::live::ApiTransport;
 use kd_core::model::{Interner, display_status};
-use kind_support::{KindCluster, NS_APP, NS_GOLDEN, NS_OTHER, kubectl};
 
 /// READY, STATUS and RESTARTS of one Pod.
 #[derive(Debug, Clone, PartialEq, Eq)]

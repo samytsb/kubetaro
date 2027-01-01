@@ -6,8 +6,12 @@
 //! `tests/kind/it.sh load` (its restricted account; see `kind_support`); the cluster pulls
 //! the image of `tests/kind/tools.env`.
 
-mod kind_support;
-
+use crate::kind_support;
+use crate::kind_support::drive::{
+    LONG, Session, apply, assert_applied, deployment, field, kubectl_with, namespace, object,
+    secret_value, until, wants,
+};
+use crate::kind_support::{CONTEXT, NS_APP, kubectl, restricted_kubeconfig};
 use kd_api::access::{
     AccessAnswer, AccessPlace, AccessQuery, AccessQuestion, AccessReport, Account, HolderList,
     RbacList, RightGroup, SensitiveRight,
@@ -19,11 +23,6 @@ use kd_api::reach::{BreakKind, Reach, ReachState};
 use kd_api::rollout::{RolloutHistory, RolloutState};
 use kd_api::upgrade::{Finding, FindingWhat, UpgradeReport};
 use kd_api::{Code, Command, Event, Kind, ObjectKey, ProtectedAction};
-use kind_support::drive::{
-    LONG, Session, apply, assert_applied, deployment, field, kubectl_with, namespace, object,
-    secret_value, until, wants,
-};
-use kind_support::{CONTEXT, NS_APP, kubectl, restricted_kubeconfig};
 
 /// A Deployment of one Pod that never stops by itself.
 fn sleeper(ns: &str, name: &str, version: &str) -> String {

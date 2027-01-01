@@ -2,7 +2,7 @@
 that fails with its "Pourquoi ?" and its repair, a Certificate, its chain and its renewal.
 
 The rules are L8 (the popups), D4 (the values of a Secret) and R9 (the "Pourquoi ?" of a Certificate)
-of docs/behaviour.md. The objects are the ones of crates/shell/tests/kind_external_secrets.rs and
+of docs/behaviour.md. The objects are the ones of crates/shell/tests/kind/kind_external_secrets.rs and
 kind_cert_manager.rs. The provider of the secrets is `fake`: its values are written in the store.
 """
 

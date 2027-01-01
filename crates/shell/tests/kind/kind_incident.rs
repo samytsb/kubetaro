@@ -11,8 +11,7 @@
 //! Opt-in: `KD_IT_KIND=1 KD_IT_TOOLS=plain` after `tests/kind/it.sh up` and
 //! `KD_IT_PULL=1 tests/kind/tools.sh image` (see `kind_support`).
 
-mod kind_support;
-
+use crate::kind_support::drive::{Session, apply, deployment, namespace, secret_value, wants};
 use kd_api::detail::ContainerStateView;
 use kd_api::incident::{IncidentFacts, IncidentLog, IncidentObject, IncidentRequest};
 use kd_api::issues::{Issue, IssueReason};
@@ -20,7 +19,6 @@ use kd_api::{Command, Event};
 use kd_catalog::Catalog;
 use kd_catalog::incident::{Block, Length, Line, LogText, Report, Section, Words};
 use kd_shell::incident::hide;
-use kind_support::drive::{Session, apply, deployment, namespace, secret_value, wants};
 
 /// What stands for a password.
 const WITNESS: &str = "kd-it-witness-incident-c84f";

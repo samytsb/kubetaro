@@ -12,7 +12,7 @@
 //! - `processes`: starts real programs and gives them a few hundred milliseconds;
 //! - `decode_*_allocation`: count what the whole process allocates, one test in each;
 //! - `windows`: what CI runs on Windows, where the tests above do not;
-//! - `kind_*`: a real cluster, skipped without `KD_IT_KIND=1`.
+//! - `kind`: a real cluster, skipped without `KD_IT_KIND=1`.
 
 #[path = "../common/mod.rs"]
 mod common;

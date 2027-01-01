@@ -10,8 +10,11 @@
 //! `KD_IT_PULL=1 tests/kind/tools.sh kyverno-1.20` (see `kind_support`); with
 //! `KD_IT_TOOLS=kyverno,kyverno-old` after `kyverno-1.19`, the old family too.
 
-mod kind_support;
-
+use crate::kind_support::drive::{
+    LONG, Session, accepts, apply, assert_applied, deployment, field, namespace, until, wants,
+    with_facts,
+};
+use crate::kind_support::{kubectl, pod};
 use kd_api::codes::param;
 use kd_api::compliance::{
     ComplianceReport, PolicyFinding, PolicyMode, PolicyOrder, PolicyRule, PolicyStance,
@@ -19,11 +22,6 @@ use kd_api::compliance::{
 };
 use kd_api::scans::{BrokenRule, FlawSeverity, RuleOutcome, RuleSource};
 use kd_api::{Event, ObjectKey, ProtectedAction, ResourceId};
-use kind_support::drive::{
-    LONG, Session, accepts, apply, assert_applied, deployment, field, namespace, until, wants,
-    with_facts,
-};
-use kind_support::{kubectl, pod};
 use serde_json::{Value, json};
 
 const CATEGORY: &str = "Labels of the tests";

@@ -7,14 +7,12 @@
 //! `kind_support`), with the repository and its commit in `KD_IT_ARGO_REPO` and
 //! `KD_IT_ARGO_REVISION`.
 
-mod kind_support;
-
+use crate::kind_support::drive::{
+    LONG, Session, apply, assert_applied, field, namespace, object, resource, until, wants,
+};
 use kd_api::application_set::{APPLICATION_SETS, ApplicationSetDepth, SetWhy, StepState};
 use kd_api::rows::Severity;
 use kd_api::{ObjectKey, ProtectedAction, ResourceId};
-use kind_support::drive::{
-    LONG, Session, apply, assert_applied, field, namespace, object, resource, until, wants,
-};
 use serde_json::{Value, json};
 
 const GROUP: &str = "argoproj.io";

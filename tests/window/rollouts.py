@@ -1,7 +1,7 @@
 """Argo Rollouts: a canary that takes each order (G11), one that its analyses stop (G10), a
 blue-green, a Rollout whose Pods come from a Deployment, and one whose Pods take their time.
 
-The Rollouts are the ones of crates/shell/tests/kind_rollouts.rs, all in one namespace. The app
+The Rollouts are the ones of crates/shell/tests/kind/kind_rollouts.rs, all in one namespace. The app
 has no order to pause: a pause is in the steps, or in the manifest (`spec.paused`).
 """
 

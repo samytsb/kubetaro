@@ -98,7 +98,7 @@ cargo build --release --locked
 CI also scans the whole git history for secrets with gitleaks, using the allowlist in
 [.gitleaks.toml](.gitleaks.toml).
 
-These commands never reach a cluster. The integration tests on a real one (`kind_*` in kd-core
+These commands never reach a cluster. The integration tests on a real one (`--test kind` in kd-core
 and kd-shell) are opt-in: without `KD_IT_KIND=1` they are skipped and pass. With it, they run
 against the throwaway `kd-it` cluster of [tests/kind/it.sh](tests/kind/it.sh) only. The workflow
 [real-cluster.yml](.github/workflows/real-cluster.yml) runs them on GitHub, on Linux, when a

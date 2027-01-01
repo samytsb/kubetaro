@@ -14,8 +14,6 @@
 //! shell) and app folders in a temp folder. [`check_kubeconfig`] refuses a kubeconfig
 //! whose current context is not `kind-kd-it` on `https://127.0.0.1:<port>`.
 
-#![allow(dead_code)]
-
 pub mod drive;
 
 use std::collections::BTreeMap;
@@ -38,7 +36,6 @@ pub const CONTEXT: &str = "kind-kd-it";
 /// Namespaces of the fixtures (`tests/kind/manifests/namespaces.yaml`).
 pub const NS_APP: &str = "kd-it-app";
 pub const NS_OTHER: &str = "kd-it-other";
-pub const NS_GONE: &str = "kd-it-gone";
 
 /// The user name of the restricted ServiceAccount.
 pub const SA_USER: &str = "system:serviceaccount:kd-it-app:kd-it-reader";

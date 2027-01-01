@@ -6,18 +6,17 @@
 //!
 //! Opt-in: `KD_IT_KIND=1` after `tests/kind/it.sh up` and `load` (see `kind_support`).
 
-mod kind_support;
-
 use std::time::Duration;
 
+use crate::kind_support;
+use crate::kind_support::{
+    Fixture, NS_APP, NS_OTHER, STEP, admin_kubeconfig, bytes_under, chain_of, kubectl_count,
+    kubectl_statuses, log_dir, pod, pod_statuses, pod_statuses_in, wait_live, witnesses_in,
+};
 use kd_api::chain::ChainOutcome;
 use kd_api::connection::IdentityStatus;
 use kd_api::{Code, Freshness, Kind};
 use kd_shell::LiveHost;
-use kind_support::{
-    Fixture, NS_APP, NS_OTHER, STEP, admin_kubeconfig, bytes_under, chain_of, kubectl_count,
-    kubectl_statuses, log_dir, pod, pod_statuses, pod_statuses_in, wait_live, witnesses_in,
-};
 
 /// Counts of the fixtures (tests/kind/manifests).
 const EXTERNAL_SECRETS: usize = 2;

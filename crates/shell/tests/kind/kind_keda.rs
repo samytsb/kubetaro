@@ -5,14 +5,12 @@
 //! Opt-in: `KD_IT_KIND=1 KD_IT_TOOLS=keda` after `tests/kind/it.sh up` and
 //! `KD_IT_PULL=1 tests/kind/tools.sh keda` (see `kind_support`).
 
-mod kind_support;
-
+use crate::kind_support::drive::{Session, apply, deployment, namespace, wants};
 use kd_api::scaling::{
     BlockGravity, BlockKind, KedaPause, Scaling, Step, StepState, Verdict, scaled_jobs,
     scaled_objects,
 };
 use kd_api::{Kind, ObjectKey};
-use kind_support::drive::{Session, apply, deployment, namespace, wants};
 use serde_json::{Value, json};
 
 /// Passwords somebody typed in a trigger: KEDA writes the addresses in its messages.

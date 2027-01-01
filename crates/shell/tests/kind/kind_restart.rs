@@ -5,20 +5,19 @@
 //! same objects. A starting server may refuse for a moment (its RBAC caches are not
 //! synced yet): no kind stays in its per-namespace fallback, and no access limit stays.
 //!
-//! This binary holds one test only: while the API server restarts, no other test can
-//! talk to the cluster (cargo runs test binaries one after another).
+//! While the API server restarts no other test can talk to the cluster: this subject runs
+//! alone.
 //!
 //! Opt-in: `KD_IT_KIND=1` after `tests/kind/it.sh up` and `load` (see `kind_support`).
-
-mod kind_support;
 
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use crate::kind_support;
+use crate::kind_support::{Fixture, NS_APP, admin_kubeconfig, kubectl_count, wait_live};
 use kd_api::connection::IdentityStatus;
 use kd_api::{Freshness, Kind};
 use kd_shell::{HostStatus, LiveHost};
-use kind_support::{Fixture, NS_APP, admin_kubeconfig, kubectl_count, wait_live};
 
 /// The container of the kind node.
 const NODE_CONTAINER: &str = "kd-it-control-plane";

@@ -5,15 +5,16 @@
 //! Opt-in: `KD_IT_KIND=1 KD_IT_TOOLS=external-secrets` after `tests/kind/it.sh up` and
 //! `KD_IT_PULL=1 tests/kind/tools.sh external-secrets-2` (or `-3`; see `kind_support`).
 
-mod kind_support;
-
 use std::time::Duration;
 
+use crate::kind_support;
+use crate::kind_support::drive::{
+    LONG, Session, apply, field, namespace, secret_value, until, wants,
+};
+use crate::kind_support::{chain_of, kubectl};
 use kd_api::chain::{ChainDocument, ChainOutcome, TrackSeverity};
 use kd_api::detail::{DetailSummary, ExternalSecretSummary};
 use kd_api::{Code, Kind, ObjectKey, ProtectedAction};
-use kind_support::drive::{LONG, Session, apply, field, namespace, secret_value, until, wants};
-use kind_support::{chain_of, kubectl};
 
 /// The values the providers give.
 const FIRST: &str = "kd-it-witness-eso-first-61c0";

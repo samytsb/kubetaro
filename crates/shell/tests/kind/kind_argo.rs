@@ -8,16 +8,14 @@
 //! `KD_IT_PULL=1 tests/kind/tools.sh argo-cd` (see `kind_support`), with the repository and
 //! its commit in `KD_IT_ARGO_REPO` and `KD_IT_ARGO_REVISION`.
 
-mod kind_support;
-
-use kd_api::application::ApplicationDepth;
-use kd_api::resources::argo::{applications, columns};
-use kd_api::{Code, ConfirmationRequest, ObjectKey, ProtectedAction};
-use kind_support::drive::{
+use crate::kind_support::drive::{
     LONG, Session, apply, assert_applied, field, kubectl_with, namespace, object, resource, until,
     wants,
 };
-use kind_support::kubectl;
+use crate::kind_support::kubectl;
+use kd_api::application::ApplicationDepth;
+use kd_api::resources::argo::{applications, columns};
+use kd_api::{Code, ConfirmationRequest, ObjectKey, ProtectedAction};
 
 fn given(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set"))

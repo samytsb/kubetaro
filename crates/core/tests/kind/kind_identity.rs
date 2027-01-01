@@ -6,11 +6,14 @@
 //!
 //! Opt-in: `KD_IT_KIND=1` after `tests/kind/it.sh up` and `load` (see `kind_support`).
 
-mod kind_support;
-
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::kind_support;
+use crate::kind_support::{
+    CONTEXT, KindCluster, NS_APP, NS_OTHER, events_until, exec_kubeconfig_with_marker, plugin_runs,
+    restricted_kubeconfig, summary,
+};
 use kd_api::Code;
 use kd_core::auth::{AuthOptions, MemoryApprovals, credential_source, exec_approval};
 use kd_core::identity::{
@@ -20,10 +23,6 @@ use kd_core::identity::{
 use kd_core::live::{ApiTransport, HasCode, ResolvedEnv, ResourceSpec, WatchEvent};
 use kd_core::transport::{HyperTransport, TransportOptions};
 use kd_core::watch::{ListPriority, ListScheduler, StreamingList, WatchConfig, watch};
-use kind_support::{
-    CONTEXT, KindCluster, NS_APP, NS_OTHER, events_until, exec_kubeconfig_with_marker, plugin_runs,
-    restricted_kubeconfig, summary,
-};
 
 /// The user name of the restricted ServiceAccount.
 const SA_USER: &str = "system:serviceaccount:kd-it-app:kd-it-reader";

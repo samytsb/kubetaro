@@ -8,15 +8,15 @@
 //! Opt-in: `KD_IT_KIND=1 KD_IT_TOOLS=metrics` after `tests/kind/it.sh up` and
 //! `KD_IT_PULL=1 tests/kind/tools.sh metrics` (see `kind_support`).
 
-mod kind_support;
-
+use crate::kind_support::drive::{
+    LONG, Session, apply, deployment, field, namespace, until, wants,
+};
+use crate::kind_support::{kubectl, pod};
 use kd_api::scaling::{
     BlockGravity, BlockKind, NewNodes, NodeCause, QuotaLine, Refusal, Scaling, ScalingBlock, Step,
     StepState, Verdict, autoscalers,
 };
 use kd_api::{Kind, ObjectKey, ResourceId};
-use kind_support::drive::{LONG, Session, apply, deployment, field, namespace, until, wants};
-use kind_support::{kubectl, pod};
 use serde_json::{Value, json};
 
 /// A Deployment whose Pods run `command` with these resources.

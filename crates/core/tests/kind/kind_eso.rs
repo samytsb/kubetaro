@@ -6,17 +6,16 @@
 //!
 //! Opt-in: `KD_IT_KIND=1` after `tests/kind/it.sh up` and `load` (see `kind_support`).
 
-mod kind_support;
-
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::kind_support;
+use crate::kind_support::{KindCluster, NS_APP, events_until, object_name, summary, witnesses_in};
 use kd_core::decode_eso::{decode_external_secret, decode_secret_store, preferred_version};
 use kd_core::live::{ApiTransport, ResourceSpec, WatchEvent};
 use kd_core::model::Interner;
 use kd_core::model::eso::EsoVersion;
 use kd_core::watch::{ListPriority, ListScheduler, StreamingList, WatchConfig, watch};
-use kind_support::{KindCluster, NS_APP, events_until, object_name, summary, witnesses_in};
 
 /// `GET path` as JSON.
 async fn get_json(transport: &dyn ApiTransport, path: &str) -> serde_json::Value {

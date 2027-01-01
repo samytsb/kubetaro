@@ -9,21 +9,20 @@
 //! Opt-in: `KD_IT_KIND=1 KD_IT_TOOLS=argo-rollouts` after `tests/kind/it.sh up` and
 //! `KD_IT_PULL=1 tests/kind/tools.sh argo-rollouts` (see `kind_support`).
 
-mod kind_support;
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
+use crate::kind_support;
+use crate::kind_support::drive::{
+    LONG, Session, apply, assert_applied, code_of, field, kubectl_with, namespace, object,
+    resource, until, wants,
+};
+use crate::kind_support::kubectl;
 use kd_api::argo_rollout::{
     Plan, ROLLOUTS, RolloutDepth, RolloutFacts, RolloutOrder, RolloutPhase, RolloutRuns,
     RolloutRunsState, RunMoment, RunPhase, StepChange, VersionRole, Why,
 };
 use kd_api::{Code, Command, ConfirmationRequest, Event, ObjectKey, ProtectedAction, ResourceId};
-use kind_support::drive::{
-    LONG, Session, apply, assert_applied, code_of, field, kubectl_with, namespace, object,
-    resource, until, wants,
-};
-use kind_support::kubectl;
 use serde_json::{Value, json};
 
 const GROUP: &str = "argoproj.io";

@@ -2,7 +2,7 @@
 fails) and its ApplicationSets.
 
 The source is this repository at the commit of the run (tests/kind/argo), as in
-crates/shell/tests/kind_argo.rs. The Applications and the ApplicationSets have to live in the
+crates/shell/tests/kind/kind_argo.rs. The Applications and the ApplicationSets have to live in the
 namespace of Argo CD; what they deploy goes to namespaces of this scenario.
 """
 

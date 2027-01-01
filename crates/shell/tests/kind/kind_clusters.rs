@@ -5,23 +5,21 @@
 //! Opt-in: `KD_IT_KIND=1 KD_IT_TOOLS=clusters` after `tests/kind/it.sh up`, `load`, and
 //! `KD_IT_PULL=1 tests/kind/tools.sh clusters` (see `kind_support`).
 
-mod kind_support;
-
 use std::path::{Path, PathBuf};
 use std::process::Command as Program;
 use std::time::Duration;
 
+use crate::kind_support::drive::{LONG, Session, until, wants};
+use crate::kind_support::{
+    CONTEXT, Fixture, NS_APP, SA_USER, admin_kubeconfig, bytes_under, exec_kubeconfig_with_marker,
+    log_dir, plugin_runs, private_file, witnesses_in,
+};
 use kd_api::clusters::{ClusterGap, ClusterPart, ClusterReading, GapWhy};
 use kd_api::connection::ConnectionFailure;
 use kd_api::issues::IssueReason;
 use kd_api::{Code, Command, Event};
 use kd_shell::clusters::{ClusterReadings, ClusterState, ClusterStates, ClusterStep};
 use kd_shell::live::LiveConfig;
-use kind_support::drive::{LONG, Session, until, wants};
-use kind_support::{
-    CONTEXT, Fixture, NS_APP, SA_USER, admin_kubeconfig, bytes_under, exec_kubeconfig_with_marker,
-    log_dir, plugin_runs, private_file, witnesses_in,
-};
 use serde_json::{Value, json};
 
 /// The second cluster, and its node.

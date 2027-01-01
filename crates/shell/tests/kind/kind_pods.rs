@@ -7,23 +7,22 @@
 //! Opt-in: `KD_IT_KIND=1 KD_IT_TOOLS=plain` after `tests/kind/it.sh up` (see
 //! `kind_support`); the cluster pulls the image.
 
-mod kind_support;
-
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
+use crate::kind_support;
+use crate::kind_support::drive::{
+    LONG, Session, apply, deployment, field, image, namespace, object, until, wants,
+};
+use crate::kind_support::kubectl;
 use kd_api::debug_shell::{DebugChoice, DebugEnd, DebugRead};
 use kd_api::pod_files::{CopyKind, CopyState, FileCopy, FileKind, Folder, FolderState};
 use kd_api::pod_shell::{ShellEnd, ShellId, ShellState, TerminalPoint, TerminalSize};
 use kd_api::port_forward::ForwardState;
 use kd_api::protected::ExecShellChoice;
 use kd_api::{Command, Event, Kind, ObjectKey, ProtectedAction};
-use kind_support::drive::{
-    LONG, Session, apply, deployment, field, image, namespace, object, until, wants,
-};
-use kind_support::kubectl;
 
 /// Creates `namespace` and a Pod `box` whose container `main` serves `/work` over HTTP.
 fn pod(ns: &str) -> ObjectKey {

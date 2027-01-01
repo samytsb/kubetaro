@@ -4,14 +4,12 @@
 //! Opt-in: `KD_IT_KIND=1 KD_IT_TOOLS=cert-manager` after `tests/kind/it.sh up` and
 //! `KD_IT_PULL=1 tests/kind/tools.sh cert-manager` (see `kind_support`).
 
-mod kind_support;
-
-use kd_api::ProtectedAction;
-use kd_api::resources::cert_manager::{ChainRead, certificates, fields};
-use kind_support::drive::{
+use crate::kind_support::drive::{
     LONG, Session, apply, field, namespace, object, resource, secret_value, summary_field, until,
     wants,
 };
+use kd_api::ProtectedAction;
+use kd_api::resources::cert_manager::{ChainRead, certificates, fields};
 
 #[test]
 fn a_certificate_is_read_and_renewed() {

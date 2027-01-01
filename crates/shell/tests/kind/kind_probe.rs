@@ -8,12 +8,11 @@
 //!
 //! Opt-in: `KD_IT_KIND=1` after `tests/kind/it.sh up` and `load` (see `kind_support`).
 
-mod kind_support;
-
 use std::collections::BTreeMap;
 use std::process::Command;
 
-use kind_support::{CONTEXT, NS_APP, admin_kubeconfig, check_kubeconfig, kubectl_count};
+use crate::kind_support;
+use crate::kind_support::{CONTEXT, NS_APP, admin_kubeconfig, check_kubeconfig, kubectl_count};
 
 /// The rows of the KIND / OBJECTS / UNDECODED / FRESHNESS table of the report.
 fn kind_rows(report: &str) -> BTreeMap<String, (usize, usize, String)> {

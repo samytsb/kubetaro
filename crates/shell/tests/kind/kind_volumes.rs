@@ -9,18 +9,16 @@
 //! Opt-in: `KD_IT_KIND=1 KD_IT_TOOLS=metrics` after `tests/kind/it.sh up` and
 //! `KD_IT_PULL=1 tests/kind/tools.sh metrics` (see `kind_support`).
 
-mod kind_support;
-
 use std::process::Command as Program;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::kind_support::drive::{LONG, Session, apply, namespace, object, until, wants};
+use crate::kind_support::{STEP, kubectl};
 use kd_api::issues::{IssueReason, IssueSeverity, VolumeFill};
 use kd_api::overview::OverviewRange;
 use kd_api::usage_history::{HistoryState, PrometheusTarget};
 use kd_api::volume_usage::{Filled, Forecast, Unmeasured, VolumeLimit, VolumeUse, VolumesState};
 use kd_api::{Command, Event, ObjectKey, ResourceId};
-use kind_support::drive::{LONG, Session, apply, namespace, object, until, wants};
-use kind_support::{STEP, kubectl};
 
 const NS: &str = "kd-it-volumes";
 const NODE: &str = "kd-it-control-plane";

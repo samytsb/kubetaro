@@ -8,12 +8,10 @@
 //! Opt-in: `KD_IT_KIND=1 KD_IT_TOOLS=trivy` after `tests/kind/it.sh up` and
 //! `KD_IT_PULL=1 tests/kind/tools.sh trivy` (see `kind_support`).
 
-mod kind_support;
-
+use crate::kind_support::drive::{LONG, Session, apply, deployment, namespace, pin, until, wants};
+use crate::kind_support::{kubectl, kubectl_count};
 use kd_api::ObjectKey;
 use kd_api::scans::{ContainerFinding, FlawPlace, RuleOutcome, RuleScan, RuleSource};
-use kind_support::drive::{LONG, Session, apply, deployment, namespace, pin, until, wants};
-use kind_support::{kubectl, kubectl_count};
 use serde_json::json;
 
 /// What stands for a secret somebody left in an image.
