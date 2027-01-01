@@ -1457,13 +1457,23 @@ pub fn not_read(catalog: &Catalog, unread: &[Unread]) -> String {
     not_read_with(catalog, unread, "")
 }
 
-/// How many sources have their name on one line.
+/// How many sources have their name on one line, at most.
 const NAMED: usize = 2;
 
-/// [`not_read`] on one line, where it may be cut: "Can't read Nodes, Events and 5 others:
-/// forbidden". The whole of it goes in the tooltip.
-pub fn not_read_short(catalog: &Catalog, unread: &[Unread]) -> String {
-    let (named, others) = unread.split_at(unread.len().min(NAMED));
+/// [`not_read`] on one line: "Can't read Nodes, Events and 5 others: forbidden", or a single
+/// name when this is not what `fits` there. The whole of it goes in the tooltip.
+pub fn not_read_short(catalog: &Catalog, unread: &[Unread], fits: impl Fn(&str) -> bool) -> String {
+    let said = not_read_named(catalog, unread, NAMED);
+    if fits(&said) {
+        said
+    } else {
+        not_read_named(catalog, unread, 1)
+    }
+}
+
+/// [`not_read`] with the names of the first `names` sources, and how many the others are.
+fn not_read_named(catalog: &Catalog, unread: &[Unread], names: usize) -> String {
+    let (named, others) = unread.split_at(unread.len().min(names));
     let Some(last) = named.last().filter(|_| !others.is_empty()) else {
         return not_read(catalog, unread);
     };

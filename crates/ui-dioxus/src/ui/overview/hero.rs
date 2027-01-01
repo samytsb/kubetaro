@@ -93,7 +93,9 @@ pub(super) fn render(page: &Page<'_>) -> Element {
         Story::Partly => {
             let unread = page.unread_sources();
             whole = Some(crate::issues::not_read(catalog, &unread));
-            cause = Some(crate::issues::not_read_short(catalog, &unread));
+            cause = Some(crate::issues::not_read_short(catalog, &unread, |said| {
+                is_one_line(said, page.deck.size)
+            }));
             catalog.text(kd_catalog::issues::keys::NOTHING_OPEN_PARTLY)
         }
         Story::Calm => {
@@ -334,6 +336,8 @@ enum Fit {
 
 /// The width of the headline, small and usual.
 const WIDTH: (f64, f64) = (446.0, 576.0);
+/// The widest line under the headline (`.hero-cause`).
+const CAUSE_WIDTH: f64 = 470.0;
 /// The letters of the headline beside those of the measure: they are wider, and set closer.
 const LETTERS: f64 = 0.97;
 
@@ -352,7 +356,13 @@ fn fit(title: &str, size: WindowClass) -> Fit {
 
 /// Whether `cause` takes two lines in a small window: the buttons then come closer.
 fn long(cause: &str) -> bool {
-    ui_text_width(cause, 13.5, Weight::Regular) * 0.92 > WIDTH.0
+    !is_one_line(cause, WindowClass::Small)
+}
+
+/// Whether `cause` takes one line in a window of `size`: a title of two leaves it no other.
+fn is_one_line(cause: &str, size: WindowClass) -> bool {
+    let width = ui_text_width(cause, size.pick(13.5, 14.5), Weight::Regular) * 0.92;
+    width <= size.pick(WIDTH.0, CAUSE_WIDTH)
 }
 
 /// The words of the title; a name with a hyphen stays whole, unless it is as long as a

@@ -257,7 +257,7 @@ fn one_line_names_two_sources_and_counts_the_others() {
         let of = |source, refused| Unread { source, refused };
         let mut unread: Vec<Unread> = refused.iter().map(|own| of(Some(*own), true)).collect();
         unread.extend(failed.iter().map(|own| of(*own, false)));
-        not_read_short(catalog, &unread)
+        not_read_short(catalog, &unread, |_| true)
     };
     let english = Catalog::english_utc();
     let some = [S::Nodes, S::Deployments, S::Applications];
@@ -297,6 +297,18 @@ fn one_line_names_two_sources_and_counts_the_others() {
         ),
     ] {
         assert_eq!(line(&english, refused, failed), said);
+    }
+    // One name where two are too long.
+    let some = some.map(|source| Unread {
+        source: Some(source),
+        refused: true,
+    });
+    for (unread, said) in [
+        (&some[..3], "Can't read Nodes and 2 others: forbidden"),
+        (&some[..2], "Can't read Nodes and 1 other: forbidden"),
+        (&some[..1], "Can't read Nodes: forbidden"),
+    ] {
+        assert_eq!(not_read_short(&english, unread, |_| false), said);
     }
     // In German too the word comes before the end of the one line that a long title leaves:
     // 470 px, in letters of 14.5 px (`.hero.tall .hero-cause`).

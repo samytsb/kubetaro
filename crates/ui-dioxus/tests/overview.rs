@@ -16,7 +16,7 @@ use kd_api::issues::{Issue, IssueList, IssueReason, IssueSource};
 use kd_api::overview::{NodeCounts, OverviewBucket, OverviewSummary, PodCounts, Reading};
 use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind, argo, cert_manager};
 use kd_api::{Code, Freshness, Kind, OverviewRange};
-use kd_catalog::Catalog;
+use kd_catalog::{Catalog, Locale};
 use kd_tokens::room::Light;
 use kd_ui_dioxus::fixture::{self, fleet};
 use kd_ui_dioxus::frame::SidebarFold;
@@ -1777,6 +1777,59 @@ fn all_is_well_once_every_source_of_the_problems_has_answered() {
     }
 }
 
+/// With many sources the line under the headline is still whole: it has the names that fit, and
+/// says how many the others are and why.
+#[test]
+fn the_line_of_what_was_not_read_is_never_cut() {
+    let sources = [
+        IssueSource::ExternalSecrets,
+        IssueSource::SecretStores,
+        IssueSource::Deployments,
+        IssueSource::Nodes,
+        IssueSource::PersistentVolumeClaims,
+        IssueSource::Applications,
+        IssueSource::Certificates,
+    ];
+    for (locale, said) in [
+        (
+            Locale::Fr,
+            "Impossible de lire les ExternalSecrets et 6 autres\u{a0}: accès refusé",
+        ),
+        (
+            Locale::De,
+            "Nicht lesbar (Zugriff verweigert): ExternalSecrets und 6 weitere",
+        ),
+        (
+            Locale::Es,
+            "No se puede leer los ExternalSecrets y 6 más: acceso denegado",
+        ),
+        (
+            Locale::Pt,
+            "Não é possível ler os ExternalSecrets e mais 6: acesso negado",
+        ),
+        (
+            Locale::En,
+            "Can't read ExternalSecrets, SecretStores and 5 others: forbidden",
+        ),
+    ] {
+        for small in [false, true] {
+            let mut fixture = page_of(fleet::calm(40), Vec::new(), OverviewRange::Day);
+            let list = fixture.data.issues.as_mut().expect("the issues");
+            list.unreadable = sources.to_vec();
+            let mut ui = overview_ui();
+            if small {
+                ui.window = SMALL;
+            }
+            let catalog = Catalog::french_utc().with_locale(locale);
+            let name = format!("seven-{}-{small}", locale.code());
+            let html = render_in(&name, fixture, ui, catalog);
+            let line = between(&html, "class=\"hero-cause", "</p>");
+            assert!(text_of(line).ends_with(said), "{name}: {line}");
+            assert!(line.contains("SecretStores"), "the tooltip has them all");
+        }
+    }
+}
+
 /// A source that was refused, or that failed, may hold problems: the headline says what was not
 /// read, in the words of "Problèmes", and not that all is well.
 #[test]
@@ -1817,15 +1870,14 @@ fn all_is_not_well_when_a_source_could_not_be_read() {
         (
             "refused",
             refused,
-            format!("Impossible de lire {apps}{NBSP}: accès refusé · et 1 autre"),
+            format!(
+                "Impossible de lire les Applications Argo CD{NBSP}: accès refusé · et 2 autres"
+            ),
         ),
         (
             "events",
             summary,
-            format!(
-                "Impossible de lire les Events{NBSP}: accès refusé · \
-                 Impossible de lire les Deployments"
-            ),
+            format!("Impossible de lire les Events{NBSP}: accès refusé · et 1 autre"),
         ),
     ];
     for (name, change, missing) in cases {
