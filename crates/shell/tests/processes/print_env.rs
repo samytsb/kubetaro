@@ -34,7 +34,7 @@ fn the_dump_survives_noise_and_hides_the_resolving_variable() {
     let output = Command::new(std::env::current_exe().expect("test binary"))
         .args([
             "--exact",
-            "child_print_env",
+            "print_env::child_print_env",
             "--nocapture",
             "--test-threads=1",
         ])
