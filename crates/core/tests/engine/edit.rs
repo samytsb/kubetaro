@@ -12,9 +12,11 @@ use kd_api::resources::ResourceId;
 use kd_api::{Kind, Params};
 use kd_core::edit::{EditOutcome, EditRequest, plan_edit, send_edit};
 use kd_core::live::TransportError;
-use kd_core::live::fake::{FakeApiServer, FakeResponse, RecordedRequest, RouteMatch};
+use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 use kd_core::yaml::yaml_tab_with_base;
 use serde_json::{Value, json};
+
+use crate::live_support::header;
 
 const PATH: &str = "/apis/apps/v1/namespaces/payments/deployments/api";
 const UID: &str = "0b7c1d4e-5f60-4a1b-9c2d-3e4f5a6b7c8d";
@@ -48,10 +50,6 @@ fn planned(dry_run: bool) -> EditRequest {
         dry_run,
         patch: plan.patch,
     }
-}
-
-fn header<'a>(sent: &'a RecordedRequest, name: &str) -> Option<&'a str> {
-    sent.headers.get(name).and_then(|value| value.to_str().ok())
 }
 
 fn failure(outcome: EditOutcome) -> (Code, Params, Vec<kd_api::EditCause>) {

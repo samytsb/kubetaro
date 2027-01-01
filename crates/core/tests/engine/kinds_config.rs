@@ -3,7 +3,7 @@
 //! its workload, a PDB the Pods it protects, a quota its usage lines.
 
 use kd_api::detail::{DetailSummary, DetailTab};
-use kd_api::resources::{KindList, ResourceKind, ResourceSummary};
+use kd_api::resources::{KindList, ResourceSummary};
 use kd_api::{Kind, ObjectKey};
 use kd_core::kinds::RelationContext;
 use kd_core::kinds::builtin_kinds;
@@ -13,12 +13,7 @@ use kd_core::model::{ExternalSecret, Meta, Pairs, Pod, PodIndex, State, Sym};
 use kd_core::resources::{ObjectState, resource_detail_view, sanitize_object};
 use serde_json::{Value, json};
 
-fn kind(plural: &str) -> ResourceKind {
-    builtin_kinds()
-        .into_iter()
-        .find(|kind| kind.plural == plural)
-        .unwrap_or_else(|| panic!("{plural}"))
-}
+use crate::kinds_support::kind_of;
 
 fn meta(namespace: &str, name: &str) -> Meta {
     Meta {
@@ -70,7 +65,7 @@ fn summary_of(
     mut object: Value,
     state: &State,
 ) -> (ResourceSummary, Vec<DetailTab>) {
-    let kind = kind(plural);
+    let kind = kind_of(plural);
     sanitize_object(&mut object, kind.is_secret());
     let kinds = KindList {
         kinds: builtin_kinds(),
@@ -215,7 +210,7 @@ fn an_hpa_shows_its_metrics_and_its_workload() {
             ]
         }
     });
-    let id = kind("horizontalpodautoscalers").id;
+    let id = kind_of("horizontalpodautoscalers").id;
     let (summary, _) = summary_of(
         "horizontalpodautoscalers",
         ObjectKey::namespaced(Kind::Resource(id), "shop", "web"),
@@ -253,7 +248,7 @@ fn a_pdb_protects_the_pods_it_selects_and_a_quota_shows_its_usage() {
         "spec": {"minAvailable": 1, "selector": {"matchLabels": {"app": "web"}}},
         "status": {"currentHealthy": 1, "desiredHealthy": 1, "expectedPods": 1, "disruptionsAllowed": 0}
     });
-    let id = kind("poddisruptionbudgets").id;
+    let id = kind_of("poddisruptionbudgets").id;
     let (summary, _) = summary_of(
         "poddisruptionbudgets",
         ObjectKey::namespaced(Kind::Resource(id), "shop", "web-pdb"),
@@ -279,7 +274,7 @@ fn a_pdb_protects_the_pods_it_selects_and_a_quota_shows_its_usage() {
         "spec": {"hard": {"pods": "10", "requests.memory": "1Gi"}},
         "status": {"hard": {"pods": "10", "requests.memory": "1Gi"}, "used": {"pods": "9", "requests.memory": "512Mi"}}
     });
-    let id = kind("resourcequotas").id;
+    let id = kind_of("resourcequotas").id;
     let (summary, _) = summary_of(
         "resourcequotas",
         ObjectKey::namespaced(Kind::Resource(id), "shop", "compute"),

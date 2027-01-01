@@ -10,17 +10,18 @@ use kd_api::deletion::{
     LeftIn, STUCK_AFTER_MS, Said,
 };
 use kd_api::freshness::Freshness;
+use kd_api::resources::KindList;
 use kd_api::resources::cert_manager::ChainRead;
-use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind};
-use kd_api::{Code, Kind, ObjectKey, Scope, UnixMillis};
+use kd_api::{Code, ObjectKey, UnixMillis};
 use kd_core::confirmed::WriteObject;
-use kd_core::decode_pod::decode_pod;
 use kd_core::deletion::{ReadOutcome, explain, read, read_finalizer, send_removal};
 use kd_core::kinds::engine_kind;
 use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
-use kd_core::model::{Interner, State};
+use kd_core::model::State;
 use kd_core::reach::Refusals;
 use serde_json::{Value, json};
+
+use crate::live_support::{kind, state, state_with};
 
 const UID: &str = "0b7c1d4e-5f60-4a1b-9c2d-3e4f5a6b7c8d";
 /// 2026-12-26T10:00:00Z.
@@ -28,22 +29,6 @@ const DELETED: &str = "2026-12-26T10:00:00Z";
 const DUE: UnixMillis = 1_798_279_200_000;
 /// Long after.
 const NOW: UnixMillis = DUE + 3_600_000;
-
-fn kind(group: &str, version: &str, plural: &str, name: &str, namespaced: bool) -> ResourceKind {
-    ResourceKind {
-        id: ResourceId::of(group, plural),
-        kind: engine_kind(group, plural),
-        name: name.to_string(),
-        group: group.to_string(),
-        version: version.to_string(),
-        plural: plural.to_string(),
-        namespaced,
-        can_list: true,
-        can_watch: true,
-        category: KindCategory::Custom,
-        dedicated_page: false,
-    }
-}
 
 fn kinds() -> KindList {
     KindList {
@@ -146,24 +131,6 @@ fn pod(name: &str, rest: &Value) -> Value {
         pod.pointer_mut(parent).expect("its parent")[field] = value.clone();
     }
     pod
-}
-
-fn state_with(pods: &[Value], freshness: Freshness) -> State {
-    let mut state = State::new();
-    let mut interner = Interner::default();
-    for pod in pods {
-        state.upsert_pod(decode_pod(&pod.to_string(), &mut interner).expect("a Pod"));
-    }
-    let scope = Scope {
-        kind: Kind::Pod,
-        namespace: None,
-    };
-    state.set_freshness(scope, freshness);
-    state
-}
-
-fn state(pods: &[Value]) -> State {
-    state_with(pods, Freshness::Live)
 }
 
 async fn outcome(server: &FakeApiServer, object: &ObjectKey, refused: &Refusals) -> ReadOutcome {

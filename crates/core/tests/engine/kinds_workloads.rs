@@ -1,19 +1,14 @@
 //! The hooks of the "Workloads" group: severity from `Table` cells, summary fields
 //! from objects, and relations from a fixture state.
 
-use kd_api::resources::{CellValue, ColumnDef, ColumnType, KindList, RelationKind, ResourceKind};
+use kd_api::resources::{CellValue, ColumnDef, ColumnType, KindList, RelationKind};
 use kd_api::rows::Severity;
 use kd_core::kinds::{KindEnricher, RelationContext, RowCells, WorkloadKinds, builtin_kinds};
 use kd_core::model::fixture::StateFixture;
 use kd_core::model::pod_index::PodIndex;
 use serde_json::json;
 
-fn kind(plural: &str) -> ResourceKind {
-    builtin_kinds()
-        .into_iter()
-        .find(|kind| kind.plural == plural)
-        .unwrap_or_else(|| panic!("{plural} is a builtin kind"))
-}
+use crate::kinds_support::kind_of;
 
 fn columns(names: &[&str]) -> Vec<ColumnDef> {
     names
@@ -30,7 +25,7 @@ fn columns(names: &[&str]) -> Vec<ColumnDef> {
 fn severity(plural: &str, names: &[&str], cells: Vec<CellValue>) -> Severity {
     let columns = columns(names);
     WorkloadKinds.severity(
-        &kind(plural),
+        &kind_of(plural),
         RowCells {
             columns: &columns,
             cells: &cells,
@@ -141,7 +136,7 @@ fn deployment_and_job_summaries_read_the_object() {
         },
         "status": {"updatedReplicas": 4, "readyReplicas": 3, "availableReplicas": 3}
     });
-    let fields = WorkloadKinds.summary_fields(&kind("deployments"), &deployment);
+    let fields = WorkloadKinds.summary_fields(&kind_of("deployments"), &deployment);
     assert_eq!(
         field_value(&fields, "kinds.field.desired").as_deref(),
         Some("4")
@@ -176,7 +171,7 @@ fn deployment_and_job_summaries_read_the_object() {
             "completionTime": "2026-11-15T08:03:04Z"
         }
     });
-    let fields = WorkloadKinds.summary_fields(&kind("jobs"), &job);
+    let fields = WorkloadKinds.summary_fields(&kind_of("jobs"), &job);
     assert_eq!(
         field_value(&fields, "kinds.field.completions").as_deref(),
         Some("3/3")
@@ -205,7 +200,7 @@ fn the_duration_of_a_job_leaves_a_zero_out_as_kubectl_does() {
     ] {
         let job = json!({"status": {"startTime": "2026-11-15T08:00:00Z",
             "completionTime": completed}});
-        let fields = WorkloadKinds.summary_fields(&kind("jobs"), &job);
+        let fields = WorkloadKinds.summary_fields(&kind_of("jobs"), &job);
         assert_eq!(
             field_value(&fields, "kinds.field.duration").as_deref(),
             Some(expected)
@@ -230,7 +225,7 @@ fn deployment_and_stateful_set_template_ports_name_their_container() {
         "spec": {"template": template}
     });
     for plural in ["deployments", "statefulsets"] {
-        let ports = WorkloadKinds.ports(&kind(plural), &object);
+        let ports = WorkloadKinds.ports(&kind_of(plural), &object);
         let read: Vec<String> = ports
             .iter()
             .map(|port| {
@@ -254,7 +249,11 @@ fn deployment_and_stateful_set_template_ports_name_their_container() {
             "{plural}"
         );
     }
-    assert!(WorkloadKinds.ports(&kind("daemonsets"), &object).is_empty());
+    assert!(
+        WorkloadKinds
+            .ports(&kind_of("daemonsets"), &object)
+            .is_empty()
+    );
 }
 
 fn pod(name: &str, owner_kind: &str, owner: &str, uid_number: u32) -> serde_json::Value {
@@ -293,7 +292,7 @@ fn the_claims_of_a_stateful_set_follow_its_first_ordinal() {
                 "volumeClaimTemplates": [{"metadata": {"name": "data"}}]},
         });
         WorkloadKinds
-            .relations(&kind("statefulsets"), &set, &context)
+            .relations(&kind_of("statefulsets"), &set, &context)
             .into_iter()
             .filter(|related| related.kind_name == "PersistentVolumeClaim")
             .map(|related| related.name)
@@ -348,7 +347,7 @@ fn a_deployment_finds_its_replica_sets_and_pods_and_template_references() {
             }]
         }}}
     });
-    let related = WorkloadKinds.relations(&kind("deployments"), &deployment, &context);
+    let related = WorkloadKinds.relations(&kind_of("deployments"), &deployment, &context);
     let names: Vec<(&str, &str)> = related
         .iter()
         .map(|item| (item.kind_name.as_str(), item.name.as_str()))
@@ -385,7 +384,7 @@ fn a_deployment_finds_its_replica_sets_and_pods_and_template_references() {
         "spec": {"schedule": "0 3 * * *"},
         "status": {"active": [{"kind": "Job", "name": "report-29384710", "namespace": "shop"}]}
     });
-    let related = WorkloadKinds.relations(&kind("cronjobs"), &cron_job, &context);
+    let related = WorkloadKinds.relations(&kind_of("cronjobs"), &cron_job, &context);
     let names: Vec<(&str, &str)> = related
         .iter()
         .map(|item| (item.kind_name.as_str(), item.name.as_str()))

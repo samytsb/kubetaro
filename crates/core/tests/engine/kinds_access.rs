@@ -1,32 +1,16 @@
 //! The hooks of the "Contrôle d'accès" group: no alarm for a binding, rules and subjects in
 //! the summary, and the relations of ServiceAccounts, roles and bindings.
 
-use kd_api::resources::{
-    CellValue, ColumnDef, ColumnType, GenericRow, KindList, RelatedObject, ResourceId, ResourceKind,
-};
+use kd_api::resources::{CellValue, ColumnDef, ColumnType, GenericRow, ResourceId, ResourceKind};
 use kd_api::rows::Severity;
 use kd_api::{Kind, ObjectKey};
-use kd_core::kinds::{RelationContext, RowCells, builtin_kinds, enricher_for};
+use kd_core::kinds::{RelationContext, RowCells, enricher_for};
 use kd_core::model::{PodIndex, StateFixture};
 use serde_json::{Value, json};
 
+use crate::kinds_support::{kind_of, kinds, labels};
+
 const RBAC: &str = "rbac.authorization.k8s.io";
-
-fn kinds() -> KindList {
-    KindList {
-        kinds: builtin_kinds(),
-        discovered_at: None,
-        failure: None,
-        namespaces: None,
-    }
-}
-
-fn kind_of(plural: &str) -> ResourceKind {
-    builtin_kinds()
-        .into_iter()
-        .find(|kind| kind.plural == plural)
-        .expect("a builtin kind")
-}
 
 fn column(name: &str) -> ColumnDef {
     ColumnDef {
@@ -147,19 +131,6 @@ fn generic_row(plural: &str, namespace: Option<&str>, name: &str, cells: &[&str]
         meters: Default::default(),
         deleted: false,
     }
-}
-
-fn labels(relations: &[RelatedObject]) -> Vec<(String, String, bool)> {
-    relations
-        .iter()
-        .map(|related| {
-            (
-                related.label.clone().unwrap_or_default(),
-                format!("{}:{}", related.kind_name, related.name),
-                related.key.is_some(),
-            )
-        })
-        .collect()
 }
 
 #[test]

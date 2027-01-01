@@ -11,9 +11,11 @@ use kd_api::edit::EditChangeKind;
 use kd_api::rollout::RollbackFacts;
 use kd_core::confirmed::{WriteObject, WriteStep};
 use kd_core::live::TransportError;
-use kd_core::live::fake::{FakeApiServer, FakeResponse, RecordedRequest, RouteMatch};
+use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 use kd_core::rollout::{read_history, read_rollback, send_rollback};
 use serde_json::{Value, json};
+
+use crate::live_support::changes;
 
 const UID: &str = "0b7c1d4e-5f60-4a1b-9c2d-3e4f5a6b7c8d";
 const DEPLOYMENT: &str = "/apis/apps/v1/namespaces/payments/deployments/api";
@@ -113,14 +115,6 @@ fn cluster(deployment: &Value, versions: &[Value]) -> FakeApiServer {
     );
     server.always(RouteMatch::get(REPLICA_SETS), list(versions));
     server
-}
-
-fn changes(server: &FakeApiServer) -> Vec<RecordedRequest> {
-    server
-        .requests()
-        .into_iter()
-        .filter(|sent| sent.method != Method::GET)
-        .collect()
 }
 
 async fn facts(revision: Option<u64>) -> RollbackFacts {

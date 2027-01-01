@@ -8,14 +8,15 @@ use kd_api::reach::{Backing, BreakGravity, BreakKind, Reach, ingresses, services
 use kd_api::resources::cert_manager::ChainRead;
 use kd_api::rows::Severity;
 use kd_api::{Code, Kind, ObjectKey, Scope};
-use kd_core::decode_pod::decode_pod;
 use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
-use kd_core::model::{FirstList, Interner, State};
+use kd_core::model::{FirstList, State};
 use kd_core::reach::{
     GatewayVersions, ReachFacts, ReadOutcome, Refusals, WorkloadFacts, explain, needs_workloads,
     pods_mark, read_workloads,
 };
 use serde_json::{Value, json};
+
+use crate::live_support::{state, state_with};
 
 mod route;
 
@@ -129,24 +130,6 @@ fn web_port() -> Value {
 
 fn web_pod(name: &str, ready: bool) -> Value {
     pod(name, &front(), ready, &web_port())
-}
-
-fn state_with(pods: &[Value], freshness: Freshness) -> State {
-    let mut state = State::new();
-    let mut interner = Interner::default();
-    for pod in pods {
-        state.upsert_pod(decode_pod(&pod.to_string(), &mut interner).expect("a Pod"));
-    }
-    let scope = Scope {
-        kind: Kind::Pod,
-        namespace: None,
-    };
-    state.set_freshness(scope, freshness);
-    state
-}
-
-fn state(pods: &[Value]) -> State {
-    state_with(pods, Freshness::Live)
 }
 
 /// A cluster where the way from the Ingress to the Pod `web-1` is whole, but for the `other`

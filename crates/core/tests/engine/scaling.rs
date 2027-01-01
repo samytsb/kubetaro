@@ -7,19 +7,20 @@ use std::time::Duration;
 use http::Method;
 use kd_api::freshness::Freshness;
 use kd_api::resources::cert_manager::ChainRead;
-use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind};
+use kd_api::resources::{KindList, ResourceKind};
 use kd_api::scaling::{
     Amount, BlockGravity, BlockKind, DownNote, KedaPause, NewNodes, NodeCause, NodeScaler,
     NodeStep, Refusal, Scaling, Step, StepState, Verdict,
 };
-use kd_api::{Kind, ObjectKey, Scope, UnixMillis};
-use kd_core::decode_pod::decode_pod;
+use kd_api::{Kind, ObjectKey, UnixMillis};
 use kd_core::kinds::engine_kind;
 use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
-use kd_core::model::{Interner, State};
+use kd_core::model::State;
 use kd_core::reach::Refusals;
 use kd_core::scaling::{ReadOutcome, ScalingFacts, explain, read, read_room, waiting_pod};
 use serde_json::{Value, json};
+
+use crate::live_support::{kind, state, state_with};
 
 /// 2026-12-26T10:00:00Z.
 const TEN: &str = "2026-12-26T10:00:00Z";
@@ -36,22 +37,6 @@ const SCALED: &str = "/apis/keda.sh/v1alpha1/namespaces/shop/scaledobjects";
 const POOLS: &str = "/apis/karpenter.sh/v1/nodepools";
 const CLAIMS: &str = "/apis/karpenter.sh/v1/nodeclaims";
 const METRICS_API: &str = "/apis/apiregistration.k8s.io/v1/apiservices/v1beta1.metrics.k8s.io";
-
-fn kind(group: &str, version: &str, plural: &str, name: &str, namespaced: bool) -> ResourceKind {
-    ResourceKind {
-        id: ResourceId::of(group, plural),
-        kind: engine_kind(group, plural),
-        name: name.to_string(),
-        group: group.to_string(),
-        version: version.to_string(),
-        plural: plural.to_string(),
-        namespaced,
-        can_list: true,
-        can_watch: true,
-        category: KindCategory::Custom,
-        dedicated_page: false,
-    }
-}
 
 fn plain() -> KindList {
     KindList {
@@ -242,24 +227,6 @@ fn waits(name: &str, message: &str) -> Value {
             "/status/conditions": [condition("PodScheduled", "False", "Unschedulable", message)],
         }),
     )
-}
-
-fn state_with(pods: &[Value], freshness: Freshness) -> State {
-    let mut state = State::new();
-    let mut interner = Interner::default();
-    for pod in pods {
-        state.upsert_pod(decode_pod(&pod.to_string(), &mut interner).expect("a Pod"));
-    }
-    let scope = Scope {
-        kind: Kind::Pod,
-        namespace: None,
-    };
-    state.set_freshness(scope, freshness);
-    state
-}
-
-fn state(pods: &[Value]) -> State {
-    state_with(pods, Freshness::Live)
 }
 
 fn three_pods() -> State {

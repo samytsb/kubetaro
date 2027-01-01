@@ -9,9 +9,11 @@ use http::Method;
 use kd_api::codes::param;
 use kd_api::{Code, Params};
 use kd_core::live::TransportError;
-use kd_core::live::fake::{FakeApiServer, FakeResponse, RecordedRequest, RouteMatch};
+use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 use kd_core::workload::{WorkloadChange, WorkloadOutcome, WorkloadRequest, send_workload};
 use serde_json::json;
+
+use crate::live_support::header;
 
 const PATH: &str = "/apis/apps/v1/namespaces/payments/deployments/api";
 const UID: &str = "0b7c1d4e-5f60-4a1b-9c2d-3e4f5a6b7c8d";
@@ -37,10 +39,6 @@ fn restart() -> WorkloadRequest {
     request(WorkloadChange::Restart {
         at: "2026-12-17T09:30:00Z".to_string(),
     })
-}
-
-fn header<'a>(sent: &'a RecordedRequest, name: &str) -> Option<&'a str> {
-    sent.headers.get(name).and_then(|value| value.to_str().ok())
 }
 
 fn failure(outcome: WorkloadOutcome) -> (Code, Params, Vec<kd_api::EditCause>) {

@@ -2,32 +2,15 @@
 //! claims, volumes and classes, and their relations (claim and volume, class, Pods
 //! that mount a claim, the volumes and claims of a class among the loaded rows).
 
-use kd_api::resources::{
-    CellValue, ColumnDef, ColumnType, GenericRow, KindList, RelatedObject, ResourceId,
-    ResourceKind, SummaryField,
-};
+use kd_api::resources::{CellValue, ColumnDef, ColumnType, GenericRow, ResourceId, SummaryField};
 use kd_api::rows::Severity;
 use kd_api::{Kind, ObjectKey};
-use kd_core::kinds::{RelationContext, RowCells, builtin_kinds, enricher_for};
+use kd_core::kinds::{RelationContext, RowCells, enricher_for};
 use kd_core::model::{PodIndex, StateFixture};
 use kd_core::resources::sanitize_object;
 use serde_json::json;
 
-fn kinds() -> KindList {
-    KindList {
-        kinds: builtin_kinds(),
-        discovered_at: None,
-        failure: None,
-        namespaces: None,
-    }
-}
-
-fn kind_of(plural: &str) -> ResourceKind {
-    builtin_kinds()
-        .into_iter()
-        .find(|kind| kind.plural == plural)
-        .expect("a builtin kind")
-}
+use crate::kinds_support::{kind_of, kinds, labels};
 
 fn severity(plural: &str, status: &str) -> Severity {
     let columns: Vec<ColumnDef> = ["Name", "Status"]
@@ -58,19 +41,6 @@ fn field_values(fields: &[SummaryField]) -> Vec<(&str, &str)> {
     fields
         .iter()
         .map(|field| (field.label.as_str(), field.value.as_str()))
-        .collect()
-}
-
-fn labels(relations: &[RelatedObject]) -> Vec<(String, String, bool)> {
-    relations
-        .iter()
-        .map(|related| {
-            (
-                related.label.clone().unwrap_or_default(),
-                format!("{}:{}", related.kind_name, related.name),
-                related.key.is_some(),
-            )
-        })
         .collect()
 }
 

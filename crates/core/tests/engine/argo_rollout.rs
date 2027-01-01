@@ -8,8 +8,10 @@ use kd_api::argo_rollout::{RolloutFacts, RolloutOrder, StepChange};
 use kd_api::codes::param;
 use kd_core::argo_rollout::{read_order, read_runs, send_order};
 use kd_core::confirmed::WriteObject;
-use kd_core::live::fake::{FakeApiServer, FakeResponse, RecordedRequest, RouteMatch};
+use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 use serde_json::{Value, json};
+
+use crate::live_support::changes;
 
 const UID: &str = "0b7c1d4e-5f60-4a1b-9c2d-3e4f5a6b7c8d";
 const PATH: &str = "/apis/argoproj.io/v1alpha1/namespaces/shop/rollouts/api";
@@ -114,14 +116,6 @@ fn holding(read: &Value, subresource: bool) -> FakeApiServer {
         },
     );
     server
-}
-
-fn changes(server: &FakeApiServer) -> Vec<RecordedRequest> {
-    server
-        .requests()
-        .into_iter()
-        .filter(|sent| sent.method != Method::GET)
-        .collect()
 }
 
 /// What the popup of `order` says for `rollout`.

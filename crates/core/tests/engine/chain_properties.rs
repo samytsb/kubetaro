@@ -6,7 +6,6 @@
 //!   nor a Secret named like the namespace that a message writes as `<namespace>/<name>`;
 //! - the conclusion label and the dependencies of a chain (objects and scopes).
 
-use crate::common;
 use kd_api::chain::{Certainty, ChainOutcome, TrackSeverity};
 use kd_api::freshness::AbsenceProof;
 use kd_api::{ChainDocument, Code, Freshness, Kind, ObjectKey, Scope};
@@ -21,36 +20,8 @@ use kd_core::model::{
 };
 use proptest::prelude::{Just, Strategy, prop_assert_eq};
 use proptest::test_runner::{Config, TestRunner};
-use serde_json::Value;
 
-/// Every case of the chain fixture folder, with its start.
-fn fixture_cases() -> Vec<(String, StateFixture, ObjectKey)> {
-    let folder = common::fixture_path("chain");
-    let mut names: Vec<String> = std::fs::read_dir(&folder)
-        .expect("chain fixture folder")
-        .filter_map(|entry| entry.ok())
-        .filter_map(|entry| {
-            let file_name = entry.file_name().to_string_lossy().to_string();
-            file_name
-                .strip_suffix(".state.yaml")
-                .map(|name| name.to_string())
-        })
-        .collect();
-    names.sort();
-    names
-        .into_iter()
-        .map(|name| {
-            let fixture = common::state_fixture(&format!("chain/{name}.state.yaml"));
-            let expected: Value = serde_saphyr::from_str(&common::read_fixture(&format!(
-                "chain/{name}.expected.yaml"
-            )))
-            .expect("expected YAML");
-            let start: ObjectKey =
-                serde_json::from_value(expected["start"].clone()).expect("start key");
-            (name, fixture, start)
-        })
-        .collect()
-}
+use crate::chain_support::fixture_cases;
 
 fn chain_json(state: &State, start: &ObjectKey, now: i64) -> String {
     serde_json::to_string(&compute_chain(state, start, now)).expect("serializable")

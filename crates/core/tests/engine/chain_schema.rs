@@ -7,13 +7,14 @@
 
 use std::collections::BTreeSet;
 
-use crate::common;
 use kd_api::codes::CodeFamily;
-use kd_api::{ChainDocument, Code, ObjectKey};
+use kd_api::{ChainDocument, Code};
 use kd_core::chain::compute_chain;
+use kd_core::model::State;
 use kd_core::model::pod::ContainerState;
-use kd_core::model::{State, StateFixture};
 use serde_json::{Map, Value};
+
+use crate::chain_support::fixture_cases;
 
 /// Keywords that only document the schema.
 const ANNOTATIONS: &[&str] = &["$schema", "$id", "title", "description", "$defs"];
@@ -27,35 +28,6 @@ fn published_schema() -> Value {
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
     serde_json::from_str(&text).expect("the schema is valid JSON")
-}
-
-/// Every case of the chain fixture folder: its state, start and `now`.
-fn fixture_cases() -> Vec<(String, StateFixture, ObjectKey)> {
-    let folder = common::fixture_path("chain");
-    let mut names: Vec<String> = std::fs::read_dir(&folder)
-        .expect("chain fixture folder")
-        .filter_map(|entry| entry.ok())
-        .filter_map(|entry| {
-            let file_name = entry.file_name().to_string_lossy().to_string();
-            file_name
-                .strip_suffix(".state.yaml")
-                .map(|name| name.to_string())
-        })
-        .collect();
-    names.sort();
-    names
-        .into_iter()
-        .map(|name| {
-            let fixture = common::state_fixture(&format!("chain/{name}.state.yaml"));
-            let expected: Value = serde_saphyr::from_str(&common::read_fixture(&format!(
-                "chain/{name}.expected.yaml"
-            )))
-            .expect("expected YAML");
-            let start: ObjectKey =
-                serde_json::from_value(expected["start"].clone()).expect("start key");
-            (name, fixture, start)
-        })
-        .collect()
 }
 
 fn documents() -> Vec<(String, State, ChainDocument)> {

@@ -13,6 +13,8 @@ use kd_core::live::TransportError;
 use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 use serde_json::{Value, json};
 
+use crate::live_support::header;
+
 const UID: &str = "0b7c1d4e-5f60-4a1b-9c2d-3e4f5a6b7c8d";
 
 /// A Secret value that must never be read from the answer of its delete.
@@ -40,10 +42,6 @@ fn request(
 
 fn pod() -> DeleteRequest {
     request("", "v1", "pods", Some("payments"), "api-0", "Pod")
-}
-
-fn header<'a>(sent: &'a kd_core::live::fake::RecordedRequest, name: &str) -> Option<&'a str> {
-    sent.headers.get(name).and_then(|value| value.to_str().ok())
 }
 
 fn failure(outcome: DeleteOutcome) -> (Code, kd_api::Params, Option<u16>) {

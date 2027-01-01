@@ -1,30 +1,14 @@
 //! The hooks of the "Réseau" group: severity from the Table cells, summary fields and
 //! relations of Services, EndpointSlices, Ingresses and NetworkPolicies.
 
-use kd_api::resources::{
-    CellValue, ColumnDef, ColumnType, GenericRow, KindList, RelatedObject, ResourceKind,
-};
+use kd_api::resources::{CellValue, ColumnDef, ColumnType, GenericRow, RelatedObject};
 use kd_api::rows::Severity;
 use kd_api::{Kind, ObjectKey};
-use kd_core::kinds::{KindEnricher, NetworkKinds, RelationContext, RowCells, builtin_kinds};
+use kd_core::kinds::{KindEnricher, NetworkKinds, RelationContext, RowCells};
 use kd_core::model::{Condition, ConditionStatus, Meta, Pairs, Pod, PodIndex, State, Sym};
 use serde_json::{Value, json};
 
-fn kind(plural: &str) -> ResourceKind {
-    builtin_kinds()
-        .into_iter()
-        .find(|kind| kind.plural == plural)
-        .unwrap_or_else(|| panic!("no kind {plural}"))
-}
-
-fn kinds() -> KindList {
-    KindList {
-        kinds: builtin_kinds(),
-        discovered_at: None,
-        failure: None,
-        namespaces: None,
-    }
-}
+use crate::kinds_support::{kind_of, kinds};
 
 fn pod(namespace: &str, name: &str, labels: &[(&str, &str)], ready: bool) -> Pod {
     Pod {
@@ -86,7 +70,7 @@ fn severity(plural: &str, names: &[&str], cells: &[&str]) -> Severity {
         })
         .collect();
     NetworkKinds.severity(
-        &kind(plural),
+        &kind_of(plural),
         RowCells {
             columns: &columns,
             cells: &cells,
@@ -109,7 +93,7 @@ fn relations(
         kinds: &kinds,
         rows,
     };
-    NetworkKinds.relations(&kind(plural), object, &context)
+    NetworkKinds.relations(&kind_of(plural), object, &context)
 }
 
 fn labelled(relations: &[RelatedObject]) -> Vec<(String, String, String)> {
@@ -127,7 +111,7 @@ fn labelled(relations: &[RelatedObject]) -> Vec<(String, String, String)> {
 
 fn fields(plural: &str, object: &Value) -> Vec<(String, String)> {
     NetworkKinds
-        .summary_fields(&kind(plural), object)
+        .summary_fields(&kind_of(plural), object)
         .into_iter()
         .map(|field| (field.label, field.value))
         .collect()
@@ -221,7 +205,7 @@ fn a_service_shows_its_ports_and_selected_pods() {
     ));
     assert!(has(&fields, "kinds.field.service_selector", "app=web"));
 
-    let slice_kind = kind("endpointslices").kind;
+    let slice_kind = kind_of("endpointslices").kind;
     let row = GenericRow {
         key: ObjectKey::namespaced(slice_kind, "shop", "web-abcde"),
         uid: Some("slice-uid".to_string()),
@@ -281,7 +265,7 @@ fn a_service_gives_its_ports_one_by_one() {
             ]
         }
     });
-    let ports = NetworkKinds.ports(&kind("services"), &service);
+    let ports = NetworkKinds.ports(&kind_of("services"), &service);
     let read: Vec<String> = ports
         .iter()
         .map(|port| {
@@ -308,7 +292,11 @@ fn a_service_gives_its_ports_one_by_one() {
     assert_eq!(forwardable, vec![true, true, false]);
     assert!(ports.iter().all(|port| port.container.is_none()));
     // The other kinds of the group declare no port.
-    assert!(NetworkKinds.ports(&kind("ingresses"), &service).is_empty());
+    assert!(
+        NetworkKinds
+            .ports(&kind_of("ingresses"), &service)
+            .is_empty()
+    );
 }
 
 #[test]

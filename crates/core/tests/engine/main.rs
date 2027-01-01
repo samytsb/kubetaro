@@ -16,8 +16,12 @@
 
 #[path = "../common/mod.rs"]
 mod common;
+
+mod chain_support;
 mod e2e_support;
 mod engine_support;
+mod kinds_support;
+mod live_support;
 mod table_support;
 mod transport_support;
 mod watch_support;

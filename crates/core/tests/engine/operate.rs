@@ -13,6 +13,8 @@ use kd_core::live::fake::{FakeApiServer, FakeResponse, RecordedRequest, RouteMat
 use kd_core::operate::{OperatorChange, read_sync, send_operation};
 use serde_json::{Value, json};
 
+use crate::live_support::{changes, header};
+
 const UID: &str = "0b7c1d4e-5f60-4a1b-9c2d-3e4f5a6b7c8d";
 const APPLICATION: &str = "/apis/argoproj.io/v1alpha1/namespaces/argocd/applications/shop";
 const EXTERNAL_SECRET: &str =
@@ -115,10 +117,6 @@ fn certificate_json() -> Value {
     })
 }
 
-fn header<'a>(sent: &'a RecordedRequest, name: &str) -> Option<&'a str> {
-    sent.headers.get(name).and_then(|value| value.to_str().ok())
-}
-
 fn body(sent: &RecordedRequest) -> Value {
     serde_json::from_slice(&sent.body).unwrap_or(Value::Null)
 }
@@ -135,15 +133,6 @@ fn holding(path: &str, read: &Value) -> FakeApiServer {
         FakeResponse::json(200, &read.to_string()),
     );
     server
-}
-
-/// The changes sent (not the reads).
-fn changes(server: &FakeApiServer) -> Vec<RecordedRequest> {
-    server
-        .requests()
-        .into_iter()
-        .filter(|sent| sent.method != Method::GET)
-        .collect()
 }
 
 #[tokio::test]
