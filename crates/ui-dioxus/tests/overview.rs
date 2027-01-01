@@ -1848,17 +1848,87 @@ fn all_is_not_well_when_a_source_could_not_be_read() {
             let title = between(&html, "<h2 ", ">");
             let said = "Rien ne requiert votre attention dans ce qui a pu être lu";
             assert!(title.contains(&format!("title=\"{said}\"")), "{title}");
+            // What was read comes first.
             let cause = text_of(between(&html, "class=\"hero-cause", "</p>"));
-            assert!(cause.ends_with(&missing), "{name}: {cause}");
+            let both = format!("sur 40 Nodes, aucun en échec. {missing}");
+            assert!(cause.ends_with(&both), "{name}: {cause}");
             if name == "refused" {
                 let whole = format!(
-                    "title=\"Impossible de lire {apps}{NBSP}: accès refusé · \
+                    "sur 40 Nodes, aucun en échec. Impossible de lire {apps}{NBSP}: accès refusé · \
                      Impossible de lire les Nodes\""
                 );
                 assert!(html.contains(&whole), "the tooltip has them all");
             }
             assert!(text.contains("Voir les Pods"), "{name}: {text}");
         }
+    }
+}
+
+/// An account that reads the Pods of one namespace has their number, then what it may not read,
+/// in every language. Where a list of Pods is missing too, their number would be a wrong one.
+#[test]
+fn an_account_that_reads_a_part_has_the_count_of_its_pods() {
+    let page = |failed: Vec<IssueSource>| {
+        let mut fleet = emptied(fleet::calm(1), 1);
+        fleet.coverage = PodCoverage::Namespaces(1);
+        fleet.counts = PodCounts {
+            running: 1,
+            ..PodCounts::default()
+        };
+        let mut fixture = page_of(fleet, Vec::new(), OverviewRange::Day);
+        let list = fixture.data.issues.as_mut().expect("the issues");
+        list.unreadable = vec![
+            IssueSource::ExternalSecrets,
+            IssueSource::SecretStores,
+            IssueSource::Deployments,
+            IssueSource::Nodes,
+        ];
+        list.failed = failed;
+        fixture
+    };
+    let french = Catalog::french_utc();
+    let cause = |name: &str, fixture: Fixture, locale: kd_catalog::Locale| {
+        let catalog = french.clone().with_locale(locale);
+        let html = render_in(name, fixture, overview_ui(), catalog);
+        let cause = text_of(between(&html, "class=\"hero-cause", "</p>"));
+        // What is left of the tag comes before it.
+        cause.rsplit('"').next().unwrap_or_default().to_string()
+    };
+    use kd_catalog::Locale;
+    for (locale, seen, missing) in [
+        (
+            Locale::Fr,
+            "1 Pod dans 1 namespace visible, aucun en échec.",
+            "Impossible de lire les ExternalSecrets, les SecretStores et 2 autres",
+        ),
+        (
+            Locale::En,
+            "1 Pod in 1 visible namespace, none failing.",
+            "Can't read ExternalSecrets, SecretStores and 2 others",
+        ),
+        (
+            Locale::Es,
+            "1 Pod en 1 namespace visible, ninguno con errores.",
+            "No se puede leer los ExternalSecrets, los SecretStores y 2 más",
+        ),
+        (
+            Locale::De,
+            "1 Pod in 1 sichtbaren Namespace, keiner fehlerhaft.",
+            "Nicht lesbar (Zugriff verweigert): ExternalSecrets, SecretStores und 2 weitere",
+        ),
+        (
+            Locale::Pt,
+            "1 Pod em 1 namespace visível, nenhum com falha.",
+            "Não é possível ler os ExternalSecrets, os SecretStores e mais 2",
+        ),
+    ] {
+        let said = cause(&format!("part-{locale}"), page(Vec::new()), locale);
+        assert!(said.starts_with(&format!("{seen} {missing}")), "{said}");
+        let failed = vec![IssueSource::Pods];
+        let said = cause(&format!("part-pods-{locale}"), page(failed), locale);
+        assert!(!said.contains("1 Pod"), "{said}");
+        let begin = missing.split(',').next().unwrap_or_default();
+        assert!(said.starts_with(begin), "{said}");
     }
 }
 

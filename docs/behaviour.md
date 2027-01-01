@@ -2385,13 +2385,15 @@ comes at the pace of the first ones.
 
 "Tout va bien" is said of what was read, never of what could not be. With a source of the problems
 refused, or whose reading failed (I2), the title is the one of "Problèmes", "Rien ne requiert votre
-attention dans ce qui a pu être lu", over what is missing: "Impossible de lire les Nodes, les Events :
-accès refusé". On such a line two sources have their name and the others are counted, "les Nodes, les
+attention dans ce qui a pu être lu", over what was read, then what is missing: "1 Pod dans 1 namespace
+visible, aucun en échec. Impossible de lire les Nodes, les Events : accès refusé". When a list of Pods
+is among what is missing, their number would be a wrong one: only the second sentence is there. On
+such a line two sources have their name and the others are counted, "les Nodes, les
 Events et 5 autres : accès refusé" ("· et 5 autres" after it when they are not all there for the same
 reason); its tooltip has them all. It is not in green, and says neither "Vérifié à" nor "0 problème". So reads
-an account that may not list the Nodes, as most of those that read some namespaces only: "Impossible de
-lire les Nodes : accès refusé". One that reads some namespaces only and every other source has "Tout va
-bien" over "1 426 Pods dans 3 namespaces visibles, aucun en échec.". A
+an account that may not list the Nodes, as most of those that read some namespaces only. One that
+reads some namespaces only and every other source has "Tout va bien" over "1 426 Pods dans 3
+namespaces visibles, aucun en échec.". A
 cache or a watch that fell silent has its own time ("cache 07:12") in the place of "Vérifié à
 HH:MM". When the account may list neither the Nodes nor any Pod, the title is "Ni les Nodes ni
 les Pods n'ont pu être lus"; when only the Pods are refused, "Les Pods n'ont pas pu être lus".

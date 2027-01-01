@@ -77,6 +77,13 @@
 .hero.tall .hero-cause { -webkit-line-clamp: 1; }
 .hero-acts { display: flex; gap: 8px; margin-top: 18px; }
 .hero.tall .hero-acts { margin-top: 13px; }
+/* What was read, then what was not: two sentences, on two lines under a title of two lines
+   too, which goes up to leave them their place. */
+.partly .hero-cause { max-width: none; }
+.partly:where(.tall).low { padding-top: 8px; }
+.partly:where(.tall):not(.low) { top: 2px; }
+.partly.tall .hero-cause { -webkit-line-clamp: 2; }
+.partly.tall .hero-acts { margin-top: 10px; }
 .over-page .hero-btn {
   display: flex; align-items: center; gap: 9px; height: var(--r-size-button); padding: 0 13px; border-radius: var(--r-radius-button);
   font-size: 13px; font-weight: 560; color: var(--r-ink); background: var(--r-quiet); box-shadow: inset 0 0 0 1px var(--r-line); white-space: nowrap;
@@ -109,6 +116,8 @@
 .sm .hero.long .hero-acts { margin-top: 8px; }
 .sm .hero.tall { top: 0; }
 .sm .hero.tall .hero-acts { margin-top: 6px; }
+/* With a time over the title too, one line is left. */
+.sm .partly.tall:not(.low) .hero-cause { -webkit-line-clamp: 1; }
 .sm .over-page .hero-btn { height: 31px; }
 .sm .hero-now, .sm .hero .deck-check { margin-top: 8px !important; }
 .sm .hero-now { font-size: 12.5px; line-height: 17px; }

@@ -9,7 +9,7 @@
 
 use dioxus::prelude::*;
 use kd_api::fleet::{NodeSource, PodCoverage};
-use kd_api::issues::Issue;
+use kd_api::issues::{Issue, IssueSource};
 use kd_api::view::ListView;
 use kd_catalog::room::keys;
 
@@ -89,11 +89,18 @@ pub(super) fn render(page: &Page<'_>) -> Element {
                 keys::UNREAD_PODS
             })
         }
-        // What was not read may hold a problem.
+        // What was not read may hold a problem. What was read comes first, but for a count of
+        // the Pods that misses some of their lists.
         Story::Partly => {
             let unread = page.unread_sources();
-            whole = Some(crate::issues::not_read(catalog, &unread));
-            cause = Some(crate::issues::not_read_short(catalog, &unread));
+            let pods = Some(IssueSource::Pods);
+            let seen = (!unread.iter().any(|unread| unread.source == pods)).then(|| totals(page));
+            let after = |missing: String| match &seen {
+                Some(seen) => format!("{seen} {missing}"),
+                None => missing,
+            };
+            whole = Some(after(crate::issues::not_read(catalog, &unread)));
+            cause = Some(after(crate::issues::not_read_short(catalog, &unread)));
             catalog.text(kd_catalog::issues::keys::NOTHING_OPEN_PARTLY)
         }
         Story::Calm => {
@@ -116,6 +123,7 @@ pub(super) fn render(page: &Page<'_>) -> Element {
         Fit::Smaller => "hero-title f-headline less",
         Fit::Two => "hero-title f-headline two",
     };
+    let long = cause.as_deref().is_some_and(long);
     let mut class = page.stop_class("hero", Stop::Headline);
     let dated = since.is_some() || kept.is_some();
     for (word, on) in [
@@ -124,7 +132,9 @@ pub(super) fn render(page: &Page<'_>) -> Element {
         // Without a time over it the title keeps its place.
         ("low", !dated),
         ("tall", fit == Fit::Two),
-        ("long", cause.as_deref().is_some_and(long)),
+        ("long", long),
+        // Two sentences: what was read, then what was not.
+        ("partly", long && matches!(page.story(), Story::Partly)),
     ] {
         if on {
             class.push(' ');
