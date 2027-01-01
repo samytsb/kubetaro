@@ -1716,7 +1716,7 @@ and any other in its tooltip, when the app keeps it: not for the good conditions
 ExternalSecret or of a store; "[redacted]" in
 place of what looks like a token, as in the message of an event; a condition that only says where the object is, not how it goes, has no
 tone and its message in its tooltip: `Paused` and `Active` of KEDA, `Unused` of a claim,
-`Suspended` of a Job, `Issuing` of a Certificate, `ScalingLimited` of an autoscaler; the tooltip
+`Suspended` of a Job, `Issuing` of a Certificate, `ScalingLimited` and `ScaledToZero` of an autoscaler; the tooltip
 of every condition has its whole type, then its message; no section for a kind that has no conditions, a ConfigMap, a Secret, a ServiceAccount…); "Versions" for a Deployment (below); "Derniers événements" (the 3 newest, "Tous (n)"
 opens the Events tab; the count column as wide as its widest count in the language
 shown; a message on one line, whole in its tooltip). The Events tab draws every event
