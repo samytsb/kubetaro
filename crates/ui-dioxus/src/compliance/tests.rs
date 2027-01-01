@@ -147,6 +147,16 @@ fn a_number_that_nobody_knows_is_not_a_zero() {
     assert_eq!(page.gaps.len(), 1);
     let said = plain(&page.lede).to_lowercase();
     assert!(!said.contains("respect"), "{said}");
+    let zero = |report: &ComplianceReport| {
+        let page = shown(report, &ComplianceUi::default());
+        page.facts.iter().any(|fact| fact.starts_with("0 "))
+    };
+    assert!(!zero(&refused), "nobody counted the rules");
+    let none = ComplianceReport {
+        gaps: Vec::new(),
+        ..refused
+    };
+    assert!(zero(&none), "they were read, and there is none");
 }
 
 #[test]

@@ -417,7 +417,8 @@ impl Shown {
     }
 }
 
-/// The number of a tab. `None`: a zero there would only say that nothing was read.
+/// The number of a tab, and of the sentence over it. `None`: a zero there would only say that
+/// nothing was read.
 pub fn tab_count(report: &ComplianceReport, tab: ComplianceTab) -> Option<u32> {
     let (count, read) = match tab {
         ComplianceTab::Rules => (report.rules_total, ComplianceRead::Rules),
@@ -764,9 +765,10 @@ impl<'a> Reader<'a> {
     fn rules_facts(&self) -> Vec<String> {
         let report = self.report;
         let mut facts = Vec::new();
-        if report.tools.manages() {
+        if report.tools.manages()
+            && let Some(count) = tab_count(report, ComplianceTab::Rules)
+        {
             let tools = self.joined(&self.tools());
-            let count = report.rules_total;
             facts.push(
                 self.words
                     .counted(keys::FACT_RULES, count, &[("tools", &tools)]),
