@@ -2187,7 +2187,7 @@ fn a_cluster_without_a_node_says_so() {
 /// have a `.k` of their own (the label of a filter, the kind of an object).
 #[test]
 fn the_square_of_the_legend_is_of_this_page_only() {
-    let sheet = include_str!("../assets/overview.css");
+    let sheet = include_str!("../../assets/overview.css");
     let bare = sheet.lines().find(|line| {
         let line = line.trim_start();
         line.starts_with(".k ") || line.starts_with(".k.") || line.starts_with(".k:")

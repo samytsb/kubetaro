@@ -1,6 +1,6 @@
 //! Rules R1 to R7 of `docs/behaviour.md`, on headless renders
 //! of the app (dioxus-ssr) and on the pure helpers behind them. The keyboard side of R2
-//! and R3 is in `tests/keyboard.rs`; the flags of R7 in `src/cli.rs`.
+//! and R3 is in `tests/app/keyboard.rs`; the flags of R7 in `src/cli.rs`.
 
 use std::time::{Duration, Instant};
 

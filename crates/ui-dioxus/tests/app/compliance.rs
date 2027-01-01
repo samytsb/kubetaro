@@ -295,7 +295,7 @@ fn one_tool_has_its_part_only() {
     assert!(!page.contains("Gatekeeper"), "{page}");
     assert!(page.contains("Kyverno 1.19.2"));
 
-    let reading = text(center(&crate::page(
+    let reading = text(center(&self::page(
         "compliance-reading",
         &reading_report(),
         &compliance_ui(),

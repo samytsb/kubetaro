@@ -2,7 +2,7 @@
 //! ring of 10 000 lines and 16 MB). Ignored by default; run in a release build:
 //!
 //! ```text
-//! cargo test --offline --locked --release --test logs_timing -- --ignored --nocapture
+//! cargo test --offline --locked --release --test app logs_timing:: -- --ignored --nocapture
 //! ```
 //!
 //! It prints: 100 000 lines appended in batches of 500 (as the host sends them), each

@@ -1468,7 +1468,7 @@ for the chain of its selected ExternalSecret (its namespace already holds
 ExternalSecrets; the cause banner of its detail reads it). The detail of an Application
 or a Certificate shows the summary lines of its kind (health and operation messages,
 Ready message, issuer) once it is read.
-`tests/drawer_live.rs` walks the Pods list (a namespace with ExternalSecrets, the
+`tests/app/drawer_live.rs` walks the Pods list (a namespace with ExternalSecrets, the
 namespace of the testkit with none, every namespace), the External Secrets list and a
 generic table of ExternalSecrets in a namespace the engine does not watch (one read per
 stop of the selection).
@@ -1836,7 +1836,7 @@ object that is gone has no such button. Opening a Service, an Ingress or an HTTP
 also reads what stands on the way of a request (W2). Opening an object that is being deleted
 reads what keeps it (B6). Opening an autoscaler, an object of KEDA, a workload or a Pod that waits
 for room reads the road of its scale-up (A8).
-`tests/detail_live.rs` checks it on the fake cluster of the testkit (the S1 Pod, a Pod
+`tests/app/detail_live.rs` checks it on the fake cluster of the testkit (the S1 Pod, a Pod
 of a namespace without ExternalSecrets, the S1 ExternalSecret, each through Overview →
 Events → YAML → Overview, → and ← over Why (over Events for the running Pod, which has
 no Why tab), then a related Secret).

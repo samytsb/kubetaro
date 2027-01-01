@@ -480,7 +480,7 @@ fn s_in_the_detail_opens_the_chooser_and_enter_asks_the_host() {
 
 #[test]
 fn enter_activates_only_the_focused_button_and_tab_stays_in_the_popup() {
-    // Two buttons: no kubectl, so no "Dans mon terminal" (`tests/pod_shell.rs` has the three).
+    // Two buttons: no kubectl, so no "Dans mon terminal" (`tests/app/pod_shell.rs` has the three).
     let mut request = exec_confirmation(1);
     if let Some(exec) = request.exec.as_mut() {
         exec.kubectl = false;
@@ -949,7 +949,7 @@ fn the_protected_buttons_take_no_pointer_event_while_the_guard_runs() {
     // A detail built without `open_detail` has no guard.
     let html = render(secret_fixture(), secret_ui());
     assert!(!html.contains("guarded"));
-    let css = include_str!("../assets/overlays.css");
+    let css = include_str!("../../assets/overlays.css");
     assert!(css.contains(".guarded { pointer-events: none; }"));
 }
 

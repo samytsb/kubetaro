@@ -838,14 +838,14 @@ fn the_popup_of_a_group_has_the_guards_of_the_others() {
 #[test]
 fn the_styles_keep_the_room_of_the_bar_and_dim_a_sent_action() {
     use kd_tokens::room::size;
-    let lists = include_str!("../assets/lists.css");
+    let lists = include_str!("../../assets/lists.css");
     let room = "padding-bottom: calc(var(--r-size-selection-bar) + 2 * var(--r-size-md))";
     assert!(lists.contains(room), "the room after the last row");
     assert_eq!(
         f64::from(size::SELECTION_BAR + 2.0 * size::MD),
         kd_ui_dioxus::table::SELECTION_ROOM
     );
-    let overlays = include_str!("../assets/overlays.css");
+    let overlays = include_str!("../../assets/overlays.css");
     let danger = overlays
         .find(".dialog .btn.danger {")
         .expect("the danger button");

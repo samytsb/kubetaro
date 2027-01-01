@@ -69,6 +69,7 @@ cd crates/ui-dioxus
 cargo run --release                       # the current-context, or the picker
 cargo run --release -- --help
 cargo test                                # unit tests, keyboard tests, headless renders
+cargo test --test app palette::           # the integration tests of one subject (`tests/app`)
 cargo clippy --all-targets -- -D warnings
 ```
 
@@ -88,55 +89,55 @@ No check opens the app in a window. For a look at the screens, the SSR tests wri
 each of their renders as a standalone page when `KD_DIOXUS_DUMP_DIR` names an existing
 folder: the app rendered once without a window (dioxus-ssr) on fixture data, in French
 (`Catalog::french_utc()`), with the real stylesheet and fonts (as `file://` URLs),
-movements off, the `.app` box at 1440 x 900. `tests/overview.rs` writes the Overview at 6,
+movements off, the `.app` box at 1440 x 900. `tests/app/overview.rs` writes the Overview at 6,
 40 and 500 Nodes, calm, broken, in the past and without rights. The page itself has no
 script, so its header is the plain ground; to see the picture, serve a copy of the page on
 `127.0.0.1` with `assets/fx/header.js` as `/fx/header.js`, and add
-`<script src="/fx/header.js"></script>` at the end of its body. `tests/group.rs` writes the checked
+`<script src="/fx/header.js"></script>` at the end of its body. `tests/app/group.rs` writes the checked
 rows of a list, their bar and menu, and the popup of a group action at each step
 (`group-pods`, `group-asking`, `group-result`...), each also by night, at 1100 x 700, and in
-the languages with the longest words. `tests/helm.rs` writes the Helm releases, their empty
+the languages with the longest words. `tests/app/helm.rs` writes the Helm releases, their empty
 and limited lists, and each part of a release (`helm-list`, `helm-detail`, `helm-values`...),
-by day and by night. `tests/reach.rs` writes the "Pourquoi ?" of a Service, an Ingress and an
+by day and by night. `tests/app/reach.rs` writes the "Pourquoi ?" of a Service, an Ingress and an
 HTTPRoute, broken at each place and whole (`reach-label`, `reach-not-ready`,
-`reach-route-refused`...), by day and by night. `tests/access.rs` writes the access rights: who
+`reach-route-refused`...), by day and by night. `tests/app/access.rs` writes the access rights: who
 has a right, the rights of an account, an answer that misses something, the popovers
 (`access-who`, `access-account`, `access-incomplete`...), by day and by night, and at 1100 x 700
-in every language. `tests/talk.rs` writes who can talk to whom: a way that is open, closed, not
+in every language. `tests/app/talk.rs` writes who can talk to whom: a way that is open, closed, not
 known or refused by Cilium, what goes around one Pod, the popovers and the links that lead there
 (`talk-blocked`, `talk-allowed`, `talk-unsure`, `talk-cilium`, `talk-around`...), by day and by
-night, and at 1100 x 700 in every language. `tests/sizing.rs` writes the right-sizing page: its groups, an unfolded row to
+night, and at 1100 x 700 in every language. `tests/app/sizing.rs` writes the right-sizing page: its groups, an unfolded row to
 raise and to lower, what could not be read, no Prometheus (`sizing`, `sizing-raise`,
 `sizing-lower`, `sizing-incomplete`, `sizing-empty`...), by day and by night, and in small windows.
-`tests/application.rs` writes what an Argo CD Application deploys and deployed,
+`tests/app/application.rs` writes what an Argo CD Application deploys and deployed,
 and the popup that takes it back (`application-resources`, `application-history`,
 `application-popup`...), by day and by night, and at 1100 x 760 in every language.
-`tests/argo_rollout.rs` writes a Rollout and an ApplicationSet: a canary that waits, aborted, a
+`tests/app/argo_rollout.rs` writes a Rollout and an ApplicationSet: a canary that waits, aborted, a
 blue-green, the analyses, the popup of an order, a generator that fails, the steps
 (`rollout-canary`, `rollout-aborted`, `rollout-popup-promote`, `application-set-steps`...), by day
 and by night, in German and at 1100 x 700.
-`tests/upgrade.rs` writes the page before an upgrade: what is to settle, an answer that found
+`tests/app/upgrade.rs` writes the page before an upgrade: what is to settle, an answer that found
 nothing, a refusal, its tabs and unfolded rows (`upgrade`, `upgrade-calm`, `upgrade-refused`...),
 by day and by night, and at 1100 x 700 in every language.
-`tests/compare.rs` writes the page that compares two sides: two namespaces, the menu of a side, the
+`tests/app/compare.rs` writes the page that compares two sides: two namespaces, the menu of a side, the
 hidden groups, another cluster before it is read, its login, its failure and after (`compare`,
 `compare-menu`, `compare-hidden`, `compare-ask`, `compare-clusters`...), by day and by night, and at
 1100 x 700 in every language.
-`tests/scaling.rs` writes the "Pourquoi ?" of a workload that does not scale and of a Pod without
+`tests/app/scaling.rs` writes the "Pourquoi ?" of a workload that does not scale and of a Pod without
 room (`scaling-maximum`, `scaling-no-room`, `scaling-keda`, `scaling-pod`...), by day and by night,
 and in every language.
-`tests/scans.rs` writes the page of what the scanners found and the tab of a workload: both tools,
+`tests/app/scans.rs` writes the page of what the scanners found and the tab of a workload: both tools,
 one alone, none, a refusal, what nobody scanned (`scans`, `scans-image`, `scans-refused`,
 `scans-tab`...), by day and by night, and at 1100 x 700 in every language.
-`tests/compliance.rs` writes the page of the rules, a rule, who breaks them and the popups
+`tests/app/compliance.rs` writes the page of the rules, a rule, who breaks them and the popups
 (`compliance`, `compliance-rule`, `compliance-who`, `compliance-popup-block`...) the same way.
-`tests/clusters.rs` writes the page of all the clusters: the choice, nothing read yet, a login, an
+`tests/app/clusters.rs` writes the page of all the clusters: the choice, nothing read yet, a login, an
 approval, readings that are whole, in part, failed or old, its line in the context picker
 (`clusters`, `clusters-choose`, `clusters-login`, `clusters-approval`, `clusters-picker`...), by day
 and by night, and in every language.
-`tests/smoke.rs` writes the picker, the Pods list, the ESO view and its drawer, the chains, the
+`tests/app/smoke.rs` writes the picker, the Pods list, the ESO view and its drawer, the chains, the
 Applications and Certificates tables and the diagnostic report (`screen-1`, `screen-2`, `eso`, `eso-drawer`, `chain-s1`,
-`argo`, `cert-manager`, `diagnostic`...); `tests/live.rs` writes the connection states
+`argo`, `cert-manager`, `diagnostic`...); `tests/app/live.rs` writes the connection states
 of a real `LiveHost` (`live-approval`, `live-device-code`, `live-expired`...). The
 fixture pages render as the live host does: a fixture is connected as `kind-admin`
 with its identity confirmed (`fixture::healthy_connection`), so a page shows a banner
@@ -145,7 +146,7 @@ Render them with headless Chrome:
 
 ```sh
 mkdir -p /tmp/kd-dump
-KD_DIOXUS_DUMP_DIR=/tmp/kd-dump cargo test --test smoke --test overview --test group --test live
+KD_DIOXUS_DUMP_DIR=/tmp/kd-dump cargo test --test app -- smoke:: overview:: group:: live::
 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new \
   --disable-gpu --hide-scrollbars --window-size=1440,900 \
   --screenshot=/tmp/kd-dump/screen-2.png file:///tmp/kd-dump/screen-2.html
@@ -375,7 +376,7 @@ keeps the old ones (`kd_tokens::room`). What the UI adds on top of the tokens:
   (`drawer::detail_from_state`, built from its state, never a request); a row of a
   generic table waits until j/k rest (`state::FOLLOW_DEBOUNCE`, 250 ms) and asks once,
   where the selection stopped (`drawer::take_due`, sent by `ui::after_drawer`, woken by
-  the timer of `ui::protected`). `tests/drawer_live.rs` walks the Pods list (also the
+  the timer of `ui::protected`). `tests/app/drawer_live.rs` walks the Pods list (also the
   Pod of the testkit's namespace without ExternalSecrets), the External Secrets list
   and a generic table of ExternalSecrets in a namespace the engine does not watch. Its
   actions are shared between its line and its "⋯" by their measured widths
@@ -386,7 +387,7 @@ keeps the old ones (`kd_tokens::room`). What the UI adds on top of the tokens:
 - **Sparkline** (`src/ui/charts.rs`): the small line of the healthy strip of Issues, SVG
   drawn from Rust. It is what is left of the chart kit of the old dashboard.
 
-Mouse navigation (the keyboard is unchanged, `tests/keyboard.rs`):
+Mouse navigation (the keyboard is unchanged, `tests/app/keyboard.rs`):
 
 | Where | Click | Other |
 |---|---|---|
@@ -460,12 +461,12 @@ lets every other command chord edit its field (⌘A, ⌘⌫, ⌘←, ⌘⇧←�
   the chain"; the detail of a selected row for Escape; the Pods, ESO and Applications lists
   for `1` to `4` and ⇧F10; the detail of a Pod for the Object keys, its Logs tab for `⇧E`),
   so it never lists a dead key.
-- Timings (release): `cargo test --release --test palette_timing -- --ignored
+- Timings (release): `cargo test --release --test app palette_timing:: -- --ignored
   --nocapture` prints, on a synthesized index of 50 000 Pods, the palette opened to its
   first render, and the match and re-render of each keystroke (each under 16 ms). The
   core alone switches a view of 50 000 rows in 3 to 10 ms (`cargo test -p kd-core
   --release --test table_view -- --ignored`).
-  `--test logs_timing` times the log buffer at its largest (10 000 lines, 16 MB): 100 000
+  `logs_timing::` times the log buffer at its largest (10 000 lines, 16 MB): 100 000
   lines appended with their levels, counts, filter and search lists in about 22 ms
   (0.2 µs a line); a change of the level filter under 1 ms; a keystroke of the search
   under 1 ms on 10 000 short lines, about 20 ms (ASCII) and 11 ms (non-ASCII) on a full
@@ -790,7 +791,7 @@ Data flow:
    runs the effects: `Send` (the command is tagged with `generation_of` the view shown
    in that render), `Focus`, `RevealRow`.
 5. The keyboard goes through one `onkeydown` on the root element and the pure reducer
-   `keys::handle_key`, tested without a webview (`tests/keyboard.rs`).
+   `keys::handle_key`, tested without a webview (`tests/app/keyboard.rs`).
 
 Screens are switched by `UiState::screen` (`Screen::Issues`, `Screen::Overview`,
 `Screen::Pods`, `Screen::ExternalSecrets`, `Screen::PortForwards`, `Screen::Kind`): the
@@ -897,7 +898,7 @@ from kd-catalog, `kd_api::catalog::connection_state_key` and friends):
   only our own element ids go into the script: `ui::banner::copy_element_text`, shared
   with the YAML tab, the values part and "Copy chain").
 
-Tests (`tests/live.rs`) drive a real `LiveHost` on the fixture kubeconfig of kd-shell
+Tests (`tests/app/live.rs`) drive a real `LiveHost` on the fixture kubeconfig of kd-shell
 with a fake exec plugin written into a temp folder; every story stops before the first
 API request, so no network is used: picker with the real contexts, approval refused
 (the plugin never ran) and approved (its failure and output), device code then
@@ -905,7 +906,7 @@ API request, so no network is used: picker with the real contexts, approval refu
 cap, a plugin timeout, a missing plugin and a cache of another identity need a server:
 they render fixture statuses. The detail drawer, the logs and the protected actions are
 also driven on a `LiveHost` over the in-process fake cluster of the kd-shell `testkit`
-feature (`tests/detail_live.rs`, `tests/drawer_live.rs`, `tests/protected_live.rs`).
+feature (`tests/app/detail_live.rs`, `tests/app/drawer_live.rs`, `tests/app/protected_live.rs`).
 
 ## ESO view
 
@@ -977,7 +978,7 @@ presse-papiers" shows under the buttons (`DetailUi::copied`, `IssuesUi::copied`)
 the next navigation: another object, the drawer closed or another tab, another screen.
 "Terminal s" (exec) is drawn when the focused node (the start without a cursor) is a
 Pod: see "Protected actions". The proposed fixes with their `kubectl auth can-i` text
-are not drawn; `tests/smoke.rs` checks that they are absent.
+are not drawn; `tests/app/smoke.rs` checks that they are absent.
 
 Keyboard: Cmd+4 or Tab reaches the drawer (Cmd+3 the issue pane); j/k and the arrows move the focus
 (accent ring) through the nodes, then the "Autres pistes" header and its open rows
@@ -1076,10 +1077,10 @@ Logs (`ui::logs_tab`, pure parts in `logs`):
   "Reprendre", and failures with their code message, action and code (403 names
   `get pods/log`, no previous container).
 - Text: lines arrive cleaned by `log_safe` and are drawn as text nodes (never
-  `dangerous_inner_html`); `tests/detail.rs` checks hostile lines. The CSP is unchanged.
+  `dangerous_inner_html`); `tests/app/detail.rs` checks hostile lines. The CSP is unchanged.
 
-Tests: `tests/detail.rs` (each tab, each log state, the window of 10 000 lines, the
-search, the pill, escaping), `tests/detail_keys.rs` (Enter, `d`, `l`, Escape, tabs, j/k,
+Tests: `tests/app/detail.rs` (each tab, each log state, the window of 10 000 lines, the
+search, the pill, escaping), `tests/app/detail_keys.rs` (Enter, `d`, `l`, Escape, tabs, j/k,
 `/`, `n`, End, the chain's "Ouvrir"), unit tests in `logs`, `state`, `source` and
 `ui::detail`.
 
@@ -1139,12 +1140,12 @@ and sends its action button once. Plain data in `protected.rs`, components in
   container
   chooser on the default container of the detail (the first not ready), then the
   popup. "Ouvrir le shell" sends `OpenShell`: the shell opens in the panel at the bottom
-  (T1 to T6 of `docs/behaviour.md`, `tests/pod_shell.rs`), and the text of a terminal goes
+  (T1 to T6 of `docs/behaviour.md`, `tests/app/pod_shell.rs`), and the text of a terminal goes
   through `PodShells`, never through a command, an event or a frame. "Dans mon terminal"
   sends the usual confirmation. "Conteneur de debug…" (`d` in the chooser, or the button of a
   shell that found no program) asks for `KubectlDebug`; when the host answers with
   `ExecFacts.debug`, the popup has the forms of `debug_shell::Stage` and its button sends
-  `OpenDebugShell` (T7 to T12, `src/debug_shell.rs`, `tests/debug_shell.rs`). Its answers: a toast ("Shell ouvert dans Terminal",
+  `OpenDebugShell` (T7 to T12, `src/debug_shell.rs`, `tests/app/debug_shell.rs`). Its answers: a toast ("Shell ouvert dans Terminal",
   "Commande copiée"), or the exec banner in the banner slot (no terminal: the command to copy; kubectl not
   found: the command and how the PATH was read; the script failed).
 - **Delete.** "Supprimer…" last of the buttons of the action bar of the drawer (the
@@ -1264,19 +1265,19 @@ and sends its action button once. Plain data in `protected.rs`, components in
   and since when, and why, on the page and in the ports of a detail. A context switch stops them with a
   toast, quit kills them (`kd_shell::live::stop_all_port_forwards`).
 
-Tests: `tests/protected.rs` (the popup and its buttons, "Annuler" focused, Enter on the
+Tests: `tests/app/protected.rs` (the popup and its buttons, "Annuler" focused, Enter on the
 focused button only and Enter right after `⌘⌫` that cancels, Escape, Tab and Shift+Tab,
 the 500 ms guard and the single send, chooser, `s` and
 Escape on the reducer, toasts and banners, the unconfirmed identity, the delete popup
 and its consequences, `⌘⌫` that only asks, a sent delete that cannot be cancelled),
-`tests/edit.rs` (the editor and its line numbers, a refusal in the editor, the popup
+`tests/app/edit.rs` (the editor and its line numbers, a refusal in the editor, the popup
 of an edit with a masked Secret value, the disabled reason, "Abandonner les
-modifications ?", `⌘E`) and `tests/protected_live.rs` over the kd-shell testkit (exec
+modifications ?", `⌘E`) and `tests/app/protected_live.rs` over the kd-shell testkit (exec
 through the chooser and the popup to the injected `NoTerminal` launcher, with a fake
 `kubectl` on the PATH that never runs; "Afficher les valeurs" through one GET to every
 value, and a 403 to the `kubectl auth can-i` command; an edit of the S1 Secret: no
 write while typing, one dry-run `PATCH` on "Vérifier…" and one `PATCH` on "Appliquer",
-each with its exact query, content type and body, its value masked in the popup). `tests/secret_values.rs` covers the values part on fixtures (one
+each with its exact query, content type and body, its value masked in the popup). `tests/app/secret_values.rs` covers the values part on fixtures (one
 text node per value and never an attribute, base64, the button, "Masquer", 403, a
 changed Secret, unknown keys, the generic detail, leaving the Secret, the copy note,
 late or foreign answers, the palette path, odd values). The testkit serves full Secrets
@@ -1356,13 +1357,13 @@ app:
   policy names that one origin in the place of `kd:`, and nothing else differs.
 
 So the protection against injected markup rests on: no `dangerous_inner_html` anywhere,
-every cluster string rendered as text (Dioxus escapes it; `tests/smoke.rs` runs the
+every cluster string rendered as text (Dioxus escapes it; `tests/app/smoke.rs` runs the
 `<img onerror>`, `</script>`, attribute-breaking and bidi corpus on every Pod field and
 every picker field), C0/C1 controls and bidi overrides removed at display, no
 navigation (Dioxus opens `http(s)` links in the system browser and our navigation
 handler refuses every other URL), no context menu, so no devtools or reload. The charts
 are SVG elements and HTML boxes built in Rust (`ui/overview`, `ui/charts.rs`): no chart
-data ever goes through JavaScript. `tests/smoke.rs`
+data ever goes through JavaScript. `tests/app/smoke.rs`
 also runs the injection corpus on the chain (raw messages, names, key parameters,
 sibling statuses) and on the ExternalSecrets rows.
 

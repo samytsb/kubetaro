@@ -2,7 +2,7 @@
 //! default; run in a release build:
 //!
 //! ```text
-//! cargo test --offline --locked --release --test palette_timing -- --ignored --nocapture
+//! cargo test --offline --locked --release --test app palette_timing:: -- --ignored --nocapture
 //! ```
 //!
 //! It prints: the palette opened to its first render (the whole window rendered with

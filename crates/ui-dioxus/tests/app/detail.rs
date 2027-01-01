@@ -1581,8 +1581,8 @@ fn log_text_is_drawn_as_text_nodes() {
     assert!(!html.contains("<b>bold"));
     assert!(html.contains(">ligne tronquée<"));
     for file in [
-        include_str!("../src/ui/detail.rs"),
-        include_str!("../src/ui/logs_tab.rs"),
+        include_str!("../../src/ui/detail.rs"),
+        include_str!("../../src/ui/logs_tab.rs"),
     ] {
         assert!(!file.contains(concat!("dangerous_", "inner_html")));
     }

@@ -295,8 +295,8 @@ fn every_language_and_a_small_window_draw_the_page() {
 
 /// The longest page the host gives ([`kd_api::changes`] cuts it at 1 000 rows) is drawn
 /// whole, and well under the second between two clocks. The time is checked in a release
-/// build only (`cargo test --release --test changes`): a debug build on a shared machine
-/// says nothing of it.
+/// build only (`cargo test --release --test app changes::`): a debug build on a shared
+/// machine says nothing of it.
 #[test]
 fn a_full_page_is_drawn_quickly() {
     let mut list: ChangeList = change_list();
