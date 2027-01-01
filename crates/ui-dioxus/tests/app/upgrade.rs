@@ -4,107 +4,25 @@
 //!
 //! With `KD_DIOXUS_DUMP_DIR` the pages are written, in both lights.
 
-use dioxus::prelude::*;
 use kd_api::upgrade::{UpgradeRead, UpgradeReport};
 use kd_catalog::{Catalog, Locale};
 use kd_tokens::room::Light;
-use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::fixture::group::nodes;
 use kd_ui_dioxus::fixture::upgrade::{
     answer, calm_report, manifests_answer, refused, report, upgrade_fixture, upgrade_ui,
 };
 use kd_ui_dioxus::keys::{Effect, FocusTarget};
-use kd_ui_dioxus::source::{Fixture, Source};
 use kd_ui_dioxus::state::{Screen, UiState, WindowSize};
-use kd_ui_dioxus::ui::{App, AppContext};
 use kd_ui_dioxus::upgrade::UpgradeTab;
 
-const WINDOW: WindowSize = WindowSize {
-    width: 1440.0,
-    height: 900.0,
-};
-
-const SMALL: WindowSize = WindowSize {
-    width: 1100.0,
-    height: 700.0,
-};
-
-/// Renders the page twice, as the clock does each second.
-fn render_in(
-    name: &str,
-    fixture: Fixture,
-    mut ui: UiState,
-    locale: Locale,
-    window: WindowSize,
-) -> String {
-    let catalog = Catalog::french_utc().with_locale(locale);
-    ui.window = window;
-    ui.language = locale;
-    let context = AppContext {
-        source: Source::fixture(fixture),
-        catalog: catalog.clone(),
-        preferences: None,
-        initial: ui,
-        downloads: None,
-    };
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
-    dom.mark_all_dirty();
-    dom.render_immediate_to_vec();
-    assert_eq!(dioxus_ssr::render(&dom), html, "{name}, drawn again");
-    let key = html.match_indices("upgrade.").any(|(at, own)| {
-        html[at + own.len()..].starts_with(|next: char| next.is_ascii_lowercase())
-    });
-    assert!(!key, "{name} shows the key of a text");
-    dump_page_at(name, &html, &catalog, window);
-    html
-}
+use crate::support::{SMALL, WINDOW, both_lights, center, in_order, render_in, text};
 
 /// The page `name` in French, in both lights, with plain spaces.
 fn page(name: &str, report: &UpgradeReport, ui: &UiState) -> String {
-    let fixture = || upgrade_fixture(Some(report.clone()));
-    let mut night = ui.clone();
-    night.light.system = Light::Night;
-    let dark = format!("{name}-night");
-    render_in(&dark, fixture(), night, Locale::Fr, WINDOW);
-    render_in(name, fixture(), ui.clone(), Locale::Fr, WINDOW).replace(['\u{a0}', '\u{202f}'], " ")
-}
-
-/// The text of `html` without its tags, one space between the pieces.
-fn text(html: &str) -> String {
-    let mut out = String::new();
-    let mut tag = false;
-    for char in html.chars() {
-        match char {
-            '<' => {
-                tag = true;
-                out.push(' ');
-            }
-            '>' => tag = false,
-            _ if !tag => out.push(char),
-            _ => {}
-        }
-    }
-    let out = out.replace("&#39;", "'").replace("&#38;", "&");
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// The page itself, without the frame around it.
-fn center(html: &str) -> &str {
-    let start = html.find("<main").expect("the page");
-    let end = html[start..].find("</main>").expect("its end");
-    &html[start..start + end]
-}
-
-fn in_order(text: &str, parts: &[&str]) {
-    let mut last = 0;
-    for part in parts {
-        let at = text[last..]
-            .find(part)
-            .unwrap_or_else(|| panic!("{part:?} missing or out of order in {}", &text[last..]));
-        last += at + part.len();
-    }
+    both_lights(name, ui, |name, ui| {
+        let fixture = upgrade_fixture(Some(report.clone()));
+        render_in(name, "upgrade.", fixture, ui, Locale::Fr, WINDOW)
+    })
 }
 
 /// The whole page, as tall as it is: for the pictures.
@@ -184,7 +102,7 @@ fn the_page_says_what_to_settle_before_the_next_version() {
         let mut ui = upgrade_ui();
         ui.light.system = light;
         let fixture = upgrade_fixture(Some(report(answer())));
-        render_in(name, fixture, ui, Locale::Fr, TALL);
+        render_in(name, "upgrade.", fixture, ui, Locale::Fr, TALL);
     }
 }
 
@@ -364,6 +282,7 @@ fn a_refusal_names_the_right_and_leaves_the_rest() {
 fn the_page_waits_for_its_first_answer() {
     let html = render_in(
         "upgrade-wait",
+        "upgrade.",
         upgrade_fixture(None),
         upgrade_ui(),
         Locale::Fr,
@@ -394,7 +313,7 @@ fn a_further_target_goes_through_each_version_in_each_language() {
     for locale in Locale::ALL {
         let name = format!("upgrade-small-{}", locale.code());
         let fixture = upgrade_fixture(Some(report(far.clone())));
-        let html = render_in(&name, fixture, upgrade_ui(), locale, SMALL);
+        let html = render_in(&name, "upgrade.", fixture, upgrade_ui(), locale, SMALL);
         let title = Catalog::french_utc()
             .with_locale(locale)
             .text(kd_catalog::upgrade::keys::TITLE);
@@ -407,7 +326,7 @@ fn a_further_target_goes_through_each_version_in_each_language() {
 #[test]
 fn the_nodes_and_the_palette_lead_to_the_page() {
     let (fixture, ui) = nodes();
-    let html = render_in("upgrade-nodes", fixture, ui, Locale::Fr, WINDOW);
+    let html = render_in("upgrade-nodes", "upgrade.", fixture, ui, Locale::Fr, WINDOW);
     let button = from(center(&html), "upg-open");
     assert!(
         text(&button[button.find('>').expect("its tag")..]).starts_with("Avant une mise à jour")

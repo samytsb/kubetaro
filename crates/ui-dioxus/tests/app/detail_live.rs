@@ -6,11 +6,9 @@
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
-use dioxus::prelude::*;
 use kd_api::detail::{DetailSummary, DetailTab};
 use kd_api::view::TableId;
 use kd_api::{Command, Event, Kind, ObjectKey};
-use kd_catalog::Catalog;
 use kd_shell::testkit::{
     BARE_NAMESPACE, BARE_POD, InProcessLive, RecordedCall, Scenario, start_live_in_process,
 };
@@ -18,9 +16,10 @@ use kd_ui_dioxus::keys::{
     Effect, KeyContext, KeyInput, KeyName, close_detail, handle_key, open_detail, select_tab,
 };
 use kd_ui_dioxus::logs::LogsNav;
-use kd_ui_dioxus::source::{Fixture, HostData, Source};
+use kd_ui_dioxus::source::{Fixture, HostData};
 use kd_ui_dioxus::state::UiState;
-use kd_ui_dioxus::ui::{App, AppContext};
+
+use crate::support::{render, settle};
 
 #[test]
 fn the_live_host_feeds_the_detail_and_its_logs() {
@@ -81,16 +80,7 @@ fn the_live_host_feeds_the_detail_and_its_logs() {
     fixture.data = data;
     live.shutdown().expect("the live host stops");
 
-    let context = AppContext {
-        source: Source::fixture(fixture),
-        catalog: Catalog::french_utc(),
-        preferences: None,
-        initial: ui,
-        downloads: None,
-    };
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
+    let html = render(fixture, ui);
     // The detail of the Pod: its name, its namespace among its facts.
     assert!(html.contains(&format!(
         "id=\"detail-name\" title=\"{0}\">{0}</h2>",
@@ -102,24 +92,6 @@ fn the_live_host_feeds_the_detail_and_its_logs() {
 }
 
 // ---------------------------------------------------------------- no new request
-
-/// Waits until the fake cluster has had no new request for half a second, then returns
-/// every request it had.
-fn settle(live: &InProcessLive) -> Vec<RecordedCall> {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let mut count = live.cluster.requests().len();
-    let mut quiet_since = Instant::now();
-    while quiet_since.elapsed() < Duration::from_millis(500) {
-        assert!(Instant::now() < deadline, "the requests never settle");
-        std::thread::sleep(Duration::from_millis(20));
-        let now = live.cluster.requests().len();
-        if now != count {
-            count = now;
-            quiet_since = Instant::now();
-        }
-    }
-    live.cluster.requests()
-}
 
 /// The LISTs the host sends on its own timer for the counts of the dashboard and the
 /// sidebar (one per kind of the generic browser, never a watch): not caused by a move

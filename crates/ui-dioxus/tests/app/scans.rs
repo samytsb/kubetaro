@@ -4,96 +4,27 @@
 //!
 //! With `KD_DIOXUS_DUMP_DIR` the pages are written, in both lights.
 
-use dioxus::prelude::*;
 use kd_api::scans::{ScanDoubt, ScanTools, ScansReport};
-use kd_catalog::{Catalog, Locale};
-use kd_tokens::room::Light;
-use kd_ui_dioxus::fixture::fleet::dump_page_at;
+use kd_catalog::Locale;
 use kd_ui_dioxus::fixture::scans::{
     BOTH, CHECKOUT, POLICIES_ONLY, reading_report, refused, report, scans_fixture, scans_ui,
     tab_fixture, tab_ui, workload_scans,
 };
 use kd_ui_dioxus::scans::{Floor, Group, Unfolded};
-use kd_ui_dioxus::source::{Fixture, Source};
-use kd_ui_dioxus::state::{Screen, UiState, WindowSize};
-use kd_ui_dioxus::ui::{App, AppContext};
+use kd_ui_dioxus::source::Fixture;
+use kd_ui_dioxus::state::{Screen, UiState};
 
-const WINDOW: WindowSize = WindowSize {
-    width: 1440.0,
-    height: 900.0,
-};
-
-const SMALL: WindowSize = WindowSize {
-    width: 1100.0,
-    height: 700.0,
-};
-
-/// Renders the page twice, as the clock does each second.
-fn render_in(
-    name: &str,
-    fixture: Fixture,
-    mut ui: UiState,
-    locale: Locale,
-    window: WindowSize,
-) -> String {
-    let catalog = Catalog::french_utc().with_locale(locale);
-    ui.window = window;
-    ui.language = locale;
-    let context = AppContext {
-        source: Source::fixture(fixture),
-        catalog: catalog.clone(),
-        preferences: None,
-        initial: ui,
-        downloads: None,
-    };
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
-    dom.mark_all_dirty();
-    dom.render_immediate_to_vec();
-    assert_eq!(dioxus_ssr::render(&dom), html, "{name}, drawn again");
-    assert!(!html.contains("scans."), "{name} shows the key of a text");
-    dump_page_at(name, &html, &catalog, window);
-    html
-}
+use crate::support::{SMALL, WINDOW, both_lights, center, in_order, read, render_in, text};
 
 /// The page `name` in French, in both lights, with plain spaces.
-fn both_lights(name: &str, fixture: impl Fn() -> Fixture, ui: &UiState) -> String {
-    let mut night = ui.clone();
-    night.light.system = Light::Night;
-    let dark = format!("{name}-night");
-    render_in(&dark, fixture(), night, Locale::Fr, WINDOW);
-    render_in(name, fixture(), ui.clone(), Locale::Fr, WINDOW).replace(['\u{a0}', '\u{202f}'], " ")
+fn page_of(name: &str, fixture: impl Fn() -> Fixture, ui: &UiState) -> String {
+    both_lights(name, ui, |name, ui| {
+        render_in(name, "scans.", fixture(), ui, Locale::Fr, WINDOW)
+    })
 }
 
 fn page(name: &str, report: &ScansReport, ui: &UiState) -> String {
-    both_lights(name, || scans_fixture(report.clone()), ui)
-}
-
-/// The text of `html` without its tags, one space between the pieces.
-fn text(html: &str) -> String {
-    let mut out = String::new();
-    let mut tag = false;
-    for char in html.chars() {
-        match char {
-            '<' => {
-                tag = true;
-                out.push(' ');
-            }
-            '>' => tag = false,
-            _ if !tag => out.push(char),
-            _ => {}
-        }
-    }
-    let out = out.replace("&#39;", "'").replace("&#38;", "&");
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// The page itself, without the frame around it.
-fn center(html: &str) -> &str {
-    let start = html.find("<main").expect("the page");
-    let end = html[start..].find("</main>").expect("its end");
-    &html[start..start + end]
+    page_of(name, || scans_fixture(report.clone()), ui)
 }
 
 /// The detail, without the frame around it.
@@ -107,16 +38,6 @@ fn drawer(html: &str) -> &str {
 fn sidebar(html: &str) -> &str {
     let end = html.find("<main").or(html.find("<aside class=\"drawer"));
     &html[..end.expect("a page")]
-}
-
-fn in_order(text: &str, parts: &[&str]) {
-    let mut last = 0;
-    for part in parts {
-        let at = text[last..]
-            .find(part)
-            .unwrap_or_else(|| panic!("{part:?} missing or out of order in {}", &text[last..]));
-        last += at + part.len();
-    }
 }
 
 /// Nothing of the page is an alarm, and nothing of it is good news (X3, X5).
@@ -209,7 +130,7 @@ fn an_unfolded_image_says_what_to_update_and_links_to_known_sites_only() {
     let mut ui = unfolded(Unfolded::Image(CHECKOUT.to_string()));
     let image = ui.scans.selected.clone().expect("the image");
     ui.scans.selected = Some(format!("{image}/Deployment/checkout/checkout-worker"));
-    let html = both_lights("scans-image-run", || scans_fixture(report()), &ui);
+    let html = page_of("scans-image-run", || scans_fixture(report()), &ui);
     let lines = html.matches("<p class=\"on\"").count();
     assert_eq!(lines, 1, "the line of the workload");
 }
@@ -329,7 +250,7 @@ fn a_page_that_read_nothing_says_when_it_was_tried() {
         own.gaps = vec![refused()];
         own.nothing_read = nothing_read;
         let make = || tab_fixture(Some(own.clone()));
-        let html = both_lights("scans-tab-tried", make, &tab_ui());
+        let html = page_of("scans-tab-tried", make, &tab_ui());
         let said = text(drawer(&html));
         assert!(said.contains(word) && !said.contains(other), "{said}");
     }
@@ -358,7 +279,7 @@ fn a_button_says_its_name_then_its_key() {
         assert!(html.contains(&format!("title=\"{title}\"")), "{title}");
     }
     assert!(!html.contains("Vue «"));
-    let tab = both_lights(
+    let tab = page_of(
         "scans-tab-buttons",
         || tab_fixture(Some(workload_scans())),
         &tab_ui(),
@@ -372,11 +293,18 @@ fn the_page_holds_in_a_small_window_and_in_every_language() {
     let ui = unfolded(Unfolded::Image(CHECKOUT.to_string()));
     for locale in Locale::ALL {
         let name = format!("scans-{}", locale.code());
-        let html = render_in(&name, scans_fixture(report()), ui.clone(), locale, SMALL);
+        let html = render_in(
+            &name,
+            "scans.",
+            scans_fixture(report()),
+            ui.clone(),
+            locale,
+            SMALL,
+        );
         assert!(center(&html).contains("checkout-api"));
         let name = format!("scans-tab-{}", locale.code());
         let fixture = tab_fixture(Some(workload_scans()));
-        let html = render_in(&name, fixture, tab_ui(), locale, SMALL);
+        let html = render_in(&name, "scans.", fixture, tab_ui(), locale, SMALL);
         assert!(drawer(&html).contains("CVE-2026-31789"));
     }
 }
@@ -388,7 +316,7 @@ fn the_tab_of_a_workload_has_its_images_then_its_rules() {
     let mut ui = tab_ui();
     let detail = ui.detail.as_mut().expect("a detail");
     detail.scans.insert("api/no-fix".to_string());
-    let html = both_lights("scans-tab", || tab_fixture(Some(workload_scans())), &ui);
+    let html = page_of("scans-tab", || tab_fixture(Some(workload_scans())), &ui);
     let drawer = drawer(&html);
     in_order(
         &text(drawer),
@@ -419,12 +347,12 @@ fn the_tab_of_a_workload_has_its_images_then_its_rules() {
 
 #[test]
 fn the_tab_says_what_it_does_not_know() {
-    let html = both_lights("scans-tab-reading", || tab_fixture(None), &tab_ui());
+    let html = page_of("scans-tab-reading", || tab_fixture(None), &tab_ui());
     assert!(drawer(&html).contains("aria-busy=\"true\""));
     // What came for another object is not about this one.
     let mut other = workload_scans();
     other.key.name = "front".to_string();
-    let html = both_lights(
+    let html = page_of(
         "scans-tab-other",
         || tab_fixture(Some(other.clone())),
         &tab_ui(),
@@ -435,7 +363,7 @@ fn the_tab_says_what_it_does_not_know() {
     own.containers.clear();
     own.rules.clear();
     own.found = ScanTools::default();
-    let html = both_lights(
+    let html = page_of(
         "scans-tab-nothing",
         || tab_fixture(Some(own.clone())),
         &tab_ui(),
@@ -448,7 +376,7 @@ fn the_tab_says_what_it_does_not_know() {
         flaws.doubt = Some(ScanDoubt::ImageChanged);
         flaws.scanned = Some("ghcr.io/shop/checkout-api:2.14.2".to_string());
     }
-    let html = both_lights(
+    let html = page_of(
         "scans-tab-changed",
         || tab_fixture(Some(own.clone())),
         &tab_ui(),
@@ -470,17 +398,16 @@ fn a_cluster_without_a_scanner_has_no_tab() {
             tools,
             ..ScansReport::default()
         });
-        let html = render_in("scans-tab-none", fixture, ui.clone(), Locale::Fr, WINDOW);
+        let html = render_in(
+            "scans-tab-none",
+            "scans.",
+            fixture,
+            ui.clone(),
+            Locale::Fr,
+            WINDOW,
+        );
         assert_eq!(text(drawer(&html)).contains("Scans"), there);
     }
-}
-
-/// What a screen reader has of `html`: its text, with nothing put between two pieces.
-fn read(html: &str) -> String {
-    let pieces = html.split('<');
-    let pieces = pieces.map(|piece| piece.split_once('>').map_or(piece, |(_, text)| text));
-    let text = pieces.collect::<String>();
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// A margin is no space: read aloud, "Avec un correctif8" is one word.

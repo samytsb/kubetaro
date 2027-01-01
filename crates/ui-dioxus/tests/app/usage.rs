@@ -6,8 +6,6 @@
 //!
 //! With `KD_DIOXUS_DUMP_DIR` the pages are written, in both lights.
 
-use dioxus::prelude::*;
-
 use kd_api::codes::{Params, param};
 use kd_api::detail::{DetailSummary, DetailTab};
 use kd_api::resources::ResourceId;
@@ -16,25 +14,16 @@ use kd_api::usage_history::{PrometheusSearch, PrometheusTarget, UsageHistory};
 use kd_api::{Code, Kind, ObjectKey, OverviewRange};
 use kd_catalog::{Catalog, Locale};
 use kd_tokens::room::Light;
-use kd_ui_dioxus::fixture::fleet::{self, dump_page_at};
+use kd_ui_dioxus::fixture::fleet;
 use kd_ui_dioxus::fixture::group::{deployments, nodes};
 use kd_ui_dioxus::fixture::usage::{measure, node_key, unmeasured};
 use kd_ui_dioxus::fixture::usage_history::remember;
 use kd_ui_dioxus::fixture::{self, detail_pod, detail_ui, pod_detail, resource_detail, screen_two};
 use kd_ui_dioxus::source::{Fixture, Source};
 use kd_ui_dioxus::state::{Screen, UiState, WindowSize};
-use kd_ui_dioxus::ui::{App, AppContext};
 use kd_ui_dioxus::usage_history::HistoryData;
 
-const WINDOW: WindowSize = WindowSize {
-    width: 1440.0,
-    height: 900.0,
-};
-
-const SMALL: WindowSize = WindowSize {
-    width: 1100.0,
-    height: 700.0,
-};
+use crate::support::{SMALL, WINDOW, count, draw_page, launched, no_key};
 
 /// Renders the page twice, as the clock does each second.
 fn render_in(
@@ -56,32 +45,16 @@ fn render_with(
     window: WindowSize,
 ) -> String {
     ui.window = window;
-    ui.language = catalog.locale();
-    let context = AppContext {
-        source: Source::fixture(fixture),
-        catalog: catalog.clone(),
-        preferences: None,
-        initial: ui,
-        downloads: None,
-    };
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
-    dom.mark_all_dirty();
-    dom.render_immediate_to_vec();
-    assert_eq!(dioxus_ssr::render(&dom), html, "{name}, drawn again");
-    assert!(!html.contains("usage."), "{name} shows the key of a text");
+    let mut context = launched(Source::fixture(fixture), ui, catalog.locale());
+    context.catalog = catalog;
+    let html = draw_page(name, context);
+    no_key(name, &html, "usage.");
     assert!(!html.contains("NaN"), "{name} has a number that is none");
-    dump_page_at(name, &html, &catalog, window);
     html
 }
 
 fn render(name: &str, fixture: Fixture, ui: UiState) -> String {
     render_in(name, fixture, ui, Locale::Fr, WINDOW)
-}
-
-fn count(html: &str, needle: &str) -> usize {
-    html.matches(needle).count()
 }
 
 /// The Pods list, measured.

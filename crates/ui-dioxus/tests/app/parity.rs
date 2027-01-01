@@ -4,38 +4,20 @@
 
 use std::time::{Duration, Instant};
 
-use dioxus::prelude::*;
 use kd_api::{Kind, ObjectKey};
 use kd_catalog::Catalog;
 use kd_ui_dioxus::chain::ChainFocus;
 use kd_ui_dioxus::fixture;
 use kd_ui_dioxus::keys::open_picker;
 use kd_ui_dioxus::page::{APP_CSS, stylesheet};
-use kd_ui_dioxus::source::{Fixture, Source};
+use kd_ui_dioxus::source::Source;
 use kd_ui_dioxus::state::UiState;
-use kd_ui_dioxus::ui::{App, AppContext, WashTracker};
+use kd_ui_dioxus::ui::WashTracker;
+
+use crate::support::{draw_once, launched, render};
 
 /// No-break space, as the catalog writes it before `?`.
 const NBSP: char = '\u{a0}';
-
-/// Renders the app once, headless, on `fixture` with `ui` as the start state.
-fn render(fixture: Fixture, ui: UiState) -> String {
-    render_in(fixture, ui, Catalog::french_utc())
-}
-
-/// [`render`] in the language of `catalog`.
-fn render_in(fixture: Fixture, ui: UiState, catalog: Catalog) -> String {
-    let context = AppContext {
-        source: Source::fixture(fixture),
-        catalog,
-        preferences: None,
-        initial: ui,
-        downloads: None,
-    };
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    dioxus_ssr::render(&dom)
-}
 
 fn multi_start() -> ObjectKey {
     ObjectKey::namespaced(Kind::Pod, "payments", fixture::MULTI_START_POD)
@@ -540,12 +522,9 @@ fn the_long_languages_share_one_label_column_in_a_panel_with_facts() {
     // one scroller, its direct children or not.
     let key = fixture::argo_app("payments-api");
     let detail = fixture::resource_detail(key.clone(), fixture::argo_degraded_fields(), None);
-    let catalog = Catalog::french_utc().with_locale(kd_catalog::Locale::De);
-    let html = render_in(
-        fixture::detail_fixture(detail),
-        fixture::detail_ui(key, kd_api::detail::DetailTab::Why),
-        catalog,
-    );
+    let source = Source::fixture(fixture::detail_fixture(detail));
+    let ui = fixture::detail_ui(key, kd_api::detail::DetailTab::Why);
+    let html = draw_once(launched(source, ui, kd_catalog::Locale::De));
     assert!(html.contains("class=\"app\" lang=\"de\""));
     let inline = html
         .find("class=\"chain inline\"")

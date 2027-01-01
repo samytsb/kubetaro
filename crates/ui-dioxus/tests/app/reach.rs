@@ -4,7 +4,6 @@
 
 use std::sync::Arc;
 
-use dioxus::prelude::*;
 use kd_api::detail::{DetailEvent, DetailEventType, DetailSummary, DetailTab};
 use kd_api::reach::{
     BreakGravity, BreakKind, GatewayHop, IngressHop, Reach, ReachBreak, Route, RouteHop, RouteTo,
@@ -13,9 +12,6 @@ use kd_api::reach::{
 use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind};
 use kd_api::view::TableId;
 use kd_api::{Command, Kind, ObjectKey};
-use kd_catalog::Catalog;
-use kd_tokens::room::Light;
-use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::fixture::reach::{
     at_gateway, data, deployment, found, from_ingress, from_route, gateway, hop, http_route,
     ingress, ingress_hop, not_ready, pod, refused, route, route_hop, serve, service, stopped,
@@ -27,63 +23,19 @@ use kd_ui_dioxus::fixture::{
 };
 use kd_ui_dioxus::keys::{Effect, open_drawer, opened_tab};
 use kd_ui_dioxus::protected::fixture::live_fixture;
-use kd_ui_dioxus::source::{Fixture, Source};
-use kd_ui_dioxus::state::{Screen, UiState, WindowSize};
+use kd_ui_dioxus::source::Fixture;
+use kd_ui_dioxus::state::{Screen, UiState};
 use kd_ui_dioxus::ui::icons::frame::FrameIcon;
-use kd_ui_dioxus::ui::{App, AppContext};
 
-const WINDOW: WindowSize = WindowSize {
-    width: 1440.0,
-    height: 900.0,
-};
+use crate::support::{self, chain, in_order_html};
 
-/// The page `name`, drawn twice as the clock does. Written in both modes for a look at it
-/// when `KD_DIOXUS_DUMP_DIR` is set. Returned with plain spaces before the French colons.
+/// The page `name` in French, in both lights, with plain spaces.
 fn page(name: &str, fixture: Fixture, mut ui: UiState) -> String {
     // Over the list the object belongs to.
     if let Some(Kind::Resource(id)) = ui.detail.as_ref().map(|detail| detail.key.kind) {
         ui.screen = Screen::Kind(id);
     }
-    let source = Source::fixture(fixture);
-    let draw = |name: &str, light: Light| {
-        let catalog = Catalog::french_utc();
-        let mut ui = ui.clone();
-        ui.window = WINDOW;
-        ui.light.system = light;
-        let context = AppContext {
-            source: source.clone(),
-            catalog: catalog.clone(),
-            preferences: None,
-            initial: ui,
-            downloads: None,
-        };
-        let mut dom = VirtualDom::new(App).with_root_context(context);
-        dom.rebuild_in_place();
-        let html = dioxus_ssr::render(&dom);
-        dom.mark_all_dirty();
-        dom.render_immediate_to_vec();
-        assert_eq!(dioxus_ssr::render(&dom), html, "{name}, drawn again");
-        dump_page_at(name, &html, &catalog, WINDOW);
-        html
-    };
-    draw(&format!("{name}-night"), Light::Night);
-    draw(name, Light::Day).replace(['\u{a0}', '\u{202f}'], " ")
-}
-
-/// `text` as the renderer escapes it in a text node.
-fn esc(text: &str) -> String {
-    text.replace('&', "&#38;").replace('\'', "&#39;")
-}
-
-fn in_order(text: &str, parts: &[&str]) {
-    let mut last = 0;
-    for part in parts {
-        let part = esc(part);
-        let at = text[last..]
-            .find(&part)
-            .unwrap_or_else(|| panic!("{part} missing or out of order in {}", &text[last..]));
-        last += at + part.len();
-    }
+    support::page(name, fixture, ui)
 }
 
 /// The detail of `start`; `way` is what the host said of its way, if anything yet.
@@ -118,11 +70,6 @@ fn draw(name: &str, way: Reach) -> String {
     ))
 }
 
-/// The chain, from its first class to the end of the page.
-fn chain(html: &str) -> String {
-    html[html.find("chain inline").expect("the chain")..].to_string()
-}
-
 fn shop() -> IngressHop {
     ingress_hop(&[
         ("shop.example.com/", "web", "80"),
@@ -142,7 +89,7 @@ fn a_service_whose_selector_is_wrong() {
         "reach-label",
         to_service(wrong_label("web"), vec![stopped(BreakKind::NoPodSelected)]),
     );
-    in_order(
+    in_order_html(
         &html,
         &[
             "Critique",
@@ -171,7 +118,7 @@ fn an_ingress_whose_pods_are_not_ready_stands_from_left_to_right() {
             vec![stopped(BreakKind::NoPodReady)],
         ),
     );
-    in_order(
+    in_order_html(
         &html,
         &[
             "Critique",
@@ -303,7 +250,7 @@ fn an_ingress_that_sends_to_a_service_that_does_not_exist() {
             ],
         ),
     );
-    in_order(
+    in_order_html(
         &html,
         &[
             "Critique",
@@ -329,7 +276,7 @@ fn a_port_name_no_pod_declares() {
         target: "web".to_string(),
     };
     let html = draw("reach-port", to_service(wrong, vec![stopped(what)]));
-    in_order(
+    in_order_html(
         &html,
         &[
             "ne déclare de port nommé",
@@ -353,7 +300,7 @@ fn a_whole_way_never_says_that_it_works() {
             vec![found(lead, BreakGravity::Attention, false, Some(0))],
         ),
     );
-    in_order(
+    in_order_html(
         &html,
         &[
             "rien ne bloque sur le chemin vérifié",
@@ -374,7 +321,7 @@ fn a_workload_at_0_and_a_refused_step() {
     };
     let chosen = found(what, BreakGravity::Expected, true, Some(0));
     let html = draw("reach-zero", to_service(without_pods("web"), vec![chosen]));
-    in_order(
+    in_order_html(
         &html,
         &[
             "est à 0 réplica",
@@ -392,7 +339,7 @@ fn a_workload_at_0_and_a_refused_step() {
     partly.slices.names.clear();
     partly.policies.names = vec!["deny-all".to_string()];
     let html = draw("reach-refused", to_service(partly, Vec::new()));
-    in_order(
+    in_order_html(
         &html,
         &[
             "rien ne bloque dans ce qui a pu être lu",
@@ -430,7 +377,7 @@ fn a_load_balancer_that_waits_shows_its_event() {
         detail(service("web"), Some(way), vec![event]),
         detail_ui(service("web"), DetailTab::Why),
     );
-    in_order(
+    in_order_html(
         &chain(&html),
         &[
             "À surveiller",
@@ -474,7 +421,7 @@ fn a_whole_way_from_the_gateway() {
         "reach-route-whole",
         from_route(canary(vec![gateway("public")]), both(), Vec::new()),
     );
-    in_order(
+    in_order_html(
         &html,
         &[
             "rien ne bloque sur le chemin vérifié",
@@ -510,7 +457,7 @@ fn a_gateway_that_refuses_the_route() {
         "reach-route-refused",
         from_route(canary(vec![closed()]), both(), vec![shut]),
     );
-    in_order(
+    in_order_html(
         &html,
         &[
             "Critique",
@@ -547,7 +494,7 @@ fn a_listener_without_its_certificate_opens_the_gateway() {
         "reach-route-listener",
         from_route(canary(vec![gateway("public")]), both(), vec![found]),
     );
-    in_order(
+    in_order_html(
         &html,
         &[
             "À surveiller",
@@ -577,7 +524,7 @@ fn a_route_to_a_pod_that_is_not_ready_is_read_from_top_to_bottom() {
             vec![stopped(BreakKind::NoPodReady)],
         ),
     );
-    in_order(
+    in_order_html(
         &html,
         &[
             "Critique",
@@ -615,7 +562,7 @@ fn a_service_of_another_namespace_that_gives_no_right() {
         "reach-route-grant",
         from_route(hop, vec![pay], vec![stopped(BreakKind::NotGranted)]),
     );
-    in_order(
+    in_order_html(
         &html,
         &[
             "Critique",
@@ -660,7 +607,7 @@ fn the_tab_is_always_there_and_its_dot_only_for_a_problem() {
         detail(service("web"), None, Vec::new()),
         detail_ui(service("web"), DetailTab::Why),
     );
-    in_order(
+    in_order_html(
         &chain(&html),
         &["Le chemin vers", "Suivi d'une requête jusqu'à ses Pods…"],
     );

@@ -4,106 +4,26 @@
 //!
 //! With `KD_DIOXUS_DUMP_DIR` the pages are written, in both lights.
 
-use dioxus::prelude::*;
 use kd_api::detail::{DetailSummary, DetailTab};
 use kd_api::resources::cert_manager::ChainRead;
 use kd_api::talk::{Sure, TalkAnswer, TalkEnforcer, TalkGap, TalkReport, TalkRule};
-use kd_catalog::{Catalog, Locale};
-use kd_tokens::room::Light;
+use kd_catalog::Locale;
 use kd_ui_dioxus::fixture::access::kinds;
-use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::fixture::talk::{
     allowed, api, around, blocked, refused, talk_fixture, talk_ui, ui_of, unsure,
 };
 use kd_ui_dioxus::fixture::{detail_fixture, detail_pod, detail_ui, pod_detail};
-use kd_ui_dioxus::source::{Fixture, Source};
-use kd_ui_dioxus::state::{Screen, UiState, WindowSize};
+use kd_ui_dioxus::state::{Screen, UiState};
 use kd_ui_dioxus::talk::{Field, TalkMenu, TalkTab, TalkUi};
-use kd_ui_dioxus::ui::{App, AppContext};
 
-const WINDOW: WindowSize = WindowSize {
-    width: 1440.0,
-    height: 900.0,
-};
-
-const SMALL: WindowSize = WindowSize {
-    width: 1100.0,
-    height: 700.0,
-};
-
-/// Renders the page twice, as the clock does each second.
-fn render_in(
-    name: &str,
-    fixture: Fixture,
-    mut ui: UiState,
-    locale: Locale,
-    window: WindowSize,
-) -> String {
-    let catalog = Catalog::french_utc().with_locale(locale);
-    ui.window = window;
-    ui.language = locale;
-    let context = AppContext {
-        source: Source::fixture(fixture),
-        catalog: catalog.clone(),
-        preferences: None,
-        initial: ui,
-        downloads: None,
-    };
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
-    dom.mark_all_dirty();
-    dom.render_immediate_to_vec();
-    assert_eq!(dioxus_ssr::render(&dom), html, "{name}, drawn again");
-    assert!(!html.contains("talk."), "{name} shows the key of a text");
-    dump_page_at(name, &html, &catalog, window);
-    html
-}
+use crate::support::{SMALL, WINDOW, both_lights, center, in_order, read, render_in, text};
 
 /// The page `name` in French, in both lights, with plain spaces.
 fn page(name: &str, report: &TalkReport, ui: &UiState) -> String {
-    let fixture = || talk_fixture(report.clone());
-    let mut night = ui.clone();
-    night.light.system = Light::Night;
-    let dark = format!("{name}-night");
-    render_in(&dark, fixture(), night, Locale::Fr, WINDOW);
-    render_in(name, fixture(), ui.clone(), Locale::Fr, WINDOW).replace(['\u{a0}', '\u{202f}'], " ")
-}
-
-/// The text of `html` without its tags, one space between the pieces.
-fn text(html: &str) -> String {
-    let mut out = String::new();
-    let mut tag = false;
-    for char in html.chars() {
-        match char {
-            '<' => {
-                tag = true;
-                out.push(' ');
-            }
-            '>' => tag = false,
-            _ if !tag => out.push(char),
-            _ => {}
-        }
-    }
-    let out = out.replace("&#39;", "'").replace("&#38;", "&");
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// The page itself, without the frame around it.
-fn center(html: &str) -> &str {
-    let start = html.find("<main").expect("the page");
-    let end = html[start..].find("</main>").expect("its end");
-    &html[start..start + end]
-}
-
-fn in_order(text: &str, parts: &[&str]) {
-    let mut last = 0;
-    for part in parts {
-        let at = text[last..]
-            .find(part)
-            .unwrap_or_else(|| panic!("{part:?} missing or out of order in {}", &text[last..]));
-        last += at + part.len();
-    }
+    both_lights(name, ui, |name, ui| {
+        let fixture = talk_fixture(report.clone());
+        render_in(name, "talk.", fixture, ui, Locale::Fr, WINDOW)
+    })
 }
 
 #[test]
@@ -356,6 +276,7 @@ fn it_holds_in_a_small_window_in_every_language_and_with_many_rules() {
             let ui = ui_of(&report);
             render_in(
                 &format!("{name}-small-{locale}"),
+                "talk.",
                 talk_fixture(report),
                 ui,
                 locale,
@@ -391,7 +312,7 @@ fn the_detail_of_a_pod_and_of_a_workload_lead_to_the_page() {
     let draw = |name: &str, detail, ui| {
         let mut fixture = detail_fixture(detail);
         fixture.kinds = std::sync::Arc::new(kinds());
-        render_in(name, fixture, ui, Locale::Fr, WINDOW)
+        render_in(name, "talk.", fixture, ui, Locale::Fr, WINDOW)
     };
     let html = draw(
         "talk-link-pod",
@@ -427,14 +348,6 @@ fn the_detail_of_a_pod_and_of_a_workload_lead_to_the_page() {
             "Réseau Qui peut lui parler",
         ],
     );
-}
-
-/// What a screen reader has of `html`: its text, with nothing put between two pieces.
-fn read(html: &str) -> String {
-    let pieces = html.split('<');
-    let pieces = pieces.map(|piece| piece.split_once('>').map_or(piece, |(_, text)| text));
-    let text = pieces.collect::<String>();
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// The title of a notice and its text are two pieces of one line.

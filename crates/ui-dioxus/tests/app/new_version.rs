@@ -4,25 +4,17 @@
 //!
 //! With `KD_DIOXUS_DUMP_DIR` the pages are written, in both lights.
 
-use dioxus::prelude::*;
-
 use kd_catalog::new_version::keys;
 use kd_catalog::{Catalog, Locale};
 use kd_shell::new_version::Version;
 use kd_shell::settings::SidebarPref;
 use kd_tokens::room::Light;
-use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::fixture::issues_view;
 use kd_ui_dioxus::frame::SidebarFold;
 use kd_ui_dioxus::new_version::NewVersionUi;
-use kd_ui_dioxus::source::Source;
-use kd_ui_dioxus::state::{Screen, UiState, WindowSize};
-use kd_ui_dioxus::ui::{App, AppContext};
+use kd_ui_dioxus::state::{Screen, UiState};
 
-const WINDOW: WindowSize = WindowSize {
-    width: 1100.0,
-    height: 700.0,
-};
+use crate::support::{SMALL, esc, render_in};
 
 const PAGE: &str = "https://github.com/samytsb/kubetaro/releases/tag/v0.5.0";
 
@@ -30,7 +22,7 @@ const PAGE: &str = "https://github.com/samytsb/kubetaro/releases/tag/v0.5.0";
 fn with_notice(locale: Locale) -> UiState {
     UiState {
         screen: Screen::Issues,
-        window: WINDOW,
+        window: SMALL,
         language: locale,
         fold: SidebarFold::Open,
         new_version: NewVersionUi {
@@ -52,30 +44,8 @@ fn with_menu(notifications: Option<bool>, on: Option<bool>, locale: Locale) -> U
 }
 
 fn render(name: &str, ui: UiState) -> String {
-    let catalog = Catalog::french_utc().with_locale(ui.language);
-    let context = AppContext {
-        source: Source::fixture(issues_view()),
-        catalog: catalog.clone(),
-        preferences: None,
-        initial: ui,
-        downloads: None,
-    };
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
-    assert!(
-        !html.contains("new_version."),
-        "{name} shows the key of a text"
-    );
-    dump_page_at(name, &html, &catalog, WINDOW);
-    html
-}
-
-/// Text as dioxus-ssr writes it in the page.
-fn esc(text: &str) -> String {
-    text.replace('&', "&#38;")
-        .replace('\'', "&#39;")
-        .replace('"', "&#34;")
+    let locale = ui.language;
+    render_in(name, "new_version.", issues_view(), ui, locale, SMALL)
 }
 
 /// The part of `html` from `start` to the first `end` after it.

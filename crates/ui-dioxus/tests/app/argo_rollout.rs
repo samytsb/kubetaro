@@ -4,7 +4,6 @@
 
 use std::sync::Arc;
 
-use dioxus::prelude::*;
 use kd_api::application_set::{ApplicationSetDepth, SetWhy};
 use kd_api::argo_rollout::{RolloutDepth, Why};
 use kd_api::argo_rollout::{RolloutFacts, RolloutOrder, RolloutRuns, RunsRefused, StepChange};
@@ -12,7 +11,7 @@ use kd_api::detail::DetailTab;
 use kd_api::resources::{CellValue, ColumnDef, ColumnType, GenericRow, KindView};
 use kd_api::rows::Severity;
 use kd_api::{Code, Kind, ObjectKey};
-use kd_catalog::{Catalog, Locale};
+use kd_catalog::Locale;
 use kd_tokens::room::Light;
 use kd_ui_dioxus::argo_tabs::{ArgoTabs, Scrolled};
 use kd_ui_dioxus::fixture::application_set::{
@@ -23,44 +22,18 @@ use kd_ui_dioxus::fixture::argo_rollout::{
     healthy, order_confirmation, promote_facts, rollout,
 };
 use kd_ui_dioxus::fixture::detail_ui;
-use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::protected::fixture::popup_open;
 use kd_ui_dioxus::source::{Fixture, Source};
-use kd_ui_dioxus::state::{Screen, UiState, WindowSize};
-use kd_ui_dioxus::ui::{App, AppContext};
+use kd_ui_dioxus::state::{Screen, UiState};
 
-const WINDOW: WindowSize = WindowSize {
-    width: 1440.0,
-    height: 900.0,
-};
+use crate::support::{SMALL, draw_page, launched, no_key};
 
-const SMALL: WindowSize = WindowSize {
-    width: 1100.0,
-    height: 700.0,
-};
-
-/// Draws `ui` over `source` in `locale`, and dumps it when `KD_DIOXUS_DUMP_DIR` is set.
+/// The page `name` of `ui` over `source`, in this light.
 fn draw(name: &str, source: &Source, mut ui: UiState, locale: Locale, light: Light) -> String {
-    let catalog = Catalog::french_utc().with_locale(locale);
-    if ui.window == WindowSize::default() {
-        ui.window = WINDOW;
-    }
-    let window = ui.window;
-    ui.language = locale;
     ui.light.system = light;
-    let mut dom = VirtualDom::new(App).with_root_context(AppContext {
-        source: source.clone(),
-        catalog: catalog.clone(),
-        preferences: None,
-        initial: ui,
-        downloads: None,
-    });
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
-    for key in ["argo_rollout.", "application_set."] {
-        assert!(!html.contains(key), "{name} shows the key of a text");
-    }
-    dump_page_at(name, &html, &catalog, window);
+    let html = draw_page(name, launched(source.clone(), ui, locale));
+    no_key(name, &html, "argo_rollout.");
+    no_key(name, &html, "application_set.");
     html
 }
 

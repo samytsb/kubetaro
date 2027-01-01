@@ -2,7 +2,6 @@
 //! entries, the editor (empty, checking, blocked, refused), the popup with its objects, the
 //! creation under way, what is left after a stop, and the question about the text.
 
-use dioxus::prelude::*;
 use kd_api::codes::param;
 use kd_api::connection::ConnectionState;
 use kd_api::create::{
@@ -12,81 +11,14 @@ use kd_api::create::{
 use kd_api::detail::DetailTab;
 use kd_api::edit::{EditCause, EditDraft};
 use kd_api::{Code, Event, Params};
-use kd_catalog::Catalog;
-use kd_tokens::room::Light;
 use kd_ui_dioxus::create::CreateUi;
-use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::fixture::group::popup_open;
 use kd_ui_dioxus::fixture::{detail_ui, resource_detail};
 use kd_ui_dioxus::protected::fixture::{CONTEXT, IDENTITY, deployment, live_fixture};
-use kd_ui_dioxus::source::{Fixture, Source};
-use kd_ui_dioxus::state::{UiState, WindowSize};
-use kd_ui_dioxus::ui::{App, AppContext};
+use kd_ui_dioxus::source::Fixture;
+use kd_ui_dioxus::state::UiState;
 
-const WINDOW: WindowSize = WindowSize {
-    width: 1440.0,
-    height: 900.0,
-};
-
-/// The page `name`, drawn twice as the clock does. Written in both modes for a look at it
-/// when `KD_DIOXUS_DUMP_DIR` is set. Returned with plain spaces before the French colons.
-fn page(name: &str, fixture: Fixture, ui: UiState) -> String {
-    let source = Source::fixture(fixture);
-    let draw = |name: &str, light: Light| {
-        let catalog = Catalog::french_utc();
-        let mut ui = ui.clone();
-        ui.window = WINDOW;
-        ui.light.system = light;
-        let context = AppContext {
-            source: source.clone(),
-            catalog: catalog.clone(),
-            preferences: None,
-            initial: ui,
-            downloads: None,
-        };
-        let mut dom = VirtualDom::new(App).with_root_context(context);
-        dom.rebuild_in_place();
-        let html = dioxus_ssr::render(&dom);
-        dom.mark_all_dirty();
-        dom.render_immediate_to_vec();
-        assert_eq!(dioxus_ssr::render(&dom), html, "{name}, drawn again");
-        dump_page_at(name, &html, &catalog, WINDOW);
-        html
-    };
-    draw(&format!("{name}-night"), Light::Night);
-    draw(name, Light::Day).replace(['\u{a0}', '\u{202f}'], " ")
-}
-
-/// `text` as the renderer escapes it in a text node.
-fn esc(text: &str) -> String {
-    text.replace('&', "&#38;").replace('\'', "&#39;")
-}
-
-fn in_order(text: &str, parts: &[&str]) {
-    let mut last = 0;
-    for part in parts {
-        let part = esc(part);
-        let at = text[last..]
-            .find(&part)
-            .unwrap_or_else(|| panic!("{part} missing or out of order in {}", &text[last..]));
-        last += at + part.len();
-    }
-}
-
-/// The tag of the button whose text is `label`.
-fn button<'a>(html: &'a str, label: &str) -> &'a str {
-    let label = esc(label);
-    let at = html
-        .find(&format!("{label}<"))
-        .unwrap_or_else(|| panic!("no {label:?} in the page"));
-    let start = html[..at].rfind("<button").expect("a button");
-    &html[start..at]
-}
-
-/// The popup on screen: from its first class to the end of the page.
-fn popup(html: &str) -> &str {
-    &html[html.find("protected-confirm").expect("the popup")..]
-}
+use crate::support::{button, in_order_html, page, popup};
 
 const TEXT: &str = "apiVersion: apps/v1
 kind: Deployment
@@ -228,7 +160,7 @@ fn the_entries_are_in_the_palette_and_in_the_foot_menu() {
     ui.more_menu = true;
     let html = page("create-menu", fixture, ui);
     let menu = &html[html.find("more-menu").expect("the menu")..];
-    in_order(
+    in_order_html(
         menu,
         &[
             "Créer depuis un YAML…",
@@ -244,7 +176,7 @@ fn the_entries_are_in_the_palette_and_in_the_foot_menu() {
     ui.palette.query = "yaml".to_string();
     let html = page("create-palette", fixture, ui);
     let palette = &html[html.find("class=\"palette").expect("the palette")..];
-    in_order(palette, &["Créer depuis un YAML…"]);
+    in_order_html(palette, &["Créer depuis un YAML…"]);
 }
 
 #[test]
@@ -252,8 +184,8 @@ fn the_editor_opens_empty_and_checks_a_text() {
     let (fixture, ui) = editing("");
     let html = page("create-empty", fixture, ui);
     let shown = editor(&html);
-    in_order(shown, &["Créer depuis un YAML", "Contexte", CONTEXT]);
-    in_order(shown, &["Annuler", "Vérifier…"]);
+    in_order_html(shown, &["Créer depuis un YAML", "Contexte", CONTEXT]);
+    in_order_html(shown, &["Annuler", "Vérifier…"]);
     assert!(shown.contains("Collez un ou plusieurs manifestes, séparés par ---"));
     assert!(button(shown, "Vérifier…").contains("disabled"));
 
@@ -261,7 +193,7 @@ fn the_editor_opens_empty_and_checks_a_text() {
     let html = page("create-text", fixture, ui);
     let shown = editor(&html);
     assert!(!button(shown, "Vérifier…").contains("disabled"));
-    in_order(shown, &["registry.example.com/shop/api:2.4.0", "Vérifier…"]);
+    in_order_html(shown, &["registry.example.com/shop/api:2.4.0", "Vérifier…"]);
 
     let (mut fixture, mut ui) = editing(TEXT);
     let create = ui.protected.create.as_mut().expect("the editor");
@@ -273,7 +205,7 @@ fn the_editor_opens_empty_and_checks_a_text() {
     });
     let html = page("create-checking", fixture, ui);
     let shown = editor(&html);
-    in_order(shown, &["Vérifiés : 1 sur 3", "Annuler", "Vérification…"]);
+    in_order_html(shown, &["Vérifiés : 1 sur 3", "Annuler", "Vérification…"]);
     let check = button(shown, "Vérification…");
     assert!(check.contains("aria-disabled=\"true\""), "{check}");
     assert!(!check.contains(" disabled"), "it keeps the focus: {check}");
@@ -310,7 +242,7 @@ fn every_problem_says_its_line_and_what_to_do() {
     });
     let html = page("create-refused", fixture, ui);
     let shown = editor(&html);
-    in_order(
+    in_order_html(
         shown,
         &[
             "3 problèmes, rien n'a été créé",
@@ -358,7 +290,7 @@ fn the_popup_lists_what_will_be_created_in_order() {
     let ui = popup_open(&fixture, ui);
     let html = page("create-popup", fixture, ui);
     let shown = popup(&html);
-    in_order(
+    in_order_html(
         shown,
         &[
             "Créer 3 objets",
@@ -399,7 +331,7 @@ fn the_popup_lists_what_will_be_created_in_order() {
     let ui = popup_open(&fixture, ui);
     let html = page("create-popup-one", fixture, ui);
     let shown = popup(&html);
-    in_order(shown, &["Créer Deployment api", "Annuler", "Créer"]);
+    in_order_html(shown, &["Créer Deployment api", "Annuler", "Créer"]);
     assert!(!shown.contains("un par un"), "nothing to say of an order");
 }
 
@@ -419,7 +351,7 @@ fn the_popup_counts_then_a_stop_gives_the_text_back() {
     let ui = popup_open(&fixture, ui);
     let html = page("create-sending", fixture, ui);
     let shown = popup(&html);
-    in_order(shown, &["Créer 3 objets", "1 sur 3", "Arrêter", "Créer"]);
+    in_order_html(shown, &["Créer 3 objets", "1 sur 3", "Arrêter", "Créer"]);
     assert!(button(shown, "Créer").contains("disabled"));
 
     let (mut fixture, ui) = editing(TEXT);
@@ -435,7 +367,7 @@ fn the_popup_counts_then_a_stop_gives_the_text_back() {
         }),
     });
     let html = page("create-stopped", fixture, ui);
-    in_order(
+    in_order_html(
         editor(&html),
         &[
             "La création s'est arrêtée avant la fin",
@@ -454,7 +386,7 @@ fn a_text_is_not_dropped_without_a_question() {
     create.leaving = true;
     let html = page("create-leaving", fixture, ui);
     let shown = &html[html.find("dialog leave-edit").expect("the question")..];
-    in_order(
+    in_order_html(
         shown,
         &[
             "Abandonner ce texte ?",
@@ -469,7 +401,7 @@ fn a_text_is_not_dropped_without_a_question() {
     ui.live.confirm_switch = fixture.contexts.first().map(|context| context.name.clone());
     let html = page("create-switch", fixture, ui);
     let shown = &html[html.find("confirm-switch").expect("the question")..];
-    in_order(shown, &["Le YAML à créer sera perdu"]);
+    in_order_html(shown, &["Le YAML à créer sera perdu"]);
 }
 
 #[test]
@@ -490,6 +422,6 @@ fn a_toast_says_what_was_created() {
         });
         let html = page("create-toast", fixture, ui);
         let toast = &html[html.find("class=\"toast").expect("the toast")..];
-        in_order(toast, &[text]);
+        in_order_html(toast, &[text]);
     }
 }

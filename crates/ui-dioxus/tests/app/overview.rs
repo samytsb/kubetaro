@@ -27,17 +27,13 @@ use kd_ui_dioxus::source::{Fixture, Source};
 use kd_ui_dioxus::state::{Region, Screen, UiState, WindowSize};
 use kd_ui_dioxus::ui::{App, AppContext};
 
+use crate::support::{SMALL, count};
+
 /// No-break space, as the catalog writes it in numbers and before `:`.
 const NBSP: char = '\u{a0}';
 
 /// One minute, in milliseconds.
 const MINUTE: i64 = 60_000;
-
-/// The smallest window of the app.
-const SMALL: WindowSize = WindowSize {
-    width: 1100.0,
-    height: 700.0,
-};
 
 /// A kind of the generic browser.
 fn kind(group: &str, plural: &str, name: &str, category: KindCategory) -> ResourceKind {
@@ -142,10 +138,6 @@ fn render_in(name: &str, fixture: Fixture, ui: UiState, catalog: Catalog) -> Str
         assert!(!html.contains(raw), "{name}: a raw key");
     }
     html
-}
-
-fn count(html: &str, needle: &str) -> usize {
-    html.matches(needle).count()
 }
 
 /// What `html` holds between `from` and `to`.

@@ -2,7 +2,6 @@
 //! action bar of its object with the same disabled reasons, the copies, then
 //! "Supprimer…" last; an item sends what the button of the bar sends.
 
-use dioxus::prelude::*;
 use kd_api::protected::ProtectedAction;
 use kd_api::resources::{
     CellValue, ColumnDef, ColumnType, GenericRow, KindCategory, KindList, KindView, ResourceId,
@@ -16,24 +15,11 @@ use kd_ui_dioxus::actions::ObjectAction;
 use kd_ui_dioxus::fixture;
 use kd_ui_dioxus::keys::Effect;
 use kd_ui_dioxus::row_menu::{self, RowMenu};
-use kd_ui_dioxus::source::{Fixture, Source};
+use kd_ui_dioxus::source::Fixture;
 use kd_ui_dioxus::state::{Screen, UiState};
 use kd_ui_dioxus::table::ROW_HEIGHT;
-use kd_ui_dioxus::ui::{App, AppContext};
 
-/// The whole window for `fixture` and `ui`, in French.
-fn render(fixture: Fixture, ui: UiState) -> String {
-    let context = AppContext {
-        source: Source::fixture(fixture),
-        catalog: Catalog::french_utc(),
-        preferences: None,
-        initial: ui,
-        downloads: None,
-    };
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    dioxus_ssr::render(&dom)
-}
+use crate::support::{esc, in_order, render};
 
 /// The open menu of the page: from its element to the end of the page.
 fn menu(html: &str) -> &str {
@@ -48,26 +34,6 @@ fn item<'a>(menu: &'a str, label: &str) -> &'a str {
         .unwrap_or_else(|| panic!("{label}"));
     let start = menu[..at].rfind("<button").expect("its button");
     &menu[start..at]
-}
-
-/// `text` as the renderer escapes it in a text node (askama: `< > & ' "`).
-fn esc(text: &str) -> String {
-    text.replace('&', "&#38;")
-        .replace('<', "&#60;")
-        .replace('>', "&#62;")
-        .replace('\'', "&#39;")
-        .replace('"', "&#34;")
-}
-
-/// Asserts that `parts` come in this order in `text`.
-fn in_order(text: &str, parts: &[&str]) {
-    let mut last = 0;
-    for part in parts {
-        let at = text[last..]
-            .find(part)
-            .unwrap_or_else(|| panic!("{part} missing or out of order"));
-        last += at + part.len();
-    }
 }
 
 fn services() -> ResourceId {

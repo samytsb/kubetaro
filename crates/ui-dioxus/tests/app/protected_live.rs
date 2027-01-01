@@ -24,7 +24,6 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use dioxus::prelude::*;
 use kd_api::detail::{DetailPresence, DetailTab};
 use kd_api::pod_shell::{ShellEnd, ShellState};
 use kd_api::{Code, Command, Kind, ObjectKey};
@@ -38,9 +37,10 @@ use kd_ui_dioxus::protected::{
 };
 use kd_ui_dioxus::secret_values::{ValuesState, show, state_of};
 use kd_ui_dioxus::shell_panel::take_list;
-use kd_ui_dioxus::source::{Fixture, HostData, Source, YamlAnswer};
+use kd_ui_dioxus::source::{Fixture, HostData, YamlAnswer};
 use kd_ui_dioxus::state::{CLICK_GUARD, Clock, UiState};
-use kd_ui_dioxus::ui::{App, AppContext};
+
+use crate::support;
 
 /// The longest wait of a step.
 const STEP: Duration = Duration::from_secs(30);
@@ -115,16 +115,7 @@ fn render(host: &Host, data: &HostData, ui: UiState) -> String {
     );
     fixture.data = data.clone();
     fixture.shells = host.shells();
-    let context = AppContext {
-        source: Source::fixture(fixture),
-        catalog: Catalog::french_utc(),
-        preferences: None,
-        initial: ui,
-        downloads: None,
-    };
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    dioxus_ssr::render(&dom)
+    support::render(fixture, ui)
 }
 
 /// Opens the popup the host sent in `ui` at `t0`, as the UI does on its next change,

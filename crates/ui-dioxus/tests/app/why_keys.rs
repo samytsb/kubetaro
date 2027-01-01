@@ -22,6 +22,8 @@ use kd_ui_dioxus::why_chain::{
     double_click_object, focus_order, node_objects, parse_resource, steps,
 };
 
+use crate::support::sent;
+
 /// The table of the screen, with the row of `key`.
 fn table_of(key: &ObjectKey) -> TableSnapshot<GenericRow> {
     let mut table = TableSnapshot::empty(TableId::Resources);
@@ -190,18 +192,6 @@ fn press(
             kinds: &kd_api::resources::KindList::default(),
         },
     )
-}
-
-/// The commands an outcome sends.
-fn sent(outcome: &KeyOutcome) -> Vec<Command> {
-    outcome
-        .effects
-        .iter()
-        .filter_map(|effect| match effect {
-            Effect::Send { command, .. } => Some(command.clone()),
-            _ => None,
-        })
-        .collect()
 }
 
 /// The moves through a chain: none of them sends anything.

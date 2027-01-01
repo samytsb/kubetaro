@@ -12,7 +12,7 @@
 //! once, never one row per key.
 
 use std::collections::BTreeSet;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use kd_api::resources::ResourceId;
 use kd_api::view::{NamespaceFilter, TableId};
@@ -21,6 +21,8 @@ use kd_shell::testkit::{InProcessLive, RecordedCall, Scenario, start_live_in_pro
 use kd_ui_dioxus::keys::{Effect, KeyContext, KeyInput, KeyName, NavTable, handle_key};
 use kd_ui_dioxus::state::FOLLOW_DEBOUNCE;
 use kd_ui_dioxus::state::{Screen, UiState};
+
+use crate::support::settle;
 
 /// The reads the host makes on its own while it runs (the overview probe lists a few
 /// kinds, one every few seconds): never a watch, never a Secret.
@@ -45,23 +47,6 @@ fn is_probe(call: &RecordedCall) -> bool {
         && PROBED
             .iter()
             .any(|plural| call.path.ends_with(&format!("/{plural}")))
-}
-
-/// Waits until the fake cluster received no new request for 500 ms; returns them all.
-fn settle(live: &InProcessLive) -> Vec<RecordedCall> {
-    let deadline = Instant::now() + Duration::from_secs(15);
-    let mut count = live.cluster.requests().len();
-    let mut quiet_since = Instant::now();
-    while quiet_since.elapsed() < Duration::from_millis(500) {
-        assert!(Instant::now() < deadline, "the requests never settle");
-        std::thread::sleep(Duration::from_millis(20));
-        let now = live.cluster.requests().len();
-        if now != count {
-            count = now;
-            quiet_since = Instant::now();
-        }
-    }
-    live.cluster.requests()
 }
 
 /// Presses `input` on the list `table` as the window does, then sends what it asks for

@@ -6,7 +6,6 @@
 
 use std::sync::Arc;
 
-use dioxus::prelude::*;
 use kd_api::codes::param;
 use kd_api::detail::DetailTab;
 use kd_api::group::{GroupAction, GroupNote};
@@ -17,9 +16,6 @@ use kd_api::resources::{
 use kd_api::rows::Severity;
 use kd_api::view::TableId;
 use kd_api::{Code, Event, Kind, ObjectKey, Params};
-use kd_catalog::Catalog;
-use kd_tokens::room::Light;
-use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::fixture::group::{self, confirmation};
 use kd_ui_dioxus::fixture::{detail_ui, resource_detail};
 use kd_ui_dioxus::protected::fixture::{
@@ -27,74 +23,10 @@ use kd_ui_dioxus::protected::fixture::{
     write_confirmation,
 };
 use kd_ui_dioxus::row_menu::RowMenu;
-use kd_ui_dioxus::source::{Fixture, Source};
-use kd_ui_dioxus::state::{Screen, UiState, WindowSize};
-use kd_ui_dioxus::ui::{App, AppContext};
+use kd_ui_dioxus::source::Fixture;
+use kd_ui_dioxus::state::{Screen, UiState};
 
-const WINDOW: WindowSize = WindowSize {
-    width: 1440.0,
-    height: 900.0,
-};
-
-/// The page `name`, drawn twice as the clock does. Written in both modes for a look at it
-/// when `KD_DIOXUS_DUMP_DIR` is set. Returned with plain spaces before the French colons.
-fn page(name: &str, fixture: Fixture, ui: UiState) -> String {
-    let source = Source::fixture(fixture);
-    let draw = |name: &str, light: Light| {
-        let catalog = Catalog::french_utc();
-        let mut ui = ui.clone();
-        ui.window = WINDOW;
-        ui.light.system = light;
-        let context = AppContext {
-            source: source.clone(),
-            catalog: catalog.clone(),
-            preferences: None,
-            initial: ui,
-            downloads: None,
-        };
-        let mut dom = VirtualDom::new(App).with_root_context(context);
-        dom.rebuild_in_place();
-        let html = dioxus_ssr::render(&dom);
-        dom.mark_all_dirty();
-        dom.render_immediate_to_vec();
-        assert_eq!(dioxus_ssr::render(&dom), html, "{name}, drawn again");
-        dump_page_at(name, &html, &catalog, WINDOW);
-        html
-    };
-    draw(&format!("{name}-night"), Light::Night);
-    draw(name, Light::Day).replace(['\u{a0}', '\u{202f}'], " ")
-}
-
-/// `text` as the renderer escapes it in a text node.
-fn esc(text: &str) -> String {
-    text.replace('&', "&#38;").replace('\'', "&#39;")
-}
-
-fn in_order(text: &str, parts: &[&str]) {
-    let mut last = 0;
-    for part in parts {
-        let part = esc(part);
-        let at = text[last..]
-            .find(&part)
-            .unwrap_or_else(|| panic!("{part} missing or out of order in {}", &text[last..]));
-        last += at + part.len();
-    }
-}
-
-/// The tag of the button whose text is `label`.
-fn button<'a>(html: &'a str, label: &str) -> &'a str {
-    let label = esc(label);
-    let at = html
-        .find(&format!("{label}<"))
-        .unwrap_or_else(|| panic!("no {label:?} in the page"));
-    let start = html[..at].rfind("<button").expect("a button");
-    &html[start..at]
-}
-
-/// The popup on screen: from its first class to the end of the page.
-fn popup(html: &str) -> &str {
-    &html[html.find("protected-confirm").expect("the popup")..]
-}
+use crate::support::{button, esc, in_order_html, page, popup};
 
 fn external_secret() -> ObjectKey {
     ObjectKey::namespaced(Kind::ExternalSecret, "payments", "db")
@@ -228,7 +160,7 @@ fn each_kind_has_its_buttons_on_the_bar_and_in_the_menu_of_its_row() {
             .copied()
             .chain(["Éditer", "Supprimer…"])
             .collect();
-        in_order(&html, &wanted);
+        in_order_html(&html, &wanted);
         for label in labels {
             assert!(!button(&html, label).contains("disabled"), "{label}");
         }
@@ -238,7 +170,7 @@ fn each_kind_has_its_buttons_on_the_bar_and_in_the_menu_of_its_row() {
     ui.row_menu = Some(RowMenu::new(keys[0].clone(), TableId::Resources));
     let html = page("operate-row-menu", fixture, ui);
     let menu = &html[html.find("role=\"menu\"").expect("the menu of the row")..];
-    in_order(
+    in_order_html(
         menu,
         &["Actualiser…", "Synchroniser…", "Éditer", "Supprimer…"],
     );
@@ -248,7 +180,7 @@ fn each_kind_has_its_buttons_on_the_bar_and_in_the_menu_of_its_row() {
 fn the_popup_of_a_sync_reads_first_and_cannot_be_confirmed_until_then() {
     let html = sync_page("sync-reading", false, None);
     let popup = popup(&html);
-    in_order(
+    in_order_html(
         popup,
         &[
             "Synchroniser Application shop",
@@ -271,7 +203,7 @@ fn the_popup_of_a_sync_says_the_revision_and_prunes_only_when_chosen() {
     let old = ["ConfigMap shop/old-settings", "Service shop/legacy"];
     let html = sync_page("sync", false, Some(facts(&old, 0)));
     let asked = popup(&html);
-    in_order(
+    in_order_html(
         asked,
         &[
             "https://git.example.com/platform/shop.git",
@@ -289,7 +221,7 @@ fn the_popup_of_a_sync_says_the_revision_and_prunes_only_when_chosen() {
 
     let html = sync_page("sync-prune", true, Some(facts(&old, 3)));
     let pruned = popup(&html);
-    in_order(
+    in_order_html(
         pruned,
         &[
             "Lancer une synchronisation avec prune (argocd app sync --prune)",
@@ -363,7 +295,7 @@ fn the_popups_of_a_refresh_a_resync_and_a_renewal_say_what_they_do() {
             fixture,
             popup_open(ui_of(&key), 22),
         );
-        in_order(popup(&html), &lines);
+        in_order_html(popup(&html), &lines);
         assert_eq!(
             popup(&html).contains("role=\"checkbox\""),
             has_box,
@@ -393,7 +325,7 @@ fn a_group_syncs_with_the_same_box_and_a_renewal_has_no_group() {
         };
         let html = page(name, fixture, ui);
         let popup = popup(&html);
-        in_order(
+        in_order_html(
             popup,
             &[
                 "Argo CD déploie chacune à la révision cible de sa propre spec.",
@@ -416,7 +348,7 @@ fn a_group_syncs_with_the_same_box_and_a_renewal_has_no_group() {
     fixture.data.protected.group.confirmation = Some(Arc::new(resync));
     let ui = group::popup_open(&fixture, ui);
     let html = page("group-resync", fixture, ui);
-    in_order(
+    in_order_html(
         popup(&html),
         &[
             "1 objet n'a pas de rafraîchissement périodique",
@@ -487,7 +419,7 @@ fn the_answers_are_a_toast_or_the_banner_of_a_403_with_its_command() {
         let html = page("sync-forbidden", fixture, ui_of(&application()));
         assert!(!html.contains("protected-confirm"), "the popup closed");
         let banner = &html[html.find("exec-banner").expect("the banner")..];
-        in_order(
+        in_order_html(
             banner,
             &[
                 &format!("{what} de Application argocd/shop refusée (403)"),
@@ -509,7 +441,7 @@ fn the_answers_are_a_toast_or_the_banner_of_a_403_with_its_command() {
         params: Params::new(),
     });
     let html = page("sync-running", fixture, ui_of(&application()));
-    in_order(
+    in_order_html(
         &html,
         &["Argo CD exécute déjà une opération", "puis réessayez"],
     );

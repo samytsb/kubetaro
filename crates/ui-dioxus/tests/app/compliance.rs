@@ -3,108 +3,43 @@
 //!
 //! With `KD_DIOXUS_DUMP_DIR` the pages are written, in both lights.
 
-use dioxus::prelude::*;
 use kd_api::compliance::{
     ComplianceReport, ComplianceTools, ExceptionFor, ExceptionPlace, PolicyFamily, PolicyFinding,
     PolicyMode, PolicyOrder, PolicyRule, PolicySkipped, PolicyTool, PolicyUnknown,
 };
 use kd_api::scans::RuleOutcome;
-use kd_catalog::{Catalog, Locale};
-use kd_tokens::room::Light;
+use kd_catalog::Locale;
 use kd_ui_dioxus::compliance::order::{ExceptDialog, NewRule, PolicyDialog};
 use kd_ui_dioxus::compliance::{ComplianceTab, Group, Keep, Unfolded};
 use kd_ui_dioxus::fixture::compliance::{
     ORDER_REQUEST, REQUESTS, compliance_fixture, compliance_ui, facts, new_exception, order_popup,
     reading_report, report, rule_fixture, rule_ui,
 };
-use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::page::APP_CSS;
 use kd_ui_dioxus::protected::fixture::popup_open;
-use kd_ui_dioxus::source::{Fixture, Source};
-use kd_ui_dioxus::state::{Screen, UiState, WindowSize};
-use kd_ui_dioxus::ui::{App, AppContext};
+use kd_ui_dioxus::source::Fixture;
+use kd_ui_dioxus::state::{Screen, UiState};
 
-const WINDOW: WindowSize = WindowSize {
-    width: 1440.0,
-    height: 900.0,
-};
-
-const SMALL: WindowSize = WindowSize {
-    width: 1100.0,
-    height: 700.0,
-};
+use crate::support::{SMALL, WINDOW, both_lights, in_order, read, render_in, text};
 
 const OLD: PolicyFamily = PolicyFamily::KyvernoOld;
 
-/// Renders the page twice, as the clock does each second.
-fn render_in(
-    name: &str,
-    fixture: Fixture,
-    mut ui: UiState,
-    locale: Locale,
-    window: WindowSize,
-) -> String {
-    let catalog = Catalog::french_utc().with_locale(locale);
-    ui.window = window;
-    ui.language = locale;
-    let context = AppContext {
-        source: Source::fixture(fixture),
-        catalog: catalog.clone(),
-        preferences: None,
-        initial: ui,
-        downloads: None,
-    };
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
-    dom.mark_all_dirty();
-    dom.render_immediate_to_vec();
-    assert_eq!(dioxus_ssr::render(&dom), html, "{name}, drawn again");
-    assert!(
-        !html.contains("compliance."),
-        "{name} shows the key of a text"
-    );
-    dump_page_at(name, &html, &catalog, window);
-    html
-}
-
 /// The page `name` in French, in both lights, with plain spaces.
-fn both_lights(name: &str, fixture: impl Fn() -> Fixture, ui: &UiState) -> String {
-    let mut night = ui.clone();
-    night.light.system = Light::Night;
-    let dark = format!("{name}-night");
-    render_in(&dark, fixture(), night, Locale::Fr, WINDOW);
-    render_in(name, fixture(), ui.clone(), Locale::Fr, WINDOW).replace(['\u{a0}', '\u{202f}'], " ")
+fn page_of(name: &str, fixture: impl Fn() -> Fixture, ui: &UiState) -> String {
+    both_lights(name, ui, |name, ui| {
+        render_in(name, "compliance.", fixture(), ui, Locale::Fr, WINDOW)
+    })
 }
 
 fn page(name: &str, report: &ComplianceReport, ui: &UiState) -> String {
-    both_lights(name, || compliance_fixture(report.clone()), ui)
+    page_of(name, || compliance_fixture(report.clone()), ui)
 }
 
 /// The rule `name` of the first family of Kyverno opened over the page.
 fn opened(dump: &str, name: &str, change: impl FnOnce(&mut UiState)) -> String {
     let mut ui = rule_ui(OLD, name);
     change(&mut ui);
-    both_lights(dump, || rule_fixture(report(), OLD, name), &ui)
-}
-
-/// The text of `html` without its tags, one space between the pieces.
-fn text(html: &str) -> String {
-    let mut out = String::new();
-    let mut tag = false;
-    for char in html.chars() {
-        match char {
-            '<' => {
-                tag = true;
-                out.push(' ');
-            }
-            '>' => tag = false,
-            _ if !tag => out.push(char),
-            _ => {}
-        }
-    }
-    let out = out.replace("&#39;", "'").replace("&#38;", "&");
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
+    page_of(dump, || rule_fixture(report(), OLD, name), &ui)
 }
 
 /// The piece of `html` from `from` to the next `to`.
@@ -128,16 +63,6 @@ fn drawer(html: &str) -> &str {
 fn dialog(html: &str) -> &str {
     let start = html.find("<div class=\"dialog").expect("a dialog");
     &html[start..]
-}
-
-fn in_order(text: &str, parts: &[&str]) {
-    let mut last = 0;
-    for part in parts {
-        let at = text[last..]
-            .find(part)
-            .unwrap_or_else(|| panic!("{part:?} missing or out of order in {}", &text[last..]));
-        last += at + part.len();
-    }
 }
 
 /// No page gives a score, nor says that a cluster is safe (X12).
@@ -333,7 +258,7 @@ fn what_could_not_be_checked_is_not_said_to_break_the_rule() {
     rule.finding = PolicyFinding::Unknown(PolicyUnknown::NotChecked);
     let ui = rule_ui(OLD, REQUESTS);
     let make = || rule_fixture(own.clone(), OLD, REQUESTS);
-    let html = both_lights("compliance-rule-unchecked", make, &ui);
+    let html = page_of("compliance-rule-unchecked", make, &ui);
     let said = text(drawer(&html));
     in_order(
         &said,
@@ -450,7 +375,7 @@ fn what_an_engine_left_out_is_said_beside_what_it_respects() {
          côté.",
     ];
     let make = || rule_fixture(own.clone(), OLD, REQUESTS);
-    let html = both_lights("compliance-rule-skipped", make, &rule_ui(OLD, REQUESTS));
+    let html = page_of("compliance-rule-skipped", make, &rule_ui(OLD, REQUESTS));
     let first = "Tout ce qu'elle a vérifié la respecte.";
     let page = [&[first], said.as_slice()].concat();
     in_order(&text(drawer(&html)), &page);
@@ -495,7 +420,7 @@ fn popup_of(report: &ComplianceReport, dump: &str, order: PolicyOrder, read: boo
     }
     let request = order_popup(rule, order, read.then_some(own));
     let ui = popup_open(rule_ui(OLD, REQUESTS), ORDER_REQUEST);
-    both_lights(
+    page_of(
         dump,
         || {
             let mut fixture = rule_fixture(report.clone(), OLD, REQUESTS);
@@ -656,10 +581,24 @@ fn the_page_reads_in_every_language_and_in_a_small_window() {
     for locale in Locale::ALL {
         let name = format!("compliance-{}", locale.code());
         let ui = compliance_ui();
-        render_in(&name, compliance_fixture(report()), ui, locale, SMALL);
+        render_in(
+            &name,
+            "compliance.",
+            compliance_fixture(report()),
+            ui,
+            locale,
+            SMALL,
+        );
         let name = format!("compliance-rule-{}", locale.code());
         let fixture = rule_fixture(report(), OLD, REQUESTS);
-        render_in(&name, fixture, rule_ui(OLD, REQUESTS), locale, SMALL);
+        render_in(
+            &name,
+            "compliance.",
+            fixture,
+            rule_ui(OLD, REQUESTS),
+            locale,
+            SMALL,
+        );
     }
 }
 
@@ -672,7 +611,7 @@ fn an_exception_that_would_do_nothing_is_not_offered() {
         engine.exceptions_old = ExceptionPlace::Off;
     }
     let ui = rule_ui(OLD, REQUESTS);
-    let html = both_lights(
+    let html = page_of(
         "compliance-no-exception",
         || rule_fixture(off.clone(), OLD, REQUESTS),
         &ui,
@@ -681,14 +620,6 @@ fn an_exception_that_would_do_nothing_is_not_offered() {
     assert!(reason.contains("Kyverno"), "{reason}");
     assert!(!drawer(&html).contains(">Exception…<"), "nor on a row");
     assert_eq!(ui.screen, Screen::Compliance);
-}
-
-/// What a screen reader has of `html`: its text, with nothing put between two pieces.
-fn read(html: &str) -> String {
-    let pieces = html.split('<');
-    let pieces = pieces.map(|piece| piece.split_once('>').map_or(piece, |(_, text)| text));
-    let text = pieces.collect::<String>();
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// A margin is no space: read aloud, "nightly-exportCronJob" is one word.

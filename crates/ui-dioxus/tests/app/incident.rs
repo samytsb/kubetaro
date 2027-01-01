@@ -6,7 +6,6 @@
 
 use std::time::{Duration, Instant};
 
-use dioxus::prelude::*;
 use kd_api::changes::ChangeQuery;
 use kd_api::detail::{DetailStatus, DetailTab};
 use kd_api::reach::BreakKind;
@@ -15,8 +14,6 @@ use kd_api::{Command, Kind, ObjectKey};
 use kd_catalog::incident::Length;
 use kd_catalog::{Catalog, Locale};
 use kd_shell::testkit::{Scenario, secret_witness, start_live_in_process};
-use kd_tokens::room::Light;
-use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::fixture::incident::{crash, denied, incident_ui, incident_view};
 use kd_ui_dioxus::fixture::reach::{data, serve, service, stopped, to_service, wrong_label};
 use kd_ui_dioxus::fixture::scaling;
@@ -28,19 +25,10 @@ use kd_ui_dioxus::incident::{Around, IncidentUi, Said, Subject, write};
 use kd_ui_dioxus::protected::fixture::live_fixture;
 use kd_ui_dioxus::source::{Fixture, HostData, Source};
 use kd_ui_dioxus::state::{UiState, WindowSize};
-use kd_ui_dioxus::ui::{App, AppContext};
 
-const WINDOW: WindowSize = WindowSize {
-    width: 1440.0,
-    height: 900.0,
-};
+use crate::support::{SMALL, WINDOW, both_lights, draw_page, launched, no_key, render};
 
-const SMALL: WindowSize = WindowSize {
-    width: 1100.0,
-    height: 700.0,
-};
-
-/// Renders the page twice, as the clock does each second.
+/// The page, with a folder where the report can be saved.
 fn render_in(
     name: &str,
     fixture: Fixture,
@@ -48,37 +36,19 @@ fn render_in(
     locale: Locale,
     window: WindowSize,
 ) -> String {
-    let catalog = Catalog::french_utc().with_locale(locale);
     ui.window = window;
-    ui.language = locale;
-    let context = AppContext {
-        source: Source::fixture(fixture),
-        catalog: catalog.clone(),
-        preferences: None,
-        initial: ui,
-        downloads: Some(std::env::temp_dir()),
-    };
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
-    dom.mark_all_dirty();
-    dom.render_immediate_to_vec();
-    assert_eq!(dioxus_ssr::render(&dom), html, "{name}, drawn again");
-    assert!(
-        !html.contains("incident."),
-        "{name} shows the key of a text"
-    );
-    dump_page_at(name, &html, &catalog, window);
+    let mut context = launched(Source::fixture(fixture), ui, locale);
+    context.downloads = Some(std::env::temp_dir());
+    let html = draw_page(name, context);
+    no_key(name, &html, "incident.");
     html
 }
 
 /// The page `name` in French, in both lights, with plain spaces.
 fn page(name: &str, fixture: impl Fn() -> Fixture, ui: &UiState) -> String {
-    let mut night = ui.clone();
-    night.light.system = Light::Night;
-    let night_name = format!("{name}-night");
-    render_in(&night_name, fixture(), night, Locale::Fr, WINDOW);
-    render_in(name, fixture(), ui.clone(), Locale::Fr, WINDOW).replace(['\u{a0}', '\u{202f}'], " ")
+    both_lights(name, ui, |name, ui| {
+        render_in(name, fixture(), ui, Locale::Fr, WINDOW)
+    })
 }
 
 /// The dialog of `report`, over the page of the problems.
@@ -237,16 +207,7 @@ fn the_dialog_says_what_the_buttons_did() {
 #[test]
 fn without_a_downloads_folder_there_is_no_save_button() {
     let catalog = Catalog::french_utc();
-    let context = AppContext {
-        source: Source::fixture(incident_view()),
-        catalog: catalog.clone(),
-        preferences: None,
-        initial: incident_ui(crash(&catalog)),
-        downloads: None,
-    };
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
+    let html = render(incident_view(), incident_ui(crash(&catalog)));
     assert!(html.contains("Copier le rapport"));
     assert!(!html.contains("Enregistrer en .md"));
 }

@@ -9,8 +9,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use dioxus::prelude::*;
-
 use kd_api::detail::{DetailPresence, DetailTab};
 use kd_api::pod_files::{
     CopyDone, CopyKind, CopyState, FileCopy, FileEntry, FileKind, FilesEnd, Folder, FolderState,
@@ -18,25 +16,16 @@ use kd_api::pod_files::{
 };
 use kd_api::pod_shell::ShellEnd;
 use kd_api::protected::ProtectedAction;
-use kd_catalog::{Catalog, Locale};
+use kd_catalog::Locale;
 use kd_tokens::room::Light;
-use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::fixture::{detail_pod, detail_ui, pod_detail};
 use kd_ui_dioxus::protected::fixture::{confirmation, live_fixture, popup_open};
 use kd_ui_dioxus::shell_panel::ask_quit;
 use kd_ui_dioxus::source::{Fixture, Source};
 use kd_ui_dioxus::state::{UiState, WindowSize};
-use kd_ui_dioxus::ui::{App, AppContext};
+use kd_ui_dioxus::ui::AppContext;
 
-const WINDOW: WindowSize = WindowSize {
-    width: 1440.0,
-    height: 900.0,
-};
-
-const SMALL: WindowSize = WindowSize {
-    width: 1100.0,
-    height: 700.0,
-};
+use crate::support::{SMALL, WINDOW, count, draw_once, draw_page, launched, no_key};
 
 /// The time of the fixtures (`fixture::NOW` is private): the files are older.
 const DAY: i64 = 24 * 60 * 60 * 1_000;
@@ -147,15 +136,12 @@ fn copy(kind: CopyKind, path: &str, moved: u64, total: Option<u64>, state: CopyS
     }
 }
 
+/// What the app is launched with, a copy of a file going to a folder of this computer.
 fn context(fixture: Fixture, mut ui: UiState, locale: Locale, window: WindowSize) -> AppContext {
     ui.window = window;
-    ui.language = locale;
     AppContext {
-        source: Source::fixture(fixture),
-        catalog: Catalog::french_utc().with_locale(locale),
-        preferences: None,
-        initial: ui,
         downloads: Some(PathBuf::from("/Users/kd/Downloads")),
+        ..launched(Source::fixture(fixture), ui, locale)
     }
 }
 
@@ -166,26 +152,14 @@ fn render_in(
     locale: Locale,
     window: WindowSize,
 ) -> String {
-    let context = context(fixture, ui, locale, window);
-    let catalog = context.catalog.clone();
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
-    assert!(
-        !html.contains("pod_files."),
-        "{name} shows the key of a text"
-    );
-    dump_page_at(name, &html, &catalog, window);
+    let html = draw_page(name, context(fixture, ui, locale, window));
+    no_key(name, &html, "pod_files.");
     html.replace(['\u{a0}', '\u{202f}'], " ")
         .replace("&#39;", "'")
 }
 
 fn render(name: &str, (fixture, ui): (Fixture, UiState)) -> String {
     render_in(name, fixture, ui, Locale::Fr, WINDOW)
-}
-
-fn count(html: &str, needle: &str) -> usize {
-    html.matches(needle).count()
 }
 
 #[test]
@@ -220,9 +194,7 @@ fn the_last_line_announces_no_copy_without_a_downloads_folder() {
     let (fixture, ui) = read("/srv/api", srv());
     let mut context = context(fixture, ui, Locale::Fr, WINDOW);
     context.downloads = None;
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
+    let html = draw_once(context);
     let foot = html.split("class=\"limit\"").nth(1).expect("the last line");
     let foot = foot[..foot.find("</div>").expect("its end")].replace("&#39;", "'");
     assert!(

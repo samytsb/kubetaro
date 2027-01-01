@@ -4,8 +4,6 @@
 //!
 //! Nothing is sent. With `KD_DIOXUS_DUMP_DIR` the pages are written, in both lights.
 
-use dioxus::prelude::*;
-
 use kd_api::debug_shell::{
     DEFAULT_IMAGE, DebugContainer, DebugEnd, DebugPod, DebugRead, DebugShell, DebugStep,
 };
@@ -16,9 +14,8 @@ use kd_api::pod_shell::{ShellEnd, TerminalSize};
 use kd_api::protected::{ExecShellChoice, ProtectedAction};
 use kd_api::usage::Meters;
 use kd_api::{Command, Kind, ObjectKey};
-use kd_catalog::{Catalog, Locale};
+use kd_catalog::Locale;
 use kd_tokens::room::Light;
-use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::fixture::{detail_pod, detail_ui, pod_detail, screen_two};
 use kd_ui_dioxus::keys::KeyInput;
 use kd_ui_dioxus::protected::fixture::{debug_confirmation, live_fixture, popup_open};
@@ -26,45 +23,20 @@ use kd_ui_dioxus::protected::{
     ProtectedKey, ProtectedModal, chooser_for, debug_request, modal_key, move_chooser,
 };
 use kd_ui_dioxus::shell_panel::take_list;
-use kd_ui_dioxus::source::{Fixture, Source};
+use kd_ui_dioxus::source::Fixture;
 use kd_ui_dioxus::state::{UiState, WindowSize};
-use kd_ui_dioxus::ui::{App, AppContext};
 
-const WINDOW: WindowSize = WindowSize {
-    width: 1440.0,
-    height: 900.0,
-};
-
-const SMALL: WindowSize = WindowSize {
-    width: 1100.0,
-    height: 700.0,
-};
+use crate::support::{self, SMALL, WINDOW, no_key};
 
 fn render_in(
     name: &str,
     fixture: Fixture,
-    mut ui: UiState,
+    ui: UiState,
     locale: Locale,
     window: WindowSize,
 ) -> String {
-    ui.window = window;
-    ui.language = locale;
-    let catalog = Catalog::french_utc().with_locale(locale);
-    let context = AppContext {
-        source: Source::fixture(fixture),
-        catalog: catalog.clone(),
-        preferences: None,
-        initial: ui,
-        downloads: None,
-    };
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
-    assert!(
-        !html.contains("debug_shell.") && !html.contains("pod_shell."),
-        "{name} shows the key of a text"
-    );
-    dump_page_at(name, &html, &catalog, window);
+    let html = support::render_in(name, "debug_shell.", fixture, ui, locale, window);
+    no_key(name, &html, "pod_shell.");
     html.replace("&#x27;", "'").replace("&#39;", "'")
 }
 

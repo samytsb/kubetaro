@@ -5,7 +5,6 @@
 
 use std::sync::Arc;
 
-use dioxus::prelude::*;
 use kd_api::codes::param;
 use kd_api::detail::{
     ConditionState, ConditionView, ContainerRole, DetailPresence, DetailSummary, DetailTab,
@@ -28,36 +27,10 @@ use kd_ui_dioxus::fixture::{
     external_secret_detail, log_lines, pod_detail, secret_detail, store_detail, with_logs,
 };
 use kd_ui_dioxus::logs::OVERSCAN_LINES;
-use kd_ui_dioxus::source::{Fixture, Source, YamlAnswer};
+use kd_ui_dioxus::source::{Fixture, YamlAnswer};
 use kd_ui_dioxus::state::{DEFAULT_LOG_VIEWPORT_HEIGHT, Region, UiState};
-use kd_ui_dioxus::ui::{App, AppContext};
 
-/// Renders the app once, headless, on `fixture` with `ui` as the start state.
-fn render(fixture: Fixture, ui: UiState) -> String {
-    let context = AppContext {
-        source: Source::fixture(fixture),
-        catalog: Catalog::french_utc(),
-        preferences: None,
-        initial: ui,
-        downloads: None,
-    };
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    dioxus_ssr::render(&dom)
-}
-
-/// `text` as the renderer escapes it in a text node (askama: `< > & ' "`).
-fn esc(text: &str) -> String {
-    text.replace('&', "&#38;")
-        .replace('<', "&#60;")
-        .replace('>', "&#62;")
-        .replace('\'', "&#39;")
-        .replace('"', "&#34;")
-}
-
-fn count(html: &str, needle: &str) -> usize {
-    html.matches(needle).count()
-}
+use crate::support::{count, esc, render};
 
 /// The log lines rendered (each a `.ll` row, its level class after it).
 fn rendered_lines(html: &str) -> usize {

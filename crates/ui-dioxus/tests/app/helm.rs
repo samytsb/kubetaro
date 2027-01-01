@@ -3,50 +3,22 @@
 //!
 //! With `KD_DIOXUS_DUMP_DIR` the pages are written, in both lights.
 
-use dioxus::prelude::*;
-
 use kd_api::resources::{KindMode, KindStatus};
 use kd_api::{Code, Params, codes::param};
-use kd_catalog::{Catalog, Locale};
+use kd_catalog::Locale;
 use kd_tokens::room::Light;
 use kd_ui_dioxus::actions::{ObjectAction, of};
-use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::fixture::group::checks;
 use kd_ui_dioxus::fixture::helm::{WITNESS, content, detail_over_list, empty, list, release};
 use kd_ui_dioxus::fixture::serve_add_ons;
 use kd_ui_dioxus::helm::{ContentTab, ReleaseState};
-use kd_ui_dioxus::source::{Fixture, Source};
-use kd_ui_dioxus::state::{UiState, WindowSize};
-use kd_ui_dioxus::ui::{App, AppContext};
+use kd_ui_dioxus::source::Fixture;
+use kd_ui_dioxus::state::UiState;
 
-const WINDOW: WindowSize = WindowSize {
-    width: 1440.0,
-    height: 900.0,
-};
+use crate::support::{self, WINDOW};
 
-fn render_in(name: &str, fixture: Fixture, mut ui: UiState, locale: Locale) -> String {
-    let catalog = Catalog::french_utc().with_locale(locale);
-    ui.window = WINDOW;
-    ui.language = locale;
-    let context = AppContext {
-        source: Source::fixture(fixture),
-        catalog: catalog.clone(),
-        preferences: None,
-        initial: ui,
-        downloads: None,
-    };
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
-    dom.mark_all_dirty();
-    dom.render_immediate_to_vec();
-    assert_eq!(dioxus_ssr::render(&dom), html, "{name}, drawn again");
-    assert!(
-        !html.contains("kinds.helm."),
-        "{name} shows the key of a text"
-    );
-    dump_page_at(name, &html, &catalog, WINDOW);
-    html
+fn render_in(name: &str, fixture: Fixture, ui: UiState, locale: Locale) -> String {
+    support::render_in(name, "kinds.helm.", fixture, ui, locale, WINDOW)
 }
 
 /// Renders the page in both lights, and gives the day one.

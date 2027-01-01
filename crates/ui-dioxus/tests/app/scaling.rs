@@ -2,7 +2,6 @@
 //! of an autoscaler, of a Deployment and of a ScaledObject, a Pod that waits for room, the tab
 //! and its dot, the keys. With `KD_DIOXUS_DUMP_DIR` the pages are written, in both lights.
 
-use dioxus::prelude::*;
 use kd_api::chain::ChainDocument;
 use kd_api::detail::{DetailStatus, DetailSummary, DetailTab};
 use kd_api::resources::SummaryField;
@@ -10,9 +9,7 @@ use kd_api::rows::{ReadyCount, Severity};
 use kd_api::scaling::{NewNodes, NodeCause, NodeScaler, Scaling, ScalingState, may_scale};
 use kd_api::view::TableId;
 use kd_api::{Command, Kind, ObjectKey};
-use kd_catalog::{Catalog, Locale};
-use kd_tokens::room::Light;
-use kd_ui_dioxus::fixture::fleet::dump_page_at;
+use kd_catalog::Locale;
 use kd_ui_dioxus::fixture::scaling::{
     NO_QUEUE, at_maximum, enough, keda_fails, no_room, not_known, pod_waits, pod_waits_full,
     pod_waits_stuck, quota, read, reason, refused, ruled_out, serve,
@@ -23,15 +20,10 @@ use kd_ui_dioxus::protected::fixture::live_fixture;
 use kd_ui_dioxus::scaling::ScalingData;
 use kd_ui_dioxus::source::{Fixture, Source};
 use kd_ui_dioxus::state::{Screen, UiState, WindowSize};
-use kd_ui_dioxus::ui::{App, AppContext};
 
-const WINDOW: WindowSize = WindowSize {
-    width: 1440.0,
-    height: 900.0,
-};
+use crate::support::{WINDOW, both_lights, chain, draw_page, launched};
 
-/// The page `name` in `locale`, drawn twice as the clock does. Written in both modes for a look
-/// at it when `KD_DIOXUS_DUMP_DIR` is set. Returned with plain spaces.
+/// The page `name` in `locale`, in both lights, with plain spaces.
 fn page_in(
     name: &str,
     fixture: Fixture,
@@ -43,30 +35,11 @@ fn page_in(
     if let Some(Kind::Resource(id)) = ui.detail.as_ref().map(|detail| detail.key.kind) {
         ui.screen = Screen::Kind(id);
     }
+    ui.window = window;
     let source = Source::fixture(fixture);
-    let draw = |name: &str, light: Light| {
-        let catalog = Catalog::french_utc().with_locale(locale);
-        let mut ui = ui.clone();
-        ui.window = window;
-        ui.light.system = light;
-        let context = AppContext {
-            source: source.clone(),
-            catalog: catalog.clone(),
-            preferences: None,
-            initial: ui,
-            downloads: None,
-        };
-        let mut dom = VirtualDom::new(App).with_root_context(context);
-        dom.rebuild_in_place();
-        let html = dioxus_ssr::render(&dom);
-        dom.mark_all_dirty();
-        dom.render_immediate_to_vec();
-        assert_eq!(dioxus_ssr::render(&dom), html, "{name}, drawn again");
-        dump_page_at(name, &html, &catalog, window);
-        html
-    };
-    draw(&format!("{name}-night"), Light::Night);
-    draw(name, Light::Day).replace(['\u{a0}', '\u{202f}'], " ")
+    both_lights(name, &ui, |name, ui| {
+        draw_page(name, launched(source.clone(), ui, locale))
+    })
 }
 
 fn page(name: &str, fixture: Fixture, ui: UiState) -> String {
@@ -157,11 +130,6 @@ fn on_why(key: &ObjectKey) -> UiState {
     detail.waits = key.kind == Kind::Pod;
     ui.why.toggle_leads(key);
     ui
-}
-
-/// The chain and its sections, from its first class to the end of the page.
-fn chain(html: &str) -> String {
-    html[html.find("chain inline").expect("the chain")..].to_string()
 }
 
 fn draw(name: &str, scaling: Scaling) -> String {

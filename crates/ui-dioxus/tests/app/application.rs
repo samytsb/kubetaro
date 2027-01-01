@@ -3,12 +3,11 @@
 //! deployed, the popup that takes it back to a version, and their short form in the
 //! Overview.
 
-use dioxus::prelude::*;
 use kd_api::Kind;
 use kd_api::application::{ApplicationDepth, DeployedVersion, VersionSource};
 use kd_api::detail::DetailTab;
 use kd_api::rows::Severity;
-use kd_catalog::{Catalog, Locale};
+use kd_catalog::Locale;
 use kd_shell::palette::{PaletteCell, PaletteEntry, PaletteIndex};
 use kd_tokens::room::Light;
 use kd_ui_dioxus::argo_tabs::{ArgoTabs, Scrolled};
@@ -17,40 +16,17 @@ use kd_ui_dioxus::fixture::argo::{
     rollback_confirmation,
 };
 use kd_ui_dioxus::fixture::detail_ui;
-use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::protected::fixture::{application, popup_open};
 use kd_ui_dioxus::source::{Fixture, Source};
 use kd_ui_dioxus::state::{Screen, UiState, WindowSize};
-use kd_ui_dioxus::ui::{App, AppContext};
 
-const WINDOW: WindowSize = WindowSize {
-    width: 1440.0,
-    height: 900.0,
-};
+use crate::support::{draw_page, launched, no_key};
 
-/// Draws `ui` over `fixture` in `locale`, and dumps it when `KD_DIOXUS_DUMP_DIR` is set.
+/// The page `name` of `ui` over `source`, in this light.
 fn draw(name: &str, source: &Source, mut ui: UiState, locale: Locale, light: Light) -> String {
-    let catalog = Catalog::french_utc().with_locale(locale);
-    if ui.window == WindowSize::default() {
-        ui.window = WINDOW;
-    }
-    let window = ui.window;
-    ui.language = locale;
     ui.light.system = light;
-    let mut dom = VirtualDom::new(App).with_root_context(AppContext {
-        source: source.clone(),
-        catalog: catalog.clone(),
-        preferences: None,
-        initial: ui,
-        downloads: None,
-    });
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
-    assert!(
-        !html.contains("application."),
-        "{name} shows the key of a text"
-    );
-    dump_page_at(name, &html, &catalog, window);
+    let html = draw_page(name, launched(source.clone(), ui, locale));
+    no_key(name, &html, "application.");
     html
 }
 

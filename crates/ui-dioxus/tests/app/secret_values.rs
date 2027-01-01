@@ -21,7 +21,7 @@ use kd_api::detail::{DetailTab, KeyList};
 use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind};
 use kd_api::secret_values::{HideReason, RevealedEncoding};
 use kd_api::{Code, Command, Envelope, Event, Generation, Kind, ObjectKey, Params, YamlText};
-use kd_catalog::{Catalog, keys};
+use kd_catalog::{Catalog, Locale, keys};
 use kd_ui_dioxus::clipboard::Copied;
 use kd_ui_dioxus::fixture::{detail_pod, detail_ui, resource_detail, secret_detail};
 use kd_ui_dioxus::palette::{Group, PaletteRow, RowAction, run_row};
@@ -33,34 +33,14 @@ use kd_ui_dioxus::secret_values::{
     SecretValuesData, ValuesState, asked, copy_note, forget_elsewhere, hide_click, sent,
     show_click, state_of, yaml_again,
 };
-use kd_ui_dioxus::source::{Fixture, HostData, Source, YamlAnswer};
+use kd_ui_dioxus::source::{HostData, Source, YamlAnswer};
 use kd_ui_dioxus::state::UiState;
-use kd_ui_dioxus::ui::{App, AppContext};
+use kd_ui_dioxus::ui::App;
+
+use crate::support::{button_tag, esc, launched, render};
 
 fn catalog() -> Catalog {
     Catalog::french_utc()
-}
-
-fn render(fixture: Fixture, ui: UiState) -> String {
-    let context = AppContext {
-        source: Source::fixture(fixture),
-        catalog: catalog(),
-        preferences: None,
-        initial: ui,
-        downloads: None,
-    };
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    dioxus_ssr::render(&dom)
-}
-
-/// `text` as the renderer escapes it in a text node.
-fn esc(text: &str) -> String {
-    text.replace('&', "&#38;")
-        .replace('<', "&#60;")
-        .replace('>', "&#62;")
-        .replace('\'', "&#39;")
-        .replace('"', "&#34;")
 }
 
 /// Every attribute value of the page (`name="value"`).
@@ -69,15 +49,6 @@ fn attribute_values(html: &str) -> Vec<&str> {
         .skip(1)
         .filter_map(|rest| rest.split('"').next())
         .collect()
-}
-
-/// The `<button …>` tag around the first button whose text contains `label`.
-fn button_tag<'a>(html: &'a str, label: &str) -> &'a str {
-    let at = html
-        .find(label)
-        .unwrap_or_else(|| panic!("no {label:?} in the page"));
-    let start = html[..at].rfind("<button").expect("a button");
-    &html[start..at]
 }
 
 /// Folds `body` into `data` as an event of the current context.
@@ -193,13 +164,11 @@ fn the_show_button_sends_one_command_and_says_it_reads() {
 #[test]
 fn the_button_pressed_stays_the_same_while_the_values_are_read() {
     let secret = secret_key();
-    let mut dom = VirtualDom::new(App).with_root_context(AppContext {
-        source: Source::fixture(secret_fixture()),
-        catalog: catalog(),
-        preferences: None,
-        initial: secret_ui(),
-        downloads: None,
-    });
+    let mut dom = VirtualDom::new(App).with_root_context(launched(
+        Source::fixture(secret_fixture()),
+        secret_ui(),
+        Locale::Fr,
+    ));
     dom.rebuild_in_place();
     let mut data: Signal<HostData> = dom.in_scope(ScopeId::APP, consume_context);
     dom.in_scope(ScopeId::APP, || {

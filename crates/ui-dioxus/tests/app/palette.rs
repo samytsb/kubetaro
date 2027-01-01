@@ -51,7 +51,9 @@ use kd_ui_dioxus::protected::{ActionKind, exec_request, open_pending_exec};
 use kd_ui_dioxus::source::{Fixture, Source};
 use kd_ui_dioxus::state::{Clock, HISTORY_LIMIT, Region, Screen, UiState};
 use kd_ui_dioxus::text::{Weight, ui_text_width};
-use kd_ui_dioxus::ui::{App, AppContext};
+use kd_ui_dioxus::ui::App;
+
+use crate::support::{draw_once, launched, render};
 
 // ------------------------------------------------------------------ helpers
 
@@ -889,15 +891,8 @@ fn a_page_without_its_namespace_token_offers_no_namespace() {
         ui.namespace = payments.clone();
         assert!(press(&mut ui, command_shift("N")).handled, "{page}");
         assert_eq!(ui.palette.mode, PaletteMode::Namespace, "{page}");
-        let mut dom = VirtualDom::new(App).with_root_context(AppContext {
-            source: Source::fixture(kd_ui_dioxus::fixture::screen_two()),
-            catalog: Catalog::english_utc(),
-            preferences: None,
-            initial: ui.clone(),
-            downloads: None,
-        });
-        let _ = dom.rebuild_to_vec();
-        let html = dioxus_ssr::render(&dom);
+        let source = Source::fixture(kd_ui_dioxus::fixture::screen_two());
+        let html = draw_once(launched(source, ui.clone(), Locale::En));
         let palette = html
             .split("class=\"palette on-slab\"")
             .nth(1)
@@ -1370,16 +1365,7 @@ fn the_palette_has_the_three_choices_of_the_light() {
         initial.light.chosen = chosen;
         kd_ui_dioxus::palette::open_palette(&mut initial, PaletteMode::Search);
         kd_ui_dioxus::palette::set_query(&mut initial, "mode".to_string());
-        let context = AppContext {
-            source: Source::fixture(kd_ui_dioxus::fixture::screen_two()),
-            catalog: Catalog::french_utc(),
-            preferences: None,
-            initial,
-            downloads: None,
-        };
-        let mut dom = VirtualDom::new(App).with_root_context(context);
-        dom.rebuild_in_place();
-        let html = dioxus_ssr::render(&dom);
+        let html = render(kd_ui_dioxus::fixture::screen_two(), initial);
         dump_page("palette-light", &html, &Catalog::french_utc());
         let text = |row: &str| -> String {
             row.split('<')
@@ -1558,16 +1544,7 @@ fn show_values_of_the_palette_opens_the_secret_then_asks_its_values() {
     );
 
     // Drawn before the answer: the keys and the button, no value anywhere.
-    let context = AppContext {
-        source: Source::fixture(secret_fixture()),
-        catalog: Catalog::french_utc(),
-        preferences: None,
-        initial: ui,
-        downloads: None,
-    };
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
+    let html = render(secret_fixture(), ui);
     assert!(
         html.contains("<span class=\"chip-mono\">password</span>"),
         "the keys"
@@ -1616,16 +1593,7 @@ fn a_count_that_is_not_of_failing_objects_has_its_own_words() {
         ..UiState::default()
     };
     let _ = kd_ui_dioxus::palette::open_palette(&mut ui, PaletteMode::Search);
-    let context = AppContext {
-        source: Source::fixture(fixture),
-        catalog: Catalog::french_utc(),
-        preferences: None,
-        initial: ui,
-        downloads: None,
-    };
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom).replace('\u{a0}', " ");
+    let html = render(fixture, ui).replace('\u{a0}', " ");
     let row = |name: &str| {
         html.split("role=\"option\"")
             .skip(1)
@@ -1725,13 +1693,7 @@ fn go_to_finds_every_listable_kind_by_its_name() {
     });
     let mut initial = UiState::default();
     kd_ui_dioxus::palette::open_palette(&mut initial, PaletteMode::Search);
-    let context = AppContext {
-        source: Source::fixture(fixture),
-        catalog: Catalog::french_utc(),
-        preferences: None,
-        initial,
-        downloads: None,
-    };
+    let context = launched(Source::fixture(fixture), initial, Locale::Fr);
     let mut dom = VirtualDom::new(App).with_root_context(context);
     let _ = dom.rebuild_to_vec();
     let palette = |html: &str| -> String {
@@ -1801,16 +1763,7 @@ fn a_result_has_the_word_of_its_page() {
     let mut initial = UiState::default();
     kd_ui_dioxus::palette::open_palette(&mut initial, PaletteMode::Search);
     kd_ui_dioxus::palette::set_query(&mut initial, "later".to_string());
-    let context = AppContext {
-        source: Source::fixture(fixture),
-        catalog: Catalog::french_utc(),
-        preferences: None,
-        initial,
-        downloads: None,
-    };
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
+    let html = render(fixture, initial);
     assert!(!html.contains("Ready="), "{html}");
     assert!(html.contains(">Pas prêt<") && html.contains(">NotReady<"));
 }
@@ -1825,13 +1778,7 @@ fn the_palette_list_re_renders_in_place_while_the_query_changes() {
     fixture.palette = PaletteCell::with_index(index());
     let mut initial = UiState::default();
     kd_ui_dioxus::palette::open_palette(&mut initial, PaletteMode::Search);
-    let context = AppContext {
-        source: Source::fixture(fixture),
-        catalog: Catalog::french_utc(),
-        preferences: None,
-        initial,
-        downloads: None,
-    };
+    let context = launched(Source::fixture(fixture), initial, Locale::Fr);
     let mut dom = VirtualDom::new(App).with_root_context(context);
     let _ = dom.rebuild_to_vec();
     let empty = dioxus_ssr::render(&dom);

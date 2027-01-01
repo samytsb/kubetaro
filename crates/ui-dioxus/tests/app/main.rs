@@ -1,5 +1,6 @@
 //! The integration tests of the app, one module for each subject: pages rendered without a
-//! window, keys pressed on them, and live hosts on a cluster held in the process.
+//! window, keys pressed on them, and live hosts on a cluster held in the process. What several
+//! of them use (the app drawn, the readers of its HTML) is in [`support`].
 //!
 //! One program for all of them: each program links the whole app again. To run one subject:
 //!
@@ -54,6 +55,7 @@ mod scans;
 mod secret_values;
 mod sizing;
 mod smoke;
+mod support;
 mod talk;
 mod upgrade;
 mod usage;

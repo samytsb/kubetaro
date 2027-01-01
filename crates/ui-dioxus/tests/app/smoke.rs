@@ -25,6 +25,8 @@ use kd_ui_dioxus::table::{CELL_FONT_SIZE, NAME_CAP, ROW_INSET, name_room};
 use kd_ui_dioxus::text::{Face, middle_fit};
 use kd_ui_dioxus::ui::{App, AppContext};
 
+use crate::support::count;
+
 /// No-break space, as the catalog writes it in numbers and before `:` `?` `»`.
 const NBSP: char = '\u{a0}';
 
@@ -81,10 +83,6 @@ fn picker_open(fixture: &Fixture) -> UiState {
         kd_ui_dioxus::picker::default_highlight(&fixture.contexts),
     );
     ui
-}
-
-fn count(html: &str, needle: &str) -> usize {
-    html.matches(needle).count()
 }
 
 /// The width of the columns of the list but the name: the pixels of the grid template of

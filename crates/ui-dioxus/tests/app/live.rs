@@ -18,7 +18,6 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use dioxus::prelude::*;
 use kd_api::codes::param;
 use kd_api::connection::{
     AccessLimit, AccessLimitReason, ConnectionFailure, ConnectionState, ConnectionStatus,
@@ -27,14 +26,15 @@ use kd_api::connection::{
 use kd_api::issues::{IssueList, IssueSource};
 use kd_api::view::{SectionFreshness, TableId, TableSnapshot};
 use kd_api::{Code, Command, ConnectionCommand, Freshness, Kind, Params};
-use kd_catalog::Catalog;
+use kd_catalog::{Catalog, Locale};
 use kd_shell::settings::AppDirs;
 use kd_shell::{HostChoice, HostStatus, ListProgress, LiveConfig, PluginEnv};
 use kd_ui_dioxus::fixture;
 use kd_ui_dioxus::keys::open_picker;
 use kd_ui_dioxus::source::{Fixture, Source};
 use kd_ui_dioxus::state::{Screen, UiState};
-use kd_ui_dioxus::ui::{App, AppContext};
+
+use crate::support::{draw_once, launched};
 
 /// The longest wait of a step.
 const STEP: Duration = Duration::from_secs(30);
@@ -119,19 +119,10 @@ fn render_named(source: Source, ui: UiState, name: &str) -> String {
 
 /// Renders the app once on `source` with `ui` as the start state.
 fn render(source: Source, ui: UiState) -> String {
-    let context = AppContext {
-        source,
-        catalog: Catalog::french_utc(),
-        preferences: None,
-        initial: ui,
-        downloads: None,
-    };
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
     // The catalog puts a no-break space before `:` and `?` (French); the assertions
     // below are easier to read with plain spaces and apostrophes.
     // The page escapes apostrophes.
-    let html = dioxus_ssr::render(&dom)
+    let html = draw_once(launched(source, ui, Locale::Fr))
         .replace('\u{a0}', " ")
         .replace("&#39;", "'");
     // Every word comes from the catalog (rule L7): no raw key of live mode is shown.

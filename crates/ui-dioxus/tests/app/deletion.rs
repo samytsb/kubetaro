@@ -3,7 +3,6 @@
 //! commands, the two popups, the tab and its dot, the keys. With `KD_DIOXUS_DUMP_DIR` the pages
 //! are written, in both lights.
 
-use dioxus::prelude::*;
 use kd_api::deletion::{BlockKind, Deletion, DeletionState};
 use kd_api::detail::{DetailStatus, DetailSummary, DetailTab};
 use kd_api::issues::{IssueArea, IssueReason, IssueSeverity};
@@ -12,77 +11,35 @@ use kd_api::resources::cert_manager::ChainRead;
 use kd_api::rows::{ReadyCount, Severity};
 use kd_api::view::TableId;
 use kd_api::{Command, Kind, ObjectKey};
-use kd_catalog::{Catalog, Locale};
-use kd_tokens::room::Light;
+use kd_catalog::Locale;
 use kd_ui_dioxus::deletion::DeletionData;
 use kd_ui_dioxus::fixture::deletion::{
     application_held, claim_held, data, force_confirmation, just_asked, namespace_left,
     namespace_undiscovered, pod_lost, postgres, read, remove_confirmation, remove_facts, serve,
 };
-use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::fixture::{NOW, detail_ui, issue, issues_ui, issues_view, resource_detail};
 use kd_ui_dioxus::keys::{Effect, open_drawer};
 use kd_ui_dioxus::protected::fixture::live_fixture;
 use kd_ui_dioxus::source::{Fixture, Source};
-use kd_ui_dioxus::state::{Screen, UiState, WindowSize};
-use kd_ui_dioxus::ui::{App, AppContext};
+use kd_ui_dioxus::state::{Screen, UiState};
 
-const WINDOW: WindowSize = WindowSize {
-    width: 1440.0,
-    height: 900.0,
-};
+use crate::support::{WINDOW, both_lights, chain, draw_page, esc, in_order_html, launched};
 
-/// The page `name` in `locale`, drawn twice as the clock does. Written in both modes for a look
-/// at it when `KD_DIOXUS_DUMP_DIR` is set. Returned with plain spaces.
+/// The page `name` in `locale`, in both lights, with plain spaces.
 fn page_in(name: &str, fixture: Fixture, mut ui: UiState, locale: Locale) -> String {
     // Over the list the object belongs to.
     if let Some(Kind::Resource(id)) = ui.detail.as_ref().map(|detail| detail.key.kind) {
         ui.screen = Screen::Kind(id);
     }
+    ui.window = WINDOW;
     let source = Source::fixture(fixture);
-    let draw = |name: &str, light: Light| {
-        let catalog = Catalog::french_utc().with_locale(locale);
-        let mut ui = ui.clone();
-        ui.window = WINDOW;
-        ui.light.system = light;
-        let context = AppContext {
-            source: source.clone(),
-            catalog: catalog.clone(),
-            preferences: None,
-            initial: ui,
-            downloads: None,
-        };
-        let mut dom = VirtualDom::new(App).with_root_context(context);
-        dom.rebuild_in_place();
-        let html = dioxus_ssr::render(&dom);
-        dom.mark_all_dirty();
-        dom.render_immediate_to_vec();
-        assert_eq!(dioxus_ssr::render(&dom), html, "{name}, drawn again");
-        dump_page_at(name, &html, &catalog, WINDOW);
-        html
-    };
-    draw(&format!("{name}-night"), Light::Night);
-    draw(name, Light::Day).replace(['\u{a0}', '\u{202f}'], " ")
+    both_lights(name, &ui, |name, ui| {
+        draw_page(name, launched(source.clone(), ui, locale))
+    })
 }
 
 fn page(name: &str, fixture: Fixture, ui: UiState) -> String {
     page_in(name, fixture, ui, Locale::Fr)
-}
-
-/// `text` as the renderer escapes it in a text node.
-fn esc(text: &str) -> String {
-    text.replace('&', "&#38;").replace('\'', "&#39;")
-}
-
-fn in_order(text: &str, parts: &[&str]) {
-    let mut last = 0;
-    for part in parts {
-        let part = esc(part);
-        let at = text[last..]
-            .find(&part)
-            .unwrap_or_else(|| panic!("{part} missing or out of order in {}", &text[last..]));
-        last += at + part.len();
-    }
 }
 
 fn hides(text: &str, parts: &[&str]) {
@@ -133,11 +90,6 @@ fn on_why(deletion: &Deletion) -> UiState {
     ui
 }
 
-/// The chain and its sections, from its first class to the end of the page.
-fn chain(html: &str) -> String {
-    html[html.find("chain inline").expect("the chain")..].to_string()
-}
-
 fn draw(name: &str, deletion: Deletion) -> String {
     let ui = on_why(&deletion);
     let fixture = detail(&deletion, Some(read(deletion.clone())));
@@ -147,7 +99,7 @@ fn draw(name: &str, deletion: Deletion) -> String {
 #[test]
 fn a_claim_that_a_pod_uses() {
     let html = draw("deletion-claim", claim_held());
-    in_order(
+    in_order_html(
         &html,
         &[
             "À surveiller · depuis",
@@ -194,7 +146,7 @@ fn a_claim_that_a_pod_uses() {
 #[test]
 fn a_namespace_that_still_holds_objects() {
     let html = draw("deletion-namespace", namespace_left());
-    in_order(
+    in_order_html(
         &html,
         &[
             "4 objets restent dans",
@@ -227,7 +179,7 @@ fn a_namespace_that_still_holds_objects() {
 #[test]
 fn a_namespace_an_api_does_not_answer_for() {
     let html = draw("deletion-api", namespace_undiscovered());
-    in_order(
+    in_order_html(
         &html,
         &[
             "Critique",
@@ -249,7 +201,7 @@ fn a_namespace_an_api_does_not_answer_for() {
 #[test]
 fn an_application_whose_controller_does_not_run() {
     let html = draw("deletion-application", application_held());
-    in_order(
+    in_order_html(
         &html,
         &[
             "Critique",
@@ -281,7 +233,7 @@ fn an_application_whose_controller_does_not_run() {
 #[test]
 fn a_pod_on_a_node_that_does_not_answer() {
     let html = draw("deletion-pod", pod_lost());
-    in_order(
+    in_order_html(
         &html,
         &[
             "Le Node",
@@ -311,7 +263,7 @@ fn an_object_deleted_a_few_seconds_ago_is_not_stuck() {
         ("deletion-recent-pod", pod_lost()),
     ] {
         let html = draw(name, just_asked(deletion));
-        in_order(
+        in_order_html(
             &html,
             &[
                 "est en cours de suppression",
@@ -349,7 +301,7 @@ fn a_refused_step_is_a_line_under_the_chain() {
         },
     ];
     let html = draw("deletion-refused", deletion);
-    in_order(
+    in_order_html(
         &html,
         &[
             "4 objets restent",
@@ -369,7 +321,7 @@ fn a_refused_step_is_a_line_under_the_chain() {
     };
     let fixture = detail(&deletion, Some(refused));
     let html = chain(&page("deletion-unread", fixture, on_why(&deletion)));
-    in_order(
+    in_order_html(
         &html,
         &["La suppression de", "data-postgres-0", "get est refusé"],
     );
@@ -389,7 +341,7 @@ fn the_tab_shows_for_any_kind_and_its_dot_only_for_what_is_broken() {
     };
     let claim = claim_held();
     let waits = tabs(claim.clone(), Some(read(claim.clone())));
-    in_order(&waits, &["Terminating", "Pourquoi"]);
+    in_order_html(&waits, &["Terminating", "Pourquoi"]);
     assert!(!waits.contains("wdot"), "{waits}");
     assert!(tabs(claim, None).contains("Pourquoi"), "before it is read");
     let down = namespace_undiscovered();
@@ -402,7 +354,7 @@ fn the_tab_shows_for_any_kind_and_its_dot_only_for_what_is_broken() {
 fn the_page_says_that_it_reads_and_that_the_object_went() {
     let claim = claim_held();
     let reading = page("deletion-reading", detail(&claim, None), on_why(&claim));
-    in_order(
+    in_order_html(
         &chain(&reading),
         &[
             "La suppression de",
@@ -412,7 +364,7 @@ fn the_page_says_that_it_reads_and_that_the_object_went() {
     );
     let fixture = detail(&claim, Some(DeletionState::Gone));
     let gone = chain(&page("deletion-gone", fixture, on_why(&claim)));
-    in_order(&gone, &["Cet objet n'existe plus"]);
+    in_order_html(&gone, &["Cet objet n'existe plus"]);
     hides(&gone, &["Retirer ce finalizer"]);
 }
 
@@ -432,7 +384,7 @@ fn the_popup_of_a_finalizer_says_what_stays_behind() {
         application_held(),
         remove_confirmation(7, Some(remove_facts(1))),
     );
-    in_order(
+    in_order_html(
         &html,
         &[
             "Retirer un finalizer : Application checkout",
@@ -457,7 +409,7 @@ fn the_popup_of_a_finalizer_says_what_stays_behind() {
         application_held(),
         remove_confirmation(7, Some(remove_facts(0))),
     );
-    in_order(
+    in_order_html(
         &last,
         &["Aucun autre finalizer : l'objet disparaît aussitôt"],
     );
@@ -467,7 +419,7 @@ fn the_popup_of_a_finalizer_says_what_stays_behind() {
         application_held(),
         remove_confirmation(7, None),
     );
-    in_order(&reading, &["Restera", "…", "Lecture des finalizers…"]);
+    in_order_html(&reading, &["Restera", "…", "Lecture des finalizers…"]);
     let button = &reading[reading.rfind("btn danger").expect("the button")..];
     assert!(button.contains("disabled"), "{button}");
 }
@@ -476,7 +428,7 @@ fn the_popup_of_a_finalizer_says_what_stays_behind() {
 fn the_popup_of_a_forced_pod_says_its_risk() {
     let html = popup("deletion-popup-force", pod_lost(), force_confirmation(8));
     assert!(html.contains("class=\"delete-consequences\""), "{html}");
-    in_order(
+    in_order_html(
         &html,
         &[
             "Forcer la suppression de Pod postgres-0",
@@ -556,9 +508,9 @@ fn a_stuck_object_is_a_row_of_the_issues() {
     ui.issues.selected = Some(stuck.id.clone());
     let html = page("deletion-issue", fixture, ui);
     let title = "data-postgres-0 reste bloqué en Terminating";
-    in_order(&html, &["À surveiller", title]);
+    in_order_html(&html, &["À surveiller", title]);
     let pane = &html[html.find("ipane").expect("the pane")..];
-    in_order(
+    in_order_html(
         pane,
         &[
             "À surveiller",
@@ -585,7 +537,7 @@ fn many_pods_fold_and_the_other_leads_are_lines() {
     }
     deletion.blocks.extend(namespace_undiscovered().blocks);
     let html = draw("deletion-many", deletion);
-    in_order(
+    in_order_html(
         &html,
         &[
             "7 Pods utilisent encore",

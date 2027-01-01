@@ -4,7 +4,6 @@
 //!
 //! With `KD_DIOXUS_DUMP_DIR` the pages are written, in both lights.
 
-use dioxus::prelude::*;
 use kd_api::access::{
     AccessAnswer, AccessQuestion, AccessReport, Account, HolderList, RbacList, WhoAnswer,
 };
@@ -12,101 +11,22 @@ use kd_api::detail::{DetailSummary, DetailTab};
 use kd_api::resources::ResourceId;
 use kd_api::{Kind, ObjectKey};
 use kd_catalog::{Catalog, Locale};
-use kd_tokens::room::Light;
 use kd_ui_dioxus::access::{self, AccessMenu, AccessTab, AccessUi, Asked, Field, Line};
 use kd_ui_dioxus::fixture::access::{
     access_fixture, access_ui, account_answer, account_query, account_report, account_ui, held,
     holder, incomplete_report, kinds, refused, report, source, who_answer, who_query, who_report,
 };
-use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::fixture::{detail_fixture, detail_pod, detail_ui, pod_detail};
-use kd_ui_dioxus::source::{Fixture, Source};
-use kd_ui_dioxus::state::{Screen, UiState, WindowSize};
-use kd_ui_dioxus::ui::{App, AppContext};
+use kd_ui_dioxus::state::{Screen, UiState};
 
-const WINDOW: WindowSize = WindowSize {
-    width: 1440.0,
-    height: 900.0,
-};
-
-const SMALL: WindowSize = WindowSize {
-    width: 1100.0,
-    height: 700.0,
-};
-
-/// Renders the page twice, as the clock does each second.
-fn render_in(
-    name: &str,
-    fixture: Fixture,
-    mut ui: UiState,
-    locale: Locale,
-    window: WindowSize,
-) -> String {
-    let catalog = Catalog::french_utc().with_locale(locale);
-    ui.window = window;
-    ui.language = locale;
-    let context = AppContext {
-        source: Source::fixture(fixture),
-        catalog: catalog.clone(),
-        preferences: None,
-        initial: ui,
-        downloads: None,
-    };
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
-    dom.mark_all_dirty();
-    dom.render_immediate_to_vec();
-    assert_eq!(dioxus_ssr::render(&dom), html, "{name}, drawn again");
-    assert!(!html.contains("rights."), "{name} shows the key of a text");
-    dump_page_at(name, &html, &catalog, window);
-    html
-}
+use crate::support::{SMALL, WINDOW, both_lights, center, in_order, render_in, text};
 
 /// The page `name` in French, in both lights, with plain spaces.
 fn page(name: &str, report: &AccessReport, ui: &UiState) -> String {
-    let fixture = || access_fixture(report.clone());
-    let mut night = ui.clone();
-    night.light.system = Light::Night;
-    let dark = format!("{name}-night");
-    render_in(&dark, fixture(), night, Locale::Fr, WINDOW);
-    render_in(name, fixture(), ui.clone(), Locale::Fr, WINDOW).replace(['\u{a0}', '\u{202f}'], " ")
-}
-
-/// The text of `html` without its tags, one space between the pieces.
-fn text(html: &str) -> String {
-    let mut out = String::new();
-    let mut tag = false;
-    for char in html.chars() {
-        match char {
-            '<' => {
-                tag = true;
-                out.push(' ');
-            }
-            '>' => tag = false,
-            _ if !tag => out.push(char),
-            _ => {}
-        }
-    }
-    let out = out.replace("&#39;", "'").replace("&#38;", "&");
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// The page itself, without the frame around it.
-fn center(html: &str) -> &str {
-    let start = html.find("<main").expect("the page");
-    let end = html[start..].find("</main>").expect("its end");
-    &html[start..start + end]
-}
-
-fn in_order(text: &str, parts: &[&str]) {
-    let mut last = 0;
-    for part in parts {
-        let at = text[last..]
-            .find(part)
-            .unwrap_or_else(|| panic!("{part:?} missing or out of order in {}", &text[last..]));
-        last += at + part.len();
-    }
+    both_lights(name, ui, |name, ui| {
+        let fixture = access_fixture(report.clone());
+        render_in(name, "rights.", fixture, ui, Locale::Fr, WINDOW)
+    })
 }
 
 #[test]
@@ -507,6 +427,7 @@ fn it_holds_in_a_small_window_in_every_language_and_with_many_rows() {
         ] {
             render_in(
                 &format!("{name}-small-{locale}"),
+                "rights.",
                 access_fixture(report),
                 ui,
                 locale,
@@ -553,6 +474,7 @@ fn the_detail_of_a_pod_and_of_a_service_account_lead_to_its_rights() {
     };
     let html = render_in(
         "access-link-pod",
+        "rights.",
         with_kinds(pod_detail()),
         detail_ui(detail_pod(), DetailTab::Overview),
         Locale::Fr,
@@ -572,7 +494,14 @@ fn the_detail_of_a_pod_and_of_a_service_account_lead_to_its_rights() {
     detail.summary = DetailSummary::Other;
     let mut ui = detail_ui(key, DetailTab::Overview);
     ui.screen = Screen::Kind(ResourceId::of("", "serviceaccounts"));
-    let html = render_in("access-link", with_kinds(detail), ui, Locale::Fr, WINDOW);
+    let html = render_in(
+        "access-link",
+        "rights.",
+        with_kinds(detail),
+        ui,
+        Locale::Fr,
+        WINDOW,
+    );
     // In the box of the first buttons of a detail, which has their place under the tabs.
     assert!(
         html.contains("class=\"inc-links\"><button class=\"full-why rgt-its\""),

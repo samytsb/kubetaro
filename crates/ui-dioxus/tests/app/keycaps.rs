@@ -1,33 +1,25 @@
 //! The keycaps of the pages on a PC keyboard (K6): names, in the language of the app, and no
 //! sign of an Apple keyboard anywhere.
 
-use dioxus::prelude::*;
 use kd_api::detail::DetailTab;
-use kd_catalog::{Catalog, Locale};
-use kd_ui_dioxus::fixture::{self, fleet::dump_page};
+use kd_catalog::Locale;
+use kd_ui_dioxus::fixture;
 use kd_ui_dioxus::keycaps::Keyboard;
 use kd_ui_dioxus::keys::open_picker;
 use kd_ui_dioxus::palette::{PaletteMode, open_palette};
 use kd_ui_dioxus::source::{Fixture, Source};
 use kd_ui_dioxus::state::{Screen, UiState};
-use kd_ui_dioxus::ui::{App, AppContext};
+
+use crate::support::{draw_page, launched};
 
 fn render(name: &str, fixture: Fixture, ui: UiState, locale: Locale) -> String {
-    let catalog = Catalog::french_utc().with_locale(locale);
-    let mut dom = VirtualDom::new(App).with_root_context(AppContext {
-        source: Source::fixture(fixture),
-        catalog: catalog.clone(),
-        preferences: None,
-        initial: UiState {
-            keyboard: Keyboard::Pc,
-            ..ui
-        },
-        downloads: None,
-    });
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
-    dump_page(&format!("pc-{name}-{}", locale.code()), &html, &catalog);
-    html
+    let ui = UiState {
+        keyboard: Keyboard::Pc,
+        ..ui
+    };
+    let source = Source::fixture(fixture);
+    let name = format!("pc-{name}-{}", locale.code());
+    draw_page(&name, launched(source, ui, locale))
 }
 
 /// The pages with a keycap that a PC keyboard writes in its own way.

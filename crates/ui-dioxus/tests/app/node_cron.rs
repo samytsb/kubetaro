@@ -10,7 +10,6 @@
 //!   in the danger style, with no namespace line;
 //! - the toasts of their answers.
 
-use dioxus::prelude::*;
 use kd_api::codes::param;
 use kd_api::connection::ConnectionState;
 use kd_api::detail::{DetailSummary, DetailTab};
@@ -29,54 +28,13 @@ use kd_ui_dioxus::protected::fixture::{
     popup_open, write_confirmation,
 };
 use kd_ui_dioxus::row_menu::RowMenu;
-use kd_ui_dioxus::source::{Fixture, Source};
+use kd_ui_dioxus::source::Fixture;
 use kd_ui_dioxus::state::{Screen, UiState};
-use kd_ui_dioxus::ui::{App, AppContext};
+
+use crate::support::{button_tag, esc, in_order, render};
 
 fn catalog() -> Catalog {
     Catalog::french_utc()
-}
-
-fn render(fixture: Fixture, ui: UiState) -> String {
-    let context = AppContext {
-        source: Source::fixture(fixture),
-        catalog: catalog(),
-        preferences: None,
-        initial: ui,
-        downloads: None,
-    };
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    dioxus_ssr::render(&dom)
-}
-
-/// `text` as the renderer escapes it in a text node.
-fn esc(text: &str) -> String {
-    text.replace('&', "&#38;")
-        .replace('<', "&#60;")
-        .replace('>', "&#62;")
-        .replace('\'', "&#39;")
-        .replace('"', "&#34;")
-}
-
-/// Asserts that `parts` come in this order in `text`.
-fn in_order(text: &str, parts: &[&str]) {
-    let mut last = 0;
-    for part in parts {
-        let at = text[last..]
-            .find(part)
-            .unwrap_or_else(|| panic!("{part} missing or out of order"));
-        last += at + part.len();
-    }
-}
-
-/// The `<button …>` tag around the first button whose text contains `label`.
-fn button_tag<'a>(html: &'a str, label: &str) -> &'a str {
-    let at = html
-        .find(label)
-        .unwrap_or_else(|| panic!("no {label:?} in the page"));
-    let start = html[..at].rfind("<button").expect("a button");
-    &html[start..at]
 }
 
 fn kind(id: ResourceId, name: &str, group: &str, plural: &str, namespaced: bool) -> ResourceKind {

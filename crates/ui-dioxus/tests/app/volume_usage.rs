@@ -4,57 +4,29 @@
 //!
 //! With `KD_DIOXUS_DUMP_DIR` the pages are written, in both lights.
 
-use dioxus::prelude::*;
-
 use kd_api::codes::{Params, param};
 use kd_api::volume_usage::{Forecast, Unmeasured, VolumeUse, VolumesState};
 use kd_api::{Code, OverviewRange};
-use kd_catalog::{Catalog, Locale};
+use kd_catalog::Locale;
 use kd_tokens::room::Light;
 use kd_ui_dioxus::fixture;
-use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::fixture::volume_usage::{claim, claims, curve, issue, without_prometheus};
-use kd_ui_dioxus::source::{Fixture, Source};
+use kd_ui_dioxus::source::Fixture;
 use kd_ui_dioxus::state::{UiState, WindowSize};
-use kd_ui_dioxus::ui::{App, AppContext};
 
-const WINDOW: WindowSize = WindowSize {
-    width: 1440.0,
-    height: 900.0,
-};
+use crate::support::{self, SMALL, WINDOW, count, no_key};
 
-const SMALL: WindowSize = WindowSize {
-    width: 1100.0,
-    height: 700.0,
-};
-
-/// Renders the page twice, as the clock does each second; the no-break spaces are spaces.
+/// The page, its no-break spaces as plain ones.
 fn render_in(
     name: &str,
-    (fixture, mut ui): (Fixture, UiState),
+    (fixture, ui): (Fixture, UiState),
     locale: Locale,
     window: WindowSize,
 ) -> String {
-    let catalog = Catalog::french_utc().with_locale(locale);
-    ui.window = window;
-    ui.language = locale;
-    let context = AppContext {
-        source: Source::fixture(fixture),
-        catalog: catalog.clone(),
-        preferences: None,
-        initial: ui,
-        downloads: None,
-    };
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
-    dom.mark_all_dirty();
-    dom.render_immediate_to_vec();
-    assert_eq!(dioxus_ssr::render(&dom), html, "{name}, drawn again");
-    for wrong in ["volume_fill.", "usage_history.", "column.", "NaN"] {
-        assert!(!html.contains(wrong), "{name} shows {wrong}");
-    }
-    dump_page_at(name, &html, &catalog, window);
+    let html = support::render_in(name, "volume_fill.", fixture, ui, locale, window);
+    no_key(name, &html, "usage_history.");
+    no_key(name, &html, "column.");
+    assert!(!html.contains("NaN"), "{name} has a number that is none");
     html.replace('\u{a0}', " ")
 }
 
@@ -65,10 +37,6 @@ fn render(name: &str, page: (Fixture, UiState)) -> String {
 fn dark((fixture, mut ui): (Fixture, UiState)) -> (Fixture, UiState) {
     ui.light.system = Light::Night;
     (fixture, ui)
-}
-
-fn count(html: &str, needle: &str) -> usize {
-    html.matches(needle).count()
 }
 
 /// The detail of the volume nearly full, over `range`.

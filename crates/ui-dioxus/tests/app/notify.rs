@@ -4,23 +4,15 @@
 //!
 //! With `KD_DIOXUS_DUMP_DIR` the pages are written, in both lights.
 
-use dioxus::prelude::*;
-
 use kd_catalog::notify::keys;
 use kd_catalog::{Catalog, Locale};
 use kd_shell::settings::SidebarPref;
 use kd_tokens::room::Light;
-use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::fixture::issues_view;
 use kd_ui_dioxus::frame::SidebarFold;
-use kd_ui_dioxus::source::Source;
-use kd_ui_dioxus::state::{Screen, UiState, WindowSize};
-use kd_ui_dioxus::ui::{App, AppContext};
+use kd_ui_dioxus::state::{Screen, UiState};
 
-const WINDOW: WindowSize = WindowSize {
-    width: 1100.0,
-    height: 700.0,
-};
+use crate::support::{self, SMALL};
 
 /// The page with the "⋯" menu open; `notifications` as [`UiState::notifications`].
 fn render(name: &str, notifications: Option<bool>, locale: Locale, fold: SidebarFold) -> String {
@@ -34,30 +26,15 @@ fn render_in(
     fold: SidebarFold,
     light: Option<Light>,
 ) -> String {
-    let catalog = Catalog::french_utc().with_locale(locale);
     let mut ui = UiState {
         screen: Screen::Issues,
-        window: WINDOW,
-        language: locale,
         more_menu: true,
         notifications,
         fold,
         ..UiState::default()
     };
     ui.light.chosen = light;
-    let context = AppContext {
-        source: Source::fixture(issues_view()),
-        catalog: catalog.clone(),
-        preferences: None,
-        initial: ui,
-        downloads: None,
-    };
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
-    assert!(!html.contains("notify."), "{name} shows the key of a text");
-    dump_page_at(name, &html, &catalog, WINDOW);
-    html
+    support::render_in(name, "notify.", issues_view(), ui, locale, SMALL)
 }
 
 /// The menu of `html`.

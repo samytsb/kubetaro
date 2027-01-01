@@ -11,7 +11,6 @@
 //! With `KD_DIOXUS_DUMP_DIR` the pages are written, the longest languages, the night and the
 //! smallest window too.
 
-use dioxus::prelude::*;
 use kd_api::codes::param;
 use kd_api::connection::ConnectionState;
 use kd_api::group::{GroupAction, GroupEnd, GroupReason};
@@ -19,7 +18,6 @@ use kd_api::view::TableId;
 use kd_api::{Code, ObjectKey, Params};
 use kd_catalog::{Catalog, Locale};
 use kd_tokens::room::Light;
-use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::fixture::group::{
     checked_pods, checks, confirmation, cron_jobs, delete_pods, deployments, forbidden, nodes,
     pods, pods_ui, popup_open, progress, report, uid,
@@ -29,68 +27,18 @@ use kd_ui_dioxus::group::GroupScale;
 use kd_ui_dioxus::protected::Toast;
 use kd_ui_dioxus::row_menu::RowMenu;
 use kd_ui_dioxus::source::{Fixture, Source};
-use kd_ui_dioxus::state::{UiState, WindowSize};
-use kd_ui_dioxus::ui::{App, AppContext};
+use kd_ui_dioxus::state::UiState;
 
-const WINDOW: WindowSize = WindowSize {
-    width: 1440.0,
-    height: 900.0,
-};
+use crate::support::{SMALL, WINDOW, button_tag, draw_page, in_order_html, launched};
 
-const SMALL: WindowSize = WindowSize {
-    width: 1100.0,
-    height: 700.0,
-};
-
-/// Renders the page `name` twice, as the window does at each tick of the clock: a list where
-/// some elements have a key and others none stops there, not here.
-fn render_in(name: &str, fixture: Fixture, mut ui: UiState, locale: Locale) -> String {
-    let source = Source::fixture(fixture);
-    let catalog = Catalog::french_utc().with_locale(locale);
-    let window = ui.window;
-    ui.language = locale;
-    let context = AppContext {
-        source: source.clone(),
-        catalog: catalog.clone(),
-        preferences: None,
-        initial: ui,
-        downloads: None,
-    };
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
-    dom.mark_all_dirty();
-    dom.render_immediate_to_vec();
-    assert_eq!(dioxus_ssr::render(&dom).len(), html.len(), "{name}");
-    dump_page_at(name, &html, &catalog, window);
-    html
+fn render_in(name: &str, fixture: Fixture, ui: UiState, locale: Locale) -> String {
+    draw_page(name, launched(Source::fixture(fixture), ui, locale))
 }
 
 fn render(name: &str, page: (Fixture, UiState)) -> String {
     let (fixture, mut ui) = page;
     ui.window = WINDOW;
     render_in(name, fixture, ui, Locale::Fr)
-}
-
-/// `text` as the renderer escapes it in a text node.
-fn esc(text: &str) -> String {
-    text.replace('&', "&#38;")
-        .replace('<', "&#60;")
-        .replace('>', "&#62;")
-        .replace('\'', "&#39;")
-        .replace('"', "&#34;")
-}
-
-/// Asserts that `parts` come in this order in `text`.
-fn in_order(text: &str, parts: &[&str]) {
-    let mut last = 0;
-    for part in parts {
-        let part = esc(part);
-        let at = text[last..]
-            .find(&part)
-            .unwrap_or_else(|| panic!("{part} missing or out of order in {text}"));
-        last += at + part.len();
-    }
 }
 
 /// From the first `from` to the next `to`.
@@ -126,15 +74,6 @@ fn bar(html: &str) -> &str {
 
 fn popup(html: &str) -> &str {
     &html[html.find("protected-confirm group").expect("the popup")..]
-}
-
-/// The tag that starts at the last `<button` before `text`.
-fn button_tag<'a>(html: &'a str, text: &str) -> &'a str {
-    let at = html
-        .find(text)
-        .unwrap_or_else(|| panic!("no {text:?} in the page"));
-    let start = html[..at].rfind("<button").expect("a button");
-    &html[start..at]
 }
 
 // ------------------------------------------------------------------ the pages
@@ -429,7 +368,7 @@ fn the_bar_counts_and_has_the_actions_of_the_kind_then_the_copy_then_the_delete(
     let text = text_of(bar(&html));
     assert!(text.contains("7 Pods sélectionnés"), "{text}");
     assert!(text.contains("dont 2 masqués par le filtre"), "{text}");
-    in_order(bar(&html), &["Copier les noms", "Supprimer…"]);
+    in_order_html(bar(&html), &["Copier les noms", "Supprimer…"]);
     assert!(!text.contains("Redémarrer"));
     for (page, count, labels) in [
         (
@@ -443,10 +382,10 @@ fn the_bar_counts_and_has_the_actions_of_the_kind_then_the_copy_then_the_delete(
         let html = render("group-kind", page);
         let bar = bar(&html);
         assert!(text_of(bar).contains(count), "{count}: {}", text_of(bar));
-        in_order(bar, &labels);
-        in_order(bar, &[labels[1], "Copier les noms", "Supprimer…"]);
+        in_order_html(bar, &labels);
+        in_order_html(bar, &[labels[1], "Copier les noms", "Supprimer…"]);
         if count == "3 CronJobs" {
-            in_order(bar, &["Déclencher…", "Suspendre…"]);
+            in_order_html(bar, &["Déclencher…", "Suspendre…"]);
         }
         assert!(!text_of(bar).contains("masqué"));
     }
@@ -540,7 +479,7 @@ fn a_count_of_objects_uses_the_plural_of_the_kind() {
 fn the_menu_of_a_checked_row_says_it_is_the_one_of_the_group() {
     let html = render("group-menu", menu());
     let menu = &html[html.find("role=\"menu\"").expect("the menu")..];
-    in_order(
+    in_order_html(
         menu,
         &["5 Pods sélectionnés", "Copier les noms", "Supprimer…"],
     );
@@ -553,7 +492,7 @@ fn the_menu_of_a_checked_row_says_it_is_the_one_of_the_group() {
 fn the_popup_writes_every_object_before_anything_is_sent() {
     let html = render("group-asking", asking());
     let popup = popup(&html);
-    in_order(
+    in_order_html(
         popup,
         &[
             "Supprimer 5 Pods",
@@ -619,7 +558,7 @@ fn the_popup_cleans_the_names_of_the_cluster() {
 fn the_popup_counts_the_answers_and_arreter_is_dimmed_once_nothing_is_left_to_stop() {
     let html = render("group-sending", sending());
     let sent = popup(&html);
-    in_order(sent, &["3 sur 5", "1 non accepté", "Arrêter", "Supprimer"]);
+    in_order_html(sent, &["3 sur 5", "1 non accepté", "Arrêter", "Supprimer"]);
     assert!(!button_tag(sent, "Arrêter").contains("aria-disabled"));
     assert!(button_tag(sent, ">Supprimer</button>").contains("disabled"));
     let html = render("group-stopping", stopping());
@@ -639,7 +578,7 @@ fn the_popup_counts_the_answers_and_arreter_is_dimmed_once_nothing_is_left_to_st
 fn the_result_says_refused_without_an_answer_and_not_sent_apart() {
     let html = render("group-result-mixed", mixed_result());
     let popup = popup(&html);
-    in_order(
+    in_order_html(
         popup,
         &[
             "1 accepté sur 5",
@@ -726,7 +665,7 @@ fn the_result_promises_no_check_after_another_identity() {
     let ui = popup_open(&fixture, ui);
     let html = render("group-result-identity", (fixture, ui));
     let popup = popup(&html);
-    in_order(popup, &["l'identité a changé", "Fermer"]);
+    in_order_html(popup, &["l'identité a changé", "Fermer"]);
     assert!(!popup.contains("reste sélectionné"), "{popup}");
 }
 

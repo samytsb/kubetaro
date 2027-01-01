@@ -3,7 +3,6 @@
 //! paused, managed by Argo CD), the popup while it reads and with what changes, the bar and
 //! the answers of the host.
 
-use dioxus::prelude::*;
 use kd_api::codes::param;
 use kd_api::detail::{ConditionState, ConditionView, DetailSummary, DetailTab};
 use kd_api::edit::{EditChange, EditChangeKind};
@@ -12,80 +11,14 @@ use kd_api::rollout::{ArgoTracking, RollbackFacts, RolloutHistory, RolloutRevisi
 use kd_api::time::UnixMillis;
 use kd_api::{Code, Event, Params};
 use kd_catalog::Catalog;
-use kd_tokens::room::Light;
-use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::fixture::{NOW, detail_ui, resource_detail};
 use kd_ui_dioxus::protected::fixture::{
     CONTEXT, IDENTITY, deployment, live_fixture, popup_open, write_confirmation,
 };
-use kd_ui_dioxus::source::{Fixture, Source};
-use kd_ui_dioxus::state::{UiState, WindowSize};
-use kd_ui_dioxus::ui::{App, AppContext};
+use kd_ui_dioxus::source::Fixture;
+use kd_ui_dioxus::state::UiState;
 
-const WINDOW: WindowSize = WindowSize {
-    width: 1440.0,
-    height: 900.0,
-};
-
-/// The page `name`, drawn twice as the clock does. Written in both modes for a look at it
-/// when `KD_DIOXUS_DUMP_DIR` is set. Returned with plain spaces before the French colons.
-fn page(name: &str, fixture: Fixture, ui: UiState) -> String {
-    let source = Source::fixture(fixture);
-    let draw = |name: &str, light: Light| {
-        let catalog = Catalog::french_utc();
-        let mut ui = ui.clone();
-        ui.window = WINDOW;
-        ui.light.system = light;
-        let context = AppContext {
-            source: source.clone(),
-            catalog: catalog.clone(),
-            preferences: None,
-            initial: ui,
-            downloads: None,
-        };
-        let mut dom = VirtualDom::new(App).with_root_context(context);
-        dom.rebuild_in_place();
-        let html = dioxus_ssr::render(&dom);
-        dom.mark_all_dirty();
-        dom.render_immediate_to_vec();
-        assert_eq!(dioxus_ssr::render(&dom), html, "{name}, drawn again");
-        dump_page_at(name, &html, &catalog, WINDOW);
-        html
-    };
-    draw(&format!("{name}-night"), Light::Night);
-    draw(name, Light::Day).replace(['\u{a0}', '\u{202f}'], " ")
-}
-
-/// `text` as the renderer escapes it in a text node.
-fn esc(text: &str) -> String {
-    text.replace('&', "&#38;").replace('\'', "&#39;")
-}
-
-fn in_order(text: &str, parts: &[&str]) {
-    let mut last = 0;
-    for part in parts {
-        let part = esc(part);
-        let at = text[last..]
-            .find(&part)
-            .unwrap_or_else(|| panic!("{part} missing or out of order in {}", &text[last..]));
-        last += at + part.len();
-    }
-}
-
-/// The tag of the button whose text is `label`.
-fn button<'a>(html: &'a str, label: &str) -> &'a str {
-    let label = esc(label);
-    let at = html
-        .find(&format!("{label}<"))
-        .unwrap_or_else(|| panic!("no {label:?} in the page"));
-    let start = html[..at].rfind("<button").expect("a button");
-    &html[start..at]
-}
-
-/// The popup on screen: from its first class to the end of the page.
-fn popup(html: &str) -> &str {
-    &html[html.find("protected-confirm").expect("the popup")..]
-}
+use crate::support::{button, esc, in_order_html, page, popup};
 
 const DAY: UnixMillis = 24 * 60 * 60 * 1000;
 
@@ -227,7 +160,7 @@ fn the_detail_lists_the_versions_and_offers_the_way_back() {
     let mut ui = ui();
     kd_ui_dioxus::rollout::toggle(&mut ui.rollout, &deployment(), 2);
     let html = page("rollout-versions", detail(read(history())), ui);
-    in_order(
+    in_order_html(
         section(&html),
         &[
             "Versions",
@@ -262,7 +195,7 @@ fn the_detail_lists_the_versions_and_offers_the_way_back() {
     );
     assert!(!button(versions, "Revenir à cette version…").contains("disabled"));
     // The bar goes back to the version before, after the restart.
-    in_order(
+    in_order_html(
         &html,
         &["Redémarrer…", "Revenir en arrière…", "Éditer", "Supprimer…"],
     );
@@ -276,7 +209,7 @@ fn argo_cd_and_a_paused_rollout_are_said_before_the_versions() {
     });
     managed.more = 3;
     let html = page("rollout-argo", detail(read(managed)), ui());
-    in_order(
+    in_order_html(
         section(&html),
         &[
             "Argo CD gère ce Deployment (Application shop) : il remettra la version de Git",
@@ -289,7 +222,7 @@ fn argo_cd_and_a_paused_rollout_are_said_before_the_versions() {
     paused.paused = true;
     let html = page("rollout-paused", detail(read(paused)), ui());
     let versions = section(&html);
-    in_order(
+    in_order_html(
         versions,
         &[
             "Son déploiement est en pause",
@@ -335,7 +268,7 @@ fn the_versions_are_read_refused_or_none() {
         params,
     };
     let html = page("rollout-forbidden", detail(Some(failed)), ui());
-    in_order(
+    in_order_html(
         section(&html),
         &[
             "Les versions ne peuvent pas être lues",
@@ -350,7 +283,7 @@ fn the_versions_are_read_refused_or_none() {
 fn the_popup_reads_the_version_then_says_what_changes() {
     let html = popup_page("rollback-reading", None, None);
     let reading = popup(&html);
-    in_order(
+    in_order_html(
         reading,
         &[
             "Revenir en arrière : Deployment",
@@ -367,7 +300,7 @@ fn the_popup_reads_the_version_then_says_what_changes() {
 
     let html = popup_page("rollback", Some(2), Some(facts()));
     let ready = popup(&html);
-    in_order(
+    in_order_html(
         ready,
         &[
             "<code class=\"before\">4</code>",
@@ -387,7 +320,7 @@ fn the_popup_reads_the_version_then_says_what_changes() {
     let mut managed = facts();
     managed.argo_cd = Some(ArgoTracking { application: None });
     let html = popup_page("rollback-argo", Some(2), Some(managed));
-    in_order(
+    in_order_html(
         popup(&html),
         &[
             "write-notes",

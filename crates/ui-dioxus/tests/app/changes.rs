@@ -9,106 +9,24 @@ use kd_api::changes::{ChangeGroup, ChangeLine, ChangeList, ChangeRange};
 use kd_api::detail::{DetailStatus, DetailTab};
 use kd_api::issues::IssueSource;
 use kd_api::rows::Severity;
-use kd_catalog::{Catalog, Locale};
-use kd_tokens::room::Light;
+use kd_catalog::Locale;
 use kd_ui_dioxus::fixture::changes::{
     api_failure, around_list, at, change_list, changes_ui, changes_view,
 };
-use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::fixture::{
     detail_fixture, detail_pod, detail_ui, issues_ui, issues_view, pod_detail,
 };
 use kd_ui_dioxus::source::{Fixture, Source};
-use kd_ui_dioxus::state::{UiState, WindowSize};
-use kd_ui_dioxus::ui::{App, AppContext};
+use kd_ui_dioxus::state::UiState;
+use kd_ui_dioxus::ui::App;
 
-const WINDOW: WindowSize = WindowSize {
-    width: 1440.0,
-    height: 900.0,
-};
-
-const SMALL: WindowSize = WindowSize {
-    width: 1100.0,
-    height: 700.0,
-};
-
-/// Renders the page twice, as the clock does each second.
-fn render_in(
-    name: &str,
-    fixture: Fixture,
-    mut ui: UiState,
-    locale: Locale,
-    window: WindowSize,
-) -> String {
-    let catalog = Catalog::french_utc().with_locale(locale);
-    ui.window = window;
-    ui.language = locale;
-    let context = AppContext {
-        source: Source::fixture(fixture),
-        catalog: catalog.clone(),
-        preferences: None,
-        initial: ui,
-        downloads: None,
-    };
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
-    dom.mark_all_dirty();
-    dom.render_immediate_to_vec();
-    assert_eq!(dioxus_ssr::render(&dom), html, "{name}, drawn again");
-    assert!(!html.contains("changes."), "{name} shows the key of a text");
-    dump_page_at(name, &html, &catalog, window);
-    html
-}
+use crate::support::{SMALL, WINDOW, both_lights, center, in_order, launched, render_in, text};
 
 /// The page `name` in French, in both lights, with plain spaces.
 fn page(name: &str, fixture: impl Fn() -> Fixture, ui: &UiState) -> String {
-    let mut night = ui.clone();
-    night.light.system = Light::Night;
-    render_in(
-        &format!("{name}-night"),
-        fixture(),
-        night,
-        Locale::Fr,
-        WINDOW,
-    );
-    render_in(name, fixture(), ui.clone(), Locale::Fr, WINDOW).replace(['\u{a0}', '\u{202f}'], " ")
-}
-
-/// The text of `html` without its tags, one space between the pieces.
-fn text(html: &str) -> String {
-    let mut out = String::new();
-    let mut tag = false;
-    for char in html.chars() {
-        match char {
-            '<' => {
-                tag = true;
-                out.push(' ');
-            }
-            '>' => tag = false,
-            _ if !tag => out.push(char),
-            _ => {}
-        }
-    }
-    let out = out.replace("&#39;", "'").replace("&#38;", "&");
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// The page itself, without the frame around it.
-fn center(html: &str) -> &str {
-    let start = html.find("<main").expect("the page");
-    let end = html[start..].find("</main>").expect("its end");
-    &html[start..start + end]
-}
-
-fn in_order(text: &str, parts: &[&str]) {
-    let mut last = 0;
-    for part in parts {
-        let at = text[last..]
-            .find(part)
-            .unwrap_or_else(|| panic!("{part:?} missing or out of order in {}", &text[last..]));
-        last += at + part.len();
-    }
+    both_lights(name, ui, |name, ui| {
+        render_in(name, "changes.", fixture(), ui, Locale::Fr, WINDOW)
+    })
 }
 
 #[test]
@@ -288,7 +206,7 @@ fn every_language_and_a_small_window_draw_the_page() {
     for locale in Locale::ALL {
         let name = format!("changes-small-{}", locale.code());
         let fixture = changes_view(Some(change_list()));
-        let html = render_in(&name, fixture, changes_ui(), locale, SMALL);
+        let html = render_in(&name, "changes.", fixture, changes_ui(), locale, SMALL);
         assert_eq!(center(&html).matches("class=\"chg-row").count(), 18);
     }
 }
@@ -313,13 +231,8 @@ fn a_full_page_is_drawn_quickly() {
             line
         })
         .collect();
-    let context = AppContext {
-        source: Source::fixture(changes_view(Some(list))),
-        catalog: Catalog::french_utc(),
-        preferences: None,
-        initial: changes_ui(),
-        downloads: None,
-    };
+    let source = Source::fixture(changes_view(Some(list)));
+    let context = launched(source, changes_ui(), Locale::Fr);
     let mut dom = VirtualDom::new(App).with_root_context(context);
     dom.rebuild_in_place();
     let start = std::time::Instant::now();

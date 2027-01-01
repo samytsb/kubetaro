@@ -22,10 +22,9 @@ use kd_api::detail::DetailTab;
 use kd_api::pod_shell::{ShellEnd, TerminalSize};
 use kd_api::protected::ExecFacts;
 use kd_api::{Command, Kind, ObjectKey};
-use kd_catalog::{Catalog, Locale};
+use kd_catalog::Locale;
 use kd_shell::pod_shell::{DrawnShell, PodShells};
 use kd_tokens::room::Light;
-use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::fixture::{detail_pod, detail_ui, pod_detail, screen_two};
 use kd_ui_dioxus::keycaps::Keyboard;
 use kd_ui_dioxus::keys::{KeyInput, KeyName};
@@ -36,18 +35,10 @@ use kd_ui_dioxus::protected::{
 };
 use kd_ui_dioxus::shell_panel::{ask_quit, leave, take_list, toggle_fold, toggle_tall};
 use kd_ui_dioxus::source::{Fixture, Source};
-use kd_ui_dioxus::state::{Screen, UiState, WindowSize};
-use kd_ui_dioxus::ui::{App, AppContext};
+use kd_ui_dioxus::state::{Screen, UiState};
+use kd_ui_dioxus::ui::App;
 
-const WINDOW: WindowSize = WindowSize {
-    width: 1440.0,
-    height: 900.0,
-};
-
-const SMALL: WindowSize = WindowSize {
-    width: 1100.0,
-    height: 700.0,
-};
+use crate::support::{SMALL, WINDOW, count, launched, render_in};
 
 /// What a program shows: colours, an exact colour, wide characters, boxes.
 const SCREEN: &str = "\x1b[1;32mapp@api-0\x1b[0m:\x1b[1;34m/srv\x1b[0m$ ls --color\r\n\
@@ -98,44 +89,8 @@ fn page(shells: &PodShells) -> Fixture {
     fixture
 }
 
-fn context(fixture: Fixture, mut ui: UiState, locale: Locale, window: WindowSize) -> AppContext {
-    ui.window = window;
-    ui.language = locale;
-    AppContext {
-        source: Source::fixture(fixture),
-        catalog: Catalog::french_utc().with_locale(locale),
-        preferences: None,
-        initial: ui,
-        downloads: None,
-    }
-}
-
-fn render_in(
-    name: &str,
-    fixture: Fixture,
-    ui: UiState,
-    locale: Locale,
-    window: WindowSize,
-) -> String {
-    let context = context(fixture, ui, locale, window);
-    let catalog = context.catalog.clone();
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
-    assert!(
-        !html.contains("pod_shell."),
-        "{name} shows the key of a text"
-    );
-    dump_page_at(name, &html, &catalog, window);
-    html
-}
-
 fn render(name: &str, fixture: Fixture, ui: UiState) -> String {
-    render_in(name, fixture, ui, Locale::Fr, WINDOW)
-}
-
-fn count(html: &str, needle: &str) -> usize {
-    html.matches(needle).count()
+    render_in(name, "pod_shell.", fixture, ui, Locale::Fr, WINDOW)
 }
 
 #[test]
@@ -169,7 +124,14 @@ fn the_panel_is_under_the_list_with_a_tab_for_each_shell() {
     render("shell-night", page(&shells), night);
     let mut away = ui.clone();
     let _ = leave(&mut away);
-    let html = render_in("shell-small", page(&shells), away, Locale::De, SMALL);
+    let html = render_in(
+        "shell-small",
+        "pod_shell.",
+        page(&shells),
+        away,
+        Locale::De,
+        SMALL,
+    );
     assert!(!html.contains("has-focus") && html.contains("⌘ 5"));
 
     let mut over = ui;
@@ -382,9 +344,10 @@ struct Page {
 }
 
 impl Page {
-    fn new(fixture: Fixture, ui: UiState) -> Page {
+    fn new(fixture: Fixture, mut ui: UiState) -> Page {
         set_event_converter(Box::new(SerializedHtmlEventConverter));
-        let context = context(fixture, ui, Locale::Fr, WINDOW);
+        ui.window = WINDOW;
+        let context = launched(Source::fixture(fixture), ui, Locale::Fr);
         let mut dom = VirtualDom::new(App).with_root_context(context);
         let mut listeners = Listeners::default();
         dom.rebuild(&mut listeners);

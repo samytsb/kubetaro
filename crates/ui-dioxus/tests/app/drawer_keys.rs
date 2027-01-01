@@ -17,6 +17,8 @@ use kd_ui_dioxus::keys::{
 };
 use kd_ui_dioxus::state::{Clock, FOLLOW_DEBOUNCE, Region, Screen, UiState};
 
+use crate::support::sent;
+
 /// The screen 2 view without its published selection.
 fn pods() -> TableSnapshot<PodRow> {
     let mut view = fixture::screen_two_pods();
@@ -107,17 +109,6 @@ fn press(ui: &mut UiState, view: &TableSnapshot<PodRow>, input: KeyInput) -> Key
 
 fn key(name: KeyName) -> KeyInput {
     KeyInput::plain(name)
-}
-
-fn sent(outcome: &KeyOutcome) -> Vec<Command> {
-    outcome
-        .effects
-        .iter()
-        .filter_map(|effect| match effect {
-            Effect::Send { command, .. } => Some(command.clone()),
-            _ => None,
-        })
-        .collect()
 }
 
 fn opens(outcome: &KeyOutcome) -> Vec<ObjectKey> {

@@ -4,17 +4,14 @@
 //!
 //! With `KD_DIOXUS_DUMP_DIR` the pages are written, in both lights.
 
-use dioxus::prelude::*;
-
 use kd_api::Code;
 use kd_api::codes::param;
 use kd_api::edit::EditDraft;
 use kd_api::helm_change::{
     ChangeGoal, ChangeProblem, ChangeStep, HelmProgram, KeptChart, OperationState,
 };
-use kd_catalog::{Catalog, Locale};
+use kd_catalog::Locale;
 use kd_tokens::room::Light;
-use kd_ui_dioxus::fixture::fleet::dump_page_at;
 use kd_ui_dioxus::fixture::helm::{WITNESS, detail_over_list, list, release};
 use kd_ui_dioxus::fixture::helm_change::{
     LATEST, action, operation, page, rollback, rollback_review, said, upgrade, upgrade_review,
@@ -22,38 +19,17 @@ use kd_ui_dioxus::fixture::helm_change::{
 };
 use kd_ui_dioxus::protected::fixture::{confirmation, popup_open};
 use kd_ui_dioxus::release_changes::{ChangeUi, SourceKind, Wanted, changed_lines};
-use kd_ui_dioxus::source::{Fixture, Source};
-use kd_ui_dioxus::state::{UiState, WindowSize};
-use kd_ui_dioxus::ui::{App, AppContext};
+use kd_ui_dioxus::source::Fixture;
+use kd_ui_dioxus::state::UiState;
 
-const WINDOW: WindowSize = WindowSize {
-    width: 1440.0,
-    height: 900.0,
-};
+use crate::support::{self, WINDOW, no_key};
 
 type Page = (Fixture, UiState);
 
-fn render_in(name: &str, (fixture, mut ui): Page, locale: Locale) -> String {
-    let catalog = Catalog::french_utc().with_locale(locale);
-    ui.window = WINDOW;
-    ui.language = locale;
-    let context = AppContext {
-        source: Source::fixture(fixture),
-        catalog: catalog.clone(),
-        preferences: None,
-        initial: ui,
-        downloads: None,
-    };
-    let mut dom = VirtualDom::new(App).with_root_context(context);
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
-    dom.mark_all_dirty();
-    dom.render_immediate_to_vec();
-    assert_eq!(dioxus_ssr::render(&dom), html, "{name}, drawn again");
-    for key in ["kinds.helm.", "release_change.", "[?"] {
-        assert!(!html.contains(key), "{name} shows the key of a text");
-    }
-    dump_page_at(name, &html, &catalog, WINDOW);
+fn render_in(name: &str, (fixture, ui): Page, locale: Locale) -> String {
+    let html = support::render_in(name, "release_change.", fixture, ui, locale, WINDOW);
+    no_key(name, &html, "kinds.helm.");
+    assert!(!html.contains("[?"), "{name} shows the key of a text");
     html
 }
 

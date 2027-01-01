@@ -18,6 +18,8 @@ use kd_ui_dioxus::keys::{
 use kd_ui_dioxus::logs::{LINE_HEIGHT, LogsNav, bottom_scroll_top, start_pending_logs};
 use kd_ui_dioxus::state::{ChainUi, Region, Screen, UiState};
 
+use crate::support::sent;
+
 /// The screen 2 view with its published selection (`checkout-api-7f9c4d-x2k8q`).
 fn pods() -> TableSnapshot<PodRow> {
     fixture::screen_two_pods()
@@ -68,17 +70,6 @@ fn press(ui: &mut UiState, input: KeyInput) -> KeyOutcome {
 
 fn key(name: KeyName) -> KeyInput {
     KeyInput::plain(name)
-}
-
-fn sent(outcome: &KeyOutcome) -> Vec<Command> {
-    outcome
-        .effects
-        .iter()
-        .filter_map(|effect| match effect {
-            Effect::Send { command, .. } => Some(command.clone()),
-            _ => None,
-        })
-        .collect()
 }
 
 fn selected_pod() -> ObjectKey {
