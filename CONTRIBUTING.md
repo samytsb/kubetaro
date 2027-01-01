@@ -79,6 +79,12 @@ dependencies). On Windows it needs the C++ build tools of Visual Studio. The rel
 builds the Linux app on Ubuntu 24.04 and the Windows one on Windows Server; the tests of CI
 run on macOS, and the unit tests on Windows too.
 
+The integration tests of a crate are the modules of one program, since each program links the
+whole crate again: `tests/engine/` in kd-core, `tests/shell/` in kd-shell, `tests/app/` in the
+app. A new file goes there, with its `mod` line in `main.rs`; `cargo test --test app palette::`
+runs one of them. A test that needs a process for itself has its own program, and `main.rs`
+says which ones and why.
+
 Before you open a pull request, run what CI runs ([.github/workflows/ci.yml](.github/workflows/ci.yml)):
 
 ```sh
