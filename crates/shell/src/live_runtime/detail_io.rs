@@ -75,6 +75,11 @@ impl DetailTasks {
         }
     }
 
+    /// Takes the ESO version served, found after the session started.
+    pub(super) fn set_eso_version(&mut self, version: Option<String>) {
+        self.eso_version = version;
+    }
+
     /// Does one action of the engine thread.
     pub(super) fn execute(&mut self, action: DetailAction) {
         match action {

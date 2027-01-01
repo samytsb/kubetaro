@@ -539,8 +539,8 @@ impl IssueCounts {
 pub struct IssueList {
     /// When it was computed (host clock).
     pub at: UnixMillis,
-    /// Freshness of the Pod watch: [`Freshness::Untracked`] while no Pod list was read
-    /// (not connected, first data not there yet: the skeleton rows).
+    /// Freshness of the Pod watch: [`Freshness::Untracked`] while no Pod list was read (not
+    /// connected, first data not there yet or failed: [`IssueList::awaits_pods`]).
     pub pods: Freshness,
     /// The size of each tab.
     pub counts: IssueCounts,
@@ -590,6 +590,22 @@ impl IssueList {
             failed: Vec::new(),
             unanswered: Vec::new(),
         }
+    }
+
+    /// Whether the Pods are still to come: none was read, and one of their lists has not
+    /// answered (the skeleton rows).
+    pub fn awaits_pods(&self) -> bool {
+        self.pods == Freshness::Untracked && !self.pods_failed()
+    }
+
+    /// Whether every list of Pods has answered and none was read, one of them for another
+    /// reason than a missing right.
+    pub fn pods_failed(&self) -> bool {
+        matches!(
+            self.pods,
+            Freshness::Untracked | Freshness::Forbidden { .. }
+        ) && self.failed.contains(&IssueSource::Pods)
+            && !self.unanswered.contains(&IssueSource::Pods)
     }
 
     /// The issue of `id`, open or watched.

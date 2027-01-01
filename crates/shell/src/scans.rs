@@ -19,7 +19,7 @@ use kd_api::scans::{ImageFixes, ScanGap, ScanTools, ScansReport, WorkloadScans};
 use kd_api::time::{DurationMillis, is_due};
 use kd_api::upgrade::GapWhy;
 use kd_api::{Command, Event, EventMessage, Freshness, Generation, Kind, ObjectKey, UnixMillis};
-use kd_core::model::State;
+use kd_core::model::{FirstList, State};
 use kd_core::scans::{Board, Lists, ReportKinds, ReportRef, Subject, Wholes};
 
 use crate::detail::EventSink;
@@ -134,6 +134,7 @@ impl Sees<'_> {
     /// Whether the Pods are there, or will not come.
     pub(crate) fn settled(&self) -> bool {
         self.holds_pods
+            || self.state.first_list(Kind::Pod, None) == Some(FirstList::Failed)
             || self.state.freshness.iter().any(|(scope, freshness)| {
                 scope.kind == Kind::Pod && matches!(freshness, Freshness::Forbidden { .. })
             })

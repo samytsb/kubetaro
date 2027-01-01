@@ -260,8 +260,15 @@ pub enum DebugEnd {
     NoAnswer,
     /// The API server could not be reached.
     Unreachable,
-    /// Anything else the cluster answered.
+    /// The cluster does not know this identity (401), or a rule of the cluster refuses it (403).
     Refused {
+        /// What it said (empty: nothing).
+        message: String,
+    },
+    /// Anything else the cluster answered; or nothing was sent.
+    Failed {
+        /// The HTTP status of the answer, when there is one.
+        status: Option<u16>,
         /// What it said (empty: nothing).
         message: String,
     },
@@ -285,6 +292,7 @@ impl DebugEnd {
             DebugEnd::NoAnswer => "debug_no_answer",
             DebugEnd::Unreachable => "debug_unreachable",
             DebugEnd::Refused { .. } => "debug_refused",
+            DebugEnd::Failed { .. } => "debug_failed",
         }
     }
 }

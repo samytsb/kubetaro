@@ -281,6 +281,13 @@ pub fn end_said(catalog: &Catalog, end: &DebugEnd) -> Said {
         DebugEnd::NoAnswer => (catalog.text(texts::END_NO_ANSWER), ""),
         DebugEnd::Unreachable => (catalog.text(shell_texts::END_UNREACHABLE), ""),
         DebugEnd::Refused { message } => (catalog.text(texts::END_REFUSED), message.as_str()),
+        DebugEnd::Failed { status, message } => {
+            let text = match status {
+                Some(status) => with(texts::END_FAILED_STATUS, "status", &status.to_string()),
+                None => catalog.text(texts::END_FAILED),
+            };
+            (text, message.as_str())
+        }
     };
     let detail = display_safe(message).into_owned();
     Said {

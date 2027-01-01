@@ -889,7 +889,8 @@ Everything accepted closes the popup with one toast ("Suppression demandée : 12
 open detail of a deleted object closes; an object already gone when its delete arrives (404)
 counts as deleted. Otherwise the popup stays until "Fermer": how many were accepted, then one
 block per reason: how many were refused with their names (a 403 with its `kubectl auth can-i`
-command, one per namespace, and "Copier la commande"), how many got no answer (the cluster may
+command, one per namespace, and "Copier la commande"), how many failed (any answer that does not say
+no: "2 en échec : …"), how many got no answer (the cluster may
 have done it: never said "refused"), and how many were not sent, and why. The accepted objects
 lose their check, the others keep it (after an identity change none is left, V10, and the
 popup does not say so). Nothing is removed ahead of the watch. The log has the
@@ -2000,13 +2001,18 @@ en observation" and "Rien de résolu aujourd'hui". When a source was refused, co
 or has not answered yet (I1), none has a check, and "Ouverts" says "Rien ne requiert votre
 attention dans ce qui a pu être lu". While the issues of a tab are all in the namespaces not
 picked, it says "Rien dans le namespace web", without a check. Before the first list (not connected,
-the Pods not read yet): four skeleton rows, tabs without a number, and nothing says that the rest is well (I1). A source refused with a 403 (a watch or a
+the Pods still being read): four skeleton rows, tabs without a number, and nothing says that the rest is well (I1). A source refused with a 403 (a watch or a
 reading): one quiet line under the list ("Impossible de lire les Applications Argo CD :
 accès refusé"); its issues are missing. So are those of a source whose reading failed: "Impossible de
-lire les Nodes". Refused Events are said the same way in "Événements
-récents", which never says then that there is no recent warning; until the Events are read, it says
-"Lecture en cours…". The Events are read once both of their lists have answered: those of External
-Secrets, then the Warning Events.
+lire les Nodes". A list that was never read and whose first answer is a failure is such a source, the
+Pods and the Events too, until it is read; the app asks for it again meanwhile, and one asked for again
+since its watch was too old for the server (410) is still being read. One that was read before is only
+old, and has its time. Events that were refused, or that failed, are said the same way in "Événements
+récents" ("Impossible de lire les Events"), which never says then that there is no recent warning; until
+the Events are read, it says "Lecture en cours…". The Events are read once both of their lists were:
+those of External Secrets, then the Warning Events. When they are read again, each list replaces what
+it lists itself: the warnings held stay until all of their own list came, and go then if it does not
+have them.
 
 **I3. Where the issues come from.** The host computes the list from what it already
 holds, and from one small question to the Prometheus of the context when one is picked
@@ -2026,7 +2032,8 @@ is 15 minutes old. An end that nobody saw (`Unknown`, what containerd says of ea
 a Node that restarted) is not a crash, nor is one from before the kubelet said, with its Event
 `Rebooted`, that the Node had restarted, whatever the runtime calls it (`Error`, 137 or 255 with
 Docker): a container that loops ends again after it. Until the Events are read for the first time, a
-container that runs again after an error is not said to loop; refused, they keep nothing back. The Status of the Pod stays the one of the
+container that runs again after an error is not said to loop; refused, or not read for another reason,
+they keep nothing back. The Status of the Pod stays the one of the
 cluster; a failed Pod of a Job that a later Pod of the same Job completed is not failing; only a crash loop is
 said to go on: a container or a Pod that failed "est en échec : OutOfcpu");
 ExternalSecrets failing or late, SecretStores and ClusterSecretStores
@@ -2368,19 +2375,31 @@ figure whose reading was refused, the refusal and its `kubectl auth can-i` comma
 close up: never an empty meter. With no context open, or a host that never answered, the page
 is the one of P2 or the waiting sentence, without the picture of the header.
 
+When the app could not learn at the connection whether the cluster has External Secrets, it tries their
+usual version and asks again after 2 s, then twice as long each time, 5 minutes at most. What the
+cluster says takes the place of the failure: without External Secrets nothing of them is missing, and
+with another version they are read in that one.
+
 An add-on that appears while the app is open is awaited too, for a second or two: its first reading
 comes at the pace of the first ones.
 
 "Tout va bien" is said of what was read, never of what could not be. With a source of the problems
 refused, or whose reading failed (I2), the title is the one of "Problèmes", "Rien ne requiert votre
 attention dans ce qui a pu être lu", over what is missing: "Impossible de lire les Nodes, les Events :
-accès refusé". It is not in green, and says neither "Vérifié à" nor "0 problème". An account that reads some
-namespaces only reads "1 426 Pods dans 3 namespaces visibles, aucun en échec." under it, and a
+accès refusé". On such a line two sources have their name, or one when two would be cut, and the
+others are counted, "les Nodes, les Events et 5 autres : accès refusé" ("· et 5 autres" after it when
+they are not all there for the same reason); its tooltip has them all. It is not in green, and says neither "Vérifié à" nor "0 problème". So reads
+an account that may not list the Nodes, as most of those that read some namespaces only: "Impossible de
+lire les Nodes : accès refusé". One that reads some namespaces only and every other source has "Tout va
+bien" over "1 426 Pods dans 3 namespaces visibles, aucun en échec.". A
 cache or a watch that fell silent has its own time ("cache 07:12") in the place of "Vérifié à
 HH:MM". When the account may list neither the Nodes nor any Pod, the title is "Ni les Nodes ni
 les Pods n'ont pu être lus"; when only the Pods are refused, "Les Pods n'ont pas pu être lus".
 Under it, "Vous n'avez pas le droit de lister les Pods : l'état de ce cluster n'est pas connu.",
-with the check of that right. No count is shown: neither a total nor "0 problème".
+with the check of that right. When no list of Pods could be read for another reason, the titles are the
+same, over "Le cluster n'a pas donné ses Pods : son état n'est pas connu.", without a check: nothing is
+said to be read any more. While one namespace has still to answer, the title is "Lecture du cluster…". No
+count is shown: neither a total nor "0 problème".
 
 A banner (L6) takes its height at the top of the page; the headline starts under it. When
 it no longer fits in the header, the cause goes first, then the "Depuis" line; the title and
@@ -3054,7 +3073,9 @@ cluster refuses it: "Avec des droits restreints…", the same popup with the rig
 `restricted` profile of `kubectl debug` gives (no capability, no root) and the user of the
 container aimed at, 65532 when the Pod does not say. The cluster is older than Kubernetes 1.23;
 the Pod is static; it ended, is gone, or another one took its name; the Node cannot start the
-container; five minutes went by; the cluster did not answer. Nothing is tried again by itself. A
+container; five minutes went by; the cluster did not answer. It refuses only with a 401 or a 403; any
+other answer is a failure, with its HTTP status and what the cluster said (T5): "Le cluster n'a pas pu
+ouvrir le conteneur de debug (HTTP 500)". Nothing is tried again by itself. A
 connection lost once the shell runs says that the container ends by itself, and not that
 something may still run (T5).
 
@@ -3646,9 +3667,9 @@ peut entrer", for the Service it is about.
 - A list refused (403) or cut (more than 500 policies in a namespace) leaves its half "Pas sûr",
   unless a rule already refuses, and "Réponse incomplète" names the right that misses, with the
   `kubectl auth can-i` to copy.
-- An end whose Pods the app was refused, or does not follow, is not known: "api n'a pas pu être lu",
-  never "Aucun Pod derrière api" nor "0 Pod", for a workload that has a template too. A right that
-  misses is named the same way.
+- An end whose Pods the app was refused, could not list, or does not follow, is not known: "api n'a
+  pas pu être lu", never "Aucun Pod derrière api" nor "0 Pod", for a workload that has a template
+  too. A right that misses is named the same way.
 - The app counts the policies of other kinds without reading them: AdminNetworkPolicy and its
   successors, those of Calico, of Antrea, of Istio, of Amazon, of Google and of OVN. When there are
   some for an end, "Réponse incomplète" says how many, and the sentence ends with ", mais d'autres
@@ -4181,8 +4202,8 @@ only the first ones are not folded:
 - An image that several workloads run is one row. A report is about a ReplicaSet or a Job: the row
   names the Deployment, the Rollout or the CronJob it comes from.
 - The reports of what has no Pod any more, such as the ReplicaSets of old revisions, are left out,
-  and their number is said. Without the right to list the Pods, the page says that it cannot tell
-  what runs, and shows the images of every report.
+  and their number is said. Without the right to list the Pods, or while their list fails, the page
+  says that it cannot tell what runs, and shows the images of every report.
 
 **X6. The rules that are broken.** They are on the page "Conformité" (X11 to X14), and in the tab of
 a workload (X9). There, the policies come first, then the checks of Trivy, with what the engine says
@@ -4439,7 +4460,8 @@ Before it was read, how the context signs in stands in place of the version.
 - The sentence over the rows adds up what was read, and the one under it says what it leaves out.
 
 **Z8. "Rien à signaler" only when all was read.** A cluster where a kind was refused, came too late or
-passed a limit is "Lu à moitié": the row says which kinds and why, its numbers begin with "Au moins",
+passed a limit is "Lu à moitié" (one that the cluster does not serve is not missing, a kind of store of
+External Secrets neither, O1): the row says which kinds and why, its numbers begin with "Au moins",
 and without a problem it says "Aucun problème dans ce qui a été lu". Nothing at all is "Rien n'a pu être
 lu". The open cluster is "Lecture en cours" while it has no problem and a source has not answered
 (O1). The sentence over the rows follows the same rule: "Rien à signaler sur 6 clusters" needs the six of
@@ -4538,8 +4560,8 @@ yet. An empty list alone does not tell the assistant that all is well.
 
 **C4. Reads and limits.** The assistant reads through the app only, and every read is a
 line in the conversation ("Lu : …", a dot that pulses while it runs, red with its reason
-when it failed, in the words of the tab YAML for an object: "Échec de la lecture de Pod web/api
-(HTTP 500)"). Lists, the issues and the "Why?" chain come from what the app already
+when it failed, in the words of the tab YAML for an object and for its Events: "Échec de la lecture de
+Pod web/api (HTTP 500)"). Lists, the issues and the "Why?" chain come from what the app already
 holds (no request); one object is the metadata GET the detail sends (a Secret in
 metadata form, never its values; never the full GET of "Afficher les valeurs" or of the
 YAML tab);
@@ -4653,7 +4675,8 @@ newer one, close it and open it again.
   back, one that wrote a log before one that never started, then the last that failed.
 - *What is missing is written*, in the text as in the line under the box: "N'ont pas pu être
   lus : …", "Aucun : le conteneur `api` n'a pas démarré", "Rien n'a été mesuré…", "Impossible de lire les
-  Events : accès refusé" (never that the cluster kept no warning). A part is never left out in
+  Events : accès refusé", or "Impossible de lire les Events" when they failed (never that the cluster
+  kept no warning). A part is never left out in
   silence. A report copied before an answer came says that it was not read yet.
 - *Times* are those of the zone of the app, which the text names. A day that is not the one of
   the report has its date.

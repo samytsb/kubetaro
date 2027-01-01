@@ -1383,10 +1383,11 @@ fn source_key(source: Option<IssueSource>) -> &'static str {
     }
 }
 
-/// "Can't read Events: forbidden", in place of the word that says there is none.
-pub fn events_refused(catalog: &Catalog) -> String {
-    let events = catalog.text(source_key(None));
-    catalog.text_with(keys::UNREADABLE, &[("source", &events)])
+/// "Can't read Events: forbidden", or "Can't read Events" when it was no refusal, in place of
+/// the word that says there is none.
+pub fn events_unread(catalog: &Catalog, refused: bool) -> String {
+    let source = None;
+    not_read(catalog, &[Unread { source, refused }])
 }
 
 // ---------------------------------------------------------------- the healthy strip
@@ -1443,6 +1444,8 @@ pub fn unread(list: Option<&IssueList>, summary: Option<&OverviewSummary>) -> Ve
         }
         if matches!(summary.warnings.freshness, Freshness::Forbidden { .. }) {
             add(None, true);
+        } else if summary.warnings.failed {
+            add(None, false);
         }
     }
     found.sort_by_key(|unread| !unread.refused);
@@ -1451,17 +1454,57 @@ pub fn unread(list: Option<&IssueList>, summary: Option<&OverviewSummary>) -> Ve
 
 /// "Can't read Nodes, Events: forbidden · Can't read Deployments".
 pub fn not_read(catalog: &Catalog, unread: &[Unread]) -> String {
-    let said = |refused: bool, key: &str| {
-        let own = unread.iter().filter(|unread| unread.refused == refused);
-        let names: Vec<String> = own
-            .map(|unread| catalog.text(source_key(unread.source)))
-            .collect();
-        (!names.is_empty()).then(|| catalog.text_with(key, &[("source", &names.join(", "))]))
+    not_read_with(catalog, unread, "")
+}
+
+/// How many sources have their name on one line, at most.
+const NAMED: usize = 2;
+
+/// [`not_read`] on one line: "Can't read Nodes, Events and 5 others: forbidden", or a single
+/// name when this is not what `fits` there. The whole of it goes in the tooltip.
+pub fn not_read_short(catalog: &Catalog, unread: &[Unread], fits: impl Fn(&str) -> bool) -> String {
+    let said = not_read_named(catalog, unread, NAMED);
+    if fits(&said) {
+        said
+    } else {
+        not_read_named(catalog, unread, 1)
+    }
+}
+
+/// [`not_read`] with the names of the first `names` sources, and how many the others are.
+fn not_read_named(catalog: &Catalog, unread: &[Unread], names: usize) -> String {
+    let (named, others) = unread.split_at(unread.len().min(names));
+    let Some(last) = named.last().filter(|_| !others.is_empty()) else {
+        return not_read(catalog, unread);
     };
-    let refused = said(true, keys::UNREADABLE);
-    let failed = said(false, keys::UNREAD);
-    let said: Vec<String> = refused.into_iter().chain(failed).collect();
-    said.join(" · ")
+    let others_said = catalog.text_count(keys::AND_OTHERS, others.len() as u64, &[]);
+    if others.iter().all(|other| other.refused == last.refused) {
+        not_read_with(catalog, named, &format!(" {others_said}"))
+    } else {
+        // They are not there for one reason: none is said.
+        format!("{} · {others_said}", not_read(catalog, named))
+    }
+}
+
+/// [`not_read`], with `others` after the last name.
+fn not_read_with(catalog: &Catalog, unread: &[Unread], others: &str) -> String {
+    let of = |refused: bool, key: &'static str| {
+        let own = unread.iter().filter(|unread| unread.refused == refused);
+        let names = own.map(|unread| catalog.text(source_key(unread.source)));
+        let names = names.collect::<Vec<_>>().join(", ");
+        (!names.is_empty()).then_some((key, names))
+    };
+    let mut groups: Vec<_> = [of(true, keys::UNREADABLE), of(false, keys::UNREAD)]
+        .into_iter()
+        .flatten()
+        .collect();
+    if let Some((_, names)) = groups.last_mut() {
+        names.push_str(others);
+    }
+    let said = groups
+        .iter()
+        .map(|(key, names)| catalog.text_with(key, &[("source", names)]));
+    said.collect::<Vec<_>>().join(" · ")
 }
 
 /// Whether a source of the page was refused, or could not be read ([`unread`]).
@@ -1485,9 +1528,9 @@ pub fn unanswered(
     let kept = summary.pods.freshness.dated_at().is_some();
     // Until its discovery nobody knows whether the cluster serves them. Offline there is none.
     (!kept && served.discovered_at.is_none() && served.failure.is_none())
-        || list.pods == Freshness::Untracked
+        || list.awaits_pods()
         || list.unanswered.iter().any(awaited)
-        || summary.warnings.freshness == Freshness::Untracked
+        || summary.warnings.freshness == Freshness::Untracked && !summary.warnings.failed
         || matches!(kinds.nodes, Reading::Pending)
         || matches!(kinds.deployments, Reading::Pending)
         || matches!(kinds.persistent_volume_claims, Reading::Pending)

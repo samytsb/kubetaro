@@ -8,10 +8,12 @@ use kd_api::{Code, Freshness, Kind, ObjectKey, Params, Scope, UnixMillis};
 
 use super::decode::{Decoded, decode_object, event_with_key, identity_key, is_metadata_refusal};
 use super::relist::{covers, covers_key};
-use super::{ApplyOutcome, Engine, scope_of};
+use super::{ApplyOutcome, Engine, WarningList, scope_of};
 use crate::changes::Readiness;
+use crate::model::event::EventType;
 use crate::model::{
-    DecodeError, Delta, DeltaOp, EventCompact, ExternalSecret, Meta, SecretStore, Uid, Undecoded,
+    DecodeError, Delta, DeltaOp, EventCompact, ExternalSecret, FirstList, Meta, SecretStore, Uid,
+    Undecoded,
 };
 use crate::overview::HOLE_MS;
 use crate::store::TrackedChange;
@@ -85,10 +87,12 @@ impl Engine {
     /// counters. The issues its Pods told go without being "resolved today": nobody solved
     /// them.
     ///
-    /// A cluster-wide scope is left as it is (a refusal stays shown), and so are the
-    /// ExternalSecrets and SecretStores of a namespace: its ExternalSecrets are what
-    /// brings it back into the plan (a namespace pushed out by the cap), so they stay,
-    /// "possibly stale" once silent.
+    /// A cluster-wide scope stops when the cluster does not have the kind: nobody waits for it
+    /// nor says that it could not be read, and what an earlier session kept of it stays, dated.
+    ///
+    /// The ExternalSecrets and SecretStores of a namespace are left as they are: its
+    /// ExternalSecrets are what brings it back into the plan (a namespace pushed out by the
+    /// cap), so they stay, "possibly stale" once silent.
     ///
     /// A namespace that a cluster-wide watch of the same kind covers again (it listed
     /// and was not refused since: the kind left its per-namespace fallback) keeps its
@@ -97,13 +101,29 @@ impl Engine {
     /// Events, the ESO Event list makes the cluster-wide scope live while the Warning
     /// Event watch may still be refused.
     pub fn unwatch(&mut self, scope: &Scope, refused_cluster_wide: bool, now: UnixMillis) {
-        let Some(namespace) = scope.namespace.as_deref() else {
-            return;
-        };
         if matches!(scope.kind, Kind::Owner | Kind::Resource(_)) {
             return;
         }
-        self.state.awaited.remove(scope);
+        if self.state.awaited.remove(scope).is_some() {
+            self.note_scope_change(scope);
+        }
+        let Some(namespace) = scope.namespace.as_deref() else {
+            self.relists.abandon(scope);
+            let last_proof = self.last_proof_of(scope, now);
+            self.watches.forget(scope);
+            match self.state.freshness.get(scope) {
+                Some(Freshness::Live) => {
+                    self.set_scope_freshness(scope, Freshness::PossiblyStale { last_proof });
+                }
+                Some(Freshness::Forbidden { .. } | Freshness::Untracked) => {
+                    self.state.freshness.remove(scope);
+                    self.persistence.set_freshness(scope, &Freshness::Untracked);
+                    self.note_scope_change(scope);
+                }
+                _ => {}
+            }
+            return;
+        };
         if !refused_cluster_wide && self.covered_cluster_wide(scope.kind) {
             self.relists.abandon(scope);
             self.watches.forget(scope);
@@ -280,7 +300,7 @@ impl Engine {
             let undecoded: BTreeSet<ObjectKey> =
                 buffer.undecoded.iter().filter_map(undecoded_key).collect();
             for key in self.keys_covered_by(scope) {
-                if !listed.contains(&key) {
+                if !listed.contains(&key) && self.lists(scope, &key) {
                     let event = self.state.events.get(&key).cloned();
                     self.remove_object(&key, event, scope, now);
                     if !undecoded.contains(&key) {
@@ -312,13 +332,76 @@ impl Engine {
                 }
             }
         }
-        // The Events of the whole cluster have a second list (`note_events_answered`).
+        // The Events of the whole cluster have a second list (`note_warnings`).
         let has_second = scope.kind == Kind::Event && scope.namespace.is_none();
-        self.state.awaited.retain(|awaited| {
+        self.state.awaited.retain(|awaited, _| {
             has_second && awaited == scope
                 || !covers(scope, awaited.kind, awaited.namespace.as_deref())
         });
         self.set_scope_freshness(scope, Freshness::Live);
+    }
+
+    /// Whether the list of `scope` holds the object `key`, which it covers, as long as that one
+    /// exists. The Events have several lists: the first one of the whole cluster holds those of
+    /// the ExternalSecrets, the others the Warning Events.
+    fn lists(&self, scope: &Scope, key: &ObjectKey) -> bool {
+        let Some(event) = self.state.events.get(key) else {
+            return true;
+        };
+        if scope.namespace.is_none() {
+            return is_of_external_secrets(event);
+        }
+        let cluster_wide = Scope {
+            kind: Kind::Event,
+            namespace: None,
+        };
+        event.event_type == EventType::Warning || !self.watches.is_listed(&cluster_wide)
+    }
+
+    /// The second list of the Events of the whole cluster, the Warning Events, starts, was read
+    /// or was refused. What it holds comes one by one ([`DeltaOp::Applied`]): those that were
+    /// there before stay until it was read, and go with it when it does not hold them. Refused,
+    /// it says nothing of them any more; a namespace whose Events are read by themselves keeps
+    /// its own.
+    pub fn note_warnings(&mut self, list: WarningList, now: UnixMillis) {
+        let events = Scope {
+            kind: Kind::Event,
+            namespace: None,
+        };
+        let held = |engine: &Engine| -> BTreeSet<ObjectKey> {
+            let held = engine.state.events.iter();
+            held.filter(|(_, event)| !is_of_external_secrets(event))
+                .map(|(key, _)| key.clone())
+                .collect()
+        };
+        let gone = match list {
+            WarningList::Started => {
+                self.unlisted_warnings = held(self);
+                return;
+            }
+            WarningList::Read => {
+                if self.state.awaited.remove(&events).is_some() {
+                    self.note_scope_change(&events);
+                }
+                std::mem::take(&mut self.unlisted_warnings)
+            }
+            WarningList::Refused => {
+                self.unlisted_warnings.clear();
+                let mut held = held(self);
+                held.retain(|key| {
+                    !self.watches.is_listed(&Scope {
+                        kind: Kind::Event,
+                        namespace: key.namespace.clone(),
+                    })
+                });
+                held
+            }
+        };
+        for key in gone {
+            let event = self.state.events.get(&key).cloned();
+            self.remove_object(&key, event, &events, now);
+        }
+        self.interner.purge_unused();
     }
 
     /// A Pod, Event or ExternalSecret scope comes back after a gap ("possibly stale" or
@@ -352,9 +435,11 @@ impl Engine {
     }
 
     /// A watch failed: its scope becomes "possibly stale" (or "forbidden"), its list in
-    /// progress is dropped, and a notice names the kind and the namespace. A watch that is too
-    /// old (410) sends none: the server ends them in the normal course of things, and the list
-    /// is asked again at once.
+    /// progress is dropped, and a notice names the kind and the namespace. A scope that was
+    /// never read has nothing old: it stays untracked, or refused, and the state says that its
+    /// first list failed ([`FirstList::Failed`]). A watch that is too old (410) sends no notice
+    /// and is no such failure: the server ends them in the normal course of things, and the
+    /// list is asked again at once.
     fn fail_watch(&mut self, scope: &Scope, code: Code, now: UnixMillis) {
         self.relists.abandon(scope);
         let freshness = if code == Code::RbacForbidden {
@@ -362,11 +447,25 @@ impl Engine {
             self.watches.take_lost(scope);
             Freshness::Forbidden { at: now }
         } else {
-            if (self.state.freshness.get(scope)).is_some_and(Freshness::is_live) {
+            let before = self.state.freshness.get(scope).cloned();
+            let before = before.unwrap_or(Freshness::Untracked);
+            if before.is_live() {
                 self.watches.note_lost(scope, now);
             }
-            Freshness::PossiblyStale {
-                last_proof: self.last_proof_of(scope, now),
+            if code != Code::WatchRelist
+                && let Some(first) = self.state.awaited.get_mut(scope)
+                && *first != FirstList::Failed
+            {
+                *first = FirstList::Failed;
+                self.note_scope_change(scope);
+            }
+            let is_read = before.is_live() || before.dated_at().is_some();
+            if is_read || self.watches.is_listed(scope) {
+                Freshness::PossiblyStale {
+                    last_proof: self.last_proof_of(scope, now),
+                }
+            } else {
+                before
             }
         };
         self.set_scope_freshness(scope, freshness);
@@ -626,6 +725,7 @@ impl Engine {
     fn insert_event(&mut self, event: EventCompact, now: UnixMillis) {
         self.overview.sampler.note_event(&event, now);
         let involved = event.involved_key();
+        self.unlisted_warnings.remove(&event.meta.key(Kind::Event));
         let stored_copy = self.persistence.has_store().then(|| event.clone());
         let insertion = self.recent_events.insert(&mut self.state, event);
         if insertion.stored() {
@@ -774,6 +874,12 @@ impl Engine {
 /// uid that is not known says nothing.
 fn is_replaced(held: Option<&Meta>, now: &Meta) -> bool {
     held.is_some_and(|held| held.uid != Uid::NIL && now.uid != Uid::NIL && held.uid != now.uid)
+}
+
+/// Whether the first list of the Events of the whole cluster holds `event`
+/// (`involvedObject.kind=ExternalSecret`).
+fn is_of_external_secrets(event: &EventCompact) -> bool {
+    event.involved.kind.as_str() == Kind::ExternalSecret.as_str()
 }
 
 /// The key of the Secret an ExternalSecret writes (the chain maps an ExternalSecret to

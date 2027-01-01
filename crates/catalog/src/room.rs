@@ -68,10 +68,13 @@ pub mod keys {
     pub const SEEN_SINCE: &str = "room.seen_since";
     /// "Since {time}, {age}": over the title.
     pub const SINCE: &str = "room.since";
-    /// "Neither the Nodes nor the Pods could be read": the headline when the account may list
-    /// neither, never "All is well" (O1).
+    /// "Neither the Nodes nor the Pods could be read": the headline when neither could, never
+    /// "All is well" (O1).
     pub const UNREAD: &str = "room.unread";
-    /// "The Pods could not be read": the headline when only the Pods are refused, and what
+    /// "The cluster did not give its Pods: its state is not known.": under one of the two
+    /// titles, when their list failed for another reason than a missing right.
+    pub const UNREAD_FAILED: &str = "room.unread_failed";
+    /// "The Pods could not be read": the headline when only the Pods could not, and what
     /// stands in the place of a chart of the Pods.
     pub const UNREAD_PODS: &str = "room.unread_pods";
     /// "Not allowed to list Pods: the state of this cluster is not known.": under one of the
@@ -305,6 +308,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::SEEN_SINCE,
     keys::SINCE,
     keys::UNREAD,
+    keys::UNREAD_FAILED,
     keys::UNREAD_PODS,
     keys::UNREAD_WHY,
     keys::WAITING,

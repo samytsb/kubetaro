@@ -26,7 +26,7 @@ use kd_api::{
     Code, Command, CommandMessage, Event, EventMessage, Freshness, Kind, ObjectKey, OverviewRange,
     Scope, UnixMillis,
 };
-use kd_core::engine::Engine;
+use kd_core::engine::{Engine, WarningList};
 use kd_core::model::{Delta, DeltaOp};
 use kd_core::overview::{Probe, ProbeOutcome, ProbeResult, ProbeValue};
 use serde_json::json;
@@ -229,8 +229,8 @@ fn scope(kind: Kind, namespace: Option<&str>) -> Scope {
     }
 }
 
-fn tell(engine: &mut Engine, of: &Scope, op: DeltaOp, error: Option<Code>, now: UnixMillis) {
-    let delta = Delta {
+fn delta(of: &Scope, op: DeltaOp, error: Option<Code>, now: UnixMillis) -> Delta {
+    Delta {
         seq: 1,
         at_ms: now,
         kind: of.kind,
@@ -238,8 +238,11 @@ fn tell(engine: &mut Engine, of: &Scope, op: DeltaOp, error: Option<Code>, now: 
         op,
         object: None,
         error,
-    };
-    engine.apply_delta(&delta, now);
+    }
+}
+
+fn tell(engine: &mut Engine, of: &Scope, op: DeltaOp, error: Option<Code>, now: UnixMillis) {
+    engine.apply_delta(&delta(of, op, error, now), now);
 }
 
 /// An empty first list.
@@ -541,19 +544,171 @@ fn the_list_says_which_watches_did_not_answer_yet() {
     engine.note_watched(&data);
     let at_data = step(&mut engine, &mut page);
     assert_eq!(watched(&page), [IssueSource::Pods]);
-    // Nothing is known of its Pods: it is not a list that was read.
-    tell(
-        &mut engine,
-        &data,
-        DeltaOp::WatchError,
-        Some(Code::WatchError),
-        at_data,
-    );
+    // It answered: it is not read any more, it could not be.
+    let lost = Some(Code::WatchError);
+    tell(&mut engine, &data, DeltaOp::WatchError, lost, at_data);
     step(&mut engine, &mut page);
-    assert_eq!(watched(&page), [IssueSource::Pods]);
+    assert_eq!(watched(&page), []);
+    assert_eq!(failed(&page), [IssueSource::Pods]);
+    let refused = page.list.as_ref().map(|list| list.unreadable.clone());
+    assert_eq!(refused, Some(Vec::new()), "another namespace is read");
     engine.unwatch(&data, false, at);
     step(&mut engine, &mut page);
     assert_eq!(watched(&page), []);
+    assert_eq!(failed(&page), []);
+}
+
+/// A first list that fails for another reason than a missing right was never read: it is not an
+/// old one, there is nothing to date and nothing to keep.
+#[test]
+fn a_first_list_that_fails_was_never_read() {
+    let (mut engine, events) = open_pages();
+    let mut page = Page::default();
+    let mut now = START;
+    let mut said = |engine: &mut Engine| {
+        now += OVERVIEW_SUMMARY_INTERVAL_MS;
+        engine.tick(now);
+        page.take(&events, |_, _| {});
+        let list = page.list.as_ref().expect("a list");
+        let summary = page.summary.as_ref().expect("a summary");
+        assert_eq!(list.pods, summary.pods.freshness);
+        let pods = |sources: &[IssueSource]| sources.contains(&IssueSource::Pods);
+        let of = [&list.unanswered, &list.failed, &list.unreadable];
+        (list.pods.clone(), of.map(|sources| pods(sources)))
+    };
+    let pods = scope(Kind::Pod, None);
+    let lost = |engine: &mut Engine, of: &Scope, code: Code| {
+        tell(engine, of, DeltaOp::WatchError, Some(code), START);
+    };
+    let awaited = (Freshness::Untracked, [true, false, false]);
+    let failed = (Freshness::Untracked, [false, true, false]);
+    engine.note_watched(&pods);
+    // Too old: the server is asked again at once.
+    lost(&mut engine, &pods, Code::WatchRelist);
+    assert_eq!(said(&mut engine), awaited);
+    lost(&mut engine, &pods, Code::WatchUnreachable);
+    assert_eq!(said(&mut engine), failed);
+    assert!(!engine.holds_pods());
+    // Asked again after the computer slept: nothing is new until it answers.
+    engine.note_watched(&pods);
+    assert_eq!(said(&mut engine), failed);
+    list_nothing(&mut engine, &pods, START);
+    let read = (Freshness::Live, [false; 3]);
+    assert_eq!(said(&mut engine), read);
+    // Read, then lost: what it held is old.
+    lost(&mut engine, &pods, Code::WatchUnreachable);
+    let old = Freshness::PossiblyStale { last_proof: START };
+    assert_eq!(said(&mut engine), (old, [false; 3]));
+
+    // The same for an account that reads one namespace.
+    let (mut limited, events) = open_pages();
+    let web = scope(Kind::Pod, Some("web"));
+    limited.note_watched(&pods);
+    lost(&mut limited, &pods, Code::RbacForbidden);
+    limited.note_watched(&web);
+    lost(&mut limited, &web, Code::WatchUnreachable);
+    limited.tick(START + TICK);
+    let mut page = Page::default();
+    page.take(&events, |_, _| {});
+    let list = page.list.expect("a list");
+    assert_eq!(list.failed, [IssueSource::Pods]);
+    assert_eq!(list.unreadable, []);
+    assert!(!list.unanswered.contains(&IssueSource::Pods));
+    assert!(!limited.holds_pods());
+}
+
+/// A Warning Event of `reason` about an object of `kind`, as the API server gives it.
+fn event_about(kind: &str, reason: &str) -> serde_json::Value {
+    let number: u32 = reason.bytes().map(u32::from).sum();
+    json!({"apiVersion": "v1", "kind": "Event", "type": "Warning", "reason": reason,
+        "metadata": {"name": reason.to_lowercase(), "namespace": "shop",
+            "uid": format!("00000000-0000-0000-0000-{number:012}")},
+        "involvedObject": {"kind": kind, "namespace": "shop", "name": "web"},
+        "count": 1, "firstTimestamp": "2026-12-30T10:00:00Z",
+        "lastTimestamp": "2026-12-30T10:00:00Z"})
+}
+
+/// The server ends a watch of the Events in the normal course of things (410). The first of the
+/// two lists read again holds the Events of External Secrets: it says nothing of the others.
+#[test]
+fn a_list_of_the_events_replaces_what_it_lists_alone() {
+    let (mut engine, events) = open_pages();
+    let mut page = Page::default();
+    let mut now = START;
+    let mut said = |engine: &mut Engine| {
+        now += OVERVIEW_SUMMARY_INTERVAL_MS;
+        engine.tick(now);
+        page.take(&events, |_, _| {});
+        let warnings = &page.summary.as_ref().expect("a summary").warnings;
+        let mut reasons: Vec<String> = (warnings.latest.iter())
+            .map(|event| event.reason.clone())
+            .collect();
+        reasons.sort();
+        reasons
+    };
+    let all = scope(Kind::Event, None);
+    let give = |engine: &mut Engine, op: DeltaOp, held: &[&serde_json::Value]| {
+        for event in held {
+            let delta = Delta {
+                object: Some(serde_json::value::to_raw_value(event).expect("JSON")),
+                ..delta(&all, op, None, START)
+            };
+            engine.apply_delta(&delta, START);
+        }
+    };
+    let first = |engine: &mut Engine, held: &[&serde_json::Value]| {
+        tell(engine, &all, DeltaOp::InitStarted, None, START);
+        give(engine, DeltaOp::InitApplied, held);
+        tell(engine, &all, DeltaOp::InitDone, None, START);
+    };
+    let (old, new) = (
+        event_about("ExternalSecret", "UpdateFailed"),
+        event_about("ExternalSecret", "Denied"),
+    );
+    let (loops, rebooted) = (
+        event_about("Pod", "BackOff"),
+        event_about("Node", "Rebooted"),
+    );
+    engine.note_watched(&all);
+    first(&mut engine, &[&old]);
+    engine.note_warnings(WarningList::Started, START);
+    give(&mut engine, DeltaOp::Applied, &[&old, &loops, &rebooted]);
+    engine.note_warnings(WarningList::Read, START);
+    let read = ["BackOff", "Rebooted", "UpdateFailed"];
+    assert_eq!(said(&mut engine), read);
+
+    let relist = Some(Code::WatchRelist);
+    tell(&mut engine, &all, DeltaOp::WatchError, relist, START);
+    first(&mut engine, &[&new]);
+    let kept = ["BackOff", "Denied", "Rebooted"];
+    assert_eq!(said(&mut engine), kept, "until the second list");
+    engine.note_warnings(WarningList::Started, START);
+    give(&mut engine, DeltaOp::Applied, &[&new, &rebooted]);
+    assert_eq!(said(&mut engine), kept, "until all of it came");
+    engine.note_warnings(WarningList::Read, START);
+    assert_eq!(said(&mut engine), ["Denied", "Rebooted"]);
+
+    // Refused: nobody says any more what became of them, but in a namespace read by itself.
+    let mut other = loops.clone();
+    other["metadata"]["namespace"] = json!("web");
+    other["reason"] = json!("Killing");
+    let web = scope(Kind::Event, Some("web"));
+    let of_web = |op: DeltaOp, held: Option<&serde_json::Value>| Delta {
+        object: held.map(|held| serde_json::value::to_raw_value(held).expect("JSON")),
+        ..delta(&web, op, None, START)
+    };
+    for (op, held) in [
+        (DeltaOp::InitStarted, None),
+        (DeltaOp::InitApplied, Some(&other)),
+        (DeltaOp::InitDone, None),
+    ] {
+        engine.apply_delta(&of_web(op, held), START);
+    }
+    assert_eq!(said(&mut engine), ["Denied", "Killing", "Rebooted"]);
+    let refused = Some(Code::RbacForbidden);
+    tell(&mut engine, &all, DeltaOp::WatchError, refused, START);
+    engine.note_warnings(WarningList::Refused, START);
+    assert_eq!(said(&mut engine), ["Denied", "Killing"]);
 }
 
 /// A Pod of `shop` that cannot pull its image.
@@ -673,26 +828,45 @@ fn the_events_are_read_once_both_of_their_lists_have_answered() {
         now += OVERVIEW_SUMMARY_INTERVAL_MS;
         engine.tick(now);
         page.take(&events, |_, _| {});
-        let summary = page.summary.as_ref().expect("a summary");
-        summary.warnings.freshness.clone()
+        let warnings = &page.summary.as_ref().expect("a summary").warnings;
+        (warnings.freshness.clone(), warnings.failed)
     };
     let all = scope(Kind::Event, None);
     let fails = |engine: &mut Engine, code: Code| {
         tell(engine, &all, DeltaOp::WatchError, Some(code), START);
     };
     engine.note_watched(&all);
-    // A failure is an answer, until the list is read after all.
+    assert_eq!(said(&mut engine), (Freshness::Untracked, false));
+    // A failure is an answer: they were not read, until both lists are after all.
     fails(&mut engine, Code::WatchError);
-    let failed = Freshness::PossiblyStale { last_proof: START };
+    let failed = (Freshness::Untracked, true);
     assert_eq!(said(&mut engine), failed);
     list_nothing(&mut engine, &all, START);
-    assert_eq!(said(&mut engine), Freshness::Untracked);
-    engine.note_events_answered();
-    assert_eq!(said(&mut engine), Freshness::Live);
+    engine.note_watched(&all);
+    assert_eq!(said(&mut engine), failed);
+    engine.note_warnings(WarningList::Started, START);
+    engine.note_warnings(WarningList::Read, START);
+    let read = (Freshness::Live, false);
+    assert_eq!(said(&mut engine), read);
     // Read again in the normal course of things: nobody waits for it.
+    fails(&mut engine, Code::WatchRelist);
+    let old = Freshness::PossiblyStale { last_proof: START };
+    assert_eq!(said(&mut engine), (old, false));
     engine.note_watched(&all);
     list_nothing(&mut engine, &all, START);
-    assert_eq!(said(&mut engine), Freshness::Live);
+    assert_eq!(said(&mut engine), read);
+
+    // The second list alone fails: the first one, of External Secrets, does not stand for it.
+    let (mut second, events) = open_pages();
+    second.note_watched(&all);
+    list_nothing(&mut second, &all, START);
+    fails(&mut second, Code::WatchError);
+    tell(&mut second, &all, DeltaOp::Heartbeat, None, START);
+    second.tick(START + TICK);
+    let mut page = Page::default();
+    page.take(&events, |_, _| {});
+    let warnings = page.summary.expect("a summary").warnings;
+    assert!(warnings.failed && warnings.freshness != Freshness::Live);
 
     let (mut refused, events) = open_pages();
     refused.note_watched(&all);

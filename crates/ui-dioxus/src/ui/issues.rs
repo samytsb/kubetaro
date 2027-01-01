@@ -57,10 +57,10 @@ fn events_kind() -> ResourceId {
     ResourceId::of("", "events")
 }
 
-/// The problems of the namespaces picked, once the list has been read.
+/// The problems of the namespaces picked, once the Pods have answered.
 fn read_list(view: &View) -> Option<&IssueList> {
     let list = view.data.shown_issues()?;
-    (list.pods != Freshness::Untracked).then_some(list)
+    (!list.awaits_pods()).then_some(list)
 }
 
 // ---------------------------------------------------------------- main bar
@@ -653,8 +653,8 @@ fn target_available(view: &View, target: &Target) -> bool {
 
 /// "Recent events": the latest Warning Events (at most six); a click opens the object
 /// of an event (its Events tab, as the dashboard does); "All events" opens the Events
-/// list. An account that may not read them is told so, never that there is none; nor is there
-/// none before they were read.
+/// list. When they are refused, or could not be read, it says so, never that there is none; nor
+/// is there none before they were read.
 fn events(view: &View) -> Element {
     let catalog = view.catalog();
     let title = catalog.text(ov_keys::EVENTS_TITLE);
@@ -675,8 +675,10 @@ fn events(view: &View) -> Element {
         .enumerate()
         .map(|(index, warning)| event_row(view, index, warning))
         .collect();
+    let failed = warnings.is_some_and(|warnings| warnings.failed);
     let empty = rows.is_empty().then(|| match freshness {
-        Freshness::Forbidden { .. } => crate::issues::events_refused(catalog),
+        Freshness::Forbidden { .. } => crate::issues::events_unread(catalog, true),
+        _ if failed => crate::issues::events_unread(catalog, false),
         Freshness::Untracked => catalog.text(ov_keys::READING_PENDING),
         _ => catalog.text(ov_keys::EVENTS_EMPTY),
     });
@@ -1056,6 +1058,29 @@ mod tests {
         let refused = with(kd_api::Freshness::Forbidden { at: 0 });
         assert!(!refused.contains(none));
         assert!(refused.contains(">Impossible de lire les Events\u{a0}: accès refusé<"));
+        let mut failed = read_view();
+        let summary = failed.data.overview_summary.as_mut().expect("a summary");
+        summary.warnings.freshness = kd_api::Freshness::Untracked;
+        summary.warnings.failed = true;
+        summary.warnings.latest.clear();
+        let failed = page(failed, fixture::issues_ui());
+        assert!(failed.contains("<p class=\"pmuted\">Impossible de lire les Events</p>"));
+    }
+
+    /// Pods that could not be read are not Pods that are being read: the page says so, with
+    /// what the other sources tell.
+    #[test]
+    fn pods_that_failed_are_not_awaited() {
+        let mut fixture = read_view();
+        let list = fixture.data.issues.as_mut().expect("the issues");
+        list.pods = kd_api::Freshness::Untracked;
+        list.failed = vec![kd_api::issues::IssueSource::Pods];
+        let html = page(fixture, fixture::issues_ui());
+        assert!(!html.contains("ilist skeleton"));
+        assert!(
+            html.contains("<span>Impossible de lire les Pods</span>"),
+            "{html}"
+        );
     }
 
     /// Nor is what was not read yet, before the first answer of the host and after it.

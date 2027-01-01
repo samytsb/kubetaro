@@ -248,6 +248,79 @@ fn rows_say_their_area_their_affected_and_their_age() {
     );
 }
 
+/// On one line, two sources have their name and the others are counted: the words that say what
+/// became of them are never too far to be read.
+#[test]
+fn one_line_names_two_sources_and_counts_the_others() {
+    use IssueSource as S;
+    let line = |catalog: &Catalog, refused: &[S], failed: &[Option<S>]| {
+        let of = |source, refused| Unread { source, refused };
+        let mut unread: Vec<Unread> = refused.iter().map(|own| of(Some(*own), true)).collect();
+        unread.extend(failed.iter().map(|own| of(*own, false)));
+        not_read_short(catalog, &unread, |_| true)
+    };
+    let english = Catalog::english_utc();
+    let some = [S::Nodes, S::Deployments, S::Applications];
+    let events = [None, Some(S::Pods), Some(S::SecretStores)];
+    for (refused, failed, said) in [
+        (&some[..0], &events[..0], ""),
+        (
+            &some[..2],
+            &events[..0],
+            "Can't read Nodes, Deployments: forbidden",
+        ),
+        (
+            &some[..1],
+            &events[..1],
+            "Can't read Nodes: forbidden · Can't read Events",
+        ),
+        (
+            &some[..3],
+            &events[..0],
+            "Can't read Nodes, Deployments and 1 other: forbidden",
+        ),
+        (
+            &some[..0],
+            &events[..3],
+            "Can't read Events, Pods and 1 other",
+        ),
+        (
+            &some[..1],
+            &events[..3],
+            "Can't read Nodes: forbidden · Can't read Events and 2 others",
+        ),
+        // The others are not all refused: nothing says so.
+        (
+            &some[..3],
+            &events[..1],
+            "Can't read Nodes, Deployments: forbidden · and 2 others",
+        ),
+    ] {
+        assert_eq!(line(&english, refused, failed), said);
+    }
+    // One name where two are too long.
+    let some = some.map(|source| Unread {
+        source: Some(source),
+        refused: true,
+    });
+    for (unread, said) in [
+        (&some[..3], "Can't read Nodes and 2 others: forbidden"),
+        (&some[..2], "Can't read Nodes and 1 other: forbidden"),
+        (&some[..1], "Can't read Nodes: forbidden"),
+    ] {
+        assert_eq!(not_read_short(&english, unread, |_| false), said);
+    }
+    // In German too the word comes before the end of the one line that a long title leaves:
+    // 470 px, in letters of 14.5 px (`.hero.tall .hero-cause`).
+    let german = Catalog::new(kd_catalog::Locale::De);
+    let long = [S::PersistentVolumeClaims, S::Applications, S::Certificates];
+    let said = line(&german, &long, &[]);
+    let word = "nicht lesbar";
+    let end = said.to_lowercase().find(word).expect("the word") + word.len();
+    let width = crate::text::ui_text_width(&said[..end], 14.5, crate::text::Weight::Regular);
+    assert!(width <= 470.0, "{width}: {said}");
+}
+
 // ---------------------------------------------------------------- list and keys
 
 #[test]

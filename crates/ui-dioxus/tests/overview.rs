@@ -16,7 +16,7 @@ use kd_api::issues::{Issue, IssueList, IssueReason, IssueSource};
 use kd_api::overview::{NodeCounts, OverviewBucket, OverviewSummary, PodCounts, Reading};
 use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind, argo, cert_manager};
 use kd_api::{Code, Freshness, Kind, OverviewRange};
-use kd_catalog::Catalog;
+use kd_catalog::{Catalog, Locale};
 use kd_tokens::room::Light;
 use kd_ui_dioxus::fixture::{self, fleet};
 use kd_ui_dioxus::frame::SidebarFold;
@@ -550,6 +550,56 @@ fn two_objects_of_a_namespace_are_told_apart_in_the_small_window() {
     for object in objects {
         let cut = object.starts_with("kd-it-golden/") && object.contains('…');
         assert!(cut, "{object}");
+    }
+}
+
+/// The first list of the Pods failed for another reason than a missing right: nothing is being
+/// read any more, no right is to be checked, and nothing says how the cluster is.
+#[test]
+fn pods_that_failed_are_said_not_awaited() {
+    let page = |name: &str, pods: &Freshness, unanswered: Vec<IssueSource>| {
+        let mut fleet = fleet::unread(40);
+        // The whole list was refused, and the one of a namespace failed; or there is one list.
+        fleet.coverage = match pods {
+            Freshness::Forbidden { .. } => PodCoverage::Namespaces(0),
+            _ => PodCoverage::All,
+        };
+        let mut fixture = page_of(fleet, Vec::new(), OverviewRange::Day);
+        let summary = fixture.data.overview_summary.as_mut().expect("a summary");
+        summary.pods.freshness = pods.clone();
+        let list = fixture.data.issues.as_mut().expect("the issues");
+        list.pods = pods.clone();
+        list.unreadable.clear();
+        list.failed = vec![IssueSource::Pods];
+        list.unanswered = unanswered;
+        text_of(&render(name, fixture, overview_ui()))
+    };
+    let refused = Freshness::Forbidden { at: fixture::NOW };
+    for (name, pods) in [("all", Freshness::Untracked), ("namespace", refused)] {
+        // Another namespace has not answered yet.
+        let waits = page(
+            &format!("pods-{name}-one-failed"),
+            &pods,
+            vec![IssueSource::Pods],
+        );
+        assert!(waits.contains("Lecture du cluster…"), "{name}: {waits}");
+        assert!(!waits.contains("kubectl"), "{name}: {waits}");
+        let text = page(&format!("pods-{name}-failed"), &pods, Vec::new());
+        for said in [
+            "Les Pods n'ont pas pu être lus",
+            &format!("Le cluster n'a pas donné ses Pods{NBSP}: son état n'est pas connu."),
+        ] {
+            assert!(text.contains(said), "{name}, {said}: {text}");
+        }
+        for wrong in [
+            "Tout va bien",
+            "0 problème",
+            "0 Pod",
+            "Lecture du cluster",
+            "kubectl",
+        ] {
+            assert!(!text.contains(wrong), "{name}, {wrong}: {text}");
+        }
     }
 }
 
@@ -1727,6 +1777,59 @@ fn all_is_well_once_every_source_of_the_problems_has_answered() {
     }
 }
 
+/// With many sources the line under the headline is still whole: it has the names that fit, and
+/// says how many the others are and why.
+#[test]
+fn the_line_of_what_was_not_read_is_never_cut() {
+    let sources = [
+        IssueSource::ExternalSecrets,
+        IssueSource::SecretStores,
+        IssueSource::Deployments,
+        IssueSource::Nodes,
+        IssueSource::PersistentVolumeClaims,
+        IssueSource::Applications,
+        IssueSource::Certificates,
+    ];
+    for (locale, said) in [
+        (
+            Locale::Fr,
+            "Impossible de lire les ExternalSecrets et 6 autres\u{a0}: accès refusé",
+        ),
+        (
+            Locale::De,
+            "Nicht lesbar (Zugriff verweigert): ExternalSecrets und 6 weitere",
+        ),
+        (
+            Locale::Es,
+            "No se puede leer los ExternalSecrets y 6 más: acceso denegado",
+        ),
+        (
+            Locale::Pt,
+            "Não é possível ler os ExternalSecrets e mais 6: acesso negado",
+        ),
+        (
+            Locale::En,
+            "Can't read ExternalSecrets, SecretStores and 5 others: forbidden",
+        ),
+    ] {
+        for small in [false, true] {
+            let mut fixture = page_of(fleet::calm(40), Vec::new(), OverviewRange::Day);
+            let list = fixture.data.issues.as_mut().expect("the issues");
+            list.unreadable = sources.to_vec();
+            let mut ui = overview_ui();
+            if small {
+                ui.window = SMALL;
+            }
+            let catalog = Catalog::french_utc().with_locale(locale);
+            let name = format!("seven-{}-{small}", locale.code());
+            let html = render_in(&name, fixture, ui, catalog);
+            let line = between(&html, "class=\"hero-cause", "</p>");
+            assert!(text_of(line).ends_with(said), "{name}: {line}");
+            assert!(line.contains("SecretStores"), "the tooltip has them all");
+        }
+    }
+}
+
 /// A source that was refused, or that failed, may hold problems: the headline says what was not
 /// read, in the words of "Problèmes", and not that all is well.
 #[test]
@@ -1752,21 +1855,29 @@ fn all_is_not_well_when_a_source_could_not_be_read() {
         };
         own.warnings.freshness = Freshness::Forbidden { at: fixture::NOW };
     };
+    let events: Change = |_, own| {
+        own.warnings.freshness = Freshness::Untracked;
+        own.warnings.failed = true;
+    };
     let apps = "les Applications Argo CD, les Deployments";
     let cases = [
         ("failed", failed, "Impossible de lire les Nodes".to_string()),
         (
+            "events-failed",
+            events,
+            "Impossible de lire les Events".to_string(),
+        ),
+        (
             "refused",
             refused,
-            format!("Impossible de lire {apps}{NBSP}: accès refusé · Impossible de lire les Nodes"),
+            format!(
+                "Impossible de lire les Applications Argo CD{NBSP}: accès refusé · et 2 autres"
+            ),
         ),
         (
             "events",
             summary,
-            format!(
-                "Impossible de lire les Events{NBSP}: accès refusé · \
-                 Impossible de lire les Deployments"
-            ),
+            format!("Impossible de lire les Events{NBSP}: accès refusé · et 1 autre"),
         ),
     ];
     for (name, change, missing) in cases {
@@ -1791,6 +1902,13 @@ fn all_is_not_well_when_a_source_could_not_be_read() {
             assert!(title.contains(&format!("title=\"{said}\"")), "{title}");
             let cause = text_of(between(&html, "class=\"hero-cause", "</p>"));
             assert!(cause.ends_with(&missing), "{name}: {cause}");
+            if name == "refused" {
+                let whole = format!(
+                    "title=\"Impossible de lire {apps}{NBSP}: accès refusé · \
+                     Impossible de lire les Nodes\""
+                );
+                assert!(html.contains(&whole), "the tooltip has them all");
+            }
             assert!(text.contains("Voir les Pods"), "{name}: {text}");
         }
     }

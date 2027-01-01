@@ -199,6 +199,8 @@ The app sends these requests for as long as a context is connected, on any scree
     or an APIService in the app; and after a failure, 2 s later, then twice as long each time, 5
     minutes at most. It is one or two GETs (`/api` and `/apis`), or one per API group on a cluster
     older than Kubernetes 1.26. The CustomResourceDefinitions are never watched for it.
+  - `/apis/external-secrets.io` is read once per connection, and at that same pace after a failure,
+    until the cluster answers.
 - **The ESO version, for the diagnostic report.** One metadata LIST per connection of
   the Deployments labelled `app.kubernetes.io/name=external-secrets`. It is
   cluster-wide, or in the `external-secrets` namespace when that is refused, with
@@ -480,8 +482,8 @@ The app sends these requests for as long as a context is connected, on any scree
   nothing. "Read", "Read again", "Retry" and "Read them all" contact the clusters they name, once each:
   - the app runs the exec plugin of the context, if you approved it as for any context, one login at a
     time, and sends one `SelfSubjectReview` (`POST`, which creates nothing) for the name of your account;
-  - then GETs only: `/version`, `/apis/external-secrets.io`, `/apis/argoproj.io/v1alpha1` and
-    `/apis/cert-manager.io/v1`; a LIST of the Pods, of the ExternalSecrets and their stores, of the
+  - then GETs only: `/version`, `/apis/external-secrets.io` and the version of it that the app reads,
+    `/apis/argoproj.io/v1alpha1` and `/apis/cert-manager.io/v1`; a LIST of the Pods, of the ExternalSecrets and their stores, of the
     Events with `involvedObject.kind=ExternalSecret` and of those with `type=Warning`; the metadata of the
     Namespaces; the Nodes, the Deployments, the PersistentVolumeClaims, the Applications and the
     Certificates as a `Table`. Those that are refused in the whole cluster are asked for in a few

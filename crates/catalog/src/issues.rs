@@ -142,6 +142,9 @@ pub mod keys {
     pub const UNREADABLE: &str = "issues.unreadable";
     /// "Can't read {source}": the same for a source whose reading failed.
     pub const UNREAD: &str = "issues.unread";
+    /// "and {count} others" (counted): the sources that one line of [`UNREADABLE`] or
+    /// [`UNREAD`] does not name.
+    pub const AND_OTHERS: &str = "issues.and_others";
     /// "Pods running": a stat of the healthy strip.
     pub const STAT_PODS: &str = "issues.stat.pods";
     /// "Secrets synced": the synced ExternalSecrets.
@@ -279,6 +282,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::LOADING,
     keys::UNREADABLE,
     keys::UNREAD,
+    keys::AND_OTHERS,
     keys::STAT_PODS,
     keys::STAT_SECRETS,
     keys::STAT_WAS,

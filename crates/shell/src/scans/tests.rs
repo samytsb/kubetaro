@@ -11,7 +11,7 @@ use kd_core::decode_pod::decode_pod;
 use kd_core::discovery::{DiscoveredResource, build_kind_list};
 use kd_core::engine::EngineChannels;
 use kd_core::kinds::builtin_kinds;
-use kd_core::model::Interner;
+use kd_core::model::{FirstList, Interner};
 use kd_core::scans::{ImageHead, ReportKind};
 use serde_json::json;
 
@@ -325,6 +325,25 @@ fn the_lists_wait_for_the_session_and_for_the_pods() {
     bench.pods_are(Freshness::Forbidden { at: NOW });
     lists_of(&bench.tick(), &[]);
     assert_eq!(bench.tick(), [], "once");
+}
+
+/// The first list of the Pods failed: the page does not wait for it, and is made again when it
+/// comes.
+#[test]
+fn the_lists_do_not_wait_for_pods_that_failed() {
+    let mut bench = Bench::new(served(true), 2);
+    bench.holds_pods = false;
+    bench.pods_are(Freshness::Untracked);
+    let everywhere = Scope {
+        kind: Kind::Pod,
+        namespace: None,
+    };
+    let awaited = &mut bench.state.awaited;
+    awaited.insert(everywhere.clone(), FirstList::Reading);
+    bench.send(&ask(&[]));
+    assert_eq!(bench.tick(), [], "they are being read");
+    bench.state.awaited.insert(everywhere, FirstList::Failed);
+    lists_of(&bench.tick(), &[]);
 }
 
 #[test]

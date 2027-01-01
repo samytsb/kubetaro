@@ -354,12 +354,16 @@ fn a_problem_without_a_warning_says_so() {
     assert_eq!(part(&report, "events").line, "aucun");
     assert!(text(&report).contains("Le cluster n'a gardé aucun avertissement sur ces objets"));
 
-    // Refused: the reader must not take it for a cluster without a warning.
+    // Refused, or not read: the reader must not take it for a cluster without a warning.
     let refused = with_facts(&report, |facts| facts.events_refused = true);
-    assert!(part(&refused, "events").missing);
-    let said = text(&refused);
-    assert!(said.contains("Impossible de lire les Events"), "{said}");
-    assert!(!said.contains("aucun avertissement"), "{said}");
+    let failed = with_facts(&report, |facts| facts.events_failed = true);
+    for (report, denied) in [(refused, true), (failed, false)] {
+        assert!(part(&report, "events").missing);
+        let said = text(&report);
+        assert!(said.contains("Impossible de lire les Events"), "{said}");
+        assert_eq!(said.contains("accès refusé"), denied, "{said}");
+        assert!(!said.contains("aucun avertissement"), "{said}");
+    }
 }
 
 #[test]

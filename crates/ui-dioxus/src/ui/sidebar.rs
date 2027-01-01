@@ -366,7 +366,7 @@ pub(crate) fn screen_count(view: &View, screen: Screen) -> Option<Count> {
                 .issues
                 .as_deref()
                 .filter(|_| view.data.issues_sent.is_some())?;
-            if list.pods == kd_api::Freshness::Untracked {
+            if list.awaits_pods() {
                 return None;
             }
             let open = u64::from(list.counts.open());

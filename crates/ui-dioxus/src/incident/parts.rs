@@ -452,9 +452,9 @@ fn events(sheet: &Sheet<'_>) -> Says {
         return sheet.lacks(sheet.text(keys::EVENTS_UNREAD), keys::READING);
     };
     let total = facts.events.len() + facts.more_events as usize;
-    if total == 0 && facts.events_refused {
-        let refused = crate::issues::events_refused(sheet.catalog);
-        return sheet.lacks(Line::text(refused), keys::NOT_READ);
+    if total == 0 && (facts.events_refused || facts.events_failed) {
+        let unread = crate::issues::events_unread(sheet.catalog, facts.events_refused);
+        return sheet.lacks(Line::text(unread), keys::NOT_READ);
     }
     if total == 0 {
         return Says {

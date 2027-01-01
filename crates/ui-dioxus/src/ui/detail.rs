@@ -2269,7 +2269,7 @@ fn events_tab(view: &View, detail: &DetailView) -> Element {
     let failure = match detail.events_read {
         EventsRead::Failed {
             code: Code::RbacForbidden,
-        } => Some(crate::issues::events_refused(catalog)),
+        } => Some(crate::issues::events_unread(catalog, true)),
         EventsRead::Failed { code } => {
             Some(catalog.text_with(keys::DETAIL_EVENTS_FAILED, &[("code", code.as_str())]))
         }

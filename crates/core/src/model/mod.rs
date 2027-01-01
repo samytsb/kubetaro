@@ -42,7 +42,7 @@ pub use pod::Pod;
 pub use pod_index::PodIndex;
 pub use pod_status::{PodDisplayStatus, display_status};
 pub use secret::{ConfigMapMeta, SecretMeta};
-pub use state::State;
+pub use state::{FirstList, State};
 pub use text::RawMessage;
 pub use uid::Uid;
 pub use undecoded::{DecodeError, DecodedList, Undecoded};

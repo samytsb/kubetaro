@@ -605,7 +605,7 @@ async fn events_are_read_newest_first_without_their_tokens() {
     );
     assert_eq!(
         fetch_events(&server, &pod_in("web"), "u-web").await,
-        Err(Code::RbacForbidden)
+        Err((Code::RbacForbidden, Some(403)))
     );
 }
 

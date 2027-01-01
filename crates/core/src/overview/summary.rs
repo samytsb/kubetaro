@@ -52,8 +52,9 @@ pub fn kind_freshness(state: &State, kind: Kind) -> Freshness {
 /// Whether the sources of the minute counters (Pods for the restarts, Events for the
 /// warnings and the failed syncs) are live: no Pod or Event scope that a watch of this
 /// session serves (`served`) is read from the snapshot or possibly stale, and at least
-/// one of them is live. A kind without any scope, or refused, is not a source; neither
-/// is a scope only read from the snapshot (its namespace is not watched now: it would
+/// one of them is live. One whose first list failed was never read: it holds them back too, a
+/// count without it would be too low. A kind without any scope, or refused, is not a source;
+/// neither is a scope only read from the snapshot (its namespace is not watched now: it would
 /// never be live again).
 pub fn counter_sources_live(state: &State, served: impl Fn(&Scope) -> bool) -> bool {
     let mut live = false;
@@ -63,7 +64,9 @@ pub fn counter_sources_live(state: &State, served: impl Fn(&Scope) -> bool) -> b
         }
         match freshness {
             Freshness::Live => live = true,
-            Freshness::Cache { .. } | Freshness::PossiblyStale { .. } => return false,
+            Freshness::Cache { .. } | Freshness::PossiblyStale { .. } | Freshness::Untracked => {
+                return false;
+            }
             _ => {}
         }
     }
@@ -113,9 +116,12 @@ pub fn build_summary(state: &State, sampler: &Sampler, now: UnixMillis) -> Overv
         external_secrets: external_secrets_overview(state, now),
         warnings: WarningsOverview {
             freshness: match kind_freshness(state, Kind::Event) {
-                Freshness::Live if state.awaits_events() => Freshness::Untracked,
+                Freshness::Live if state.awaits_events() || state.events_failed() => {
+                    Freshness::Untracked
+                }
                 freshness => freshness,
             },
+            failed: state.events_failed(),
             latest: latest_warnings(state),
         },
         collecting_since: sampler.history().oldest(),

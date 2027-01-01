@@ -303,6 +303,7 @@ pub fn crash(catalog: &Catalog) -> IncidentUi {
         ],
         more_events: 0,
         events_refused: false,
+        events_failed: false,
         container: Some(Box::new(IncidentContainer {
             pod: crash_pod(),
             view: container("CrashLoopBackOff", 36),
@@ -350,6 +351,7 @@ pub fn denied(catalog: &Catalog) -> IncidentUi {
         ],
         more_events: 2,
         events_refused: false,
+        events_failed: false,
         container: Some(Box::new(IncidentContainer {
             pod: ObjectKey::namespaced(Kind::Pod, "checkout", pod),
             view: container("CreateContainerConfigError", 0),

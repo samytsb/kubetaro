@@ -18,9 +18,14 @@ use crate::lists::{has_tabs, set_namespace, set_view, shown_views};
 use crate::shortcuts::Stroke;
 use crate::state::{Region, Screen, UiState};
 
+/// [`crate::live::unread`] on `view`.
+pub(super) fn unread<R: Clone>(view: &View, kind: Kind, table: &TableSnapshot<R>) -> bool {
+    crate::live::unread(&view.frame, view.data.issues.as_deref(), kind, table)
+}
+
 /// The counts of a list with a page of its own, once some of it could be read.
 fn read_counts<R: Clone>(view: &View, kind: Kind, table: &TableSnapshot<R>) -> Option<ViewCounts> {
-    (!crate::live::unread(&view.frame, kind, table)).then_some(table.view_counts)
+    (!unread(view, kind, table)).then_some(table.view_counts)
 }
 
 /// The counts of the views of the list shown, and the view the core applied: from the

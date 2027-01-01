@@ -1520,27 +1520,26 @@ fn a_full_answer_to_the_assistant_metadata_read_is_refused() {
     host.shutdown().expect("host stops");
 }
 
-/// An object that the cluster fails to give: the line and the model get the status, as the tab
-/// YAML says it.
+/// An object, or its Events, that the cluster fails to give: the line and the model get the
+/// status, as the tab YAML says it.
 #[test]
 fn a_read_that_the_cluster_fails_says_its_status() {
     // Not while another test reads the captured logs (it counts the turns logged).
     let _turn = capture_turn();
     let fixture = Fixture::new();
     let server = pods_cluster("jane", &[crashing_pod()]);
-    server.always(
-        RouteMatch::get("/api/v1/namespaces/payments/pods/api"),
-        FakeResponse::kube_status(500, "InternalError", "etcdserver: request timed out"),
-    );
+    for path in ["pods/api", "events"] {
+        server.always(
+            RouteMatch::get(&format!("/api/v1/namespaces/payments/{path}")),
+            FakeResponse::kube_status(500, "InternalError", "etcdserver: request timed out"),
+        );
+    }
+    let pod = r#"{"kind":"Pod","namespace":"payments","name":"api"}"#;
     server.on(
         RouteMatch::post(CHAT_PATH),
         streamed(vec![
-            sse(&tool_call(
-                0,
-                "call_pod",
-                "get_object",
-                r#"{"kind":"Pod","namespace":"payments","name":"api"}"#,
-            )),
+            sse(&tool_call(0, "call_pod", "get_object", pod)),
+            sse(&tool_call(1, "call_events", "get_events", pod)),
             sse(&finish("tool_calls")),
             "data: [DONE]\n\n".to_string(),
         ]),
@@ -1568,11 +1567,13 @@ fn a_read_that_the_cluster_fails_says_its_status() {
             .collect(),
     };
     let lines = tool_lines(&seen, 1);
-    assert_eq!(lines.len(), 1, "{lines:?}");
-    assert_eq!(lines[0].1, failed);
+    assert_eq!(lines.len(), 2, "{lines:?}");
     let bodies = llm_bodies(&server);
     let results = tool_results(bodies.last().expect("the model was told"));
-    assert!(results[0].contains("HTTP 500"), "{results:?}");
+    for (line, result) in lines.iter().zip(results) {
+        assert_eq!(line.1, failed, "{line:?}");
+        assert!(result.contains("HTTP 500"), "{result}");
+    }
     host.shutdown().expect("host stops");
 }
 
@@ -1650,7 +1651,7 @@ fn the_list_of_the_problems_says_which_kinds_were_not_read() {
     use kd_api::issues::{IssueList, IssueSource};
     use kd_api::resources::{KindCategory, argo};
     use kd_api::{Freshness, KindList, ResourceKind, Scope};
-    use kd_core::model::State;
+    use kd_core::model::{FirstList, State};
 
     let told = |list: &IssueList, state: &State, kinds: &KindList| -> serde_json::Value {
         match crate::assistant_host::issues(list, state, kinds) {
@@ -1696,12 +1697,15 @@ fn the_list_of_the_problems_says_which_kinds_were_not_read() {
     list.unreadable = vec![IssueSource::Nodes, IssueSource::SecretStores];
     list.failed = vec![IssueSource::Deployments];
     list.unanswered = vec![IssueSource::Pods];
-    state.awaited.insert(events.clone());
+    state.awaited.insert(events.clone(), FirstList::Reading);
     let each = json!({"not_read": {"failed": ["deployments"],
         "not_read_yet": ["pods", "events"],
         "refused_403": ["nodes", "secret_stores"]}, "open": []});
     assert_eq!(told(&list, &state, &served), each);
     list = IssueList::empty(0);
+    state.awaited.insert(events.clone(), FirstList::Failed);
+    let failed = json!({"not_read": {"failed": ["events"]}, "open": []});
+    assert_eq!(told(&list, &state, &served), failed);
     state.awaited.clear();
     let refused = Freshness::Forbidden { at: 0 };
     state.freshness.insert(events, refused);

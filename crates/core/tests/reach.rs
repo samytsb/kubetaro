@@ -10,7 +10,7 @@ use kd_api::rows::Severity;
 use kd_api::{Code, Kind, ObjectKey, Scope};
 use kd_core::decode_pod::decode_pod;
 use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
-use kd_core::model::{Interner, State};
+use kd_core::model::{FirstList, Interner, State};
 use kd_core::reach::{
     GatewayVersions, ReachFacts, ReadOutcome, Refusals, WorkloadFacts, explain, needs_workloads,
     pods_mark, read_workloads,
@@ -902,4 +902,41 @@ async fn the_mark_changes_with_the_pods_of_the_service_only() {
     assert_eq!(before, mark(&[ready.clone(), other]));
     assert_ne!(before, mark(&[web_pod("web-1", false)]));
     assert_ne!(before, mark(&[ready, web_pod("web-2", true)]));
+}
+
+/// A list of Pods that failed from the start proves nothing, and is not one the app leaves out.
+#[tokio::test]
+async fn pods_that_could_not_be_listed_are_said_unread() {
+    let everywhere = Scope {
+        kind: Kind::Pod,
+        namespace: None,
+    };
+    let own = Scope {
+        kind: Kind::Pod,
+        namespace: Some("shop".to_string()),
+    };
+    let server = cluster(Vec::new());
+    let web = key(services(), "web");
+    let facts = facts(&server, &web).await;
+    let mut state = state_with(&[], Freshness::Untracked);
+    state.awaited.insert(everywhere.clone(), FirstList::Reading);
+    let reading = way(&server, &web, &state).await;
+    assert_eq!(reading.services[0].pods.read, ChainRead::Loading);
+    let mark = pods_mark(&facts, &state);
+
+    let unread = ChainRead::Failed {
+        code: Code::ReadFailed,
+    };
+    state.awaited.insert(everywhere.clone(), FirstList::Failed);
+    let failed = way(&server, &web, &state).await;
+    assert_eq!(failed.services[0].pods.read, unread);
+    assert!(failed.breaks.is_empty(), "{:?}", failed.breaks);
+    assert_ne!(pods_mark(&facts, &state), mark, "the page says it");
+
+    // The whole list was refused, and the one of the namespace failed.
+    let mut state = state_with(&[], Freshness::Forbidden { at: 1 });
+    state.set_freshness(own.clone(), Freshness::Untracked);
+    state.awaited.insert(own, FirstList::Failed);
+    let failed = way(&server, &web, &state).await;
+    assert_eq!(failed.services[0].pods.read, unread);
 }

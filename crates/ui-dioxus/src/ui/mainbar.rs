@@ -29,8 +29,8 @@ use kd_catalog::room::keys as room_keys;
 
 use super::View;
 use super::icons::frame::FrameIcon;
+use super::lists::unread;
 use crate::keys::{KeyInput, KeyName};
-use crate::live::unread;
 use crate::state::Screen;
 use crate::table::list_totals;
 
@@ -398,11 +398,12 @@ fn title_and_count(view: &View) -> (String, Option<Count>) {
         | Screen::Compare
         | Screen::Clusters => None,
         Screen::Overview => cluster_count(view),
-        Screen::Pods => (!unread(&view.frame, Kind::Pod, &view.frame.pods))
-            .then(|| list_count(view, &view.frame.pods)),
+        Screen::Pods => {
+            (!unread(view, Kind::Pod, &view.frame.pods)).then(|| list_count(view, &view.frame.pods))
+        }
         Screen::ExternalSecrets => {
             let table = &view.frame.external_secrets;
-            (!unread(&view.frame, Kind::ExternalSecret, table)).then(|| list_count(view, table))
+            (!unread(view, Kind::ExternalSecret, table)).then(|| list_count(view, table))
         }
         Screen::PortForwards => {
             let forwards = view.frame.status.forwards.len();
