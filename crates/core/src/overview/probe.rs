@@ -59,10 +59,13 @@
 //! same as before the CRD readings. A refused kind (403) is asked again after ten turns
 //! only.
 //!
-//! The loop slows down when the server pushes back (429, 5xx, no answer within the page
-//! deadline): it waits at least the `Retry-After` of a 429 or 503 (at most five
-//! minutes), and twice the pace per consecutive push back, with jitter, up to five
-//! minutes, the first pass included. Any other answer brings the normal pace back.
+//! A kind that the server answers with a push back (429, 5xx) is asked again after a pause of its
+//! own ([`Pauses`]): at least the `Retry-After` of a 429 or 503 (at most five minutes), and twice
+//! the pace per consecutive push back, with jitter, up to five minutes. Its turns are skipped
+//! meanwhile and the other kinds keep theirs, in the first pass too: one that fails hides nothing
+//! of the others, and a server in trouble gets one failing request per kind and per pause at most.
+//! Without an answer (no connection, or none within the page deadline) no kind would have one: the
+//! whole loop waits as long as that. Any other answer brings the normal pace back.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -836,10 +839,15 @@ impl ProbeRun {
             pushback: None,
         }
     }
+
+    /// The server gave no answer at all: another kind would have none either.
+    fn is_lost(&self) -> bool {
+        self.result == ProbeResult::Failed(Code::WatchUnreachable)
+    }
 }
 
-/// The wait between two probes of the loop (and between two readings of the usage,
-/// [`crate::usage`]).
+/// How long to wait after a push back: of a kind, or of the whole loop ([`Pauses`]), and between
+/// two readings of the usage ([`crate::usage`]).
 #[derive(Debug, Default)]
 pub(crate) struct ProbeBackoff {
     /// Consecutive runs the server pushed back.
@@ -847,15 +855,9 @@ pub(crate) struct ProbeBackoff {
 }
 
 impl ProbeBackoff {
-    /// The wait after `run`: `gap` after an answer (which ends a series of push backs);
+    /// The wait after a run: `gap` after an answer (which ends a series of push backs);
     /// after a push back, at least its `Retry-After` and `every` doubled per
-    /// consecutive push back, jittered, at most [`BACKOFF_MAX`]. The first pass (`gap`
-    /// of one second) thus slows down as soon as the server pushes back.
-    fn wait_after(&mut self, run: &ProbeRun, gap: Duration, every: Duration) -> Duration {
-        self.wait(run.pushback, gap, every)
-    }
-
-    /// The same, given how the server pushed back, if it did.
+    /// consecutive push back, jittered, at most [`BACKOFF_MAX`].
     pub(crate) fn wait(
         &mut self,
         pushback: Option<Pushback>,
@@ -874,6 +876,45 @@ impl ProbeBackoff {
     }
 }
 
+/// The pauses of the loop.
+#[derive(Debug, Default)]
+struct Pauses {
+    /// After the runs without an answer: every kind waits.
+    lost: ProbeBackoff,
+    /// The kinds the server pushed back on, and when each may be asked again.
+    kinds: BTreeMap<Probe, (ProbeBackoff, Instant)>,
+}
+
+impl Pauses {
+    /// Whether `probe` skips its turn at `now`.
+    fn holds(&self, probe: Probe, now: Instant) -> bool {
+        (self.kinds.get(&probe)).is_some_and(|(_, until)| now < *until)
+    }
+
+    /// Notes `run` of `probe`, which ended at `now`. Returns the wait before the next turn of the
+    /// loop: `gap`, unless no answer came.
+    fn wait_after(
+        &mut self,
+        probe: Probe,
+        run: &ProbeRun,
+        now: Instant,
+        gap: Duration,
+        every: Duration,
+    ) -> Duration {
+        if run.is_lost() {
+            return self.lost.wait(run.pushback, gap, every);
+        }
+        if run.pushback.is_some() {
+            let (backoff, until) =
+                (self.kinds.entry(probe)).or_insert_with(|| (ProbeBackoff::default(), now));
+            *until = now + backoff.wait(run.pushback, Duration::ZERO, every);
+        } else {
+            self.kinds.remove(&probe);
+        }
+        self.lost.wait(None, gap, every)
+    }
+}
+
 /// Runs the probes forever, each outcome to `sink`; the CRD readings only while
 /// `served` says the cluster serves them. Stop it by dropping (aborting) the task that
 /// runs it.
@@ -887,7 +928,7 @@ pub async fn run_probes<F>(
     F: FnMut(ProbeOutcome) + Send,
 {
     let mut schedule = ProbeSchedule::new();
-    let mut backoff = ProbeBackoff::default();
+    let mut pauses = Pauses::default();
     loop {
         let gap = if schedule.in_first_pass() {
             pacing.first_pass_gap
@@ -895,13 +936,14 @@ pub async fn run_probes<F>(
             pacing.every
         };
         let mut wait = gap;
-        let mut pushed_back = false;
-        if let Some(probe) = schedule.next_served(&served) {
+        let mut lost = false;
+        let turn = schedule.next_served(&served);
+        if let Some(probe) = turn.filter(|probe| !pauses.holds(*probe, Instant::now())) {
             let form = schedule.form_of(probe, now_millis());
             let run = run_once(&*transport, &scheduler, probe, form).await;
             let at = now_millis();
-            wait = backoff.wait_after(&run, gap, pacing.every);
-            pushed_back = run.pushback.is_some();
+            wait = pauses.wait_after(probe, &run, Instant::now(), gap, pacing.every);
+            lost = run.is_lost();
             schedule.note(probe, form, &run.result, at);
             let result = match run.result {
                 ProbeResult::Failed(code) => ProbeResult::Failed(asked_again(code)),
@@ -910,11 +952,11 @@ pub async fn run_probes<F>(
             sink(ProbeOutcome { probe, at, result });
         }
         let ended = Instant::now();
-        // A CRD that discovery finds meanwhile is read at the pace of the first pass, unless the
-        // server asked to slow down.
+        // A CRD that discovery finds meanwhile is read at the pace of the first pass, unless
+        // nothing answers.
         tokio::select! {
             () = tokio::time::sleep_until(ended + wait) => {}
-            () = served.first_read_due(&schedule), if !pushed_back => {
+            () = served.first_read_due(&schedule), if !lost => {
                 tokio::time::sleep_until(ended + pacing.first_pass_gap).await;
             }
         }
@@ -2045,33 +2087,27 @@ mod tests {
     }
 
     #[test]
-    fn the_loop_backs_off_on_push_backs_and_honours_retry_after() {
+    fn a_pause_grows_with_the_push_backs_and_honours_retry_after() {
         let every = Duration::from_secs(15);
         let gap = Duration::from_secs(1);
-        let busy = |retry_after| ProbeRun {
-            result: ProbeResult::Failed(Code::WatchThrottled),
-            pushback: Some(Pushback { retry_after }),
-        };
+        let busy = |retry_after| Some(Pushback { retry_after });
         let mut backoff = ProbeBackoff::default();
-        // The first pass slows down at once: the pace at least, never one second.
-        let first = backoff.wait_after(&busy(None), gap, every);
+        // The pace at least from the first one, never one second.
+        let first = backoff.wait(busy(None), gap, every);
         assert!(first >= every && first <= 2 * every, "{first:?}");
-        let second = backoff.wait_after(&busy(None), gap, every);
+        let second = backoff.wait(busy(None), gap, every);
         assert!(second >= 2 * every && second <= 4 * every, "{second:?}");
         for _ in 0..40 {
-            let wait = backoff.wait_after(&busy(None), every, every);
+            let wait = backoff.wait(busy(None), every, every);
             assert!(wait >= every && wait <= BACKOFF_MAX, "{wait:?}");
         }
         // A Retry-After longer than the backoff wins.
         let mut backoff = ProbeBackoff::default();
-        let wait = backoff.wait_after(&busy(Some(Duration::from_secs(120))), gap, every);
+        let wait = backoff.wait(busy(Some(Duration::from_secs(120))), gap, every);
         assert!(wait >= Duration::from_secs(120), "{wait:?}");
         // An answer brings the pace back, and the next push back starts over.
-        assert_eq!(
-            backoff.wait_after(&ProbeRun::answered(ProbeResult::Forbidden), gap, every),
-            gap
-        );
-        let again = backoff.wait_after(&busy(None), every, every);
+        assert_eq!(backoff.wait(None, gap, every), gap);
+        let again = backoff.wait(busy(None), every, every);
         assert!(again <= 2 * every, "{again:?}");
     }
 
@@ -2157,6 +2193,57 @@ mod tests {
         );
     }
 
+    /// The first pass goes through every kind, and the one that fails is asked less and less.
+    #[tokio::test(start_paused = true)]
+    async fn a_kind_that_fails_does_not_hold_back_the_others() {
+        let server = FakeApiServer::new();
+        server.always(
+            RouteMatch::get(Probe::Deployments.collection()),
+            FakeResponse::kube_status(500, "InternalError", "etcd is gone"),
+        );
+        let outcomes = run_for(
+            &server,
+            ProbePacing::default(),
+            Duration::from_millis(11_500),
+        )
+        .await;
+        let read: Vec<Probe> = outcomes.iter().map(|outcome| outcome.probe).collect();
+        assert_eq!(read, Probe::ALL);
+
+        // Each other slot keeps its turn. A turn of the Deployments comes every 8 s here, and
+        // their pause gets to five minutes, or half of it with the jitter.
+        let pacing = ProbePacing::every(Duration::from_secs(1));
+        let half_an_hour = Duration::from_secs(1_800);
+        let before = server.requests_to(Probe::Deployments.collection()).len();
+        let nodes = server.requests_to(Probe::Nodes.collection()).len();
+        run_for(&server, pacing, half_an_hour).await;
+        let asked = server.requests_to(Probe::Deployments.collection()).len() - before;
+        assert!((6..=20).contains(&asked), "{asked}");
+        let nodes = server.requests_to(Probe::Nodes.collection()).len() - nodes;
+        assert!(nodes > 400, "{nodes}");
+    }
+
+    /// Without an answer no other kind would have one: they all wait.
+    #[tokio::test(start_paused = true)]
+    async fn a_connection_that_fails_holds_back_every_kind() {
+        let server = FakeApiServer::new();
+        for probe in Probe::ALL {
+            let lost = TransportError::Unreachable {
+                server: "https://kd.example".to_string(),
+                reason: "no route to host".to_string(),
+            };
+            server.always(
+                RouteMatch::get(probe.collection()),
+                FakeResponse::fail(lost),
+            );
+        }
+        run_for(&server, ProbePacing::default(), Duration::from_secs(14)).await;
+        assert_eq!(server.requests().len(), 1, "{:?}", server.requests());
+        // The next pauses are longer.
+        run_for(&server, ProbePacing::default(), Duration::from_secs(600)).await;
+        assert!(server.requests().len() < 12, "{:?}", server.requests());
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_throttled_first_pass_waits_for_retry_after() {
         let server = FakeApiServer::new();
@@ -2167,9 +2254,10 @@ mod tests {
                     .retry_after_seconds(30),
             );
         }
-        let outcomes = run_for(&server, ProbePacing::default(), Duration::from_secs(59)).await;
-        // One second apart, the first pass would have sent all twelve by now.
-        assert_eq!(server.requests().len(), 2, "{:?}", server.requests());
+        let outcomes = run_for(&server, ProbePacing::default(), Duration::from_secs(29)).await;
+        // The first pass sends all twelve, and the turns that come next are those of kinds that
+        // were asked less than thirty seconds ago.
+        assert_eq!(server.requests().len(), 12, "{:?}", server.requests());
         assert!(
             outcomes
                 .iter()

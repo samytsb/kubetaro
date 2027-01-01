@@ -169,8 +169,11 @@ The app sends these requests for as long as a context is connected, on any scree
     - A refused kind (403) is asked again only after skipping ten of its turns.
     - A count the server cannot answer in metadata form is not asked again until the
       next connection.
-    - A server that pushes back (429, 5xx, no answer) gets its `Retry-After` and a pause
-      that doubles, up to 5 minutes.
+    - A kind that gets a 429 or a 5xx is asked again after the `Retry-After`, and a pause
+      that doubles, up to 5 minutes. The other kinds keep their turns: one that always fails
+      does not empty the Overview of the others. A server in trouble gets one failing request
+      per kind and per pause at most, twelve of them one second apart after a connection.
+    - Without any answer, no kind is asked before a pause that doubles the same way.
   - **The page "What changed" sends nothing.** It reads what the app recorded on this
     computer. The new versions come from the Pods that the app watches, never from a list
     or a watch of the ReplicaSets.
@@ -187,7 +190,8 @@ The app sends these requests for as long as a context is connected, on any scree
     app watches, one GET each (`/apis/metrics.k8s.io/v1beta1/namespaces/<ns>/pods`), at
     most about twelve requests a minute. A refused read is asked again after skipping ten
     of its turns.
-  - A server that pushes back gets the same pauses as for the overview readings.
+  - A 429, a 5xx or no answer: the same pauses as for the overview readings, for the two
+    lists together.
   - The numbers stay in memory, for an hour at most.
   - The past before that comes from your Prometheus, only if you pick one ([below](#what-you-start-yourself)).
 - **Discovery and identity.** GETs for discovery and the server version, and one `POST`
