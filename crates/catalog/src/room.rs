@@ -207,7 +207,8 @@ pub mod keys {
     pub const SAY_NAMESPACE: &str = "room.say_namespace";
     /// "{count} still" (counted): at a moment, what fails now and had started.
     pub const STILL: &str = "room.still";
-    /// "{count} syncs" (counted): those that went well, a period of a lane, in a sentence.
+    /// "{count} successful syncs" (counted): a period of a lane, in a sentence. Those that failed
+    /// have [`FAILED_SYNCS`].
     pub const SYNCS: &str = "room.syncs";
     /// "{count} Nodes not ready or cordoned" (counted): a lane, in a sentence.
     pub const UNAVAILABLE_NODES: &str = "room.unavailable_nodes";
@@ -416,6 +417,22 @@ mod tests {
                     catalog.text(key)
                 };
                 assert!(!text.is_empty() && text != *key, "{locale} {key}");
+            }
+        }
+    }
+
+    /// The lane counts the syncs that went well, as their history does: "0 syncs" would say
+    /// that none was tried.
+    #[test]
+    fn the_syncs_of_the_lane_have_the_words_of_the_history() {
+        for locale in Locale::ALL {
+            let catalog = Catalog::french_utc().with_locale(locale);
+            for count in 0..3 {
+                assert_eq!(
+                    catalog.text_count(keys::SYNCS, count, &[]),
+                    catalog.text_count(crate::keys::HISTORY_SYNCS, count, &[]),
+                    "{locale}"
+                );
             }
         }
     }
