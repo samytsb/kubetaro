@@ -306,6 +306,18 @@ impl TalkFacts {
         self.kinds_unknown |= more.kinds_unknown;
     }
 
+    /// Whether nothing that was asked for could be read.
+    pub fn nothing_read(&self) -> bool {
+        let spaces = self.spaces.values();
+        let mut spaces = spaces.map(|space| space.policies.is_ok() || space.labels.is_ok());
+        let answered = spaces.any(|read| read)
+            || self.objects.values().any(Result::is_ok)
+            || self.pods.values().any(Result::is_ok)
+            || self.cilium.values().any(|(_, read)| read.is_ok())
+            || self.others.iter().any(|other| other.found.is_ok());
+        !answered
+    }
+
     /// Whether the cluster serves the policies of Cilium.
     pub(super) fn serves_cilium(&self) -> bool {
         !self.cilium.is_empty()

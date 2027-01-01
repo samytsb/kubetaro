@@ -2436,6 +2436,7 @@
   "compare.markdown.masked": "Left out of this copy: {groups}.",
   "compare.markdown.read": "Read on {datetime}",
   "compare.markdown.sides": "{left} next to {right}",
+  "compare.markdown.tried": "Tried on {datetime}",
   "compare.menu.clusters": "Another cluster",
   "compare.menu.foot": "Choosing another cluster contacts nothing: the page asks before it reads it.",
   "compare.menu.left": "on the left",

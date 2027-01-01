@@ -309,11 +309,9 @@ fn read_at(view: &View) -> Element {
     let catalog = view.catalog();
     let report = report(view);
     let reading = report.is_none_or(|report| report.reading);
-    let text = match report.and_then(|report| report.read_at) {
-        Some(at) if !reading => {
-            let time = catalog.date_time(at, view.frame.now);
-            catalog.text_with(kd_catalog::rights::keys::READ_AT, &[("time", &time)])
-        }
+    // Without an answer the page shows nothing of what was read.
+    let text = match report.and_then(|report| Some((report.read_at?, report.answer.is_none()))) {
+        Some((at, nothing_read)) if !reading => super::read_at(view, at, nothing_read),
         _ => catalog.text(keys::READING),
     };
     let label = catalog.text(keys::REFRESH);

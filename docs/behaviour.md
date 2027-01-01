@@ -300,7 +300,8 @@ cluster are off with their reason (L8). The open detail and the open page keep w
 its "lu à HH:MM", and a refresh waits for the network ("Actualiser" is dimmed with the reason,
 L8): they are read again once it is back. What
 nobody has read yet is asked for, so that the app says why it is empty, and is read again once the
-network is back. It is the same before the app says "Hors ligne", which can take a minute: a
+network is back: a page that could read nothing says "Essayé à HH:MM" in the place of "Lu à", and its
+copy "Essayé le". It is the same before the app says "Hors ligne", which can take a minute: a
 reading that the network cuts leaves the answer on the screen, with its time, and is tried again
 by itself, every 30 s, three times at most. When it is cut each time while the app is still
 connected, what could be read of a page takes the place of what was there, with what misses. What

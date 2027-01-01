@@ -352,6 +352,12 @@ fn a_refusal_names_the_right_and_leaves_the_rest() {
         ],
     );
     assert!(!text(center(&html)).contains("Passer de"));
+    // "Lu à" is the moment of an answer: there is none, the page was only tried.
+    let said = text(center(&html));
+    assert!(
+        said.contains("Essayé à") && !said.contains("Lu à"),
+        "{said}"
+    );
 }
 
 #[test]

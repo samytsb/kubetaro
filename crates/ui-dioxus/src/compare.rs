@@ -1676,7 +1676,11 @@ pub fn markdown(
     ))];
     if let Some(at) = report.read_at {
         let moment = format!("{} {}", catalog.date(at, world.now), catalog.time(at));
-        let read = catalog.text_with(keys::MARKDOWN_READ, &[("datetime", &moment)]);
+        let key = match answer.nothing_read {
+            true => keys::MARKDOWN_TRIED,
+            false => keys::MARKDOWN_READ,
+        };
+        let read = catalog.text_with(key, &[("datetime", &moment)]);
         head.push(markdown_text(&read));
     }
     blocks.push(head.join("\\\n"));

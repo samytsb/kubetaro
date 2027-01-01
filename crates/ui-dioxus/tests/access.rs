@@ -287,6 +287,18 @@ fn an_answer_that_misses_something_says_so() {
             "Aucun compte trouvé qui peut tout faire dans payments, mais la réponse est incomplète",
         ],
     );
+    // "Lu à" is the moment of an answer: when nothing could be read, the page was only tried.
+    assert!(
+        said.contains("Essayé à") && !said.contains("Lu à"),
+        "{said}"
+    );
+    let half = RbacList::ALL[1..].iter();
+    let half = half.map(|list| refused(*list, "dev", &[])).collect();
+    let said = text(center(&page("access-half", &empty(half), &ui)));
+    assert!(
+        said.contains("Lu à") && !said.contains("Essayé à"),
+        "{said}"
+    );
     let html = page("access-nobody", &empty(Vec::new()), &ui);
     let said = text(center(&html));
     in_order(

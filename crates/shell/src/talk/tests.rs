@@ -557,6 +557,7 @@ fn a_first_reading_that_the_network_cuts_says_why_and_is_read_again() {
     bench.tick(false);
     let said = bench.report().expect("a report");
     assert!(!said.reading && !said.gaps.is_empty(), "{said:?}");
+    assert!(said.nothing_read, "the page was only tried");
     assert!(bench.holds(), "or it would be read again and again");
     assert_eq!(bench.tick(false), None);
     let task = bench.tick(true);
@@ -564,4 +565,5 @@ fn a_first_reading_that_the_network_cuts_says_why_and_is_read_again() {
     bench.run_all(task);
     let read = bench.report().expect("a report");
     assert_eq!((passes(&read), read.gaps.len()), (TalkPass::Nothing, 0));
+    assert!(!read.nothing_read);
 }

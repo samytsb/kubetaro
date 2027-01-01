@@ -370,8 +370,8 @@ fn read_at(view: &View) -> Element {
     let catalog = view.catalog();
     let report = view.data.access.as_deref();
     let reading = report.is_none_or(|report| report.reading);
-    let text = match report.and_then(|report| report.read_at) {
-        Some(at) if !reading => catalog.text_with(keys::READ_AT, &[("time", &catalog.time(at))]),
+    let text = match report.and_then(|report| Some((report.read_at?, report.nothing_read()))) {
+        Some((at, nothing_read)) if !reading => super::read_at(view, at, nothing_read),
         _ => catalog.text(keys::READING),
     };
     let label = catalog.text(keys::REFRESH);

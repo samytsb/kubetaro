@@ -2436,6 +2436,7 @@
   "compare.markdown.masked": "In dieser Kopie weggelassen: {groups}.",
   "compare.markdown.read": "Gelesen am {datetime}",
   "compare.markdown.sides": "{left} neben {right}",
+  "compare.markdown.tried": "Versucht am {datetime}",
   "compare.menu.clusters": "Ein anderer Cluster",
   "compare.menu.foot": "Einen anderen Cluster auszuwählen kontaktiert nichts: Die Seite fragt, bevor sie ihn liest.",
   "compare.menu.left": "links",

@@ -325,6 +325,7 @@ impl TalkHost {
         let mut report = TalkReport {
             reading: self.due && !waits,
             read_at: None,
+            nothing_read: false,
             choices: choices(sees.state),
             answer: None,
             gaps: Vec::new(),
@@ -346,6 +347,7 @@ impl TalkHost {
             .ends()
             .any(|end| matches!(end, TalkEnd::Object { .. }));
         report.read_at = (report.query.is_whole() && reads).then_some(kept.at);
+        report.nothing_read = kept.facts.nothing_read();
         report.answer = answered.answer;
         report.gaps = answered.gaps;
         report.kinds_unknown = answered.kinds_unknown;

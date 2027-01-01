@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use super::rules::{chart_of, is_default};
 use super::*;
+use crate::live::TransportError;
 use crate::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 
 mod pairs;
@@ -23,6 +24,7 @@ fn place(namespace: &str) -> Place {
 fn side(objects: Objects, marks: &Marks) -> SideRead {
     let mut side = SideRead {
         exists: true,
+        answered: true,
         ..SideRead::default()
     };
     for (kind, object) in objects {
@@ -803,6 +805,38 @@ fn a_version_the_app_does_not_read_is_not_an_absence() {
         (answer.gaps[0].side, answer.gaps[0].read),
         (Side::Right, kind)
     );
+}
+
+/// Without a network each side is asked for and nothing comes. What the cluster does not serve
+/// is not asked for, and is not an answer.
+#[test]
+fn a_side_that_answers_nothing_was_not_read() {
+    let marks = Marks::default();
+    let away = |version: Result<Option<&str>, GapWhy>| {
+        let server = FakeApiServer::new();
+        let none = TransportError::Unreachable {
+            server: "https://cluster.test".to_string(),
+            reason: "no route".to_string(),
+        };
+        let place = "/api/v1/namespaces/shop";
+        server.always(RouteMatch::get(place), FakeResponse::fail(none));
+        read_with(&server, "shop", version, &marks)
+    };
+    let here = || {
+        let server = cluster("shop", "1.0.0", |_| {});
+        read(&server, "shop", &marks)
+    };
+    let gone = SideRead::default;
+    for (left, right, nothing_read) in [
+        (away(Ok(None)), away(Ok(None)), true),
+        (away(Ok(Some("v1"))), away(Err(GapWhy::Failed)), true),
+        (here(), away(Ok(None)), false),
+        (away(Ok(None)), here(), false),
+        (gone(), away(Ok(None)), false),
+    ] {
+        let answer = compare((place("shop"), left), (place("shop"), right));
+        assert_eq!(answer.nothing_read, nothing_read, "{:?}", answer.gaps);
+    }
 }
 
 #[test]

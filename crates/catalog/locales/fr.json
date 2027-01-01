@@ -2436,6 +2436,7 @@
   "compare.markdown.masked": "Laissé hors de cette copie : {groups}.",
   "compare.markdown.read": "Lu le {datetime}",
   "compare.markdown.sides": "{left} à côté de {right}",
+  "compare.markdown.tried": "Essayé le {datetime}",
   "compare.menu.clusters": "Un autre cluster",
   "compare.menu.foot": "Choisir un autre cluster ne contacte rien : la page demande avant de le lire.",
   "compare.menu.left": "à gauche",

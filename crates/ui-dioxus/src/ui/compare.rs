@@ -284,11 +284,13 @@ fn read_at(view: &View) -> Element {
     let catalog = view.catalog();
     let sides = Sides::of(view, &view.ui);
     let reading = sides.report.is_none_or(|report| report.reading);
-    let text = match sides.report.and_then(|report| report.read_at) {
-        Some(at) if !reading => {
-            let time = catalog.date_time(at, view.frame.now);
-            catalog.text_with(kd_catalog::rights::keys::READ_AT, &[("time", &time)])
-        }
+    let nothing_read = |report: &CompareReport| {
+        let answer = report.answer.as_ref();
+        answer.is_some_and(|answer| answer.nothing_read)
+    };
+    let read = |report: &CompareReport| Some((report.read_at?, nothing_read(report)));
+    let text = match sides.report.and_then(read) {
+        Some((at, nothing_read)) if !reading => super::read_at(view, at, nothing_read),
         _ => catalog.text(keys::READING),
     };
     let label = catalog.text(keys::REFRESH);

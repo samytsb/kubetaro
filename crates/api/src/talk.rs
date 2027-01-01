@@ -589,6 +589,8 @@ pub struct TalkReport {
     pub reading: bool,
     /// When the policies were read.
     pub read_at: Option<UnixMillis>,
+    /// Nothing could be: `read_at` is when it was asked for.
+    pub nothing_read: bool,
     /// The workloads and the Pods without one that can be picked, by namespace and name.
     pub choices: Vec<ObjectKey>,
     /// The answer; `None` while an end is not picked or nothing is read.

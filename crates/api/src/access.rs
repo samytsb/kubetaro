@@ -507,6 +507,19 @@ pub struct AccessReport {
     pub you: Option<AccessYou>,
 }
 
+impl AccessReport {
+    /// Nothing could be read: [`Self::read_at`] is when it was asked for. A list that is too
+    /// long was read, but for its end.
+    pub fn nothing_read(&self) -> bool {
+        RbacList::ALL.iter().all(|list| {
+            let mut gaps = self.gaps.iter();
+            gaps.any(|gap| {
+                gap.list == *list && gap.read_in.is_empty() && gap.code != Code::AccessTooMany
+            })
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

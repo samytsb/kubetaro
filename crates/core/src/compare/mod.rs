@@ -72,6 +72,9 @@ pub fn compare(left: Read, right: Read) -> Comparison {
     let mut answer = Comparison::default();
     let (left, mut of_left) = left;
     let (right, mut of_right) = right;
+    // That a namespace does not exist is an answer.
+    let unread = |side: &SideRead| side.exists && !side.answered;
+    answer.nothing_read = unread(&of_left) && unread(&of_right);
     let mut kinds = Vec::new();
     let mut names = Names::default();
     let used = [&of_left, &of_right].map(objects_of);
