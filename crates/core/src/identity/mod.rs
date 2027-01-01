@@ -35,7 +35,7 @@
 //!
 //! # Tests
 //!
-//! Unit tests in each submodule, and `crates/core/tests/identity_*.rs` over `crate::live::fake::FakeApiServer` with the review fixtures of
+//! Unit tests in each submodule, and `crates/core/tests/engine/identity_*.rs` over `crate::live::fake::FakeApiServer` with the review fixtures of
 //! `tests/fixtures/identity/` (EKS, GKE, AKS) and fixed [`InstallKey::from_bytes`] keys.
 
 pub mod partition;

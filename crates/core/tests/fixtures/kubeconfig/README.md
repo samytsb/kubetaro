@@ -1,6 +1,6 @@
 # Kubeconfig fixtures
 
-Read by `tests/kubeconfig_*.rs` through `kd_core::kubeconfig`. Fake servers only
+Read by `tests/engine/kubeconfig_*.rs` through `kd_core::kubeconfig`. Fake servers only
 (`https://k8s.test:6443` and other `*.test` hosts); no file here is a real kubeconfig.
 Every secret value (token, key, exec argument or env value, proxy password, auth-provider
 config, basic-auth password) contains the marker `kd-witness` (base64: `a2Qtd2l0bmVzcw==`),

@@ -22,7 +22,7 @@ cases:
     expected: [payments/api-0, staging/api-0]   # namespace/name, in display order
 ```
 
-Tests: `tests/table_filter.rs`, `tests/table_sort.rs`, `tests/table_eso_summary.rs`,
-`tests/table_freeze.rs`, `tests/table_view.rs`; shared helpers in `tests/table_support/`.
-`tests/table_live.rs` needs no fixture: it generates scenarios (proptest) and checks the
+Tests: `table_filter`, `table_sort`, `table_eso_summary`, `table_freeze` and `table_view` in
+`tests/engine/`; shared helpers in `tests/engine/table_support.rs`.
+`tests/engine/table_live.rs` needs no fixture: it generates scenarios (proptest) and checks the
 live order kept between snapshots against a full sort.

@@ -2,7 +2,7 @@
 
 Secrets and ConfigMaps in `PartialObjectMetadata` form (`apiVersion: meta.k8s.io/v1`), and
 `PartialObjectMetadataList`s, in YAML (the API server form, timestamps in RFC 3339). Read by
-`decode_meta` in `tests/decode_meta_secrets.rs` and
+`decode_meta` in `tests/engine/decode_meta_secrets.rs` and
 `tests/decode_meta_allocation.rs`.
 
 | File | Case | Expected |

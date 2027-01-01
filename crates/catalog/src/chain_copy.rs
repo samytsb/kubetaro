@@ -18,7 +18,7 @@
 //!   than any run inside it, so that its content cannot close it. A raw message is
 //!   never written outside a fenced block;
 //! - no Secret value: the document never holds one, and the witness leak test of kd-core
-//!   (`tests/e2e_leak.rs`) checks the copied Markdown and JSON.
+//!   (`tests/engine/e2e_leak.rs`) checks the copied Markdown and JSON.
 //!
 //! The JSON ([`chain_json`]) is the document itself, with its `schema_version`
 //! ([`kd_api::chain::CHAIN_SCHEMA_VERSION`]), every string cleaned with

@@ -4,7 +4,7 @@ Raw Kubernetes objects, in the form the API server sends them, grouped by watch.
 tests turn each watch into one initial list (`init_started`, one `init_applied` per
 object, `init_done`, all at `now`), replay it in the engine (decoders, state, tables,
 store), then ask for the chain of `start` as the UI does
-(`tests/e2e_support/mod.rs`).
+(`tests/engine/e2e_support.rs`).
 
 ```yaml
 now: "2025-11-14T08:00:00Z"

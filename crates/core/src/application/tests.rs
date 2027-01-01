@@ -1,6 +1,6 @@
 //! What is read of an Application: both shapes of its status (the health of each resource
 //! written there, or kept elsewhere), one source and several, and nothing of what can hold
-//! a password. The requests are in `tests/application.rs`.
+//! a password. The requests are in `tests/engine/application.rs`.
 
 use kd_api::ResourceId;
 use kd_api::key::Kind;

@@ -465,7 +465,7 @@ lets every other command chord edit its field (⌘A, ⌘⌫, ⌘←, ⌘⇧←�
   --nocapture` prints, on a synthesized index of 50 000 Pods, the palette opened to its
   first render, and the match and re-render of each keystroke (each under 16 ms). The
   core alone switches a view of 50 000 rows in 3 to 10 ms (`cargo test -p kd-core
-  --release --test table_view -- --ignored`).
+  --release --test engine table_view:: -- --ignored`).
   `logs_timing::` times the log buffer at its largest (10 000 lines, 16 MB): 100 000
   lines appended with their levels, counts, filter and search lists in about 22 ms
   (0.2 µs a line); a change of the level filter under 1 ms; a keystroke of the search

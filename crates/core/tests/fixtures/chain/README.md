@@ -48,12 +48,12 @@ from it (check every line before you keep it).
 ## Adding a rule or a case
 
 1. Write `<case>.state.yaml` and `<case>.expected.yaml` here.
-2. Add one test function to `tests/chain_fixtures.rs` (the test
+2. Add one test function to `tests/engine/chain_fixtures.rs` (the test
    `every_fixture_pair_has_a_test` fails until you do).
-3. Run `cargo test -p kd-core --test chain_fixtures`.
+3. Run `cargo test -p kd-core --test engine chain_fixtures::`.
 
-Every pair also feeds the schema test (`tests/chain_schema.rs`) and the property tests
-(`tests/chain_properties.rs`: delta order, undecoded objects, no blame without message).
+Every pair also feeds the schema test (`tests/engine/chain_schema.rs`) and the property tests
+(`tests/engine/chain_properties.rs`: delta order, undecoded objects, no blame without message).
 
 ## Cases
 

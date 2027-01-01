@@ -106,7 +106,7 @@
 //! # Tests
 //!
 //! Over `crate::live::fake::FakeApiServer` with `#[tokio::test(start_paused = true)]`,
-//! in `crates/core/tests/watch_*.rs`.
+//! in `crates/core/tests/engine/watch_*.rs`.
 
 pub(crate) mod backoff;
 pub(crate) mod media;

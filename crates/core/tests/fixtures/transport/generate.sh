@@ -1,5 +1,5 @@
 #!/bin/sh
-# Regenerates the test certificates of the transport tests (crates/core/tests/transport_*.rs).
+# Regenerates the test certificates of the transport tests (crates/core/tests/engine/transport_*.rs).
 #
 # Test-only material: every key here is a throwaway key generated for the tests, used
 # against servers on 127.0.0.1 only. Run from this directory: `sh generate.sh`.
