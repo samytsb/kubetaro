@@ -1662,7 +1662,8 @@ fn a_period_without_a_count_of_the_nodes_does_not_say_zero() {
 }
 
 /// The lanes and the last row of the table count nothing while their source did not answer, nor
-/// once it is lost. A minute that was read has a true zero.
+/// once it is lost. A minute that was read has a true zero. The Nodes have an answer of their
+/// own: they wait for no other, but nobody reads them on a cluster that is lost.
 #[test]
 fn a_period_that_nobody_counted_has_no_zero() {
     let lost = Freshness::PossiblyStale {
@@ -1690,13 +1691,13 @@ fn a_period_that_nobody_counted_has_no_zero() {
     table.marks.table = Some(Stop::Lead);
     let (live, unread) = (Freshness::Live, Freshness::Untracked);
     let cases = [
-        ("unread", &unread, &unread, 0, false, false),
-        ("pods-only", &live, &unread, 0, true, false),
-        ("both", &live, &live, 0, true, true),
-        ("lost", &lost, &lost, 0, false, false),
-        ("lost-later", &lost, &lost, MINUTE, true, true),
+        ("unread", &unread, &unread, 0, false, false, true),
+        ("pods-only", &live, &unread, 0, true, false, true),
+        ("both", &live, &live, 0, true, true, true),
+        ("lost", &lost, &lost, 0, false, false, false),
+        ("lost-later", &lost, &lost, MINUTE, true, true, true),
     ];
-    for (name, pods, events, covered, restarts, warnings) in cases {
+    for (name, pods, events, covered, restarts, warnings, nodes) in cases {
         let html = render(name, page(pods, events, covered), ui.clone());
         let lead = between(&html, "id=\"stop-lead\"", "id=\"stop-problems\"");
         let text = text_of(lead);
@@ -1705,9 +1706,19 @@ fn a_period_that_nobody_counted_has_no_zero() {
         if !restarts {
             assert!(text.contains("Redémarrages"), "{name}: {text}");
         }
+        let said = if nodes {
+            "0 Node indisponible"
+        } else {
+            "Nodes non prêts ou isolés"
+        };
+        assert_eq!(nodes_lane(&html).trim_start_matches('>'), said, "{name}");
         let html = render(name, page(pods, events, covered), table.clone());
         let table = between(&html, "class=\"deck-table-rows", "</table>");
-        for (column, counted) in [("Redémarrages", restarts), ("Warning Events", warnings)] {
+        for (column, counted) in [
+            ("Redémarrages", restarts),
+            ("Warning Events", warnings),
+            ("Nodes non prêts ou isolés", nodes),
+        ] {
             let cell = last_cell(table, column);
             assert_eq!(cell, if counted { "0" } else { "–" }, "{name}: {column}");
         }
