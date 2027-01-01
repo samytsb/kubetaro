@@ -23,10 +23,11 @@ use kd_api::view::{HasKey, SortColumn, TableId, TableSnapshot};
 use kd_api::{Command, Freshness, Kind};
 use kd_catalog::{EXTERNAL_SECRETS_COLUMNS, PODS_COLUMNS, keys};
 
-use super::lists::{EmptyList, empty_list, ghost_rows};
+use super::lists::{EmptyList, empty_list, ghost_rows, unread};
 use super::usage::{self, Top};
 use super::{View, checks, focus_table, group, icons, row_menu};
 use crate::checks::RowPress;
+use crate::issues::Unread;
 use crate::keys::{Effect, note_row_click, open_detail};
 use crate::row_menu::RowMenu;
 use crate::shortcuts::Stroke;
@@ -391,10 +392,25 @@ pub fn key_hints(view: &View, hints: &[KeyHint]) -> Element {
 
 /// The freshness header, shown while the list streams in or while cached data is
 /// shown: "état du 13/11 18:31 · Chargement des Pods · 12 000 / ~50 000", with a 2 px
-/// progress bar. Cached rows stay at full intensity.
+/// progress bar. Cached rows stay at full intensity. A list that failed from the start says only
+/// that it could not be read.
 pub fn freshness_header<T: TableKind>(view: &View) -> Element {
     let catalog = view.catalog();
     let snapshot = T::snapshot(&view.frame);
+    let failed = crate::live::failed_source(view.data.issues.as_deref(), T::KIND, snapshot);
+    if let Some(source) = failed {
+        let unread = Unread {
+            source: Some(source),
+            refused: false,
+        };
+        let text = crate::issues::not_read(catalog, &[unread]);
+        return rsx! {
+            div { class: "fresh", role: "status",
+                {icons::alert_circle(14)}
+                span { "{text}" }
+            }
+        };
+    }
     let loading = list_totals(&view.frame.status, T::KIND).filter(|totals| !totals.done);
     let cached_at = snapshot
         .sections
@@ -535,7 +551,7 @@ pub fn table<T: TableKind>(view: &View) -> Element {
     let top = window.top_spacer();
     let bottom = window.bottom_spacer();
     let empty = (snapshot.row_count() == 0).then(|| empty_state::<T>(view));
-    let unread = crate::live::unread(&view.frame, T::KIND, &snapshot);
+    let unread = unread(view, T::KIND, &snapshot);
     let mut table_handle = view.handles.table;
     let focus_on_mount =
         view.ui.focus == Region::Table && !table_ui.filter_focused && !view.ui.picker.open;
@@ -882,7 +898,7 @@ fn short_header(column: SortColumn) -> &'static str {
 fn empty_state<T: TableKind>(view: &View) -> Element {
     let snapshot = T::snapshot(&view.frame);
     // The line over the table says why.
-    if crate::live::unread(&view.frame, T::KIND, snapshot) {
+    if unread(view, T::KIND, snapshot) {
         return rsx! {};
     }
     if let Some(totals) = list_totals(&view.frame.status, T::KIND)

@@ -24,11 +24,12 @@ use kd_api::connection::{
     AccessLimit, AccessLimitReason, ConnectionFailure, ConnectionState, ConnectionStatus,
     IdentityStatus, PluginApprovalRequest,
 };
-use kd_api::view::{TableId, TableSnapshot};
-use kd_api::{Code, Command, ConnectionCommand, Kind, Params};
+use kd_api::issues::{IssueList, IssueSource};
+use kd_api::view::{SectionFreshness, TableId, TableSnapshot};
+use kd_api::{Code, Command, ConnectionCommand, Freshness, Kind, Params};
 use kd_catalog::Catalog;
 use kd_shell::settings::AppDirs;
-use kd_shell::{HostChoice, HostStatus, LiveConfig, PluginEnv};
+use kd_shell::{HostChoice, HostStatus, ListProgress, LiveConfig, PluginEnv};
 use kd_ui_dioxus::fixture;
 use kd_ui_dioxus::keys::open_picker;
 use kd_ui_dioxus::source::{Fixture, Source};
@@ -811,6 +812,97 @@ fn a_list_of_its_own_that_is_refused_everywhere_counts_nothing() {
         // What was read before stays, with its count.
         let html = page(vec![unreadable(kind)], screen, true);
         assert!(html.contains(&counted), "{title}");
+    }
+}
+
+/// The first list of a kind failed, but was not refused: what the cluster holds is not known
+/// either, and nothing is being read (V1).
+#[test]
+fn a_list_of_its_own_that_failed_from_the_start_counts_nothing() {
+    let page = |kind: Kind, screen: Screen, unanswered: bool, sections: &[Freshness]| {
+        let mut fixture = fixture_with(connected());
+        // It stopped before its end.
+        fixture.status.lists = vec![ListProgress {
+            kind,
+            namespace: None,
+            received: 0,
+            expected: 0,
+            done: false,
+        }];
+        let sections: Vec<SectionFreshness> = sections
+            .iter()
+            .map(|freshness| SectionFreshness {
+                kind,
+                namespace: None,
+                freshness: freshness.clone(),
+                undecoded: 0,
+            })
+            .collect();
+        let mut pods = TableSnapshot::empty(TableId::Pods);
+        pods.sections = sections.clone();
+        fixture.pods = pods.into();
+        let mut external_secrets = TableSnapshot::empty(TableId::ExternalSecrets);
+        external_secrets.sections = sections;
+        fixture.external_secrets = external_secrets.into();
+        let source = match kind {
+            Kind::Pod => IssueSource::Pods,
+            _ => IssueSource::ExternalSecrets,
+        };
+        let mut issues = IssueList::empty(fixture::NOW);
+        issues.failed = vec![source];
+        issues.unanswered = unanswered.then_some(source).into_iter().collect();
+        fixture.data.issues = Some(Box::new(issues));
+        let ui = UiState {
+            screen,
+            ..UiState::default()
+        };
+        render(Source::fixture(fixture), ui)
+    };
+    let refused = Freshness::Forbidden { at: fixture::NOW };
+    for (kind, screen, title, said, nothing) in [
+        (
+            Kind::Pod,
+            Screen::Pods,
+            "Pods",
+            ">Impossible de lire les Pods<",
+            "Aucun Pod",
+        ),
+        (
+            Kind::ExternalSecret,
+            Screen::ExternalSecrets,
+            "External Secrets",
+            ">Impossible de lire les ExternalSecrets<",
+            "Aucun ExternalSecret",
+        ),
+    ] {
+        let counted = format!("<h1>{title}</h1><span class=\"count\"");
+        // The whole list was refused, and the one of a namespace failed; or there is one list.
+        for sections in [
+            &[Freshness::Untracked][..],
+            &[refused.clone(), Freshness::Untracked],
+        ] {
+            let html = page(kind, screen, false, sections);
+            assert!(html.contains(said), "{title}: {html}");
+            for wrong in [
+                counted.as_str(),
+                nothing,
+                "Chargement des",
+                "class=\"ghosts",
+                "<span class=\"c\">0</span>",
+                "class=\"thead grid\"",
+            ] {
+                assert!(!html.contains(wrong), "{title}: {wrong}");
+            }
+        }
+        // Another namespace has not answered yet, or one was read: the list says so.
+        assert!(!page(kind, screen, true, &[Freshness::Untracked]).contains(said));
+        let read = page(
+            kind,
+            screen,
+            false,
+            &[Freshness::Untracked, Freshness::Live],
+        );
+        assert!(!read.contains(said) && read.contains(&counted), "{title}");
     }
 }
 

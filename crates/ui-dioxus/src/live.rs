@@ -22,10 +22,12 @@
 use kd_api::catalog::{connection_state_key, identity_key};
 use kd_api::codes::param;
 use kd_api::connection::{
-    AccessLimitReason, ConnectionFailure, ConnectionState, IdentityStatus, PluginApprovalRequest,
+    AccessLimit, AccessLimitReason, ConnectionFailure, ConnectionState, IdentityStatus,
+    PluginApprovalRequest,
 };
-use kd_api::view::TableSnapshot;
-use kd_api::{Code, ConnectionCommand, Kind, ObjectKey, Params, UnixMillis};
+use kd_api::issues::{IssueList, IssueSource};
+use kd_api::view::{SectionFreshness, TableSnapshot};
+use kd_api::{Code, ConnectionCommand, Freshness, Kind, ObjectKey, Params, UnixMillis};
 use kd_catalog::{Catalog, Locale, keys};
 use kd_shell::{ContextEntry, HostPhase};
 
@@ -888,14 +890,46 @@ pub fn access_kinds(table: kd_api::view::TableId) -> &'static [Kind] {
     }
 }
 
-/// Whether nothing of `kind` could be read: refused in every namespace, and no row in its
-/// `table` from before. What the cluster holds is not known, not even that it is empty (as
-/// [`kd_api::resources::KindView::unread`]).
-pub fn unread<R: Clone>(frame: &Frame, kind: Kind, table: &TableSnapshot<R>) -> bool {
+/// Whether nothing of `kind` could be read: refused in every namespace, or failed from the start
+/// ([`failed_source`]), and no row in its `table` from before. What the cluster holds is not
+/// known, not even that it is empty (as [`kd_api::resources::KindView::unread`]).
+pub fn unread<R: Clone>(
+    frame: &Frame,
+    issues: Option<&IssueList>,
+    kind: Kind,
+    table: &TableSnapshot<R>,
+) -> bool {
+    let is_refused = |limit: &AccessLimit| {
+        limit.kind == kind && matches!(limit.reason, AccessLimitReason::Unreadable { .. })
+    };
     table.unfiltered_count == 0
-        && frame.status.connection.limits.iter().any(|limit| {
-            limit.kind == kind && matches!(limit.reason, AccessLimitReason::Unreadable { .. })
-        })
+        && (frame.status.connection.limits.iter().any(is_refused)
+            || failed_source(issues, kind, table).is_some())
+}
+
+/// The source of `kind` when every list of it has answered and none was read, one of them for
+/// another reason than a missing right: it is asked for again, and its `table` holds nothing.
+pub fn failed_source<R: Clone>(
+    issues: Option<&IssueList>,
+    kind: Kind,
+    table: &TableSnapshot<R>,
+) -> Option<IssueSource> {
+    let source = match kind {
+        Kind::Pod => IssueSource::Pods,
+        Kind::ExternalSecret => IssueSource::ExternalSecrets,
+        _ => return None,
+    };
+    let is_unread = |section: &SectionFreshness| {
+        matches!(
+            section.freshness,
+            Freshness::Untracked | Freshness::Forbidden { .. }
+        )
+    };
+    let has_failed = issues.is_some_and(|issues| {
+        issues.failed.contains(&source) && !issues.unanswered.contains(&source)
+    });
+    (has_failed && table.unfiltered_count == 0 && table.sections.iter().all(is_unread))
+        .then_some(source)
 }
 
 /// The access lines of a table showing `kinds`: read in fewer namespaces (rights,
