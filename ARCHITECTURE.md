@@ -530,7 +530,7 @@ log, a `Debug` output or the chain JSON, except the values the user asks to see,
 only from `kd_core::secret_values` and `kd_core::helm` to the UI's events, never to a core
 state, the store, a log or the assistant. Wire structs declare only kept fields; the core never asks for full
 Secrets on its own: only "Show values", the YAML tab, the content of a Helm release and its changes do
-(a full object on a metadata watch stops that watch). The release-blocking proof is `crates/core/tests/e2e_leak.rs` (raw objects with witness
+(a full object on a metadata watch stops that watch). The release-blocking proof is `crates/core/tests/engine/e2e_leak.rs` (raw objects with witness
 values through decoders, engine and a SQLite file, then a byte scan, plain and base64).
 
 The script that draws the picture of the header (`crates/ui-dioxus/assets/fx/header.js`) is

@@ -200,7 +200,7 @@ spec:
 
 
 # The kubelet does not measure the volumes that kind gives by default (folders of the node): `data` is
-# on a small disk in memory, as in crates/shell/tests/kind_volumes.rs. `a-folder` comes before it by
+# on a small disk in memory, as in crates/shell/tests/kind/kind_volumes.rs. `a-folder` comes before it by
 # its name: the sort by how full they are has something to move.
 DISK = "mkdir -p /var/kd-it-disk && mount -t tmpfs -o size=64m tmpfs /var/kd-it-disk"
 CLAIMS = "".join([

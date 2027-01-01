@@ -79,6 +79,12 @@ dependencies). On Windows it needs the C++ build tools of Visual Studio. The rel
 builds the Linux app on Ubuntu 24.04 and the Windows one on Windows Server; the tests of CI
 run on macOS, and the unit tests on Windows too.
 
+The integration tests of a crate are the modules of one program, since each program links the
+whole crate again: `tests/engine/` in kd-core, `tests/shell/` in kd-shell, `tests/app/` in the
+app. A new file goes there, with its `mod` line in `main.rs`; `cargo test --test app palette::`
+runs one of them. A test that needs a process for itself has its own program, and `main.rs`
+says which ones and why.
+
 Before you open a pull request, run what CI runs ([.github/workflows/ci.yml](.github/workflows/ci.yml)):
 
 ```sh
@@ -98,7 +104,7 @@ cargo build --release --locked
 CI also scans the whole git history for secrets with gitleaks, using the allowlist in
 [.gitleaks.toml](.gitleaks.toml).
 
-These commands never reach a cluster. The integration tests on a real one (`kind_*` in kd-core
+These commands never reach a cluster. The integration tests on a real one (`--test kind` in kd-core
 and kd-shell) are opt-in: without `KD_IT_KIND=1` they are skipped and pass. With it, they run
 against the throwaway `kd-it` cluster of [tests/kind/it.sh](tests/kind/it.sh) only. The workflow
 [real-cluster.yml](.github/workflows/real-cluster.yml) runs them on GitHub, on Linux, when a

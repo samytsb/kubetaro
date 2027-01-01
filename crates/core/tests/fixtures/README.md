@@ -14,9 +14,9 @@ The core tests read these files: no cluster, no network, never `~/.kube/config`.
 | `e2e/` | raw clusters: Kubernetes objects (API server form) grouped by watch, YAML | the decoders, `engine`, `chain` and `store`, end to end |
 
 Helpers: `tests/common/mod.rs` (`fixture_path`, `read_fixture`, `yaml_to_json`,
-`fixture_as_json`, `state_fixture`); `tests/table_support/mod.rs` (table cases);
-`tests/engine_support/mod.rs` (generator of `replay/s1-cluster.jsonl`, engine helpers);
-`tests/e2e_support/mod.rs` (raw cluster fixtures to deltas, engine run, chain request).
+`fixture_as_json`, `state_fixture`); `tests/engine/table_support.rs` (table cases);
+`tests/engine/engine_support.rs` (generator of `replay/s1-cluster.jsonl`, engine helpers);
+`tests/engine/e2e_support.rs` (raw cluster fixtures to deltas, engine run, chain request).
 
 ## Witness values (leak tests)
 

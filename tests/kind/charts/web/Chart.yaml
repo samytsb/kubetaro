@@ -1,4 +1,4 @@
-# The chart of the tests of the Helm releases (crates/shell/tests/kind_helm.rs).
+# The chart of the tests of the Helm releases (crates/shell/tests/kind/kind_helm.rs).
 apiVersion: v2
 name: kd-it-web
 description: A Deployment, a ConfigMap, a Secret and a hook that can fail

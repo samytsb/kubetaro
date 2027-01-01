@@ -9,7 +9,7 @@
 #
 # Run it after `it.sh up`, in a cluster without the fixtures of `it.sh load` (their CRDs of
 # External Secrets have no operator). Then:
-#   KD_IT_KIND=1 KD_IT_TOOLS=<tool> cargo test -p kd-shell --test 'kind_*'
+#   KD_IT_KIND=1 KD_IT_TOOLS=<tool> cargo test -p kd-shell --test kind -- --test-threads=1
 #
 # It uses the guards of it.sh: only the context kind-kd-it on https://127.0.0.1:<port>,
 # always with an explicit --kubeconfig and --context. Unlike it.sh it makes the cluster pull

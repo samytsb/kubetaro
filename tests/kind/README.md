@@ -29,8 +29,11 @@ KD_IT_PULL=1 tests/kind/tools.sh argo-cd
 ```
 
 ```bash
-KD_IT_KIND=1 KD_IT_TOOLS=argo-cd cargo test -p kd-shell --test kind_argo
+KD_IT_KIND=1 KD_IT_TOOLS=argo-cd cargo test -p kd-shell --test kind kind_argo::
 ```
+
+One subject at a time, as here: they share the cluster, and two of them stop it. For all those that
+a cluster can run, give `-- --test-threads=1` in place of a name.
 
 Then `tests/kind/it.sh down`. Use one cluster per tool: the fixtures of `it.sh load` hold objects
 of External Secrets that have no operator, on purpose. The tests of Argo CD also need the

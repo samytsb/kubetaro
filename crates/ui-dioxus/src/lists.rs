@@ -15,7 +15,8 @@
 //! A list whose only view is "All" has no tabs. A view with no row keeps its tab (its
 //! count is 0) and the list says so. The view is sent to the core (`SetView`), which
 //! filters with the namespace and the filter text: switching views is a filter change
-//! of the core, which takes milliseconds at 50 000 Pods (`tests/views_timing.rs`).
+//! of the core, which takes milliseconds at 50 000 Pods
+//! (`crates/core/tests/engine/table_view.rs`).
 //!
 //! # Tokens
 //!

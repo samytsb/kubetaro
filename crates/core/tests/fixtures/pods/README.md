@@ -7,11 +7,11 @@ timestamps, camelCase fields, plenty of fields the core skips). Tests convert th
 
 | File | Read by | What it checks |
 |---|---|---|
-| `full-pod.yaml` | `tests/decode_pod_decode.rs`, `tests/decode_pod_robustness.rs` | every kept field, the leak witnesses, and (robustness) that each member set to `null` decodes like a missing member |
-| `full-pod.expected.yaml` | `tests/decode_pod_decode.rs` | the exact compact `Pod` expected from `full-pod.yaml`, in the model serde form (timestamps in Unix milliseconds) |
-| `pods.list.yaml` | `tests/decode_pod_decode.rs` | a `PodList`: good items are kept, bad ones become `Undecoded` records (code and JSON path), strings are interned |
-| `status/*.yaml` | `tests/decode_pod_status.rs` | one Pod per `kubectl get pods` case |
-| `status/golden.txt` | `tests/decode_pod_status.rs` | the READY, STATUS and RESTARTS columns kubectl prints for each Pod |
+| `full-pod.yaml` | `tests/engine/decode_pod_decode.rs`, `tests/engine/decode_pod_robustness.rs` | every kept field, the leak witnesses, and (robustness) that each member set to `null` decodes like a missing member |
+| `full-pod.expected.yaml` | `tests/engine/decode_pod_decode.rs` | the exact compact `Pod` expected from `full-pod.yaml`, in the model serde form (timestamps in Unix milliseconds) |
+| `pods.list.yaml` | `tests/engine/decode_pod_decode.rs` | a `PodList`: good items are kept, bad ones become `Undecoded` records (code and JSON path), strings are interned |
+| `status/*.yaml` | `tests/engine/decode_pod_status.rs` | one Pod per `kubectl get pods` case |
+| `status/golden.txt` | `tests/engine/decode_pod_status.rs` | the READY, STATUS and RESTARTS columns kubectl prints for each Pod |
 
 ## `full-pod.yaml`
 
@@ -54,7 +54,7 @@ initialized (or no init container is pending), only sidecars and regular contain
 count, as kubectl 1.28 and later does.
 
 The severity used by the default sort is not a kubectl column: it is checked against
-the `EXPECTED_SEVERITY` table of `tests/decode_pod_status.rs`, one entry per fixture
+the `EXPECTED_SEVERITY` table of `tests/engine/decode_pod_status.rs`, one entry per fixture
 (a Pod whose phase is `Failed` is failing, see `admission-sysctl-forbidden`).
 
 To add a case: write `status/<case>.yaml` with `metadata.name: <case>`, add its row to

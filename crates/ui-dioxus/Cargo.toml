@@ -65,7 +65,7 @@ windows-native-keyring-store = { version = "1.1.0", default-features = false }
 fixtures = ["dep:secrecy"]
 
 [dev-dependencies]
-# The integration tests (`tests/*.rs`) see the fixtures.
+# The integration tests (`tests/app`) see the fixtures.
 kd-ui-dioxus = { path = ".", features = ["fixtures"] }
 # Headless render of the screens for the SSR tests.
 dioxus-ssr = "=0.7.10"

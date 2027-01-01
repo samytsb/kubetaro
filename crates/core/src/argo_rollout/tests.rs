@@ -1,6 +1,6 @@
 //! What is read of a Rollout: a canary by a router and one by its Pods, a blue-green, the Pod
 //! template of a Deployment, an abort, every wait; and nothing of what can hold a password.
-//! The requests are in `tests/argo_rollout.rs`.
+//! The requests are in `tests/engine/argo_rollout.rs`.
 
 use kd_api::argo_rollout::{RunMoment, RunPhase};
 use serde_json::{Value, json};

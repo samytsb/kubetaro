@@ -47,16 +47,20 @@ jobs:
           rustup default stable
       - name: Build
         run: |
-          cargo test --no-run --locked -p kd-core -p kd-shell --test 'kind_*' \
+          cargo test --no-run --locked -p kd-core -p kd-shell --test kind \
             --message-format=json-render-diagnostics > "$RUNNER_TEMP/build.json"
       # The folder of the repository is the same on each runner: the paths stay true.
       - name: Pack
         run: |
           jq -r 'select(.reason == "compiler-artifact" and .profile.test and .executable != null)
-            | "\(.target.name) \(.manifest_path | sub("/Cargo.toml$"; "")) \(.executable)"' \
-            "$RUNNER_TEMP/build.json" | sort > target/kind-tests.txt
+            | "\(.manifest_path | sub("/Cargo.toml$"; "")) \(.executable)"' \
+            "$RUNNER_TEMP/build.json" > "$RUNNER_TEMP/programs"
+          # A line for each subject: a module of one of the programs.
+          while read -r folder program; do
+            "$program" --list | sed -n "s|^\(kind_[a-z_]*\)::.*: test\$|\1 $folder $program|p"
+          done < "$RUNNER_TEMP/programs" | sort -u > target/kind-tests.txt
           cat target/kind-tests.txt
-          cut -d ' ' -f 3 target/kind-tests.txt | sed "s|^$GITHUB_WORKSPACE/||" > "$RUNNER_TEMP/files"
+          cut -d ' ' -f 2 "$RUNNER_TEMP/programs" | sed "s|^$GITHUB_WORKSPACE/||" > "$RUNNER_TEMP/files"
           printf 'target/debug/kd\ntarget/kind-tests.txt\n' >> "$RUNNER_TEMP/files"
           tar -czf "$RUNNER_TEMP/kind-tests.tar.gz" -T "$RUNNER_TEMP/files"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

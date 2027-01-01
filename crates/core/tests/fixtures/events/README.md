@@ -1,7 +1,7 @@
 # Event fixtures
 
 core/v1 Events in YAML (the API server form, timestamps in RFC 3339). Read by `decode_meta`
-in `tests/decode_meta_events.rs`.
+in `tests/engine/decode_meta_events.rs`.
 
 | File | Case | Expected |
 |---|---|---|

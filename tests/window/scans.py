@@ -1,7 +1,7 @@
 """What Trivy Operator found in the images: the page "Résultats des scans" and the tab "Scans" of a
 workload and of its Pod. X1 to X10 of docs/behaviour.md; the page without a scanner is in pages.py.
 
-The workloads are the ones of crates/shell/tests/kind_trivy.rs: an old image of Alpine, whose flaws
+The workloads are the ones of crates/shell/tests/kind/kind_trivy.rs: an old image of Alpine, whose flaws
 have fixes, and an image that nobody can scan. What the page must say is counted in the report of
 the operator, since the flaws that are known change every day.
 """

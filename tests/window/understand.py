@@ -24,7 +24,7 @@ REPORT = "Rapport d'incident"
 COUNTED = r"^\d\d:\d\d : [\d ]+ hors Running$"
 
 # `shop` runs, and the scenario changes it. `api` writes its password in its log, then fails, as in
-# crates/shell/tests/kind_incident.rs. No Node has the room that `too-big` asks for.
+# crates/shell/tests/kind/kind_incident.rs. No Node has the room that `too-big` asks for.
 OBJECTS = f"""
 apiVersion: apps/v1
 kind: Deployment

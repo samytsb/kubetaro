@@ -53,8 +53,8 @@
 //! # Tests
 //!
 //! Fixture kubeconfigs live in `crates/core/tests/fixtures/kubeconfig/` (fake servers
-//! such as `https://k8s.test:6443`, fake tokens like `witness-token`); tests are
-//! named `kubeconfig_*.rs`.
+//! such as `https://k8s.test:6443`, fake tokens like `witness-token`); the tests are
+//! `crates/core/tests/engine/kubeconfig_*.rs`.
 
 pub(crate) mod files;
 mod raw;

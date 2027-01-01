@@ -97,7 +97,7 @@ rustix = { version = "1.1.6", features = ["process"] }
 testkit = []
 
 [dev-dependencies]
-# Integration tests (`tests/*.rs`) see the testkit.
+# Integration tests (`tests/`) see the testkit.
 kd-core = { path = ".", features = ["testkit"] }
 # The witness leak test also checks the chain as "Copier la chaîne" copies it (Markdown
 # and JSON). Tests only: the engine itself never renders text.

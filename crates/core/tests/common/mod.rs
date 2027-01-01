@@ -1,6 +1,5 @@
-//! Helpers shared by the integration tests of `kd-core`.
-//!
-//! Use from a test file with `mod common;`.
+//! The fixtures of `tests/fixtures/`, for every test program of kd-core. Some of them use only
+//! a part of these helpers.
 
 #![allow(dead_code)]
 

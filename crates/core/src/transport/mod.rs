@@ -51,7 +51,7 @@
 //! # Tests
 //!
 //! Unit tests use the auth layer over `crate::live::fake::FakeApiServer`. Integration
-//! tests (`crates/core/tests/transport_*.rs`) run TLS servers on `127.0.0.1` only, with
+//! tests (`crates/core/tests/engine/transport_*.rs`) run TLS servers on `127.0.0.1` only, with
 //! test certificates from `crates/core/tests/fixtures/transport/`.
 
 mod auth;

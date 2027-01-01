@@ -575,7 +575,7 @@ impl<R: TableRow> Table<R> {
     ///
     /// It takes `&mut self` because a stale live order is sorted again here. Cost
     /// (release build, 50,000 rows, measured by the `bench_fifty_thousand_row_view`
-    /// test of `tests/table_view.rs`):
+    /// test of `tests/engine/table_view.rs`):
     /// - a frozen order, or a live order that only had updates in place since the last
     ///   snapshot: an `O(1)` clone of the persistent vector, which shares its memory
     ///   with the previous view (about 1.5 µs per update and view);

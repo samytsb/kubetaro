@@ -5,9 +5,9 @@ sends them (`external-secrets.io/v1` first, `v1beta1` as the other supported ver
 any other version must come out undecoded), plus ESO CRDs for `preferred_version`. Tests convert them with `common::fixture_as_json` and decode them
 with `kd_core::decode_eso`. The test `now` is 2026-11-14T10:00:00Z.
 
-Read by `tests/decode_eso_fixtures.rs` (line 2 of the checklist in
+Read by `tests/engine/decode_eso_fixtures.rs` (line 2 of the checklist in
 [`crates/core/README.md`](../../../README.md#core-checklist)),
-`tests/decode_eso_leak.rs` and `tests/decode_eso_allocation.rs`.
+`tests/engine/decode_eso_leak.rs` and `tests/decode_eso_allocation.rs`.
 
 ## Files
 

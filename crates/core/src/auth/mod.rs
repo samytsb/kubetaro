@@ -59,7 +59,7 @@
 //! (printing a fixed `ExecCredential`, sleeping, printing a device code on stderr,
 //! exiting non-zero, spawning a grandchild that must be killed, leaving a process that
 //! holds their pipes open after their exit). Never run a real
-//! plugin. Tests are `crates/core/tests/auth_*.rs`.
+//! plugin. Tests are `crates/core/tests/processes/auth_*.rs`.
 //!
 //! [`AuthProgress`]: crate::live::AuthProgress
 //! [`AuthProgress::Interactive`]: crate::live::AuthProgress::Interactive
