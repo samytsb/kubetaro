@@ -213,7 +213,7 @@ pub fn code_params(code: Code) -> ParamSpec {
         // `status` only when there is no message to read.
         Code::RuleCauseUntracked => (&[], &[CONTAINER, KEY, STATUS, STATE, REASON, EXIT_CODE]),
         // `state` when it says more than the code; how `container` ended when it is known.
-        Code::ReasonPodNotReady => (&[], &[CONTAINER, KEY, STATE]),
+        Code::ReasonPodNotReady | Code::ReasonImagePullBackOff => (&[], &[CONTAINER, KEY, STATE]),
         Code::ReasonPodFailing => (&[], &[CONTAINER, KEY, STATE, REASON, EXIT_CODE]),
         Code::RuleExternalSecretFailing
         | Code::RuleStoreNotReady
@@ -224,7 +224,6 @@ pub fn code_params(code: Code) -> ParamSpec {
         | Code::ReasonHealthy
         | Code::ReasonCreateContainerConfigError
         | Code::ReasonFailedMount
-        | Code::ReasonImagePullBackOff
         | Code::ReasonObjectAbsent
         | Code::ReasonObjectForbidden
         | Code::ReasonSyncFailed
@@ -681,6 +680,37 @@ mod tests {
             for name in spec.required.iter().chain(spec.optional) {
                 assert!(known.contains(name), "{code}: unknown parameter {name}");
             }
+        }
+    }
+
+    /// The Status of a Pod that cannot pull its image goes from one state to the other: the chain
+    /// quotes the one that was read, as the list and the summary of a report do.
+    #[test]
+    fn a_container_that_cannot_pull_its_image_is_in_the_state_that_was_read() {
+        let code = Code::ReasonImagePullBackOff;
+        let said = |locale: Locale, state: Option<&str>| {
+            let catalog = crate::Catalog::french_utc().with_locale(locale);
+            let mut params = kd_api::codes::Params::new();
+            params.insert(param::CONTAINER.to_string(), "main".to_string());
+            params.extend(state.map(|state| (param::STATE.to_string(), state.to_string())));
+            (
+                catalog.label(code, &params, 0),
+                catalog.message(code, &params, 0),
+            )
+        };
+        let pair = |label: &str, message: &str| (label.to_string(), message.to_string());
+        assert_eq!(
+            said(Locale::Fr, Some("ErrImagePull")),
+            pair("ErrImagePull", "Conteneur main en ErrImagePull")
+        );
+        assert_eq!(
+            said(Locale::Fr, None),
+            pair("ImagePullBackOff", "Conteneur main en ImagePullBackOff")
+        );
+        for locale in Locale::ALL {
+            let (label, message) = said(locale, Some("ErrImagePull"));
+            assert_eq!(label, "ErrImagePull", "{locale}");
+            assert!(message.contains("main") && message.ends_with("ErrImagePull"));
         }
     }
 

@@ -1575,9 +1575,12 @@
     "Nenhum problema"
   ],
   "code.reason.image_pull_back_off.label": [
+    "{state}",
     "ImagePullBackOff"
   ],
   "code.reason.image_pull_back_off.message": [
+    "Contêiner {container} em {state}",
+    "Contêiner em {state}",
     "Contêiner {container} em ImagePullBackOff",
     "Contêiner em ImagePullBackOff"
   ],

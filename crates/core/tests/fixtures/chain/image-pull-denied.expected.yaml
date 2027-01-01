@@ -8,6 +8,6 @@ tracks:
 fixes: []
 nodes:
   - {object: Secret payments/regcred, reason: reason.healthy, rule: rule.image_pull_secret, role: cause}
-  - {object: Pod payments/api-0, reason: reason.image_pull_back_off, role: start, params: {container: api}}
+  - {object: Pod payments/api-0, reason: reason.image_pull_back_off, role: start, params: {container: api, state: ImagePullBackOff}}
 edges:
   - Pod payments/api-0 -edge.image_pull-> Secret payments/regcred
