@@ -134,7 +134,7 @@ pub(super) fn render(page: &Page<'_>) -> Element {
         ("tall", fit == Fit::Two),
         ("long", long),
         // Two sentences: what was read, then what was not.
-        ("partly", long && matches!(page.story(), Story::Partly)),
+        ("partly", matches!(page.story(), Story::Partly)),
     ] {
         if on {
             class.push(' ');

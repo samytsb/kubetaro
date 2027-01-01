@@ -2143,3 +2143,27 @@ fn each_range_has_its_curves() {
         assert!(html.contains("aria-checked=\"true\""), "{name}");
     }
 }
+
+/// Two sentences have the width of the headline and not the one of a cause alone. The one of
+/// 123 Pods, in Portuguese, has one line of it and would lose its last letters in the other.
+/// Only a long one moves the title up, for its second line.
+#[test]
+fn what_was_read_then_what_was_not_has_the_whole_width() {
+    let catalog = Catalog::french_utc().with_locale(kd_catalog::Locale::Pt);
+    for (running, long) in [(1, false), (123, false), (123_456, true)] {
+        let mut fleet = emptied(fleet::calm(1), 1);
+        fleet.counts = PodCounts {
+            running,
+            ..PodCounts::default()
+        };
+        let mut fixture = page_of(fleet, Vec::new(), OverviewRange::Day);
+        let list = fixture.data.issues.as_mut().expect("the issues");
+        list.failed = vec![IssueSource::PersistentVolumeClaims];
+        let name = format!("part-{running}");
+        let html = render_in(&name, fixture, overview_ui(), catalog.clone());
+        let hero = between(&html, "class=\"hero ", "\"");
+        let words: Vec<&str> = hero.split(' ').collect();
+        assert!(words.contains(&"partly"), "{running}: {hero}");
+        assert_eq!(words.contains(&"long"), long, "{running}: {hero}");
+    }
+}
