@@ -69,6 +69,8 @@
   font-size: 26px; line-height: 30px; white-space: normal; text-wrap: balance; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
 }
+/* A line is lower than its letters: the cedilla of the last one goes under it. */
+.hero-title.two { padding-bottom: 3px; margin-bottom: -3px; }
 .hero-title .whole { white-space: nowrap; }
 .hero-cause {
   margin-top: 5px !important; max-width: 470px; font-size: 14.5px; line-height: 20px; color: var(--r-ink-2); text-wrap: pretty;
