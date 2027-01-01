@@ -575,8 +575,9 @@ pub fn empty_bucket(bucket: &OverviewBucket) -> bool {
 
 // ---------------------------------------------------------------- readings
 
-/// A reading older than this shows its time ("relevé à 18:31").
-pub const OLD_READING_MS: i64 = 5 * MINUTE;
+/// A reading older than this shows its time ("relevé à 18:31"): longer than the slowest turn of
+/// the readings, nine minutes (`kd_core::overview::probe`), and the requests of that turn.
+pub const OLD_READING_MS: i64 = 12 * MINUTE;
 
 /// The time of a reading to show next to its numbers: a failed or refused reading
 /// that kept no value has none; an old one (offline start, slow probe) has its `at`.
@@ -786,6 +787,20 @@ mod tests {
             },
             ..Entry::default()
         }
+    }
+
+    /// The Services come back every nine minutes at most: a reading made on time has no age.
+    #[test]
+    fn a_reading_made_on_time_has_no_age() {
+        let now = 1_000 * MINUTE;
+        let read = |ago: i64| Reading::Ready {
+            value: (),
+            at: now - ago,
+            truncated: false,
+        };
+        assert_eq!(reading_age(&read(9 * MINUTE + MINUTE / 2), now), None);
+        let late = 13 * MINUTE;
+        assert_eq!(reading_age(&read(late), now), Some(now - late));
     }
 
     fn of_namespace(name: &str) -> Entry {
