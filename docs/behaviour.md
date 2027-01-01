@@ -300,7 +300,8 @@ cluster are off with their reason (L8). The open detail and the open page keep w
 its "lu à HH:MM", and a refresh waits for the network ("Actualiser" is dimmed with the reason,
 L8): they are read again once it is back. What
 nobody has read yet is asked for, so that the app says why it is empty, and is read again once the
-network is back. It is the same before the app says "Hors ligne", which can take a minute: a
+network is back: a page that could read nothing says "Essayé à HH:MM" in the place of "Lu à", and its
+copy "Essayé le". It is the same before the app says "Hors ligne", which can take a minute: a
 reading that the network cuts leaves the answer on the screen, with its time, and is tried again
 by itself, every 30 s, three times at most. When it is cut each time while the app is still
 connected, what could be read of a page takes the place of what was there, with what misses. What
@@ -1716,7 +1717,7 @@ and any other in its tooltip, when the app keeps it: not for the good conditions
 ExternalSecret or of a store; "[redacted]" in
 place of what looks like a token, as in the message of an event; a condition that only says where the object is, not how it goes, has no
 tone and its message in its tooltip: `Paused` and `Active` of KEDA, `Unused` of a claim,
-`Suspended` of a Job, `Issuing` of a Certificate, `ScalingLimited` of an autoscaler; the tooltip
+`Suspended` of a Job, `Issuing` of a Certificate, `ScalingLimited` and `ScaledToZero` of an autoscaler; the tooltip
 of every condition has its whole type, then its message; no section for a kind that has no conditions, a ConfigMap, a Secret, a ServiceAccount…); "Versions" for a Deployment (below); "Derniers événements" (the 3 newest, "Tous (n)"
 opens the Events tab; the count column as wide as its widest count in the language
 shown; a message on one line, whole in its tooltip). The Events tab draws every event
@@ -1793,9 +1794,9 @@ the index of the host (memory only, kept up to date while the drawer is open). T
 cut below 140 px); the names fit the column the layout uses (330 px in two columns, else
 the width of the page), counted in the letters of the font they are drawn in, so that a cut
 name never overflows its box; when a name and its state do not fit on one line, the
-name is cut in its middle, then the state goes under it, whole. With nothing to show:
-"Aucun objet lié connu". A Secret is a name and a link, never a value. 12 lines at
-most, then "n de plus".
+name is cut in its middle, then the state goes under it, whole. In `ns/name` the name gives way
+first, and the `/` stays. With nothing to show: "Aucun objet lié connu". A Secret is a name and a
+link, never a value. 12 lines at most, then "n de plus".
 
 **D6. No new request.** Opening a detail and moving between its tabs sends what the
 same moves sent before the Triage detail: `OpenDetail` (built by the core from its own
@@ -2330,7 +2331,10 @@ wrong, and since when. From top to bottom:
   more namespaces, five and "n autres", which opens the table; a namespace whose last Pod is gone
   is not counted); "Place libre" (cores, memory and
   Pod places that no Pod has asked for: the bar is "demandé"; with metrics-server a thin bar
-  inside it is "utilisé", M5); and a last line with the volume claims and the Services.
+  inside it is "utilisé", M5); and a last line with the volume claims and the Services. A figure of
+  that line read more than 12 minutes ago has its time ("relevé à 18:31"): on a cluster that answers
+  each is read again sooner. A reading that failed names its kind, "Lecture impossible (Services),
+  nouvel essai…", and says why in its tooltip.
 
 The grid is the same in every window. A small one (under 1 240 px wide or 780 px high) has a
 lower header, smaller type and tighter rows; no part is left out. When the charts need more
@@ -2348,7 +2352,8 @@ history the app keeps in whole periods (a minute, an hour or six hours, in UTC),
 figure of the period under way names its start ("depuis 08:00") and never says "last
 hour". A period without a count (the app was closed, or a list was being read again) is
 hatched and says "rien de compté", never a zero; nor has a lane a number, in its text or in the
-table, for the period under way while its source has not answered or is lost: it has its name alone.
+table, for the period under way while its source has not answered or is lost: it has its name alone,
+the one of the Nodes as the others.
 A history begins at its first minute, and
 what is before it is no such period. A minute has no count when the Pods or the Events were not
 followed for 15 s of it or more, all in all: a watch that ends and is read again at once, as the
@@ -2385,13 +2390,16 @@ comes at the pace of the first ones.
 
 "Tout va bien" is said of what was read, never of what could not be. With a source of the problems
 refused, or whose reading failed (I2), the title is the one of "Problèmes", "Rien ne requiert votre
-attention dans ce qui a pu être lu", over what is missing: "Impossible de lire les Nodes, les Events :
-accès refusé". On such a line two sources have their name, or one when two would be cut, and the
-others are counted, "les Nodes, les Events et 5 autres : accès refusé" ("· et 5 autres" after it when
-they are not all there for the same reason); its tooltip has them all. It is not in green, and says neither "Vérifié à" nor "0 problème". So reads
-an account that may not list the Nodes, as most of those that read some namespaces only: "Impossible de
-lire les Nodes : accès refusé". One that reads some namespaces only and every other source has "Tout va
-bien" over "1 426 Pods dans 3 namespaces visibles, aucun en échec.". A
+attention dans ce qui a pu être lu", over what was read, then what is missing: "1 Pod dans 1 namespace
+visible, aucun en échec. Impossible de lire les Nodes, les Events : accès refusé". When a list of Pods
+is among what is missing, their number would be a wrong one: only the second sentence is there, as in
+a small window where a time stands over the title, which leaves one line. In the second sentence two
+sources have their name, or one when two would be cut, and the others are counted, "les Nodes, les
+Events et 5 autres : accès refusé" ("· et 5 autres" after it when they are not all there for the same
+reason); the tooltip has everything. It is not in green, and says neither "Vérifié à" nor "0 problème". So reads
+an account that may not list the Nodes, as most of those that read some namespaces only. One that
+reads some namespaces only and every other source has "Tout va bien" over "1 426 Pods dans 3
+namespaces visibles, aucun en échec.". A
 cache or a watch that fell silent has its own time ("cache 07:12") in the place of "Vérifié à
 HH:MM". When the account may list neither the Nodes nor any Pod, the title is "Ni les Nodes ni
 les Pods n'ont pu être lus"; when only the Pods are refused, "Les Pods n'ont pas pu être lus".
@@ -4224,10 +4232,13 @@ of what was read.
   line says how many are not there.
 - A part that is refused says so, with the command that checks the right and "Copier". The other
   parts still show.
+- "Lu à 14:06" is when a list was read, an empty one too. When none could be, the page was only
+  tried: "Essayé à 14:06", in the tab of a workload (X9) as well.
 
 **X8. The copy.** "Copier en Markdown" (`y`) copies the page, with its filters: the cluster and the
-time, the sentence, then a list of tasks with what to update, 20 for each at most. What was not read
-is in it. Every name and every text of the cluster is escaped.
+time ("lu le", or "essayé le" when nothing could be read, X7), the sentence, then a list of tasks with
+what to update, 20 for each at most. What was not read is in it. Every name and every text of the
+cluster is escaped.
 
 **X9. The tab of a workload.** A Pod, a Deployment, a StatefulSet, a DaemonSet, a ReplicaSet, a Job,
 a CronJob and a Rollout have the tab "Scans" (`c`) when the cluster has one of the tools. For each container
@@ -4394,10 +4405,11 @@ checks of Trivy apart. The button reads the next ones, and the page says how man
   not there.
 - A part that is refused says so, with the command that checks the right and "Copier". The other
   parts still show, and the rules without their reports say that nobody knows who breaks them.
+- "Lu à", or "Essayé à" when neither the rules nor the reports could be read (X7).
 
 **X20. The copy.** "Copier en Markdown" (`y`) copies the tab that shows, with its filter: the
-cluster and the time, the sentence, then each rule with its mode and who breaks it, or each workload
-with the rules it breaks. Every name and every text of the cluster is escaped.
+cluster and the time as in X8, the sentence, then each rule with its mode and who breaks it, or each
+workload with the rules it breaks. Every name and every text of the cluster is escaped.
 
 ## Z1 to Z12: all my clusters
 

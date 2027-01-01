@@ -439,8 +439,9 @@ impl<'a> Page<'a> {
             }
             Lane::Warnings => read(&summary.warnings.freshness),
             Lane::Syncs => read(&summary.external_secrets.freshness),
-            // Their own count says whether they were read.
-            Lane::Nodes => true,
+            // Their own count says whether they were read. They are read by turns, and keep the
+            // last answer: the watch of the Pods says whether the cluster still gives one.
+            Lane::Nodes => summary.pods.freshness.dated_at().is_none(),
         };
         self.is_under_way(bucket) && self.summary.is_some_and(answers)
     }

@@ -217,6 +217,18 @@ fn an_answer_the_app_cannot_be_sure_of_says_what_it_does_not_read() {
     );
 }
 
+/// "Lu à" is the moment of an answer: when nothing could be read, the page was only tried.
+#[test]
+fn a_page_that_read_nothing_says_when_it_was_tried() {
+    for (nothing_read, word, other) in [(true, "Essayé à", "Lu à"), (false, "Lu à", "Essayé à")]
+    {
+        let mut own = blocked();
+        own.nothing_read = nothing_read;
+        let said = text(center(&page("talk-tried", &own, &talk_ui())));
+        assert!(said.contains(word) && !said.contains(other), "{said}");
+    }
+}
+
 #[test]
 fn a_policy_of_cilium_that_refuses_wins_over_one_that_opens() {
     let html = page("talk-cilium", &refused(), &ui_of(&refused()));

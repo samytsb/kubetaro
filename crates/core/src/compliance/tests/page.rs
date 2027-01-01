@@ -258,6 +258,29 @@ async fn a_right_that_is_missing_is_named_and_the_rest_goes_on() {
     assert_eq!(report.engines[0].guards, None);
 }
 
+/// An empty list was read, one that fails was not.
+#[tokio::test(start_paused = true)]
+async fn the_rules_say_whether_a_part_of_them_was_read() {
+    let parts = [
+        format!("{OLD}/v1/clusterpolicies"),
+        format!("{OLD}/v1/policies"),
+        format!("{OLD}/v2/policyexceptions"),
+        format!("{NEW}/validatingpolicies"),
+        format!("{NEW}/namespacedvalidatingpolicies"),
+        format!("{NEW}/mutatingpolicies"),
+        format!("{NEW}/policyexceptions"),
+        DEPLOYMENTS.to_string(),
+    ];
+    let kinds = PolicyKinds::of(&served(true, false));
+    for (missing, answered) in [(parts.len(), false), (parts.len() - 1, true), (0, true)] {
+        let broken = || FakeResponse::kube_status(500, "InternalError", "etcd is gone");
+        let lost = parts[..missing].iter().map(|path| (path.clone(), broken()));
+        let server = server(lost.collect());
+        let found = read_definitions(&server, &kinds, &[]).await;
+        assert_eq!(found.answered, answered, "{missing}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_answer_that_is_not_a_list_is_not_an_empty_one() {
     let table = json!({"kind": "Table", "metadata": {}, "rows": []}).to_string();
@@ -753,6 +776,7 @@ fn an_exception_does_something_only_where_kyverno_takes_it_from() {
                 &[deployment],
             )],
             missing: Vec::new(),
+            answered: true,
         };
         let report = plain(&found, Listed::Yes, &[]);
         let of = |name: &str| {
@@ -1012,6 +1036,7 @@ fn a_rule_in_the_namespace_of_its_engine_is_told() {
             &[engine],
         )],
         missing: Vec::new(),
+        answered: true,
     };
     let report = plain(&found, Listed::Yes, &[]);
     let told: Vec<_> = report

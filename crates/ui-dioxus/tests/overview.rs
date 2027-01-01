@@ -1662,7 +1662,8 @@ fn a_period_without_a_count_of_the_nodes_does_not_say_zero() {
 }
 
 /// The lanes and the last row of the table count nothing while their source did not answer, nor
-/// once it is lost. A minute that was read has a true zero.
+/// once it is lost. A minute that was read has a true zero. The Nodes have an answer of their
+/// own: they wait for no other, but nobody reads them on a cluster that is lost.
 #[test]
 fn a_period_that_nobody_counted_has_no_zero() {
     let lost = Freshness::PossiblyStale {
@@ -1690,13 +1691,13 @@ fn a_period_that_nobody_counted_has_no_zero() {
     table.marks.table = Some(Stop::Lead);
     let (live, unread) = (Freshness::Live, Freshness::Untracked);
     let cases = [
-        ("unread", &unread, &unread, 0, false, false),
-        ("pods-only", &live, &unread, 0, true, false),
-        ("both", &live, &live, 0, true, true),
-        ("lost", &lost, &lost, 0, false, false),
-        ("lost-later", &lost, &lost, MINUTE, true, true),
+        ("unread", &unread, &unread, 0, false, false, true),
+        ("pods-only", &live, &unread, 0, true, false, true),
+        ("both", &live, &live, 0, true, true, true),
+        ("lost", &lost, &lost, 0, false, false, false),
+        ("lost-later", &lost, &lost, MINUTE, true, true, true),
     ];
-    for (name, pods, events, covered, restarts, warnings) in cases {
+    for (name, pods, events, covered, restarts, warnings, nodes) in cases {
         let html = render(name, page(pods, events, covered), ui.clone());
         let lead = between(&html, "id=\"stop-lead\"", "id=\"stop-problems\"");
         let text = text_of(lead);
@@ -1705,9 +1706,19 @@ fn a_period_that_nobody_counted_has_no_zero() {
         if !restarts {
             assert!(text.contains("Redémarrages"), "{name}: {text}");
         }
+        let said = if nodes {
+            "0 Node indisponible"
+        } else {
+            "Nodes non prêts ou isolés"
+        };
+        assert_eq!(nodes_lane(&html).trim_start_matches('>'), said, "{name}");
         let html = render(name, page(pods, events, covered), table.clone());
         let table = between(&html, "class=\"deck-table-rows", "</table>");
-        for (column, counted) in [("Redémarrages", restarts), ("Warning Events", warnings)] {
+        for (column, counted) in [
+            ("Redémarrages", restarts),
+            ("Warning Events", warnings),
+            ("Nodes non prêts ou isolés", nodes),
+        ] {
             let cell = last_cell(table, column);
             assert_eq!(cell, if counted { "0" } else { "–" }, "{name}: {column}");
         }
@@ -1777,8 +1788,9 @@ fn all_is_well_once_every_source_of_the_problems_has_answered() {
     }
 }
 
-/// With many sources the line under the headline is still whole: it has the names that fit, and
-/// says how many the others are and why.
+/// With many sources the sentence under the headline is still whole: what was read, then the
+/// sources that fit, how many the others are and why. Where a time over a title of two lines
+/// leaves one line, the count is in the tooltip only.
 #[test]
 fn the_line_of_what_was_not_read_is_never_cut() {
     let sources = [
@@ -1790,42 +1802,64 @@ fn the_line_of_what_was_not_read_is_never_cut() {
         IssueSource::Applications,
         IssueSource::Certificates,
     ];
+    let small_and_old = |locale| match locale {
+        Locale::Fr => "Impossible de lire les ExternalSecrets et 6 autres\u{a0}: accès refusé",
+        Locale::De => "Nicht lesbar (Zugriff verweigert): ExternalSecrets und 6 weitere",
+        Locale::Es => "No se puede leer los ExternalSecrets y 6 más: acceso denegado",
+        Locale::Pt => "Não é possível ler os ExternalSecrets e mais 6: acesso negado",
+        // Its title is on one line.
+        Locale::En => {
+            "1,426 Pods on 40 Nodes, none failing. \
+             Can't read ExternalSecrets, SecretStores and 5 others: forbidden"
+        }
+    };
     for (locale, said) in [
         (
             Locale::Fr,
-            "Impossible de lire les ExternalSecrets et 6 autres\u{a0}: accès refusé",
+            "1\u{a0}426 Pods sur 40 Nodes, aucun en échec. \
+             Impossible de lire les ExternalSecrets, les SecretStores et 5 autres\u{a0}: accès refusé",
         ),
         (
             Locale::De,
-            "Nicht lesbar (Zugriff verweigert): ExternalSecrets und 6 weitere",
+            "1.426 Pods auf 40 Nodes, keiner fehlerhaft. \
+             Nicht lesbar (Zugriff verweigert): ExternalSecrets, SecretStores und 5 weitere",
         ),
         (
             Locale::Es,
-            "No se puede leer los ExternalSecrets y 6 más: acceso denegado",
+            "1426 Pods en 40 Nodes, ninguno con errores. \
+             No se puede leer los ExternalSecrets, los SecretStores y 5 más: acceso denegado",
         ),
         (
             Locale::Pt,
-            "Não é possível ler os ExternalSecrets e mais 6: acesso negado",
+            "1.426 Pods em 40 Nodes, nenhum com falha. \
+             Não é possível ler os ExternalSecrets, os SecretStores e mais 5: acesso negado",
         ),
-        (
-            Locale::En,
-            "Can't read ExternalSecrets, SecretStores and 5 others: forbidden",
-        ),
+        (Locale::En, small_and_old(Locale::En)),
     ] {
-        for small in [false, true] {
+        for (window, old) in [("usual", false), ("small", false), ("small", true)] {
             let mut fixture = page_of(fleet::calm(40), Vec::new(), OverviewRange::Day);
             let list = fixture.data.issues.as_mut().expect("the issues");
             list.unreadable = sources.to_vec();
+            if old {
+                let summary = fixture.data.overview_summary.as_mut();
+                summary.expect("a summary").pods.freshness = Freshness::PossiblyStale {
+                    last_proof: fixture::NOW,
+                };
+            }
             let mut ui = overview_ui();
-            if small {
+            if window == "small" {
                 ui.window = SMALL;
             }
             let catalog = Catalog::french_utc().with_locale(locale);
-            let name = format!("seven-{}-{small}", locale.code());
+            let name = format!("seven-{}-{window}-{old}", locale.code());
             let html = render_in(&name, fixture, ui, catalog);
             let line = between(&html, "class=\"hero-cause", "</p>");
-            assert!(text_of(line).ends_with(said), "{name}: {line}");
+            let said = if old { small_and_old(locale) } else { said };
+            let drawn = text_of(line);
+            // What is left of the tag comes before it.
+            assert_eq!(drawn.rsplit('"').next(), Some(said), "{name}");
             assert!(line.contains("SecretStores"), "the tooltip has them all");
+            assert!(line.contains("40 Nodes"), "and the count");
         }
     }
 }
@@ -1870,14 +1904,15 @@ fn all_is_not_well_when_a_source_could_not_be_read() {
         (
             "refused",
             refused,
-            format!(
-                "Impossible de lire les Applications Argo CD{NBSP}: accès refusé · et 2 autres"
-            ),
+            format!("Impossible de lire {apps}{NBSP}: accès refusé · et 1 autre"),
         ),
         (
             "events",
             summary,
-            format!("Impossible de lire les Events{NBSP}: accès refusé · et 1 autre"),
+            format!(
+                "Impossible de lire les Events{NBSP}: accès refusé · \
+                 Impossible de lire les Deployments"
+            ),
         ),
     ];
     for (name, change, missing) in cases {
@@ -1900,17 +1935,87 @@ fn all_is_not_well_when_a_source_could_not_be_read() {
             let title = between(&html, "<h2 ", ">");
             let said = "Rien ne requiert votre attention dans ce qui a pu être lu";
             assert!(title.contains(&format!("title=\"{said}\"")), "{title}");
+            // What was read comes first.
             let cause = text_of(between(&html, "class=\"hero-cause", "</p>"));
-            assert!(cause.ends_with(&missing), "{name}: {cause}");
+            let both = format!("sur 40 Nodes, aucun en échec. {missing}");
+            assert!(cause.ends_with(&both), "{name}: {cause}");
             if name == "refused" {
                 let whole = format!(
-                    "title=\"Impossible de lire {apps}{NBSP}: accès refusé · \
+                    "sur 40 Nodes, aucun en échec. Impossible de lire {apps}{NBSP}: accès refusé · \
                      Impossible de lire les Nodes\""
                 );
                 assert!(html.contains(&whole), "the tooltip has them all");
             }
             assert!(text.contains("Voir les Pods"), "{name}: {text}");
         }
+    }
+}
+
+/// An account that reads the Pods of one namespace has their number, then what it may not read,
+/// in every language. Where a list of Pods is missing too, their number would be a wrong one.
+#[test]
+fn an_account_that_reads_a_part_has_the_count_of_its_pods() {
+    let page = |failed: Vec<IssueSource>| {
+        let mut fleet = emptied(fleet::calm(1), 1);
+        fleet.coverage = PodCoverage::Namespaces(1);
+        fleet.counts = PodCounts {
+            running: 1,
+            ..PodCounts::default()
+        };
+        let mut fixture = page_of(fleet, Vec::new(), OverviewRange::Day);
+        let list = fixture.data.issues.as_mut().expect("the issues");
+        list.unreadable = vec![
+            IssueSource::ExternalSecrets,
+            IssueSource::SecretStores,
+            IssueSource::Deployments,
+            IssueSource::Nodes,
+        ];
+        list.failed = failed;
+        fixture
+    };
+    let french = Catalog::french_utc();
+    let cause = |name: &str, fixture: Fixture, locale: kd_catalog::Locale| {
+        let catalog = french.clone().with_locale(locale);
+        let html = render_in(name, fixture, overview_ui(), catalog);
+        let cause = text_of(between(&html, "class=\"hero-cause", "</p>"));
+        // What is left of the tag comes before it.
+        cause.rsplit('"').next().unwrap_or_default().to_string()
+    };
+    use kd_catalog::Locale;
+    for (locale, seen, missing) in [
+        (
+            Locale::Fr,
+            "1 Pod dans 1 namespace visible, aucun en échec.",
+            "Impossible de lire les ExternalSecrets, les SecretStores et 2 autres",
+        ),
+        (
+            Locale::En,
+            "1 Pod in 1 visible namespace, none failing.",
+            "Can't read ExternalSecrets, SecretStores and 2 others",
+        ),
+        (
+            Locale::Es,
+            "1 Pod en 1 namespace visible, ninguno con errores.",
+            "No se puede leer los ExternalSecrets, los SecretStores y 2 más",
+        ),
+        (
+            Locale::De,
+            "1 Pod in 1 sichtbaren Namespace, keiner fehlerhaft.",
+            "Nicht lesbar (Zugriff verweigert): ExternalSecrets, SecretStores und 2 weitere",
+        ),
+        (
+            Locale::Pt,
+            "1 Pod em 1 namespace visível, nenhum com falha.",
+            "Não é possível ler os ExternalSecrets, os SecretStores e mais 2",
+        ),
+    ] {
+        let said = cause(&format!("part-{locale}"), page(Vec::new()), locale);
+        assert!(said.starts_with(&format!("{seen} {missing}")), "{said}");
+        let failed = vec![IssueSource::Pods];
+        let said = cause(&format!("part-pods-{locale}"), page(failed), locale);
+        assert!(!said.contains("1 Pod"), "{said}");
+        let begin = missing.split(',').next().unwrap_or_default();
+        assert!(said.starts_with(begin), "{said}");
     }
 }
 
@@ -1993,8 +2098,15 @@ fn a_failed_reading_names_what_was_not_read() {
         };
     }
     let html = render("services-failed", fixture, overview_ui());
-    let said = "Lecture impossible (La surveillance des objets services a échoué), nouvel essai…";
-    assert!(html.contains(said));
+    let line = between(&html, "id=\"stop-last\"", "</section>");
+    assert_eq!(
+        count(line, ">Lecture impossible (Services), nouvel essai…<"),
+        1,
+        "{line}"
+    );
+    // The reason is one hover away.
+    let why = "Lecture impossible (La surveillance des objets services a échoué), nouvel essai…";
+    assert!(line.contains(&format!("title=\"{why}\"")), "{line}");
 
     // The Nodes have their own sentence, over the ones seen by their Pods.
     let mut seen = fleet::calm(40);
@@ -2105,5 +2217,29 @@ fn each_range_has_its_curves() {
         let html = render(name, page_of(fleet, issues, range), ui);
         assert!(html.contains("class=\"threads"), "{name}");
         assert!(html.contains("aria-checked=\"true\""), "{name}");
+    }
+}
+
+/// Two sentences have the width of the headline and not the one of a cause alone. The one of
+/// 123 Pods, in Portuguese, has one line of it and would lose its last letters in the other.
+/// Only a long one moves the title up, for its second line.
+#[test]
+fn what_was_read_then_what_was_not_has_the_whole_width() {
+    let catalog = Catalog::french_utc().with_locale(kd_catalog::Locale::Pt);
+    for (running, long) in [(1, false), (123, false), (123_456, true)] {
+        let mut fleet = emptied(fleet::calm(1), 1);
+        fleet.counts = PodCounts {
+            running,
+            ..PodCounts::default()
+        };
+        let mut fixture = page_of(fleet, Vec::new(), OverviewRange::Day);
+        let list = fixture.data.issues.as_mut().expect("the issues");
+        list.failed = vec![IssueSource::PersistentVolumeClaims];
+        let name = format!("part-{running}");
+        let html = render_in(&name, fixture, overview_ui(), catalog.clone());
+        let hero = between(&html, "class=\"hero ", "\"");
+        let words: Vec<&str> = hero.split(' ').collect();
+        assert!(words.contains(&"partly"), "{running}: {hero}");
+        assert_eq!(words.contains(&"long"), long, "{running}: {hero}");
     }
 }

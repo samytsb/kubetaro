@@ -50,7 +50,8 @@ pub(crate) struct PodFacts {
     pub ended: Option<(String, i32)>,
     /// The Status column of the Pod.
     pub status: String,
-    /// The Status of the Pod where `reason` leaves it to be said.
+    /// The Status of the Pod where `reason` leaves it to be said: one that has several, as the
+    /// two of an image that cannot be pulled.
     pub state: Option<String>,
     /// The Pod fails: it does more than wait, or run without being ready outside of a crash loop.
     pub failing: bool,
@@ -92,6 +93,7 @@ pub(crate) fn pod_facts(state: &State, key: &ObjectKey, pod: &Pod, now: UnixMill
         facts.container = Some(status.name.clone());
         facts.raw_message = facts.image_pull_message.clone();
         facts.condition_reason = reason_text(waiting_reason(status));
+        facts.state = facts.condition_reason.clone();
     } else if healthy {
         facts.reason = Code::ReasonHealthy;
     } else if let Some(event) = failed_mount_event(state, key).filter(|_| !has_mounted(pod)) {

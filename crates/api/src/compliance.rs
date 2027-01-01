@@ -666,6 +666,9 @@ pub struct ComplianceReport {
     pub reading_whole: bool,
     /// When the rules were read; `None` before.
     pub read_at: Option<UnixMillis>,
+    /// Neither a rule, nor what goes with them, nor a report could be: `read_at` is when they
+    /// were asked for.
+    pub nothing_read: bool,
     /// What could not be read.
     pub gaps: Vec<ComplianceGap>,
     /// What is known of the engines.

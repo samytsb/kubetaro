@@ -147,6 +147,16 @@ fn a_number_that_nobody_knows_is_not_a_zero() {
     assert_eq!(page.gaps.len(), 1);
     let said = plain(&page.lede).to_lowercase();
     assert!(!said.contains("respect"), "{said}");
+    let zero = |report: &ComplianceReport| {
+        let page = shown(report, &ComplianceUi::default());
+        page.facts.iter().any(|fact| fact.starts_with("0 "))
+    };
+    assert!(!zero(&refused), "nobody counted the rules");
+    let none = ComplianceReport {
+        gaps: Vec::new(),
+        ..refused
+    };
+    assert!(zero(&none), "they were read, and there is none");
 }
 
 #[test]
@@ -465,6 +475,16 @@ fn the_page_is_copied_as_tasks_with_nothing_the_cluster_wrote_left_raw() {
     });
     assert!(who.contains("- [ ] CronJob `nightly-export`"), "{who}");
     assert!(who.contains("require-app-label"));
+    assert!(who.contains("**shop**, lu le"), "{who}");
+    // Nothing could be read: the moment is the one of the try.
+    let tried = ComplianceReport {
+        nothing_read: true,
+        ..report()
+    };
+    let ui = ComplianceUi::default();
+    let tried = copy::markdown(&catalog(), &tried, &ui, Some("shop"), COMPLIANCE_NOW);
+    let tried = tried.expect("something to copy");
+    assert!(tried.contains("**shop**, essayé le"), "{tried}");
     let reading = copy::markdown(
         &catalog(),
         &reading_report(),

@@ -541,7 +541,8 @@ fn calm(summary: &ResourceSummary) -> &'static [&'static str] {
             "PersistentVolumeClaim" => &["Unused"],
             "Job" => &["Suspended"],
             "Certificate" => &["Issuing"],
-            "HorizontalPodAutoscaler" => &["ScalingLimited"],
+            // One that runs a Pod or more is not "ScaledToZero".
+            "HorizontalPodAutoscaler" => &["ScalingLimited", "ScaledToZero"],
             _ => &[],
         }
     }
@@ -690,8 +691,11 @@ mod tests {
             ("PersistentVolumeClaim", &["Unused"]),
             ("Job", &["Suspended"]),
             ("Certificate", &["Issuing"]),
-            // At its minimum, or at its maximum: both are where it was told to stay.
-            ("HorizontalPodAutoscaler", &["ScalingLimited"]),
+            // At its minimum, at its maximum, at zero or not: all are where it was told to be.
+            (
+                "HorizontalPodAutoscaler",
+                &["ScalingLimited", "ScaledToZero"],
+            ),
         ] {
             summary.kind_name = kind.to_string();
             let calm = calm(&summary);

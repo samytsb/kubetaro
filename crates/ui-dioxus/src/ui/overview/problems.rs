@@ -161,7 +161,7 @@ fn open(page: &Page<'_>, rows: &[(usize, &Issue)], count: u64, still: bool) -> E
     let at = page.marked(Stop::Problems);
     let (big, small) = page.deck.size.pick((13.0, 12.0), (14.0, 12.5));
     // Less the column of the number, and what the letters are wider here than in the tables
-    // of the widths.
+    // of the widths: they are drawn at 91 % of the width axis, the tables hold 89 %.
     let room = f64::from(page.deck.problems.w - 30.0) * 0.97;
     let lines = rows.iter().enumerate().map(|(place, (index, issue))| {
         let row = Row::of(page, *index, issue);

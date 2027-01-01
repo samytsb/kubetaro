@@ -1575,9 +1575,12 @@
     "No issues"
   ],
   "code.reason.image_pull_back_off.label": [
+    "{state}",
     "ImagePullBackOff"
   ],
   "code.reason.image_pull_back_off.message": [
+    "Container {container} in {state}",
+    "Container in {state}",
     "Container {container} in ImagePullBackOff",
     "Container in ImagePullBackOff"
   ],
@@ -2433,6 +2436,7 @@
   "compare.markdown.masked": "Left out of this copy: {groups}.",
   "compare.markdown.read": "Read on {datetime}",
   "compare.markdown.sides": "{left} next to {right}",
+  "compare.markdown.tried": "Tried on {datetime}",
   "compare.menu.clusters": "Another cluster",
   "compare.menu.foot": "Choosing another cluster contacts nothing: the page asks before it reads it.",
   "compare.menu.left": "on the left",
@@ -4859,8 +4863,8 @@
   "room.still_not_running.other": "{count} Pods still not Running",
   "room.still_open.one": "{count} issue still open",
   "room.still_open.other": "{count} issues still open",
-  "room.syncs.one": "{count} sync",
-  "room.syncs.other": "{count} syncs",
+  "room.syncs.one": "{count} successful sync",
+  "room.syncs.other": "{count} successful syncs",
   "room.table": "As a table",
   "room.table_close": "Close the table",
   "room.thread_unit.one": "one thread, {count} Pod",
@@ -5288,6 +5292,7 @@
   "scans.limit.rows.other": "{count} more images are not shown: pick a namespace.",
   "scans.limit.tag": "The app compares the names of the images: a tag that was moved does not show.",
   "scans.markdown.head": "{context}, read on {datetime}",
+  "scans.markdown.tried": "{context}, tried on {datetime}",
   "scans.more_flaws.one": "And {count} other, not listed.",
   "scans.more_flaws.other": "And {count} others, not listed.",
   "scans.more_objects.one": "And {count} other object.",

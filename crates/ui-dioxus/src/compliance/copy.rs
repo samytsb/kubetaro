@@ -32,7 +32,7 @@ pub fn markdown(
     );
     let mut blocks = vec![title];
     if let (Some(context), Some(at)) = (context, report.read_at) {
-        blocks.push(moment(catalog, context, at, now));
+        blocks.push(moment(catalog, context, (at, report.nothing_read), now));
     }
     let mut lede = vec![format!("**{}.**", markdown_text(&shown.lede))];
     lede.extend(shown.facts.iter().map(|fact| markdown_text(fact)));

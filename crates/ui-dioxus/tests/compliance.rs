@@ -303,6 +303,18 @@ fn one_tool_has_its_part_only() {
     assert!(!reading.contains("Pas respectées"));
 }
 
+/// "Lu à" is the moment of an answer: when nothing could be read, the page was only tried.
+#[test]
+fn a_page_that_read_nothing_says_when_it_was_tried() {
+    for (nothing_read, word, other) in [(true, "Essayé à", "Lu à"), (false, "Lu à", "Essayé à")]
+    {
+        let mut own = report();
+        own.nothing_read = nothing_read;
+        let said = text(center(&page("compliance-tried", &own, &compliance_ui())));
+        assert!(said.contains(word) && !said.contains(other), "{said}");
+    }
+}
+
 /// A rule opened: what it says, who breaks it, its exceptions, what it is about, who writes it
 /// (X13).
 /// What the engine could not check is apart, with its reason, and in no count.

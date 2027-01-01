@@ -1575,9 +1575,12 @@
     "Nenhum problema"
   ],
   "code.reason.image_pull_back_off.label": [
+    "{state}",
     "ImagePullBackOff"
   ],
   "code.reason.image_pull_back_off.message": [
+    "Contêiner {container} em {state}",
+    "Contêiner em {state}",
     "Contêiner {container} em ImagePullBackOff",
     "Contêiner em ImagePullBackOff"
   ],
@@ -2433,6 +2436,7 @@
   "compare.markdown.masked": "Fora desta cópia: {groups}.",
   "compare.markdown.read": "Lido em {datetime}",
   "compare.markdown.sides": "{left} ao lado de {right}",
+  "compare.markdown.tried": "Tentado em {datetime}",
   "compare.menu.clusters": "Outro cluster",
   "compare.menu.foot": "Escolher outro cluster não contata nada: a página pergunta antes de lê-lo.",
   "compare.menu.left": "à esquerda",
@@ -4859,8 +4863,8 @@
   "room.still_not_running.other": "{count} Pods ainda fora de Running",
   "room.still_open.one": "{count} problema ainda aberto",
   "room.still_open.other": "{count} problemas ainda abertos",
-  "room.syncs.one": "{count} sincronização",
-  "room.syncs.other": "{count} sincronizações",
+  "room.syncs.one": "{count} sincronização bem-sucedida",
+  "room.syncs.other": "{count} sincronizações bem-sucedidas",
   "room.table": "Como tabela",
   "room.table_close": "Fechar a tabela",
   "room.thread_unit.one": "um fio, {count} Pod",
@@ -5288,6 +5292,7 @@
   "scans.limit.rows.other": "Mais {count} imagens não são exibidas: escolha um namespace.",
   "scans.limit.tag": "O app compara os nomes das imagens: uma tag movida não aparece.",
   "scans.markdown.head": "{context}, lido em {datetime}",
+  "scans.markdown.tried": "{context}, tentado em {datetime}",
   "scans.more_flaws.one": "E mais {count}, não listada.",
   "scans.more_flaws.other": "E mais {count}, não listadas.",
   "scans.more_objects.one": "E mais {count} objeto.",

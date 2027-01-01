@@ -6,7 +6,7 @@
 
 use dioxus::prelude::*;
 use kd_api::Code;
-use kd_api::compare::{CompareGroup, CompareReport, OtherCluster, Side};
+use kd_api::compare::{CompareGroup, CompareReport, Comparison, OtherCluster, Side};
 use kd_api::connection::{ConnectionFailure, ConnectionState};
 use kd_catalog::{Catalog, Locale};
 use kd_tokens::room::Light;
@@ -161,6 +161,21 @@ fn two_namespaces_are_side_by_side() {
             "leur contenu n'a pas été lu",
         ],
     );
+}
+
+/// "Lu à" is the moment of an answer: when nothing could be read, the page was only tried.
+#[test]
+fn a_page_that_read_nothing_says_when_it_was_tried() {
+    let mut own = report();
+    for (nothing_read, word, other) in [(true, "Essayé à", "Lu à"), (false, "Lu à", "Essayé à")]
+    {
+        own.answer = Some(Comparison {
+            nothing_read,
+            ..Comparison::default()
+        });
+        let said = text(center(&page("compare-tried", &own, &compare_ui())));
+        assert!(said.contains(word) && !said.contains(other), "{said}");
+    }
 }
 
 /// No side is called right or wrong: nothing of the page has the colour of a problem.

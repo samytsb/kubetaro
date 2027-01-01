@@ -286,6 +286,8 @@ pub mod keys {
     pub const MARKDOWN_SIDES: &str = "compare.markdown.sides";
     /// "Read on {datetime}".
     pub const MARKDOWN_READ: &str = "compare.markdown.read";
+    /// "Tried on {datetime}": nothing could be read then.
+    pub const MARKDOWN_TRIED: &str = "compare.markdown.tried";
     /// "Left out of this copy: {groups}."
     pub const MARKDOWN_MASKED: &str = "compare.markdown.masked";
     /// "Choose a side".
@@ -422,6 +424,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::LIMIT_NOISE,
     keys::MARKDOWN_SIDES,
     keys::MARKDOWN_READ,
+    keys::MARKDOWN_TRIED,
     keys::MARKDOWN_MASKED,
     keys::SHORTCUT_SIDES,
 ];

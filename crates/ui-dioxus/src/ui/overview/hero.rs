@@ -9,7 +9,7 @@
 
 use dioxus::prelude::*;
 use kd_api::fleet::{NodeSource, PodCoverage};
-use kd_api::issues::Issue;
+use kd_api::issues::{Issue, IssueSource};
 use kd_api::view::ListView;
 use kd_catalog::room::keys;
 
@@ -19,7 +19,7 @@ use crate::overview::deck::WindowClass;
 use crate::overview::marks::Mark;
 use crate::overview::{Entry, Past, Stop, Target, kinds};
 use crate::state::Screen;
-use crate::text::{Weight, display_safe, ui_text_width};
+use crate::text::{Face, Weight, display_safe, face_width, ui_text_width};
 
 /// A button under the headline.
 struct Button {
@@ -89,14 +89,29 @@ pub(super) fn render(page: &Page<'_>) -> Element {
                 keys::UNREAD_PODS
             })
         }
-        // What was not read may hold a problem.
+        // What was not read may hold a problem. What was read comes first, but for a count of
+        // the Pods that misses some of their lists.
         Story::Partly => {
+            let title = catalog.text(kd_catalog::issues::keys::NOTHING_OPEN_PARTLY);
             let unread = page.unread_sources();
-            whole = Some(crate::issues::not_read(catalog, &unread));
-            cause = Some(crate::issues::not_read_short(catalog, &unread, |said| {
-                is_one_line(said, page.deck.size)
-            }));
-            catalog.text(kd_catalog::issues::keys::NOTHING_OPEN_PARTLY)
+            let size = page.deck.size;
+            let pods = Some(IssueSource::Pods);
+            let seen = (!unread.iter().any(|unread| unread.source == pods)).then(|| totals(page));
+            let after = |missing: &str| match &seen {
+                Some(seen) => format!("{seen} {missing}"),
+                None => missing.to_string(),
+            };
+            whole = Some(after(&crate::issues::not_read(catalog, &unread)));
+            // With a time over a title of two lines, a small window has one line left: the
+            // count is then in the tooltip only.
+            let one = size == WindowClass::Small && kept.is_some() && fit(&title, size) == Fit::Two;
+            cause = Some(if one {
+                crate::issues::not_read_short(catalog, &unread, |said| lines(said, size) == 1)
+            } else {
+                let fits = |said: &str| lines(&after(said), size) <= 2;
+                after(&crate::issues::not_read_short(catalog, &unread, fits))
+            });
+            title
         }
         Story::Calm => {
             good = true;
@@ -118,6 +133,7 @@ pub(super) fn render(page: &Page<'_>) -> Element {
         Fit::Smaller => "hero-title f-headline less",
         Fit::Two => "hero-title f-headline two",
     };
+    let long = cause.as_deref().is_some_and(long);
     let mut class = page.stop_class("hero", Stop::Headline);
     let dated = since.is_some() || kept.is_some();
     for (word, on) in [
@@ -126,7 +142,9 @@ pub(super) fn render(page: &Page<'_>) -> Element {
         // Without a time over it the title keeps its place.
         ("low", !dated),
         ("tall", fit == Fit::Two),
-        ("long", cause.as_deref().is_some_and(long)),
+        ("long", long),
+        // Two sentences: what was read, then what was not.
+        ("partly", matches!(page.story(), Story::Partly)),
     ] {
         if on {
             class.push(' ');
@@ -336,15 +354,11 @@ enum Fit {
 
 /// The width of the headline, small and usual.
 const WIDTH: (f64, f64) = (446.0, 576.0);
-/// The widest line under the headline (`.hero-cause`).
-const CAUSE_WIDTH: f64 = 470.0;
-/// The letters of the headline beside those of the measure: they are wider, and set closer.
-const LETTERS: f64 = 0.97;
 
 /// How `title` stands in a window of `size`.
 fn fit(title: &str, size: WindowClass) -> Fit {
     let width = size.pick(WIDTH.0, WIDTH.1);
-    let fits = |font: f64| ui_text_width(title, font, Weight::Regular) * LETTERS <= width;
+    let fits = |font: f64| face_width(title, font, Face::Headline) <= width;
     if fits(size.pick(26.0, 30.0)) {
         Fit::One
     } else if fits(size.pick(23.0, 26.0)) {
@@ -356,13 +370,21 @@ fn fit(title: &str, size: WindowClass) -> Fit {
 
 /// Whether `cause` takes two lines in a small window: the buttons then come closer.
 fn long(cause: &str) -> bool {
-    !is_one_line(cause, WindowClass::Small)
+    ui_text_width(cause, 13.5, Weight::Regular) * 0.92 > WIDTH.0
 }
 
-/// Whether `cause` takes one line in a window of `size`: a title of two leaves it no other.
-fn is_one_line(cause: &str, size: WindowClass) -> bool {
-    let width = ui_text_width(cause, size.pick(13.5, 14.5), Weight::Regular) * 0.92;
-    width <= size.pick(WIDTH.0, CAUSE_WIDTH)
+/// How many lines `said` takes, as wide as the headline, in a window of `size`.
+fn lines(said: &str, size: WindowClass) -> usize {
+    let width = |words: &str| ui_text_width(words, size.pick(13.5, 14.5), Weight::Regular);
+    let (mut lines, mut used) = (1, 0.0);
+    for word in said.split_inclusive(' ') {
+        if used > 0.0 && used + width(word.trim_end()) > size.pick(WIDTH.0, WIDTH.1) {
+            lines += 1;
+            used = 0.0;
+        }
+        used += width(word);
+    }
+    lines
 }
 
 /// The words of the title; a name with a hyphen stays whole, unless it is as long as a
@@ -404,5 +426,16 @@ mod tests {
         let between = "invoice-renderer kann sein Image nicht laden";
         assert_eq!(fit(between, WindowClass::Usual), Fit::Smaller);
         assert_eq!(fit(between, WindowClass::Small), Fit::Two);
+        // Two pixels over the room at the smaller size.
+        let over = "checkout-api está aguardando um volume";
+        assert_eq!(fit(over, WindowClass::Small), Fit::Two);
+        // Drawn on 574 px of the 576, and on 581 where a letter advances by whole pixels.
+        let edge = if cfg!(target_os = "linux") {
+            Fit::Smaller
+        } else {
+            Fit::One
+        };
+        let title = "absent ne peut pas télécharger son image";
+        assert_eq!(fit(title, WindowClass::Usual), edge);
     }
 }

@@ -8,7 +8,7 @@ use kd_api::detail::ContainerRole;
 use kd_catalog::scans::keys;
 
 use super::scans::{flaw_id, fold_class, gaps, note, tag};
-use super::{View, read_again};
+use super::{View, read_again, read_at};
 use crate::scans::tab::{Broken, Container, FlawFold, FlawRow, Rules, TabPage};
 
 /// How many grey rows stand for the tab before its first answer.
@@ -32,11 +32,9 @@ pub fn tab(view: &View) -> Element {
     };
     let reading = scans.is_none_or(|scans| scans.reading);
     let catalog = view.catalog();
+    let nothing_read = scans.is_some_and(|scans| scans.nothing_read);
     let text = match scans.and_then(|scans| scans.read_at) {
-        Some(at) if !reading => {
-            let time = catalog.date_time(at, view.frame.now);
-            catalog.text_with(kd_catalog::rights::keys::READ_AT, &[("time", &time)])
-        }
+        Some(at) if !reading => read_at(view, at, nothing_read),
         _ => catalog.text(keys::READING),
     };
     let label = catalog.text(keys::REFRESH);

@@ -1575,9 +1575,12 @@
     "Aucun problème"
   ],
   "code.reason.image_pull_back_off.label": [
+    "{state}",
     "ImagePullBackOff"
   ],
   "code.reason.image_pull_back_off.message": [
+    "Conteneur {container} en {state}",
+    "Conteneur en {state}",
     "Conteneur {container} en ImagePullBackOff",
     "Conteneur en ImagePullBackOff"
   ],
@@ -2433,6 +2436,7 @@
   "compare.markdown.masked": "Laissé hors de cette copie : {groups}.",
   "compare.markdown.read": "Lu le {datetime}",
   "compare.markdown.sides": "{left} à côté de {right}",
+  "compare.markdown.tried": "Essayé le {datetime}",
   "compare.menu.clusters": "Un autre cluster",
   "compare.menu.foot": "Choisir un autre cluster ne contacte rien : la page demande avant de le lire.",
   "compare.menu.left": "à gauche",
@@ -5288,6 +5292,7 @@
   "scans.limit.rows.other": "{count} images de plus ne sont pas affichées : choisissez un namespace.",
   "scans.limit.tag": "L'app compare les noms des images : un tag déplacé ne se voit pas.",
   "scans.markdown.head": "{context}, lu le {datetime}",
+  "scans.markdown.tried": "{context}, essayé le {datetime}",
   "scans.more_flaws.one": "Et {count} autre, non listée.",
   "scans.more_flaws.other": "Et {count} autres, non listées.",
   "scans.more_objects.one": "Et {count} autre objet.",

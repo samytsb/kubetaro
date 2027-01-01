@@ -1575,9 +1575,12 @@
     "Keine Probleme"
   ],
   "code.reason.image_pull_back_off.label": [
+    "{state}",
     "ImagePullBackOff"
   ],
   "code.reason.image_pull_back_off.message": [
+    "Container {container} in {state}",
+    "Container in {state}",
     "Container {container} in ImagePullBackOff",
     "Container in ImagePullBackOff"
   ],
@@ -2433,6 +2436,7 @@
   "compare.markdown.masked": "In dieser Kopie weggelassen: {groups}.",
   "compare.markdown.read": "Gelesen am {datetime}",
   "compare.markdown.sides": "{left} neben {right}",
+  "compare.markdown.tried": "Versucht am {datetime}",
   "compare.menu.clusters": "Ein anderer Cluster",
   "compare.menu.foot": "Einen anderen Cluster auszuwählen kontaktiert nichts: Die Seite fragt, bevor sie ihn liest.",
   "compare.menu.left": "links",
@@ -4859,8 +4863,8 @@
   "room.still_not_running.other": "{count} Pods noch nicht Running",
   "room.still_open.one": "{count} Problem noch offen",
   "room.still_open.other": "{count} Probleme noch offen",
-  "room.syncs.one": "{count} Synchronisierung",
-  "room.syncs.other": "{count} Synchronisierungen",
+  "room.syncs.one": "{count} erfolgreicher Sync",
+  "room.syncs.other": "{count} erfolgreiche Syncs",
   "room.table": "Als Tabelle",
   "room.table_close": "Tabelle schließen",
   "room.thread_unit.one": "ein Faden, {count} Pod",
@@ -5288,6 +5292,7 @@
   "scans.limit.rows.other": "{count} weitere Images werden nicht angezeigt: Wählen Sie einen Namespace.",
   "scans.limit.tag": "Die App vergleicht die Namen der Images: Ein verschobener Tag fällt nicht auf.",
   "scans.markdown.head": "{context}, gelesen am {datetime}",
+  "scans.markdown.tried": "{context}, versucht am {datetime}",
   "scans.more_flaws.one": "Und {count} weitere, nicht aufgeführt.",
   "scans.more_flaws.other": "Und {count} weitere, nicht aufgeführt.",
   "scans.more_objects.one": "Und {count} weiteres Objekt.",

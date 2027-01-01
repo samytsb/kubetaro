@@ -1028,6 +1028,27 @@ fn the_copy_has_every_line_and_names_the_hidden_groups() {
     assert!(copy.contains("`kubectl auth can-i list ingresses.networking.k8s.io -n shop"));
 }
 
+/// "Lu le" is the day of an answer: when nothing could be read, the page was only tried.
+#[test]
+fn the_copy_of_a_page_that_read_nothing_says_when_it_was_tried() {
+    let mut own = report();
+    own.answer = Some(Comparison {
+        nothing_read: true,
+        ..Comparison::default()
+    });
+    for (locale, tried) in [
+        (Locale::Fr, "Essayé le "),
+        (Locale::En, "Tried on "),
+        (Locale::Es, "Intentado el "),
+        (Locale::De, "Versucht am "),
+        (Locale::Pt, "Tentado em "),
+    ] {
+        let catalog = Catalog::french_utc().with_locale(locale);
+        let copy = copy_of(&own, &CompareUi::default(), &catalog);
+        assert!(copy.contains(tried), "{copy}");
+    }
+}
+
 #[test]
 fn a_name_of_a_cluster_cannot_write_the_copy() {
     let mut own = report();

@@ -167,6 +167,7 @@ pub fn report(query: TalkQuery, answer: TalkAnswer) -> TalkReport {
         query,
         reading: false,
         read_at: Some(TALK_NOW),
+        nothing_read: false,
         choices: vec![
             postgres(),
             workload("daemonsets", "monitoring", "node-exporter"),

@@ -1969,18 +1969,20 @@ pub struct RelatedFit {
 
 /// Fits a related line in `room` pixels (the column less its kind and the gap after
 /// it): the name and the state stay on one line when they fit; else the name is cut in its
-/// middle down to [`RELATED_NAME_FLOOR`]; else the state goes under the name, whole, and
-/// the name keeps the line.
+/// middle (in `ns/name` the name first, and the `/` stays) down to [`RELATED_NAME_FLOOR`]; else
+/// the state goes under the name, whole, and the name keeps the line.
 pub fn fit_related(room: f64, name: &str, state: Option<&str>) -> RelatedFit {
     let name_width = crate::table::name_width(name) + 1.0;
     let cut = |width: f64| {
-        middle_fit(
+        crate::issues::cut_object(
             name,
             width - 1.0,
-            crate::table::CELL_FONT_SIZE,
-            Face::Strong,
+            // The pixel that a width has more is counted once for the two parts.
+            |text| crate::table::name_width(text) - 1.0,
+            |text, room| {
+                middle_fit(text, room, crate::table::CELL_FONT_SIZE, Face::Strong).into_owned()
+            },
         )
-        .into_owned()
     };
     let Some(state) = state else {
         return RelatedFit {
@@ -2737,6 +2739,17 @@ mod tests {
         // Whole when it fits.
         let whole = fit_related(width(name) + 1.0, name, None);
         assert_eq!(whole.name, name);
+        // A name in its namespace keeps its `/`, and the letters that tell two Pods apart.
+        let (name, state) = ("kd-win-understand/api-7b9f8b4ddd-9qxdr", "CrashLoopBackOff");
+        let fit = fit_related(298.0, name, Some(state));
+        assert!(!fit.state_below);
+        assert!(
+            fit.name.contains('/') && fit.name.ends_with("9qxdr"),
+            "{}",
+            fit.name
+        );
+        let taken = width(&fit.name) + RELATED_GAP + crate::table::status_width(state);
+        assert!(taken <= 298.0, "{taken}");
     }
 
     /// Counted narrower than it is drawn, the name of a detail is cut in its middle, then by the
@@ -2746,6 +2759,12 @@ mod tests {
         const DRAWN: f64 = 243.6;
         let name = "checkout-api-7f9c4d-x2k8q";
         let counted = face_width(name, NAME_FONT_SIZE * NAME_WIDER, Face::Strong);
-        assert!((DRAWN..DRAWN * 1.05).contains(&counted), "{counted} px");
+        // A little more where a letter advances by whole pixels.
+        let most = if cfg!(target_os = "linux") {
+            1.07
+        } else {
+            1.05
+        };
+        assert!((DRAWN..DRAWN * most).contains(&counted), "{counted} px");
     }
 }

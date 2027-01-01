@@ -508,11 +508,25 @@ fn a_reading_that_the_network_cuts_leaves_the_page_as_it_was() {
         assert_eq!(bench.tick(), []);
         let said = bench.page();
         assert_eq!((said.gaps.len(), said.reading), (2, false));
+        assert!(said.nothing_read, "the page was only tried");
     }
     bench.send(&Command::LeaveCompliance);
     bench.ask(&[]);
     bench.connected = true;
-    both(&bench.tick(), &[]);
+    let (rules, reports) = both(&bench.tick(), &[]);
+    // The reports are read, and there is none: the rules alone are missing.
+    let [without_rules, _] = lost(rules, reports);
+    bench.host.apply(without_rules, NOW);
+    bench.give_reports(
+        reports,
+        Box::new(Lists {
+            answered: true,
+            ..Lists::default()
+        }),
+    );
+    bench.tick();
+    let said = bench.page();
+    assert_eq!((said.gaps.len(), said.nothing_read), (1, false));
 }
 
 #[test]

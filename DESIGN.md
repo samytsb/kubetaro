@@ -191,7 +191,7 @@ Stacks: `"Mona Sans", "Avenir Next", "Helvetica Neue", sans-serif` and `"Spline 
 | Size | Small window | Every other one |
 |---|---|---|
 | Headline, its width | 26 / 31, 446 | 30 / 36, 576 |
-| Its cause, 470 wide at most | 13.5 / 18 | 14.5 / 20 |
+| Its cause, 470 wide at most (576 for what was read, then what was not) | 13.5 / 18 | 14.5 / 20 |
 | Numeral of the Overview | 44 | 58 (72 on a detail, except a Node) |
 | Title of a problem; its object | 13 / 18; 12 / 16 | 14 / 21; 12.5 / 19 |
 | Sentence of a link of Why | 15 (13.5 when the pane is narrow) | 15, then 16 from W 1700 and H 960 |
@@ -260,7 +260,7 @@ its rule. Busy keeps the width and changes the word ("Checking…"); no spinner 
 | Sidebar entry | Icon 15, name, count. A kind without an icon of its own takes the one of its section **(new)**. Failing counts in `alarm`, counts to watch in `watch` **(changed: one colour in the prototype)**, nothing at zero. In the past a count follows its history, or goes away if it has none |
 | Mode button | First in the live pill, 28 × 24: a sun in the light mode, a moon in the dark one. A click goes to the other mode and keeps it. The automatic mode is chosen in the palette. No letter key |
 | Live pill | The mode button, then a dot and "live · 08:46", then "Protected". In the past: ground `alarm`, a pause sign, "State at 06:20", and "Back to live Esc" once the moment is pinned. Offline: a grey dot and "Offline · local cache" |
-| Headline block | Since when; the title sentence of the first issue; one sentence of cause, from the issue already held and left out when it repeats the title; two buttons: "Why? W" and the failing Pods. Calm: "Checked at 09:12", "All is well", totals, two buttons. Nothing readable: what could not be read, with its check, and no count |
+| Headline block | Since when; the title sentence of the first issue; one sentence of cause, from the issue already held and left out when it repeats the title; two buttons: "Why? W" and the failing Pods. Calm: "Checked at 09:12", "All is well", totals, two buttons. Read in part: what was read, then what could not be, on two lines. Nothing readable: what could not be read, with its check, and no count |
 | Problem row | A disc of 20 with its rank, the first filled with `cause`; the title; its object; "since 06:29" and how long. A 1 px line over it, 76 px high at most. The whole row is a button, and it lights with its number on the chart |
 | Ended row | When nothing is open: a square of 10 of the status, hollow for waiting; "13 failing Pods"; from when to when; how long. 62 px high at most |
 | Buttons | Primary and secondary on air, the secondary with an inset 1 px `line`; plain, primary and danger on slab. 31 px high in a small window |

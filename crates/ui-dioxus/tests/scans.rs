@@ -313,6 +313,28 @@ fn what_is_being_read_and_what_was_refused_are_said() {
     assert!(!html.contains("class=\"scn-side\""));
 }
 
+/// "Lu à" is the moment of an answer: when nothing could be read, the page was only tried.
+#[test]
+fn a_page_that_read_nothing_says_when_it_was_tried() {
+    for (nothing_read, word, other) in [(true, "Essayé à", "Lu à"), (false, "Lu à", "Essayé à")]
+    {
+        let mut own = report();
+        own.gaps = vec![refused()];
+        own.nothing_read = nothing_read;
+        let html = page("scans-tried", &own, &scans_ui());
+        let said = text(center(&html));
+        assert!(said.contains(word) && !said.contains(other), "{said}");
+
+        let mut own = workload_scans();
+        own.gaps = vec![refused()];
+        own.nothing_read = nothing_read;
+        let make = || tab_fixture(Some(own.clone()));
+        let html = both_lights("scans-tab-tried", make, &tab_ui());
+        let said = text(drawer(&html));
+        assert!(said.contains(word) && !said.contains(other), "{said}");
+    }
+}
+
 #[test]
 fn the_filters_say_what_they_keep() {
     let mut ui = scans_ui();

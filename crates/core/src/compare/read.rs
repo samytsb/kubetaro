@@ -27,6 +27,8 @@ use crate::upgrade::{Form, LIST_DEADLINE, Page, pages};
 pub struct SideRead {
     /// Its namespace exists, as far as it can be told.
     pub(super) exists: bool,
+    /// Something of it could be read.
+    pub(super) answered: bool,
     pub(super) kinds: BTreeMap<ComparedKind, Result<Vec<Reduced>, GapWhy>>,
     pub(super) scalers: Option<GapWhy>,
 }
@@ -63,6 +65,7 @@ pub async fn read_side(
                 let group = format!("external-secrets.io/{version}");
                 whole(ComparedKind::ExternalSecret, of(&group, "externalsecrets")).await
             }
+            // Nobody is asked.
             Ok(None) => (ComparedKind::ExternalSecret, Ok(Vec::new())),
             Err(why) => (ComparedKind::ExternalSecret, Err(why)),
         }
@@ -92,13 +95,19 @@ pub async fn read_side(
             Scaler::of
         ),
     );
+    let asked = |kind: ComparedKind| {
+        kind != ComparedKind::ExternalSecret || matches!(store_version, Ok(Some(_)))
+    };
     let mut side = SideRead {
         exists: true,
+        answered: scalers.is_ok(),
         kinds: BTreeMap::from([a, b, c, d, e, f, g, external]),
         scalers: scalers.as_ref().err().copied(),
     };
     side.kinds.insert(ComparedKind::Secret, secrets);
     side.kinds.insert(ComparedKind::Release, releases);
+    let mut kinds = side.kinds.iter();
+    side.answered |= kinds.any(|(kind, read)| read.is_ok() && asked(*kind));
     for scaler in scalers.unwrap_or_default() {
         scale(&mut side, &scaler);
     }

@@ -240,13 +240,13 @@ fn split<T>(
     if figure.is_some() {
         return figure;
     }
-    let text = reading_state(page.view, reading, resource)?;
+    let (text, whole) = reading_state(page.view, reading, resource)?;
     let check = matches!(reading, Reading::Forbidden { .. })
         .then(|| page.check(resource))
         .flatten()
         .map(|command| check(page, &format!("last-check-{resource}"), &command));
     Some(rsx! {
-        p { class: "cut", role: "status", title: "{text}", "{text}" }
+        p { class: "cut", role: "status", title: "{whole}", "{text}" }
         {check}
     })
 }
@@ -477,23 +477,27 @@ fn reading_count<T>(view: &View, reading: &Reading<T>, value: u32) -> String {
     }
 }
 
-/// Why a reading has no value: not read yet, refused by RBAC ("Vue limitée : list
-/// refusé sur nodes"), or failed ("Lecture impossible (…), nouvel essai…").
-fn reading_state<T>(view: &View, reading: &Reading<T>, resource: &str) -> Option<String> {
+/// Why a reading of `resource`, a kind of the core group, has no value: not read yet, refused by
+/// RBAC ("Vue limitée : list refusé sur services"), or failed ("Lecture impossible (Services),
+/// nouvel essai…"). With its tooltip: the same, or why it failed, which no column can hold.
+fn reading_state<T>(view: &View, reading: &Reading<T>, resource: &str) -> Option<(String, String)> {
     let catalog = view.catalog();
-    match reading {
-        Reading::Ready { .. } => None,
-        Reading::Pending => Some(catalog.text(keys::READING_PENDING)),
-        Reading::Forbidden { .. } => Some(catalog.text_with(
+    let text = match reading {
+        Reading::Ready { .. } => return None,
+        Reading::Pending => catalog.text(keys::READING_PENDING),
+        Reading::Forbidden { .. } => catalog.text_with(
             kind_keys::FORBIDDEN,
             &[("verb", "list"), ("resource", resource)],
-        )),
+        ),
         Reading::Failed { code, .. } => {
+            let failed = |of: &str| catalog.text_with(kind_keys::FAILED, &[("code", of)]);
             let params = Params::from([(param::KIND.to_string(), resource.to_string())]);
             let why = catalog.label(*code, &params, view.frame.now);
-            Some(catalog.text_with(kind_keys::FAILED, &[("code", &why)]))
+            let kind = catalog.text(&kd_catalog::kinds::label_key("", resource));
+            return Some((failed(&kind), failed(&why)));
         }
-    }
+    };
+    Some((text.clone(), text))
 }
 
 /// "relevé à 18:31" next to the title of a card whose reading is old.

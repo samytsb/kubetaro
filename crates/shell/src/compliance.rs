@@ -599,6 +599,9 @@ impl ComplianceHost {
             .flat_map(|(_, gaps)| gaps)
             .cloned()
             .collect();
+        let answered = (self.rules.kept.as_ref()).is_some_and(|kept| kept.read.answered)
+            || (self.reports.kept.as_ref()).is_some_and(|kept| kept.read.answered);
+        report.nothing_read = !answered && !report.gaps.is_empty();
         report
     }
 

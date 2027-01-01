@@ -1706,6 +1706,17 @@ fn read_again(
     }
 }
 
+/// "Lu à 14:06" beside that button, or "Essayé à 14:06" when nothing could be read then.
+fn read_at(view: &View, at: kd_api::UnixMillis, nothing_read: bool) -> String {
+    let catalog = view.catalog();
+    let key = match nothing_read {
+        true => kd_catalog::clusters::keys::TRIED_AT,
+        false => kd_catalog::rights::keys::READ_AT,
+    };
+    let time = catalog.date_time(at, view.frame.now);
+    catalog.text_with(key, &[("time", &time)])
+}
+
 /// "Recharger" of an editor: what it reads takes the place of the draft. Offline the draft
 /// stays.
 fn reload_button(
