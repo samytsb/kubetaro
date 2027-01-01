@@ -229,8 +229,18 @@ pub fn found(
         what,
         gravity,
         certain,
+        dated: false,
         service,
         gateway: None,
+    }
+}
+
+/// `found`, a lead only because the list of Pods is old.
+pub fn dated(found: ReachBreak) -> ReachBreak {
+    ReachBreak {
+        certain: false,
+        dated: true,
+        ..found
     }
 }
 
@@ -291,8 +301,8 @@ pub fn from_route(hop: RouteHop, services: Vec<ServiceHop>, breaks: Vec<ReachBre
     }
 }
 
-/// Serves the Services, the Ingresses and the kinds of the Gateway API in `fixture`, listable and
-/// watchable: their sidebar entries and the name of their kind show.
+/// Serves the Services, their EndpointSlices, the Ingresses and the kinds of the Gateway API in
+/// `fixture`, listable and watchable: their sidebar entries and the name of their kind show.
 pub fn serve(fixture: &mut Fixture) {
     let kind = |id, name: &str, group: &str, plural: &str| ResourceKind {
         id,
@@ -309,8 +319,15 @@ pub fn serve(fixture: &mut Fixture) {
     };
     let mut kinds = (*fixture.kinds).clone();
     let group = "networking.k8s.io";
+    let slices = ResourceId::of("discovery.k8s.io", "endpointslices");
     kinds.kinds.extend([
         kind(services(), "Service", "", "services"),
+        kind(
+            slices,
+            "EndpointSlice",
+            "discovery.k8s.io",
+            "endpointslices",
+        ),
         kind(ingresses(), "Ingress", group, "ingresses"),
         kind(http_routes(), "HTTPRoute", GATEWAY_GROUP, "httproutes"),
         kind(gateways(), "Gateway", GATEWAY_GROUP, "gateways"),

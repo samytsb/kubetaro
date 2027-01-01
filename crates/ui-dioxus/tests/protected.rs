@@ -45,7 +45,7 @@ use kd_ui_dioxus::protected::{
     reconcile_popup, write_in_flight,
 };
 use kd_ui_dioxus::secret_values::show_click;
-use kd_ui_dioxus::source::{Fixture, Source};
+use kd_ui_dioxus::source::{Fixture, Source, YamlAnswer};
 use kd_ui_dioxus::state::{CLICK_GUARD, Clock, Region, UiState};
 use kd_ui_dioxus::ui::{App, AppContext};
 
@@ -109,13 +109,12 @@ fn the_popup_recalls_the_context_the_object_the_action_and_the_identity() {
         html.contains("Pod <code>payments/api-7d9f8c6b5-x2k8q</code>"),
         "object"
     );
-    let action = catalog.protected_action(&ProtectedAction::Exec {
-        pod: detail_pod(),
-        container: DETAIL_APP_CONTAINER.to_string(),
-        shell: ExecShellChoice::Settings,
-        language: "fr".to_string(),
-    });
-    assert!(html.contains(&esc(&action)), "action");
+    let action = "Ouvrir un shell sh dans le conteneur app";
+    assert_eq!(
+        html.matches(action).count(),
+        2,
+        "under the title and in its line"
+    );
     assert!(
         html.contains(&format!("<code>{IDENTITY}</code>")),
         "identity"
@@ -202,6 +201,76 @@ fn the_action_button_takes_no_pointer_event_while_its_guard_runs() {
     assert!(button_tag(&html, ">Ouvrir le shell</button>").contains("disabled"));
 }
 
+/// The network goes away under an open popup: it stays, and its action is off with the reason
+/// of the button that opened it, until the network is back. "Annuler" always works. kubectl
+/// says for itself that it does not reach the cluster.
+#[test]
+fn a_popup_open_when_the_network_goes_has_its_action_dimmed() {
+    use kd_api::group::GroupAction;
+    use kd_ui_dioxus::protected::fixture::{drain_confirmation, restart_confirmation};
+
+    let reason = {
+        let params = Params::from([(param::CONTEXT.to_string(), CONTEXT.to_string())]);
+        esc(&catalog().message(Code::ProtectedOffline, &params, NOW))
+    };
+    let off = |tag: &str| {
+        let dimmed = tag.contains("aria-disabled=\"true\"");
+        assert!(!tag.contains(" disabled"), "it keeps the focus: {tag}");
+        assert_eq!(
+            tag.contains(&format!("title=\"{reason}\"")),
+            dimmed,
+            "{tag}"
+        );
+        assert_eq!(tag.contains("aria-describedby"), dimmed, "{tag}");
+        dimmed
+    };
+    let buttons = |lost: bool, ask: &dyn Fn(&mut ProtectedData)| {
+        let mut fixture = live_fixture(pod_detail());
+        fixture.status.connection.unreachable = lost;
+        ask(&mut fixture.data.protected);
+        let ui = detail_ui(detail_pod(), DetailTab::Overview);
+        let ui = match &fixture.data.protected.confirmation {
+            Some(request) => popup_open(ui, request.request),
+            None => kd_ui_dioxus::fixture::group::popup_open(&fixture, ui),
+        };
+        let html = render(fixture, ui);
+        let at = html.find("class=\"dialog-actions\"").expect("the buttons");
+        html[at..].to_string()
+    };
+    let delete = || delete_confirmation(8, bare_pod(), "Pod", Vec::new());
+    for (request, submit, needs_app) in [
+        (delete(), "Supprimer", true),
+        (restart_confirmation(8), "Redémarrer", true),
+        (exec_confirmation(8), "Ouvrir le shell", true),
+        (drain_confirmation(8), "Drainer dans un terminal", false),
+    ] {
+        for lost in [false, true] {
+            let request = Box::new(request.clone());
+            let html = buttons(lost, &|data| data.confirmation = Some(request.clone()));
+            let action = button_tag(&html, &format!(">{submit}</button>"));
+            assert_eq!(off(action), lost && needs_app, "{submit}, lost: {lost}");
+            assert!(!off(button_tag(&html, ">Annuler</button>")), "{submit}");
+            if submit == "Ouvrir le shell" {
+                assert!(!off(button_tag(&html, "Dans mon terminal")));
+            }
+        }
+    }
+    // The popup of a group has its own buttons.
+    let keys = kd_ui_dioxus::fixture::group::checked_pods();
+    let group = kd_ui_dioxus::fixture::group::confirmation(
+        GroupAction::Delete,
+        "Pod",
+        TableId::Pods,
+        &keys,
+    );
+    let group = std::sync::Arc::new(group);
+    for lost in [false, true] {
+        let html = buttons(lost, &|data| data.group.confirmation = Some(group.clone()));
+        let at = html.rfind("<button").expect("the action");
+        assert_eq!(off(html[at..].split('>').next().expect("a tag")), lost);
+    }
+}
+
 #[test]
 fn the_popup_opens_on_annuler_and_its_action_waits_for_the_guard_then_sends_once() {
     let t0 = Instant::now();
@@ -267,25 +336,34 @@ fn the_popup_opens_on_annuler_and_its_action_waits_for_the_guard_then_sends_once
     assert_eq!(ui.protected.popup.request, None);
 }
 
+/// The program that will run, not where it was chosen: `None` when a template of the
+/// settings makes it a `kubectl debug`.
 #[test]
-fn the_exec_popup_names_the_container() {
-    let mut fixture = live_fixture(pod_detail());
-    fixture.data.protected.confirmation = Some(Box::new(exec_confirmation(4)));
-    let html = render(fixture, detail_ui(detail_pod(), DetailTab::Overview));
-    let action = catalog().protected_action(&ProtectedAction::Exec {
-        pod: detail_pod(),
-        container: DETAIL_APP_CONTAINER.to_string(),
-        shell: ExecShellChoice::Settings,
-        language: "fr".to_string(),
-    });
-    assert!(html.contains(&esc(&action)), "{action}");
-    assert!(html.contains("Pod <code>payments/api-7d9f8c6b5-x2k8q</code>"));
+fn the_exec_popup_names_the_program_and_the_container() {
+    let page = |program: Option<&str>| {
+        let mut request = exec_confirmation(4);
+        let facts = request.exec.as_mut().expect("the facts of a shell");
+        facts.program = program.map(str::to_string);
+        let mut fixture = live_fixture(pod_detail());
+        fixture.data.protected.confirmation = Some(Box::new(request));
+        render(fixture, detail_ui(detail_pod(), DetailTab::Overview))
+    };
+    for (program, action) in [
+        (Some("sh"), "Ouvrir un shell sh dans le conteneur app"),
+        (Some("bash"), "Ouvrir un shell bash dans le conteneur app"),
+        (None, "Ouvrir un shell kubectl debug dans le conteneur app"),
+    ] {
+        let html = page(program);
+        assert!(html.contains(action), "{action}");
+        assert!(!html.contains("des réglages"));
+        assert!(html.contains("Pod <code>payments/api-7d9f8c6b5-x2k8q</code>"));
+    }
 }
 
 // ------------------------------------------------------------------ exec
 
 #[test]
-fn the_chooser_starts_on_the_default_container() {
+fn the_chooser_starts_on_the_container_that_runs() {
     let mut fixture = live_fixture(pod_detail());
     let mut ui = detail_ui(detail_pod(), DetailTab::Overview);
     ui.protected.chooser = chooser_for(&pod_detail());
@@ -300,7 +378,7 @@ fn the_chooser_starts_on_the_default_container() {
         .find("class=\"option sel\"")
         .map(|at| &html[at..at + 200])
         .unwrap_or_default();
-    assert!(selected.contains(">app</span>"), "{selected}");
+    assert!(selected.contains(">envoy</span>"), "{selected}");
 }
 
 fn press(ui: &mut UiState, input: KeyInput, exec_block: Option<(Code, Params)>) -> KeyOutcome {
@@ -369,7 +447,7 @@ fn s_in_the_detail_opens_the_chooser_and_enter_asks_the_host() {
     assert!(outcome.effects.is_empty(), "the detail is already open");
     open_pending_exec(&mut ui, Some(&pod_detail()));
     let chooser = ui.protected.chooser.clone().expect("the chooser opens");
-    assert_eq!(chooser.selected(), Some(DETAIL_APP_CONTAINER));
+    assert_eq!(chooser.selected(), Some("envoy"));
     let modal = ProtectedModal::Chooser(chooser.clone());
     let key = |input: KeyInput| modal_key(&modal, None, &input);
     assert_eq!(key(KeyInput::plain(KeyName::Enter)), ProtectedKey::Choose);
@@ -385,7 +463,7 @@ fn s_in_the_detail_opens_the_chooser_and_enter_asks_the_host() {
         Some(Command::RequestProtectedAction {
             action: ProtectedAction::Exec {
                 pod: detail_pod(),
-                container: DETAIL_APP_CONTAINER.to_string(),
+                container: "envoy".to_string(),
                 shell: ExecShellChoice::Settings,
                 language: "fr".to_string(),
             },
@@ -626,9 +704,9 @@ fn kubectl_not_found_shows_the_command_to_copy() {
     let title = catalog().message(Code::ExecKubectlNotFound, &params, NOW);
     assert!(html.contains(&esc(&title)), "{title}");
     assert!(html.contains(">kubectl exec -it api</code>"));
-    // The Shell button of the Pod is disabled with that reason.
+    // A folder can be added since, or the shell open in the app: the button still tries.
     let shell = catalog().text(keys::EXEC_ACTION);
-    assert!(button_tag(&html, &shell).contains("disabled"));
+    assert!(!button_tag(&html, &shell).contains("disabled"));
 }
 
 // ------------------------------------------------------------------ identity not confirmed
@@ -651,7 +729,7 @@ fn with_an_unconfirmed_identity_every_protected_action_is_disabled_with_its_reas
     );
     let shell = catalog.text(keys::EXEC_ACTION);
     let tag = button_tag(&html, &shell);
-    assert!(tag.contains("disabled"), "{tag}");
+    assert!(tag.contains("aria-disabled=\"true\""), "{tag}");
     // On the detail bar the reason is the tooltip of Shell and the accessible
     // description of its button (a hidden element it points to), not a line of the bar.
     let reason_id = kd_ui_dioxus::ui::protected::DETAIL_EXEC_REASON_ID;
@@ -679,7 +757,7 @@ fn with_an_unconfirmed_identity_every_protected_action_is_disabled_with_its_reas
     let shell = catalog.text(kd_catalog::why::keys::OPEN_SHELL);
     let tag = button_tag(&html, &shell);
     assert!(tag.contains("class=\"pmenu-item exec\""), "{tag}");
-    assert!(tag.contains("disabled"), "{tag}");
+    assert!(tag.contains("aria-disabled=\"true\""), "{tag}");
     let reason_id = kd_ui_dioxus::ui::protected::WHY_EXEC_REASON_ID;
     assert!(
         tag.contains(&format!("aria-describedby=\"{reason_id}\"")),
@@ -693,6 +771,70 @@ fn with_an_unconfirmed_identity_every_protected_action_is_disabled_with_its_reas
     )));
 }
 
+/// The object left the cluster while its page stayed open: what acts on it says so, its logs
+/// are there to read.
+#[test]
+fn the_actions_of_an_object_that_is_gone_are_disabled_with_the_reason() {
+    use kd_api::detail::DetailPresence;
+    let page = |presence: DetailPresence, tab: DetailTab| {
+        let mut detail = pod_detail();
+        detail.presence = presence;
+        let mut fixture = live_fixture(detail);
+        fixture.data.yaml = Some(std::sync::Arc::new(YamlAnswer::Ready {
+            key: detail_pod(),
+            text: kd_api::YamlText::new("kind: Pod\n".to_string()),
+            metadata_only: false,
+        }));
+        render(fixture, detail_ui(detail_pod(), tab))
+    };
+    let deleted = DetailPresence::Deleted { at: NOW - 60_000 };
+    let gone = page(deleted, DetailTab::Overview);
+    let there = page(DetailPresence::Present, DetailTab::Overview);
+    for action in [
+        keys::EXEC_ACTION,
+        keys::PORT_FORWARD_ACTION,
+        keys::EDIT_ACTION,
+        keys::DELETE_ACTION,
+    ] {
+        let label = catalog().text(action);
+        assert!(
+            button_tag(&gone, &label).contains("aria-disabled=\"true\""),
+            "{label}"
+        );
+        assert!(!button_tag(&there, &label).contains("disabled"), "{label}");
+    }
+    let reason = "title=\"Cet objet n&#39;existe plus\"";
+    assert!(gone.matches(&format!("class=\"dact\" {reason}")).count() >= 2);
+    assert!(!there.contains(reason));
+    assert!(!button_tag(&gone, "Logs").contains("disabled"));
+    // "Éditer" of the YAML.
+    assert!(page(deleted, DetailTab::Yaml).contains(&format!("class=\"dact edit\" {reason}")));
+
+    // The keys of the same actions.
+    let mut ui = detail_ui(detail_pod(), DetailTab::Overview);
+    ui.detail.as_mut().expect("a detail").gone = true;
+    let command = |key: KeyName| KeyInput {
+        command: true,
+        ..KeyInput::plain(key)
+    };
+    for input in [
+        KeyInput::char("s"),
+        KeyInput {
+            shift: true,
+            ..KeyInput::char("F")
+        },
+        command(KeyName::Char("e".to_string())),
+        command(KeyName::Backspace),
+    ] {
+        let outcome = press(&mut ui, input.clone(), None);
+        let said = Effect::ProtectedReason {
+            code: Code::ProtectedObjectGone,
+            params: Params::new(),
+        };
+        assert_eq!(outcome.effects, [said], "{input:?}");
+    }
+}
+
 #[test]
 fn an_unconfirmed_identity_disables_exec() {
     let reason = esc(&catalog().message(Code::ProtectedIdentityUnconfirmed, &Params::new(), NOW));
@@ -702,7 +844,7 @@ fn an_unconfirmed_identity_disables_exec() {
     );
     assert!(html.contains(&reason));
     let shell = catalog().text(keys::EXEC_ACTION);
-    assert!(button_tag(&html, &shell).contains("disabled"));
+    assert!(button_tag(&html, &shell).contains("aria-disabled=\"true\""));
     // Reading the values of a Secret is not a protected action: the account's rights
     // decide, and the host says why when it cannot read. Only its "Supprimer…" (the
     // action bar) is disabled with the reason.
@@ -710,7 +852,7 @@ fn an_unconfirmed_identity_disables_exec() {
     let show = catalog().text(keys::SECRET_VALUES_SHOW);
     assert!(!button_tag(&html, &show).contains("disabled"));
     let delete = catalog().text(keys::DELETE_ACTION);
-    assert!(button_tag(&html, &delete).contains("disabled"));
+    assert!(button_tag(&html, &delete).contains("aria-disabled=\"true\""));
     let id = kd_ui_dioxus::ui::actions::DETAIL_DELETE_REASON_ID;
     assert!(html.contains(&format!(
         "<span id=\"{id}\" class=\"protected-reason vh\">{reason}</span>"
@@ -900,6 +1042,26 @@ fn a_delete_refused_for_an_unknown_uid_says_what_to_do_and_disables_nothing() {
         )),
         "what to do"
     );
+}
+
+#[test]
+fn an_action_the_app_cannot_send_says_what_can() {
+    let mut fixture = live_fixture(pod_detail());
+    let params = Params::from([
+        (param::KIND.to_string(), "Pod".to_string()),
+        (param::NAME.to_string(), detail_pod().name),
+    ]);
+    fixture.data.protected.apply(Event::ActionUnavailable {
+        action: ProtectedAction::Delete {
+            object: detail_pod(),
+        },
+        code: Code::ProtectedInvalidTarget,
+        params: params.clone(),
+    });
+    let html = render(fixture, detail_ui(detail_pod(), DetailTab::Overview));
+    let toast = html.split("<span class=\"toast-action\">").nth(1);
+    let toast = toast.and_then(|rest| rest.split("</span>").next());
+    assert!(toast.is_some_and(|action| action.contains("kubectl")));
 }
 
 #[test]

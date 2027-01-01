@@ -113,7 +113,7 @@ pub use chain_copy::{
 pub use chain_look::{NodeTag, Tone, node_tags, node_tone};
 pub use codes::{CodeText, ParamSpec, code_params, code_text, code_text_for};
 pub use locale::{Locale, PluralForm};
-pub use strings::{ALL_KEYS, KeyHint, PICKER_FILE_FOOTER_HINTS, PICKER_FOOTER_HINTS, keys};
+pub use strings::{ALL_KEYS, keys};
 
 /// The arrow of a sort direction, in the sort chip and the sorted column header.
 pub fn sort_arrow(direction: SortDirection) -> &'static str {
@@ -312,6 +312,16 @@ impl Catalog {
         Some(template::render_first(templates, &value_of, self.locale))
     }
 
+    /// The action line of what is read or sent once. The one of a watch is left out: it promises
+    /// a new try that nothing makes here.
+    pub fn action_once(&self, code: Code, params: &Params, now: UnixMillis) -> Option<String> {
+        let of_a_watch = matches!(
+            code,
+            Code::WatchError | Code::WatchUnreachable | Code::WatchThrottled
+        );
+        (!of_a_watch).then(|| self.action(code, params, now))?
+    }
+
     /// The short label of a code (chain badges, edges), or its message when it has none.
     pub fn label(&self, code: Code, params: &Params, now: UnixMillis) -> String {
         let templates = code_text_for(self.locale, code, params).label;
@@ -323,8 +333,8 @@ impl Catalog {
     }
 
     /// The text of one parameter: `at` as a time (dated when not today), `count` and
-    /// `total` with the thousands separators of the locale, the rest as is. `None` when
-    /// absent.
+    /// `total` with the thousands separators of the locale, a Helm release, which is no kind of
+    /// Kubernetes, in the words of the locale, the rest as is. `None` when absent.
     fn param_value(&self, params: &Params, name: &str, now: UnixMillis) -> Option<String> {
         let value = params.get(name)?;
         let formatted = match name {
@@ -336,6 +346,7 @@ impl Catalog {
                 .parse::<u64>()
                 .map(|count| format::count(count, self.locale))
                 .unwrap_or_else(|_| value.clone()),
+            param::KIND if value == kd_api::helm::KIND_NAME => self.text(compare::keys::RELEASE),
             _ => value.clone(),
         };
         Some(formatted)
@@ -492,9 +503,16 @@ impl Catalog {
         }
     }
 
-    /// "Ouvrir le {kind}", elided before a vowel in French: "Ouvrir l'ExternalSecret".
-    /// The other locales always use [`keys::ACTION_OPEN_KIND`].
+    /// "Ouvrir le {kind}", elided before a vowel in French: "Ouvrir l'ExternalSecret", and
+    /// feminine for the kinds that its texts make feminine: "Ouvrir la Gateway". The other
+    /// locales say the same for every kind.
     pub fn open_kind(&self, kind: &str) -> String {
+        const FEMININE: [&str; 4] = [
+            "CertificateRequest",
+            "Gateway",
+            "GatewayClass",
+            "NetworkPolicy",
+        ];
         let elided = self.locale.elides_before_vowel()
             && kind
                 .chars()
@@ -502,6 +520,8 @@ impl Catalog {
                 .is_some_and(|first| "AEIOUYaeiouy".contains(first));
         let key = if elided {
             keys::ACTION_OPEN_KIND_ELIDED
+        } else if FEMININE.contains(&kind) {
+            keys::ACTION_OPEN_KIND_FEMININE
         } else {
             keys::ACTION_OPEN_KIND
         };
@@ -1260,6 +1280,23 @@ mod tests {
             .collect()
     }
 
+    /// "Helm release" is no kind of Kubernetes: a sentence names it in its language.
+    #[test]
+    fn a_message_names_a_release_in_its_language() {
+        let release = params(&[("kind", kd_api::helm::KIND_NAME), ("name", "web")]);
+        for (locale, said) in [
+            (Locale::En, "Helm release web"),
+            (Locale::Fr, "Release Helm web"),
+            (Locale::Es, "Release de Helm web"),
+            (Locale::De, "Helm-Release web"),
+            (Locale::Pt, "Release do Helm web"),
+        ] {
+            let catalog = catalog().with_locale(locale);
+            let message = catalog.message(Code::ProtectedInvalidTarget, &release, NOW);
+            assert!(message.contains(said), "{locale}: {message}");
+        }
+    }
+
     #[test]
     fn messages_pick_the_most_precise_template() {
         let catalog = catalog();
@@ -1278,6 +1315,53 @@ mod tests {
             Some("Nouvelle tentative automatique")
         );
         assert_eq!(catalog.action(Code::ReasonSynced, &without, NOW), None);
+    }
+
+    /// What tries again by itself is a watch: nothing else promises it.
+    #[test]
+    fn what_is_asked_once_promises_no_new_try() {
+        let catalog = catalog();
+        let none = params(&[]);
+        for (code, promise) in [
+            (Code::WatchError, "Nouvelle tentative automatique"),
+            (Code::WatchUnreachable, "Nouvelle tentative automatique"),
+            (Code::WatchThrottled, "reprennent d'elles-mêmes"),
+        ] {
+            let action = catalog.action(code, &none, NOW).expect("of the watch");
+            assert!(action.contains(promise), "{code}: {action}");
+            assert_eq!(catalog.action_once(code, &none, NOW), None, "{code}");
+        }
+        for code in [Code::WatchProxyFailed, Code::AuthTlsFailed] {
+            let action = catalog.action(code, &none, NOW);
+            assert!(action.is_some(), "{code}");
+            assert_eq!(catalog.action_once(code, &none, NOW), action);
+        }
+    }
+
+    /// Nobody is sent to a kubelet message that is not there.
+    #[test]
+    fn a_cause_without_a_message_names_the_state() {
+        for locale in Locale::ALL {
+            let catalog = Catalog::new(locale);
+            let say = |pairs: &[(&str, &str)]| {
+                catalog.message(Code::RuleCauseUntracked, &params(pairs), NOW)
+            };
+            assert!(say(&[]).contains("kubelet"), "{locale:?}");
+            assert!(say(&[("container", "api")]).contains("kubelet"));
+            let ended = [
+                ("container", "api"),
+                ("status", "OOMKilled"),
+                ("exit_code", "137"),
+            ];
+            let text = say(&ended);
+            for (_, value) in ended {
+                assert!(text.contains(value), "{locale:?}: {text}");
+            }
+            assert!(!text.contains("kubelet"), "{locale:?}: {text}");
+            let text = say(&[("container", "api"), ("status", "Terminating")]);
+            assert!(text.contains("Terminating"), "{locale:?}: {text}");
+            assert!(!text.contains("kubelet"), "{locale:?}: {text}");
+        }
     }
 
     #[test]
@@ -1475,6 +1559,7 @@ mod tests {
                 rule: Code::RuleSecretStale,
                 severity,
                 certainty: Certainty::Certain,
+                dated: false,
                 nodes: vec![0, 1],
             }],
             groups: Vec::new(),
@@ -1528,6 +1613,10 @@ mod tests {
         assert_eq!(
             catalog.open_kind("ExternalSecret"),
             "Ouvrir l'ExternalSecret"
+        );
+        assert_eq!(
+            catalog.open_kind("CertificateRequest"),
+            "Ouvrir la CertificateRequest"
         );
         assert_eq!(catalog.open_button(None), "Ouvrir");
         let mut owner = node(
@@ -1596,17 +1685,10 @@ mod tests {
             )),
             "12 contextes dans 3 fichiers kubeconfig."
         );
-        let footer: Vec<String> = PICKER_FOOTER_HINTS
-            .iter()
-            .map(|hint| format!("{} {}", hint.keys.join(" "), catalog.text(hint.label)))
-            .collect();
-        assert_eq!(footer, vec!["↑ ↓ naviguer", "↵ ouvrir"]);
-        // On a line of the files box: move, forget.
-        let files: Vec<String> = PICKER_FILE_FOOTER_HINTS
-            .iter()
-            .map(|hint| format!("{} {}", hint.keys.join(" "), catalog.text(hint.label)))
-            .collect();
-        assert_eq!(files, vec!["↑ ↓ naviguer", "↵ oublier"]);
+        // The footer, then the one of a line of the files box.
+        let hints = [keys::HINT_NAVIGATE, keys::HINT_OPEN, keys::HINT_FORGET];
+        let hints = hints.map(|key| catalog.text(key));
+        assert_eq!(hints, ["naviguer", "ouvrir", "oublier"]);
     }
 
     /// "Last opened" by local calendar day: today, yesterday, 2 to 6 days, then the

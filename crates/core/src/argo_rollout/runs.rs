@@ -129,6 +129,7 @@ pub async fn read_runs(
                 read.more = u32::try_from(more).unwrap_or(u32::MAX);
             }
             Err(refused) => {
+                let refused = refused.of_the_list("AnalysisRuns");
                 read.refused = Some(RunsRefused {
                     code: refused.code,
                     params: refused.params,
@@ -234,7 +235,10 @@ fn metrics(run: &Value) -> Vec<RunMetric> {
             if let Some(result) = result {
                 read.phase = phase_at(result, "/phase");
                 read.dry_run = is_true(result.get("dryRun"));
-                read.count = number(result, "/count").unwrap_or(0);
+                // Argo Rollouts counts the ones in error apart.
+                read.count = number(result, "/count")
+                    .unwrap_or(0)
+                    .saturating_add(number(result, "/error").unwrap_or(0));
                 read.failed = number(result, "/failed").unwrap_or(0);
                 // The last measurement first: over a dry run, the message of the metric only
                 // says that it is over its limit.

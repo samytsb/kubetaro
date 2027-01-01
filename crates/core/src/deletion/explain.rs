@@ -29,7 +29,7 @@ pub fn explain(
     let rest = by_finalizer(&finalizers, &blocks);
     blocks.extend(rest);
     // A stable sort: the order of the object stays among equals.
-    blocks.sort_by_key(|block| match (block.gravity, block.certain) {
+    blocks.sort_by_key(|block| match (block.gravity, block.was_proven()) {
         (BlockGravity::Broken, true) => 0,
         (BlockGravity::Broken, false) => 1,
         (BlockGravity::Waits, true) => 2,

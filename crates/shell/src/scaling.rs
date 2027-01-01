@@ -24,6 +24,7 @@ use std::collections::VecDeque;
 use kd_api::resources::KindList;
 use kd_api::resources::cert_manager::ChainRead;
 use kd_api::scaling::{ScalingState, has_scaling, may_scale};
+use kd_api::time::has_come;
 use kd_api::{Event, EventMessage, Generation, Kind, ObjectKey, UnixMillis};
 use kd_core::model::State;
 use kd_core::reach::Refusals;
@@ -33,6 +34,7 @@ use kd_core::scaling::{
 };
 
 use crate::detail::EventSink;
+use crate::reach::was_cut;
 
 /// The least time between the starts of two reads.
 const READ_INTERVAL_MS: UnixMillis = 3_000;
@@ -193,6 +195,8 @@ pub(crate) struct ScalingHost {
     outbox: VecDeque<Event>,
 }
 
+crate::host::forgets!(ScalingHost);
+
 impl ScalingHost {
     /// No detail open.
     pub(crate) fn new() -> Self {
@@ -256,6 +260,11 @@ impl ScalingHost {
         }
     }
 
+    /// Whether a road is on screen, that a read would replace.
+    pub(crate) fn holds(&self) -> bool {
+        self.open.as_ref().is_some_and(|open| open.shown.is_some())
+    }
+
     /// Follows the Pods of the road, and gives the read to start now, when one is due and the
     /// host is `connected`.
     pub(crate) fn tick(
@@ -269,8 +278,11 @@ impl ScalingHost {
             self.say(said);
         }
         let open = self.open.as_mut().filter(|open| {
-            let due = open.dirty || open.again_at.is_some_and(|at| now >= at);
-            connected && due && open.reading.is_none() && now >= open.not_before
+            let due = open.dirty || open.again_at.is_some_and(|at| has_come(at, now, AGAIN_MS));
+            connected
+                && due
+                && open.reading.is_none()
+                && has_come(open.not_before, now, READ_INTERVAL_MS)
         })?;
         self.last_id += 1;
         open.dirty = false;
@@ -317,6 +329,11 @@ impl ScalingHost {
                     open.reading = None;
                     open.shown = None;
                     self.say(ScalingState::Gone);
+                    return None;
+                }
+                ReadOutcome::Unread(read) if open.shown.is_some() && was_cut(&read) => {
+                    open.reading = None;
+                    open.again_at = Some(now.saturating_add(AGAIN_MS));
                     return None;
                 }
                 ReadOutcome::Unread(read) => {
@@ -373,7 +390,7 @@ impl ScalingHost {
 /// Looks at the Pods of the road: when they changed, it is to be read again, and what was read
 /// is explained with them meanwhile. What to say, when it is something else.
 fn look(open: &mut Open, state: &State, now: UnixMillis) -> Option<ScalingState> {
-    if now < open.look_at {
+    if !has_come(open.look_at, now, LOOK_MS) {
         return None;
     }
     open.look_at = now.saturating_add(LOOK_MS);

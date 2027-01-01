@@ -25,9 +25,9 @@ True and non-True conditions, labels, owner references and one allowlisted annot
 
 The leak marker `kd-witness` (base64 `a2Qtd2l0bmVzcw==`) is planted in env literal
 `value`s, annotations outside the allowlist, `last-applied-configuration`,
-`managedFields`, image names, commands, args, probes, termination messages, the Pod
-`status.message`, the message of a True condition, and as tokens inside kubelet and
-condition messages (redacted by `RawMessage`). It must appear nowhere in the decoded Pod
+`managedFields`, image names, commands, args, probes, termination messages, the message of
+a True condition, and as tokens inside the Pod `status.message`, kubelet and condition
+messages (redacted by `RawMessage`). It must appear nowhere in the decoded Pod
 (`Debug` and serde JSON).
 
 ## Status golden cases
@@ -46,7 +46,9 @@ expected values follow `printPod` of kubectl 1.28 and later
 `SchedulingGated`, init containers (`Init:N/M`, `Init:<reason>`, `Init:Signal:N`,
 `Init:ExitCode:N`), sidecars (`restartPolicy: Always`) counted in READY, regular
 containers read from last to first, `Signal:N` and `ExitCode:N`, `Completed` turned into
-`NotReady` or `Running`, then `Terminating` and `Unknown` (NodeLost) for deleted Pods.
+`NotReady` or `Running`, then `Terminating` and `Unknown` (NodeLost) for deleted Pods. One
+word differs in the app: a deleted Pod whose containers have ended (`terminating-succeeded`)
+is `Terminating`, where kubectl prints the word of its container.
 RESTARTS sums the init containers read while the Pod is initializing; once it is
 initialized (or no init container is pending), only sidecars and regular containers
 count, as kubectl 1.28 and later does.

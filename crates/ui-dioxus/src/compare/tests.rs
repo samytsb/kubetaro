@@ -393,6 +393,77 @@ fn the_other_cluster_is_read_only_when_the_user_asks() {
     assert_eq!(ui.compare.right, None);
 }
 
+/// The menu lists the namespaces of the open cluster only: the cluster chosen again brings the
+/// question back, with its field, in place of what was read.
+#[test]
+fn the_cluster_that_was_read_asks_for_its_namespace_when_it_is_chosen_again() {
+    let mut read_once = two_clusters();
+    read_once.access = asked(Some(true)).access;
+    let mut ui = ui_of(Some(read_once.right.clone()));
+    assert!(shown_of(&read_once, &ui.compare).page.is_some());
+    let again = |ui: &mut UiState| picked(ui, Side::Right, Pick::Context(OTHER.to_string()));
+
+    again(&mut ui);
+    assert_eq!(ui.compare.menu, None);
+    let center = shown_of(&read_once, &ui.compare);
+    let Some(Panel::Ask(question)) = &center.panel else {
+        panic!("not a question: {:?}", center.panel);
+    };
+    assert_eq!(plain(&question.title), "Lire eks-francfort une fois ?");
+    assert!(center.page.is_none(), "in place of the answer");
+    assert_eq!(
+        namespace_asked(&ui.compare),
+        "shop",
+        "the one that was read"
+    );
+
+    // Escape: the answer is there again, and nothing was sent.
+    ui.compare.typed = Some("shop-e".to_string());
+    let outcome = press_in(&mut ui, Some(&read_once), &named(KeyName::Escape));
+    assert!(outcome.handled);
+    assert_eq!(sent(&outcome.effects), []);
+    assert_eq!(ui.compare.right, Some(read_once.right.clone()));
+    assert_eq!(ui.compare.typed, None);
+    assert!(shown_of(&read_once, &ui.compare).page.is_some());
+
+    again(&mut ui);
+    ui.compare.typed = Some("shop-eu".to_string());
+    let outcome = press_in(&mut ui, Some(&read_once), &named(KeyName::Enter));
+    let namespace = "shop-eu".to_string();
+    assert_eq!(sent(&outcome.effects), [CompareRequest::Read { namespace }]);
+    assert_eq!(ui.compare.right, Some(place(Some(OTHER), "shop-eu")));
+    let mut second = two_clusters();
+    second.right = place(Some(OTHER), "shop-eu");
+    assert!(shown_of(&second, &ui.compare).page.is_some(), "its answer");
+
+    // Another side was picked meanwhile: the question was about the other cluster.
+    again(&mut ui);
+    picked(
+        &mut ui,
+        Side::Right,
+        Pick::Namespace("shop-staging".to_string()),
+    );
+    assert!(shown_of(&report(), &ui.compare).page.is_some());
+}
+
+/// Chosen again before it was read, or while it is read: there is nothing to come back to.
+#[test]
+fn a_cluster_chosen_again_before_its_answer_changes_nothing() {
+    for state in [OtherCluster::Ask, OtherCluster::Reading] {
+        let report = other(state);
+        let mut ui = ui_of(Some(report.right.clone()));
+        let before = shown_of(&report, &ui.compare);
+        picked(&mut ui, Side::Right, Pick::Context(OTHER.to_string()));
+        follow(&mut ui, Some(&report));
+        assert_eq!(shown_of(&report, &ui.compare), before);
+        assert!(shown_of(&two_clusters(), &ui.compare).page.is_some());
+        // One Escape is enough.
+        let outcome = press_in(&mut ui, Some(&asked(None)), &named(KeyName::Escape));
+        assert!(outcome.handled);
+        assert_eq!(ui.compare.right, None);
+    }
+}
+
 #[test]
 fn a_new_plugin_asks_on_the_page_only_and_once() {
     let waiting = other(OtherCluster::Approval(plugin()));
@@ -589,7 +660,7 @@ fn a_row_shows_its_first_difference_and_counts_the_others() {
                 "…/shop/search:4.2.0",
                 "…/shop/search:4.3.1"
             ),
-            row("worker Deployment · Replicas et 1 autre", "4", "1"),
+            row("worker Deployment · Réplicas et 1 autre", "4", "1"),
             row(
                 "postgres StatefulSet · Taille du volume",
                 "data 100Gi",
@@ -645,7 +716,7 @@ fn an_unfolded_row_has_every_line_and_the_way_to_both_objects() {
                 "registry.example.com/shop/api:1.8.2",
                 "registry.example.com/shop/api:1.9.0-rc.1"
             ),
-            line("Replicas HorizontalPodAutoscaler", "3 à 10", "1"),
+            line("Réplicas HorizontalPodAutoscaler", "3 à 10", "1"),
         ]
     );
     assert_eq!(
@@ -702,7 +773,7 @@ fn a_hidden_group_leaves_the_rows_and_is_counted() {
         plain(&own[0].title),
         "1 objet ne diffère que par ce qui est masqué"
     );
-    assert_eq!(plain(&own[0].about), "worker · Replicas, CPU et mémoire");
+    assert_eq!(plain(&own[0].about), "worker · Réplicas, CPU et mémoire");
     assert_eq!(plain(&own[1].title), "23 objets pareils");
     // The count of the page and the ones of the groups stay those of the two sides.
     assert!(page.lede.starts_with('9'));
@@ -821,7 +892,7 @@ fn what_was_not_read_is_said_once_for_each_reason() {
             ),
             (
                 format!(
-                    "HorizontalPodAutoscalers, non lus : un nombre de replicas est peut-être \
+                    "HorizontalPodAutoscalers, non lus : un nombre de réplicas est peut-être \
                      celui qu'ils ont choisi. {refusal}"
                 ),
                 1
@@ -955,6 +1026,27 @@ fn the_copy_has_every_line_and_names_the_hidden_groups() {
     let copy = copy_of(&two_clusters(), &CompareUi::default(), &catalog);
     assert!(copy.contains("shop (eks-paris) à côté de shop (eks-francfort)"));
     assert!(copy.contains("`kubectl auth can-i list ingresses.networking.k8s.io -n shop"));
+}
+
+/// "Lu le" is the day of an answer: when nothing could be read, the page was only tried.
+#[test]
+fn the_copy_of_a_page_that_read_nothing_says_when_it_was_tried() {
+    let mut own = report();
+    own.answer = Some(Comparison {
+        nothing_read: true,
+        ..Comparison::default()
+    });
+    for (locale, tried) in [
+        (Locale::Fr, "Essayé le "),
+        (Locale::En, "Tried on "),
+        (Locale::Es, "Intentado el "),
+        (Locale::De, "Versucht am "),
+        (Locale::Pt, "Tentado em "),
+    ] {
+        let catalog = Catalog::french_utc().with_locale(locale);
+        let copy = copy_of(&own, &CompareUi::default(), &catalog);
+        assert!(copy.contains(tried), "{copy}");
+    }
 }
 
 #[test]

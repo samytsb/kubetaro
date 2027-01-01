@@ -34,8 +34,8 @@ use kd_shell::{AuthKind, ContextEntry, HostPhase, HostStatus, ListProgress};
 use kd_api::detail::{
     ConditionState, ConditionView, ContainerRole, ContainerStateView, ContainerView, DetailEvent,
     DetailEventType, DetailHeader, DetailPresence, DetailStatus, DetailSummary, DetailTab,
-    DetailView, ExternalSecretSummary, KeyList, KeysSummary, LastTerminatedView, LogLine, LogState,
-    LogTarget, MetadataView, OwnerView, PodReference, PodSummary, StoreSummary,
+    DetailView, EventsRead, ExternalSecretSummary, KeyList, KeysSummary, LastTerminatedView,
+    LogLine, LogState, LogTarget, MetadataView, OwnerView, PodReference, PodSummary, StoreSummary,
 };
 
 use crate::source::{Fixture, HostData, KubeconfigSource};
@@ -1030,6 +1030,7 @@ pub fn s1_external_secret_chain() -> ChainDocument {
             rule: Code::RuleStoreNotReady,
             severity: TrackSeverity::Error,
             certainty: Certainty::Certain,
+            dated: false,
             nodes: vec![0, 1],
         }],
         groups: Vec::new(),
@@ -1100,6 +1101,7 @@ pub fn s1_pod_chain() -> ChainDocument {
                 rule: Code::RuleKeyMissingSyncFailed,
                 severity: TrackSeverity::Error,
                 certainty: Certainty::Certain,
+                dated: false,
                 nodes: vec![0, 1, 2, 3],
             },
             ChainTrack {
@@ -1107,6 +1109,7 @@ pub fn s1_pod_chain() -> ChainDocument {
                 rule: Code::RuleImagePullSecret,
                 severity: TrackSeverity::Warning,
                 certainty: Certainty::Certain,
+                dated: false,
                 nodes: vec![6, 3],
             },
         ],
@@ -1133,6 +1136,55 @@ pub fn s1_pod_chain() -> ChainDocument {
             conclusion_updated_at: None,
         },
     }
+}
+
+/// [`s1_pod_chain`] of a Pod whose Secret does not exist, and that no ExternalSecret writes.
+pub fn absent_secret_chain() -> ChainDocument {
+    let mut chain = s1_pod_chain();
+    chain.nodes.retain(|node| node.id >= 2);
+    chain.nodes[0] = ChainNode {
+        rule: Some(Code::RuleSecretMissing),
+        role: NodeRole::Cause,
+        reason: Code::ReasonObjectAbsent,
+        freshness: Freshness::Absent {
+            proof: kd_api::freshness::AbsenceProof::LiveList { at: ESO_NOW },
+        },
+        params: Params::new(),
+        ..chain.nodes[0].clone()
+    };
+    chain.edges.retain(|edge| edge.from != 1);
+    chain.tracks[0].rule = Code::RuleSecretMissing;
+    chain.tracks[0].nodes = vec![2, 3];
+    chain.fixes.clear();
+    chain
+}
+
+/// The chain of a Pod that is its own cause: `reason` with `params`, and nothing it reads is
+/// wrong.
+pub fn own_cause_chain(
+    reason: Code,
+    severity: TrackSeverity,
+    pairs: &[(&str, &str)],
+) -> ChainDocument {
+    let mut chain = s1_pod_chain();
+    chain.nodes.retain(|node| node.id == 3);
+    chain.nodes[0] = ChainNode {
+        reason,
+        rule: Some(Code::RuleCauseUntracked),
+        params: params(pairs),
+        raw_message: None,
+        condition_reason: None,
+        group: None,
+        ..chain.nodes[0].clone()
+    };
+    chain.edges.clear();
+    chain.groups.clear();
+    chain.fixes.clear();
+    chain.tracks.truncate(1);
+    chain.tracks[0].rule = Code::RuleCauseUntracked;
+    chain.tracks[0].severity = severity;
+    chain.tracks[0].nodes = vec![3];
+    chain
 }
 
 /// A healthy ExternalSecret: no anomaly in the tracked objects.
@@ -1323,6 +1375,7 @@ pub fn multi_track_pod_chain() -> ChainDocument {
                 rule: Code::RuleKeyUnmapped,
                 severity: TrackSeverity::Error,
                 certainty: Certainty::Certain,
+                dated: false,
                 nodes: vec![0, 1, 2],
             },
             ChainTrack {
@@ -1330,6 +1383,7 @@ pub fn multi_track_pod_chain() -> ChainDocument {
                 rule: Code::RuleImagePullSecret,
                 severity: TrackSeverity::Warning,
                 certainty: Certainty::Certain,
+                dated: false,
                 nodes: vec![4, 2],
             },
             ChainTrack {
@@ -1337,6 +1391,7 @@ pub fn multi_track_pod_chain() -> ChainDocument {
                 rule: Code::RuleLinkForbidden,
                 severity: TrackSeverity::Warning,
                 certainty: Certainty::Probable,
+                dated: false,
                 nodes: vec![6, 0, 1, 2],
             },
         ],
@@ -1406,6 +1461,7 @@ pub fn s4_pod_chain() -> ChainDocument {
             rule: Code::RuleSecretStale,
             severity: TrackSeverity::Warning,
             certainty: Certainty::Certain,
+            dated: false,
             nodes: vec![0, 1, 2, 3],
         }],
         groups: Vec::new(),
@@ -1590,6 +1646,7 @@ pub fn pod_detail() -> DetailView {
             ],
             service_account: Some("api".to_string()),
             meters: Default::default(),
+            crash_loop_until: None,
         }),
         events: vec![
             DetailEvent {
@@ -1609,6 +1666,7 @@ pub fn pod_detail() -> DetailView {
                 last_at: Some(NOW - 2 * MINUTE),
             },
         ],
+        events_read: EventsRead::Done,
         tabs: DetailTab::for_kind(Kind::Pod),
         computed_at: NOW,
     }
@@ -1656,6 +1714,7 @@ pub fn external_secret_detail() -> DetailView {
             consumer_count: 1,
         }),
         events: Vec::new(),
+        events_read: EventsRead::Done,
         tabs: DetailTab::for_kind(Kind::ExternalSecret),
         computed_at: NOW,
     }
@@ -1677,6 +1736,7 @@ pub fn secret_detail(keys: KeyList) -> DetailView {
         },
         summary: DetailSummary::Keys(KeysSummary { keys }),
         events: Vec::new(),
+        events_read: EventsRead::Done,
         tabs: DetailTab::for_kind(Kind::Secret),
         computed_at: NOW,
     }
@@ -1708,8 +1768,14 @@ pub fn store_detail() -> DetailView {
                 last_transition_at: Some(LAST_SUCCESS_AT),
             }],
             provider: Some("vault".to_string()),
+            readers: std::iter::once("db-credentials".to_string())
+                .chain((0..19).map(|index| format!("db-{index}")))
+                .map(|name| ObjectKey::namespaced(Kind::ExternalSecret, DETAIL_NAMESPACE, &name))
+                .collect(),
+            reader_count: 25,
         }),
         events: Vec::new(),
+        events_read: EventsRead::Done,
         tabs: DetailTab::for_kind(Kind::SecretStore),
         computed_at: NOW,
     }
@@ -1740,6 +1806,7 @@ pub fn log_lines(count: u64) -> Vec<LogLine> {
 /// The screen 2 fixture with `detail` received from the core.
 pub fn detail_fixture(detail: DetailView) -> Fixture {
     let mut fixture = screen_two();
+    fixture.data.protected.note_detail(Some(&detail));
     fixture.data.detail = Some(Box::new(detail));
     fixture
 }
@@ -1988,6 +2055,7 @@ pub fn resource_detail(
             application_set: None,
         }),
         events: Vec::new(),
+        events_read: EventsRead::Done,
         tabs: DetailTab::for_kind(key.kind),
         computed_at: NOW,
     }
@@ -2036,6 +2104,68 @@ pub fn issue(
         chain: None,
         chain_cause: None,
     }
+}
+
+/// A Pod that cannot start, the only one to reach the store its chain ends on: nothing
+/// merges, so the problem is the Pod and its chain tags the store.
+pub fn lone_issue() -> kd_api::issues::Issue {
+    use kd_api::issues::{IssueArea, IssueReason, IssueSeverity};
+    let store = issue_list().open.swap_remove(0);
+    let mut pod = issue(
+        "Pod",
+        ObjectKey::namespaced(Kind::Pod, ESO_NAMESPACE, S1_START_POD),
+        IssueReason::CannotStart,
+        IssueSeverity::Critical,
+        IssueArea::Workloads,
+        1,
+        161,
+    );
+    pod.cause.state = Some(POD_REASON.to_string());
+    pod.chain = store.chain;
+    pod.chain_cause = store.chain_cause;
+    pod
+}
+
+/// [`lone_issue`], when the core is not sure of the store.
+pub fn unsure_issue() -> kd_api::issues::Issue {
+    let mut issue = lone_issue();
+    if let Some(chain) = issue.chain.as_deref_mut() {
+        chain.tracks[0].certainty = Certainty::Probable;
+        chain.nodes[0].certainty = Certainty::Probable;
+    }
+    if let Some(cause) = issue.chain_cause.as_mut() {
+        cause.certainty = Certainty::Probable;
+    }
+    issue
+}
+
+/// [`lone_issue`] of a Pod whose Secret does not exist ([`absent_secret_chain`]).
+pub fn absent_secret_issue() -> kd_api::issues::Issue {
+    let chain = absent_secret_chain();
+    let mut issue = lone_issue();
+    issue.chain_cause = Some(kd_api::issues::ChainCause {
+        object: chain.nodes[0].object.clone(),
+        certainty: Certainty::Certain,
+        rule: chain.tracks[0].rule,
+    });
+    issue.chain = Some(Box::new(chain));
+    issue
+}
+
+/// The crash-looping Deployment of [`issue_list`], with the chain of one of its Pods, which
+/// ends where it starts.
+pub fn workload_issue() -> kd_api::issues::Issue {
+    let mut crash = issue_list().open.swap_remove(1);
+    let mut chain = s1_pod_chain();
+    chain.tracks.truncate(1);
+    chain.tracks[0].nodes = vec![3];
+    crash.chain_cause = Some(kd_api::issues::ChainCause {
+        object: chain.start.clone(),
+        certainty: Certainty::Certain,
+        rule: chain.tracks[0].rule,
+    });
+    crash.chain = Some(Box::new(chain));
+    crash
 }
 
 /// The issue list of the Issues screen (frame A1, on the clock of the ESO view): the
@@ -2202,6 +2332,8 @@ pub fn issue_list() -> kd_api::issues::IssueList {
         }],
         resolved_since: ESO_NOW - 9 * 60 * MINUTE,
         unreadable: Vec::new(),
+        failed: Vec::new(),
+        unanswered: Vec::new(),
     }
 }
 
@@ -2328,8 +2460,10 @@ pub fn add_on_readings(summary: &mut kd_api::overview::OverviewSummary, at: Unix
         ready: Some("True".to_string()),
         secret: Some(name.to_string()),
         message: None,
+        not_before: None,
         not_after: Some(at + days * DAY),
         renewal_at: None,
+        never_issued: false,
     };
     summary.kinds.applications = Reading::Ready {
         value: ApplicationCounts {

@@ -121,6 +121,8 @@ pub(crate) struct VolumeUsageHost {
     changed: bool,
 }
 
+crate::host::forgets!(VolumeUsageHost);
+
 impl VolumeUsageHost {
     /// Nothing shows.
     pub(crate) fn new() -> Self {
@@ -230,6 +232,12 @@ impl VolumeUsageHost {
         {
             shown.due = 0;
         }
+    }
+
+    /// Whether volumes are on screen, that a read would replace.
+    pub(crate) fn holds(&self) -> bool {
+        let shown = self.shown.as_ref();
+        shown.is_some_and(|shown| matches!(shown.state, VolumesState::Read { .. }))
     }
 
     /// The read to start now, when one is due and the host is `connected`; and what the rows of

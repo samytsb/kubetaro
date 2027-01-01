@@ -65,6 +65,8 @@ pub(crate) struct VolumeWatch {
     news: Option<Option<Vec<FullVolume>>>,
 }
 
+crate::host::forgets!(VolumeWatch);
+
 impl VolumeWatch {
     /// Takes [`Command::WatchVolumes`]. A `stale` one (of another context) says nothing.
     pub(crate) fn handle(&mut self, command: &Command, stale: bool) -> Option<VolumeWatchTask> {
@@ -238,7 +240,8 @@ mod tests {
             IssueSeverity, VolumeFill,
         };
         use kd_api::volume_usage::{Filled, VolumeLimit};
-        use kd_api::{Kind, ObjectKey, resources::ResourceId};
+        use kd_api::{Kind, KindList, ObjectKey, resources::ResourceId};
+        use kd_core::model::State;
 
         let kind = Kind::Resource(ResourceId::of("", "persistentvolumeclaims"));
         let key = ObjectKey::namespaced(kind, "shop", "data-db-0");
@@ -276,7 +279,7 @@ mod tests {
             chain_cause: None,
         });
         let crate::assistant_host::HeldAnswer::Text { text, .. } =
-            crate::assistant_host::issues(&list)
+            crate::assistant_host::issues(&list, &State::new(), &KindList::default())
         else {
             panic!("the issues");
         };

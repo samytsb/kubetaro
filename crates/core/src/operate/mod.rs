@@ -66,6 +66,7 @@ use crate::confirmed::{
     read_object, send_change,
 };
 use crate::live::{ApiRequest, ApiTransport};
+use crate::model::text::clean_address;
 use crate::workload::restart_time;
 
 /// The annotation that asks Argo CD to compare an Application with its source again.
@@ -289,9 +290,7 @@ pub fn sync_facts(application: &Value) -> SyncFacts {
         .take(MAX_SOURCES)
         .enumerate()
         .map(|(index, source)| SyncSource {
-            repository: shown(source.get("repoURL"))
-                .map(|url| without_credentials(&url))
-                .unwrap_or_default(),
+            repository: shown_address(source.get("repoURL")).unwrap_or_default(),
             target: shown(source.get("targetRevision")),
             compared: shown(compared(index)),
         })
@@ -323,22 +322,20 @@ pub fn sync_facts(application: &Value) -> SyncFacts {
 /// A text of the cluster as the popup shows it: display-safe, trimmed and cut; `None`
 /// when it is empty or no text.
 pub(crate) fn shown(value: Option<&Value>) -> Option<String> {
-    let text = display_safe(value?.as_str()?.trim());
-    let cut: String = text.chars().take(MAX_SHOWN_CHARS).collect();
-    (!cut.is_empty()).then_some(cut)
+    cut(value?.as_str()?)
 }
 
-/// `url` without the user name and the password it can carry
-/// (`https://user:token@git.example.com/apps.git`).
-pub(crate) fn without_credentials(url: &str) -> String {
-    let Some((scheme, rest)) = url.split_once("://") else {
-        return url.to_string();
-    };
-    let authority = rest.find('/').unwrap_or(rest.len());
-    match rest[..authority].rfind('@') {
-        Some(at) => format!("{scheme}://{}", &rest[at + 1..]),
-        None => url.to_string(),
-    }
+/// [`shown`] for an address: without the user name, the password and the query it can carry
+/// (`https://user:token@git.example.com/apps.git`). They go before the text is cut, so that none
+/// of them is half left.
+pub(crate) fn shown_address(value: Option<&Value>) -> Option<String> {
+    cut(&clean_address(value?.as_str()?.trim()))
+}
+
+fn cut(text: &str) -> Option<String> {
+    let text = display_safe(text.trim());
+    let cut: String = text.chars().take(MAX_SHOWN_CHARS).collect();
+    (!cut.is_empty()).then_some(cut)
 }
 
 /// Whether cert-manager is issuing `certificate`: its `Issuing` condition is `True`.

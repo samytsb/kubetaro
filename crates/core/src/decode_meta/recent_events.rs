@@ -25,7 +25,6 @@
 //! so this also deduplicates by uid. An Event recreated under the same name (with
 //! another uid) replaces the old one, as it does in the `State`.
 
-use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 use kd_api::{Kind, ObjectKey, UnixMillis};
@@ -307,7 +306,7 @@ impl RecentEvents {
             .iter()
             .filter_map(|name| state.events.get(&name.to_key()))
             .collect();
-        events.sort_by_key(|event| Reverse(event.sort_time()));
+        events.sort_by(|first, second| first.newest_first(second));
         events.truncate(EVENTS_PER_OBJECT);
         events
     }

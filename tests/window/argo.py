@@ -9,7 +9,6 @@ namespace of Argo CD; what they deploy goes to namespaces of this scenario.
 import json
 import os
 import re
-import time
 
 from window import Failed, clipboard, flat
 
@@ -22,6 +21,7 @@ SHOP, HOME = "kd-win-shop", "kd-win-argo"
 BOTH, OTHER = "kd-win-both", "kd-win-other"
 LOST, NOWHERE = "kd-win-lost", "kd-win-nowhere"
 STEPS, DEV, PROD = "kd-win-steps", "kd-win-argo-dev", "kd-win-argo-prod"
+OLD = "kd-win-old"
 # What somebody typed where the app must not show it.
 ELEMENT_WITNESS = "kd-win-witness-element-4d18"
 ADDRESS_WITNESS = "kd-win-witness-address-b3f0"
@@ -29,6 +29,8 @@ ADDRESS_WITNESS = "kd-win-witness-address-b3f0"
 FORCED = "Actualisation forcée : reconstruire aussi les manifestes qu'Argo CD garde en cache"
 PRUNE = "Supprimer aussi ce qui n'est plus dans la source (prune)"
 PRUNE_BACK = "Supprimer aussi ce qui n'est pas dans cette version (prune)"
+# The two buttons at the top of an object that fails.
+AFTER_A_FAILURE = ("Ce qui a changé juste avant", "Rapport d'incident…")
 
 
 # --- what the cluster gets ----------------------------------------------------------------------
@@ -114,11 +116,6 @@ def wait_deployed(cluster, name, version, namespace=HOME):
 
 # --- what the window says -----------------------------------------------------------------------
 
-def line(node):
-    """Everything that `node` and what is in it say: the rows cut their words in several elements."""
-    return " ".join(part.name for part in node.all() if part.name)
-
-
 def cells(window, name):
     """The words of the cells of the row of `name`."""
     return [cell.words() or cell.tip for cell in window.row(name).children if cell.role == "table cell"]
@@ -130,13 +127,19 @@ def in_row(window, name, *words, timeout=60):
                     lambda: set(words) <= set(cells(window, name)), timeout)
 
 
+def above(window, first, second):
+    """`first` and `second` are both on the page, in this order."""
+    names = [node.name for node in window.nodes()]
+    return first in names and second in names[names.index(first):]
+
+
 def pair(window, label, wanted):
     """The page has the line `label`, and the pattern `wanted` in its value."""
     found = []
 
     def look():
         nodes = window.nodes()
-        found[:] = [line(next(node for node in nodes[at:] if node.role == "description value"))
+        found[:] = [next(node for node in nodes[at:] if node.role == "description value").words()
                     for at, term in enumerate(nodes)
                     if term.role == "description term" and term.words() == label]
         return any(re.search(wanted, value) for value in found)
@@ -147,27 +150,15 @@ def pair(window, label, wanted):
         raise Failed(f"{error}, but {found}") from None
 
 
-def open_list(window, page):
-    """The kinds of Argo are in the sidebar once the app knows what the cluster serves."""
-    window.entry(page, timeout=60)
-    window.go(page)
-
-
 def is_open(window, name):
     window.wait_for(f"{name} is not open", lambda: window.object() == name)
-
-
-def open_object(window, page, name):
-    open_list(window, page)
-    window.click(window.row(name))
-    is_open(window, name)
 
 
 def version(window, number):
     """What the row of a version says in "Historique". Empty: it is not there."""
     for node in window.nodes():
         if node.role == "table cell" and node.name == str(number):
-            return line(node.parent)
+            return node.parent.words()
     return ""
 
 
@@ -177,34 +168,42 @@ def in_place(window, number):
 
 
 def names(window):
-    """The first cell of each row, without the header."""
-    return [row[0] for row in window.rows() if row]
+    """The first cell of each row."""
+    return [row[0] for row in window.rows()]
 
 
-def tab(window, name, key=None):
-    """Shows a tab of the detail, with a click or with its key."""
+def well_again(window):
+    """The page of an Application that was just synced has nothing left of its failure."""
+    window.see("Synced", "Healthy", "Dernières versions", timeout=60)
+    window.wait_for("the tab « Pourquoi » stays",
+                    lambda: window.find("Pourquoi", role="page tab", whole=False) is None, 60)
+    window.gone(*AFTER_A_FAILURE)
+
+
+def tab_by_key(window, key, name):
+    """Shows the tab `name` of the detail with its key."""
     def shown():
         found = window.find(name, role="page tab", whole=False)
         return found and "selected" in found.states
 
-    if key:
-        window.key(key)
-    else:
-        window.click(name, role="page tab", whole=False)
-    window.wait_for(f"the tab {name!r} is not shown", shown)
+    window.key(key)
+    window.wait_for(f"{key} does not show the tab {name!r}", shown)
 
 
-def popup(window, cluster, title, submit):
-    """The popup of an action (L8) is open, names the cluster, and has read the object."""
-    window.see(f"Action protégée sur {cluster.context}", title)
+def protected(cluster):
+    """The title of the popup of an action: it names the cluster (L8)."""
+    return f"Action protégée sur {cluster.context}"
+
+
+def popup(window, cluster, order, submit):
+    """The popup of an action is open, says the order, and has read the object: its button is not grey."""
+    window.popup(protected(cluster), order)
 
     def ready():
         button = window.find(submit, role="push button")
         return button and "disabled" not in button.states
 
     window.wait_for(f"{submit!r} stays grey", ready)
-    # The button takes no click in the first half second.
-    time.sleep(0.5)
 
 
 def tick(window, label):
@@ -217,12 +216,12 @@ def tick(window, label):
     window.wait_for(f"{label!r} is not ticked", ticked)
 
 
-def give_up(window, title, escape=False):
+def give_up(window, cluster, escape=False):
     if escape:
         window.key("Escape")
     else:
         window.click("Annuler", role="push button")
-    window.gone(title)
+    window.closed(protected(cluster))
 
 
 def sync(window, cluster, name):
@@ -233,7 +232,7 @@ def sync(window, cluster, name):
 
 def back_to(window, cluster, name, version):
     """Opens the popup of the way back, from the version chosen in "Historique"."""
-    tab(window, "Historique")
+    window.tab("Historique")
     window.click(window.row(str(version)))
     window.click(f"Revenir à la version {version}…", role="push button")
     popup(window, cluster, f"Revenir en arrière : Application {name}", "Revenir en arrière")
@@ -246,6 +245,7 @@ def play(window, cluster):
     several(window, cluster)
     failing(window, cluster)
     sets(window, cluster)
+    what_changed(window)
 
 
 def applications(window, cluster):
@@ -270,7 +270,9 @@ def applications(window, cluster):
         cluster.wait(f"{LOST} has no condition", lambda: status(cluster, LOST).get("conditions"))
 
     with window.step("the list says how each Application goes"):
-        open_list(window, "Applications")
+        # The kinds of Argo are in the sidebar once the app knows what the cluster serves.
+        window.entry("Applications", timeout=60)
+        window.go("Applications")
         in_row(window, SHOP, "OutOfSync", PROJECT, status(cluster, SHOP)["health"]["status"])
         in_row(window, LOST, status(cluster, LOST)["sync"]["status"])
         window.click("Désynchronisées", role="page tab", whole=False)
@@ -281,7 +283,7 @@ def applications(window, cluster):
         window.row(LOST)
 
     with window.step("refresh an Application from the menu of its row"):
-        open_list(window, "Applications")
+        window.go("Applications")
         title = f"Actualiser Application {SHOP}"
         before = last_refresh(cluster, SHOP)
         window.click(f"Actions sur {SHOP}")
@@ -290,7 +292,7 @@ def applications(window, cluster):
         window.see("Argo CD la compare de nouveau à sa source. Rien n'est déployé, sauf si elle se "
                    "synchronise toute seule.")
         pair(window, "Action", "refresh à normal$")
-        give_up(window, title)
+        give_up(window, cluster)
         assert last_refresh(cluster, SHOP) == before, "« Annuler » asked for a refresh"
 
         window.click(f"Actions sur {SHOP}")
@@ -298,7 +300,7 @@ def applications(window, cluster):
         popup(window, cluster, title, "Actualiser")
         tick(window, FORCED)
         pair(window, "Action", "refresh à hard$")
-        window.click("Actualiser", role="push button")
+        window.press("Actualiser")
         window.see(f"Actualisation demandée : Application {SHOP}")
 
         def again():
@@ -307,23 +309,25 @@ def applications(window, cluster):
         cluster.wait("Argo CD did not compare again", again)
 
     with window.step("the Overview says where it comes from and what drifts"):
-        open_object(window, "Applications", SHOP)
+        window.open_object("Applications", SHOP)
         pair(window, "Projet", f"^{PROJECT}$")
-        pair(window, "Source", re.escape(f"{REPO} · tests/kind/argo/one @ {COMMIT}"))
+        # G5: 12 characters of a commit, as everywhere.
+        pair(window, "Source", re.escape(f"{REPO} · tests/kind/argo/one @ {COMMIT[:12]}") + r"(?![0-9a-f])")
         pair(window, "Destination", f"/ {HOME}$")
-        pair(window, "Synchronisation automatique", "^manual$")
+        pair(window, "Synchronisation automatique", "^manuelle$")
         # G7: the first resources to look at, and no version before the first sync.
         window.see("Ressources à regarder", "settings", "Toutes (1)")
         assert "Dernières versions" not in window.said()
+        window.shot("the Overview of an Application")
         window.click("Toutes (1)", role="push button")
         in_row(window, "settings", "ConfigMap", HOME, "OutOfSync")
         # G3: Argo CD does not write this health, and the app never calls it healthy.
         window.see("Argo CD n'écrit pas la santé de chaque ressource dans l'Application.")
-        tab(window, "Historique")
+        window.tab("Historique")
         window.see("L'historique est vide : aucune synchronisation complète n'a encore réussi")
 
     with window.step("open the popup of a sync, and give up"):
-        open_object(window, "Applications", SHOP)
+        window.open_object("Applications", SHOP)
         for escape in (True, False):
             sync(window, cluster, SHOP)
             pair(window, "Objet", f"argocd/{SHOP}")
@@ -332,14 +336,14 @@ def applications(window, cluster):
             pair(window, "Dernière comparaison", COMMIT[:12])
             pair(window, "Action", "sans prune")
             window.see("Argo CD déploie ce que désigne la révision cible au moment de la synchronisation.")
-            give_up(window, f"Synchroniser Application {SHOP}", escape)
+            give_up(window, cluster, escape)
         assert last_sync(cluster, SHOP) == (None, None), "a sync started"
         assert deployed(cluster, "settings") is None
 
     with window.step("sync it: the first version"):
-        open_object(window, "Applications", SHOP)
+        window.open_object("Applications", SHOP)
         sync(window, cluster, SHOP)
-        window.click("Synchroniser", role="push button")
+        window.press("Synchroniser")
         window.see(f"Synchronisation demandée : Application {SHOP}")
         wait_deployed(cluster, "settings", "one")
         # The detail is open: it follows the Application by itself.
@@ -358,8 +362,8 @@ def applications(window, cluster):
     with window.step("the source moves on: look at what drifts, with the keys"):
         change(cluster, SHOP, {"source": source("two")})
         compared(cluster, SHOP, "OutOfSync", 2)
-        open_object(window, "Applications", SHOP)
-        tab(window, "Ressources", key="r")
+        window.open_object("Applications", SHOP)
+        tab_by_key(window, "r", "Ressources")
         window.wait_for("the tab does not have the two resources",
                         lambda: names(window) == ["only-in-two", "settings"])
         window.see("À regarder 2", "Comparée il y a",
@@ -374,30 +378,34 @@ def applications(window, cluster):
         window.key("Escape")
         window.row("settings")
         window.shot("the resources of an Application")
+        # Nothing is broken, it only drifts: the tag of the cause is amber, not red.
+        window.tab("Pourquoi")
+        window.see("Cause racine", "Diffère de ce que déclare Git")
+        window.shot("why an Application that only drifts")
 
     with window.step("open a resource and come back"):
-        open_object(window, "Applications", SHOP)
-        tab(window, "Ressources")
+        window.open_object("Applications", SHOP)
+        window.tab("Ressources")
         window.click(window.row("settings"))
         is_open(window, "settings")
         window.key("ctrl+bracketleft")
         is_open(window, SHOP)
 
     with window.step("sync again: both resources, a second version"):
-        open_object(window, "Applications", SHOP)
+        window.open_object("Applications", SHOP)
         sync(window, cluster, SHOP)
-        window.click("Synchroniser", role="push button")
+        window.press("Synchroniser")
         wait_deployed(cluster, "settings", "two")
         wait_deployed(cluster, "only-in-two", "two")
-        tab(window, "Historique", key="h")
+        tab_by_key(window, "h", "Historique")
         in_place(window, 1)
         assert "en place" not in version(window, 0)
-        tab(window, "Ressources")
+        window.tab("Ressources")
         window.click("À regarder", role="toggle button", whole=False)
         window.see("Rien à regarder")
 
     with window.step("open the popup of the way back, and give up"):
-        open_object(window, "Applications", SHOP)
+        window.open_object("Applications", SHOP)
         before = last_sync(cluster, SHOP)
         back_to(window, cluster, SHOP, 0)
         # The versions are elements of their own in the line.
@@ -408,13 +416,13 @@ def applications(window, cluster):
             "Ce qui a été ajouté depuis cette version reste sur le cluster.",
         )
         window.shot("the popup of a way back")
-        give_up(window, f"Revenir en arrière : Application {SHOP}", escape=True)
+        give_up(window, cluster, escape=True)
         assert last_sync(cluster, SHOP) == before and deployed(cluster, "settings") == "two"
 
     with window.step("go back to the first version, and keep what is newer"):
-        open_object(window, "Applications", SHOP)
+        window.open_object("Applications", SHOP)
         back_to(window, cluster, SHOP, 0)
-        window.click("Revenir en arrière", role="push button")
+        window.press("Revenir en arrière")
         window.see(f"Retour en arrière demandé : Application {SHOP}")
         wait_deployed(cluster, "settings", "one")
         in_place(window, 2)
@@ -423,24 +431,24 @@ def applications(window, cluster):
         assert path.endswith("/two"), f"the source of the Application moved: {path}"
 
     with window.step("go back again, and delete what is newer"):
-        open_object(window, "Applications", SHOP)
+        window.open_object("Applications", SHOP)
         back_to(window, cluster, SHOP, 0)
         tick(window, PRUNE_BACK)
         window.see("Ce qui a été ajouté depuis cette version sera supprimé du cluster.")
-        window.click("Revenir et supprimer", role="push button")
+        window.press("Revenir et supprimer")
         cluster.wait("only-in-two is still there", lambda: deployed(cluster, "only-in-two") is None)
         assert deployed(cluster, "settings") == "one"
         cluster.wait("no version 3", lambda: 3 in versions(cluster, SHOP))
 
     with window.step("sync with the prune: what left the source is deleted"):
-        open_object(window, "Applications", SHOP)
+        window.open_object("Applications", SHOP)
         sync(window, cluster, SHOP)
-        window.click("Synchroniser", role="push button")
+        window.press("Synchroniser")
         wait_deployed(cluster, "only-in-two", "two")
         cluster.wait("no version 4", lambda: 4 in versions(cluster, SHOP))
         change(cluster, SHOP, {"source": source("one")})
         compared(cluster, SHOP, "OutOfSync", 2)
-        tab(window, "Ressources")
+        window.tab("Ressources")
         in_row(window, "only-in-two", "N'est plus dans la source")
         sync(window, cluster, SHOP)
         window.see("1 ressource n'est plus dans la source et reste sur le cluster :")
@@ -448,7 +456,7 @@ def applications(window, cluster):
         window.see("1 ressource sera supprimée du cluster :", "only-in-two", "Une suppression ne s'annule pas")
         pair(window, "Action", "avec prune")
         window.shot("the popup of a sync that deletes")
-        window.click("Synchroniser et supprimer", role="push button")
+        window.press("Synchroniser et supprimer")
         cluster.wait("only-in-two is still there", lambda: deployed(cluster, "only-in-two") is None)
         wait_deployed(cluster, "settings", "one")
         cluster.wait("no version 5", lambda: 5 in versions(cluster, SHOP))
@@ -457,9 +465,9 @@ def applications(window, cluster):
         change(cluster, SHOP, {"source": source("two"), "syncPolicy": {"automated": {}}})
         wait_deployed(cluster, "settings", "two")
         cluster.wait("no version 6", lambda: 6 in versions(cluster, SHOP))
-        open_object(window, "Applications", SHOP)
-        pair(window, "Synchronisation automatique", "^automated$")
-        tab(window, "Historique")
+        window.open_object("Applications", SHOP)
+        pair(window, "Synchronisation automatique", "^automatique$")
+        window.tab("Historique")
         in_place(window, 6)
         assert "Automatique" in version(window, 6), version(window, 6)
         before = last_sync(cluster, SHOP)
@@ -477,29 +485,29 @@ def applications(window, cluster):
         assert last_sync(cluster, SHOP) == before and deployed(cluster, "settings") == "two"
 
     with window.step("the events and the YAML of an Application"):
-        open_object(window, "Applications", SHOP)
-        tab(window, "Événements", key="e")
+        window.open_object("Applications", SHOP)
+        tab_by_key(window, "e", "Événements")
         # What Argo CD writes for each operation that ends.
         window.see("OperationCompleted")
-        tab(window, "YAML", key="v")
+        tab_by_key(window, "v", "YAML")
         window.see("kind: Application", f"name: {SHOP}")
 
 
 def several(window, cluster):
     with window.step("check two Applications and sync them at once"):
-        open_list(window, "Applications")
+        window.go("Applications")
         window.click(f"Sélectionner {BOTH}", role="check box")
         window.click(f"Sélectionner {OTHER}", role="check box")
         window.see("2 Applications sélectionnés")
         title = "Synchroniser 2 Applications"
         window.click("Synchroniser…", role="push button")
-        window.see(title, BOTH, OTHER, "Argo CD déploie chacune à la révision cible de sa propre spec.")
-        give_up(window, title)
+        window.popup(title, BOTH, OTHER, "Argo CD déploie chacune à la révision cible de sa propre spec.")
+        window.click("Annuler", role="push button")
+        window.closed(title)
         assert last_sync(cluster, BOTH) == last_sync(cluster, OTHER) == (None, None), "a sync started"
         window.click("Synchroniser…", role="push button")
-        window.see(title)
-        time.sleep(0.5)
-        window.click("Synchroniser", role="push button")
+        window.popup(title)
+        window.press("Synchroniser")
         window.see("Synchronisation demandée : 2 Applications")
         # L8: the Applications that Argo CD accepted lose their check.
         window.gone("Applications sélectionnés")
@@ -510,8 +518,10 @@ def several(window, cluster):
         in_row(window, OTHER, "Synced", "Healthy")
 
     with window.step("a version with two sources"):
-        open_object(window, "Applications", BOTH)
-        tab(window, "Historique")
+        window.open_object("Applications", BOTH)
+        # It drifted for minutes: the list of the problems still has it, and its page knows better.
+        well_again(window)
+        window.tab("Historique")
         # G5: the revision of the first source, and how many others.
         window.wait_for("the row does not count the other source",
                         lambda: "et 1 de plus" in version(window, 0))
@@ -522,8 +532,8 @@ def several(window, cluster):
 
 def failing(window, cluster):
     with window.step("why an Application cannot be compared"):
-        open_object(window, "Applications", LOST)
-        tab(window, "Pourquoi", key="w")
+        window.open_object("Applications", LOST)
+        tab_by_key(window, "w", "Pourquoi")
         window.see(f"Argo CD signale ComparisonError pour {LOST}", "Cause racine",
                    "Argo CD ne peut pas comparer l'application à sa source", "nobody-wrote-it")
         window.shot("why an Application cannot be compared")
@@ -531,20 +541,53 @@ def failing(window, cluster):
         window.see("Copié dans le presse-papiers")
         copied = clipboard()
         assert LOST in copied and "ComparisonError" in copied, copied
+        # The word beside the button has no end of its own: it goes with the tab, for good.
+        window.tab("YAML")
+        window.gone("Copié dans le presse-papiers", timeout=2)
+        window.tab("Pourquoi")
+        window.see("Copier la chaîne")
+        window.gone("Copié dans le presse-papiers", timeout=2)
 
     with window.step("why the last sync of an Application failed"):
-        open_object(window, "Applications", NOWHERE)
+        window.open_object("Applications", NOWHERE)
         sync(window, cluster, NOWHERE)
-        window.click("Synchroniser", role="push button")
+        window.press("Synchroniser")
         cluster.wait("the sync did not fail", lambda: status(cluster, NOWHERE).get(
             "operationState", {}).get("phase") == "Failed")
         pair(window, "Dernière opération", "^Failed$")
-        tab(window, "Pourquoi")
+        window.tab("Pourquoi")
         window.see(f"La dernière synchro de {NOWHERE} a échoué", "Cause racine",
                    'namespaces "kd-win-nowhere" not found')
-        tab(window, "Historique")
+        window.tab("Historique")
         # G5: only the syncs that succeeded are there.
         window.see("L'historique est vide : aucune synchronisation complète n'a encore réussi")
+
+    # Around the step: its picture and its text are those of an Application that is still there.
+    try:
+        with window.step("the health of a resource quotes an address and a token: neither is shown"):
+            # Argo CD 3 keeps the health of the resources for itself. This is what an older one writes, in an
+            # Application that the one of the cluster leaves alone.
+            old = application(OLD, HOME, source=source("one"))
+            old["metadata"]["annotations"] = {"argocd.argoproj.io/skip-reconcile": "true"}
+            message = f"cannot pull https://reader:{ADDRESS_WITNESS}@kd-it.invalid/shop with Bearer {ADDRESS_WITNESS}"
+            broken = {"group": "apps", "version": "v1", "kind": "Deployment", "namespace": HOME, "name": "web",
+                      "status": "Synced", "health": {"status": "Degraded", "message": message}}
+            apply(cluster, old)
+            cluster.kubectl("-n", "argocd", "patch", APPS, OLD, "--type=merge", "-p", json.dumps({"status": {
+                "sync": {"status": "Synced"}, "health": {"status": "Degraded"}, "resources": [broken]}}))
+            window.open_object("Applications", OLD)
+            for tab, words in (("Ressources", "cannot pull https://kd-it.invalid/shop with Bearer [redacted]"),
+                               ("Vue d'ensemble", "Ressources à regarder")):
+                window.tab(tab)
+                window.see(words, "web", "Degraded")
+                window.shot(f"a resource that fails, {tab}")
+                # The Overview has the message in a tooltip only.
+                said = " ".join(text for node in window.nodes()
+                                for text in (node.name, node.text, node.value, node.tip) if text)
+                assert "[redacted]" in said, f"« {tab} » does not have the message: this proves nothing"
+                assert ADDRESS_WITNESS not in said and "reader:" not in said, f"« {tab} » shows a password"
+    finally:
+        cluster.kubectl("-n", "argocd", "delete", APPS, OLD, "--ignore-not-found", check=False)
 
 
 def sets(window, cluster):
@@ -559,9 +602,9 @@ def sets(window, cluster):
             strategy={"type": "RollingSync", "rollingSync": {"steps": stages}},
             syncPolicy={"applicationsSync": "sync"}))
         wait_deployed(cluster, "settings", "one", DEV)
-        open_list(window, "ApplicationSets")
+        window.go("ApplicationSets")
         in_row(window, STEPS, "Progressing", "2")
-        open_object(window, "ApplicationSets", STEPS)
+        window.open_object("ApplicationSets", STEPS)
         window.see("Synchronisation par étapes : Argo CD en est à l'étape 2 sur 2.", timeout=90)
         window.see("Une étape ne commence qu'une fois toutes les Applications de l'étape d'avant Healthy.",
                    "Applications créées", DEV, PROD, "Générateurs", "2 éléments")
@@ -573,7 +616,7 @@ def sets(window, cluster):
         window.shot("an ApplicationSet that waits")
 
     with window.step("its Applications, by step"):
-        open_object(window, "ApplicationSets", STEPS)
+        window.open_object("ApplicationSets", STEPS)
         window.click("Toutes (2)", role="push button")
         window.see("Étape 1", "env in (dev) · 1 Application",
                    "Étape 2", "env in (prod) · 1 Application · 0 à la fois")
@@ -583,18 +626,20 @@ def sets(window, cluster):
         assert deployed(cluster, "settings", PROD) is None
 
     with window.step("sync the Application that the last step leaves to somebody"):
-        open_object(window, "ApplicationSets", STEPS)
-        tab(window, "Applications")
+        window.open_object("ApplicationSets", STEPS)
+        window.tab("Applications")
         window.click(window.row(PROD))
         is_open(window, PROD)
+        window.see(*AFTER_A_FAILURE)
         sync(window, cluster, PROD)
-        window.click("Synchroniser", role="push button")
+        window.press("Synchroniser")
         window.see(f"Synchronisation demandée : Application {PROD}")
         wait_deployed(cluster, "settings", "one", PROD)
+        well_again(window)
 
     with window.step("open an Application of the set and come back"):
-        open_object(window, "ApplicationSets", STEPS)
-        tab(window, "Applications")
+        window.open_object("ApplicationSets", STEPS)
+        window.tab("Applications")
         window.click(window.row(PROD))
         is_open(window, PROD)
         # D1: one place back is what was open before it, not the list of its kind, never shown.
@@ -602,9 +647,9 @@ def sets(window, cluster):
         is_open(window, STEPS)
 
     with window.step("once the last step is done, the ApplicationSet waits for nothing"):
-        open_object(window, "ApplicationSets", STEPS)
+        window.open_object("ApplicationSets", STEPS)
         window.gone("Synchronisation par étapes", timeout=90)
-        open_list(window, "ApplicationSets")
+        window.go("ApplicationSets")
         in_row(window, STEPS, "Up to date")
 
     lost = {"git": {
@@ -621,14 +666,14 @@ def sets(window, cluster):
     ]
     with window.step("the list says which ApplicationSets fail"):
         apply(cluster, *(made for _, made, _ in failing_sets), application_set("kd-win-empty", elements()))
-        open_list(window, "ApplicationSets")
+        window.go("ApplicationSets")
         for name, _, _ in failing_sets:
             in_row(window, name, "Error", "0")
         in_row(window, "kd-win-empty", "Empty", "0")
 
     for name, _, why in failing_sets:
         with window.step(f"why {name} makes nothing"):
-            open_object(window, "ApplicationSets", name)
+            window.open_object("ApplicationSets", name)
             window.see(why)
             # G13: the message of Argo CD, word for word, without a password.
             window.click("Copier le message", role="push button")
@@ -641,20 +686,34 @@ def sets(window, cluster):
                 window.see("chemins apps/* · révision main", "kd-it.invalid/shop.git")
 
     with window.step("the address of a generator loses its user name"):
-        open_object(window, "ApplicationSets", "kd-win-no-repository")
+        window.open_object("ApplicationSets", "kd-win-no-repository")
         window.see("kd-it.invalid/shop.git", "Conditions")
         # G13: in the message under the sentence, and in the conditions, which repeat it.
         assert "reader:" not in window.said(), "the user name of the address is on the page"
 
     with window.step("generators that find nothing are not an error"):
-        open_object(window, "ApplicationSets", "kd-win-empty")
+        window.open_object("ApplicationSets", "kd-win-empty")
         window.see("Les générateurs ne trouvent rien : il n'y a aucune Application à créer.",
                    "Pour Argo CD, ce n'est pas une erreur.", "0 élément")
         assert not window.find("Copier le message"), "there is no message to copy"
 
     # G14: this Argo CD writes the Applications of a set. The app says "none", not that it is too old.
     with window.step("an ApplicationSet that made nothing says none"):
-        open_object(window, "ApplicationSets", "kd-win-no-parameter")
-        window.see("Aucune Application n'a été créée.", "Aucune Application n'a encore été créée.")
+        window.open_object("ApplicationSets", "kd-win-no-parameter")
+        window.see("Aucune Application n'a été créée.")
         assert "à partir de la version 2.12" not in window.said()
         assert cluster.get(APPS, "kd-win-never", "argocd") is None
+
+
+def what_changed(window):
+    with window.step("what changed has the syncs, with a commit cut as everywhere (J1)"):
+        window.go("Ce qui a changé")
+        tab_by_key(window, "3", "Argo CD")
+        # Not one character more than the 12 of the other pages.
+        commit = rf"révision\s*{COMMIT[:12]}(?![0-9a-f])"
+        line = re.compile(rf"({SHOP}|{OTHER})\s*synchronisée.*{commit}.*lancée à la main")
+        # The app reads the Applications every two minutes: a sync comes here some time after it.
+        window.wait_for("no sync has the 12 characters of its commit", lambda: any(
+            node.role == "list item" and line.search(node.name) for node in window.nodes()), 150)
+        window.shot("the syncs among what changed")
+        tab_by_key(window, "1", "Tout")

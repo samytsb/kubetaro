@@ -7,7 +7,7 @@ mod engine_support;
 
 use std::sync::Arc;
 
-use kd_api::chain::ChainOutcome;
+use kd_api::chain::{Certainty, ChainOutcome};
 use kd_api::rows::{ExternalSecretRow, PodRow};
 use kd_api::view::TableId;
 use kd_api::{
@@ -381,6 +381,44 @@ fn a_deleted_start_keeps_its_last_chain() {
     assert_eq!(after.nodes, before.nodes);
 }
 
+/// The Secret is missing, and only the discovery tells whether something may write it.
+#[test]
+fn a_chain_is_computed_again_when_the_cluster_says_what_it_serves() {
+    let (mut engine, handles) = memory_engine(kd_core::engine::DEFAULT_EVENT_CAPACITY);
+    let start = ObjectKey::namespaced(Kind::Pod, "payments", S1_PODS[0]);
+    let failing = pod("payments", S1_PODS[0], None, -3_600, PodState::MissingKey);
+    let at = session_end();
+    let of = |kind: Kind, namespace: Option<&str>, op: DeltaOp| Delta {
+        kind,
+        namespace: namespace.map(str::to_string),
+        ..delta(1, at, op, None)
+    };
+    engine.replay(&[
+        of(Kind::Pod, None, DeltaOp::InitStarted),
+        delta(2, at, DeltaOp::InitApplied, Some(failing)),
+        of(Kind::Pod, None, DeltaOp::InitDone),
+        of(Kind::Secret, Some("payments"), DeltaOp::InitStarted),
+        of(Kind::Secret, Some("payments"), DeltaOp::InitDone),
+    ]);
+    request_chain(&mut engine, start);
+    let mut now = at + 1_000;
+    let mut certainty = |engine: &mut Engine| {
+        now += 2 * RECOMPUTE_INTERVAL_MS;
+        engine.tick(now);
+        let chain = chains_sent(&handles).pop()?;
+        assert_eq!(chain.tracks[0].rule, Code::RuleSecretMissing);
+        Some(chain.tracks[0].certainty)
+    };
+    assert_eq!(certainty(&mut engine), Some(Certainty::Probable));
+    engine.note_served(Kind::ExternalSecret, false);
+    assert_eq!(certainty(&mut engine), Some(Certainty::Certain));
+    engine.note_served(Kind::ExternalSecret, false);
+    assert_eq!(certainty(&mut engine), None, "known already");
+    // Installed since.
+    engine.note_served(Kind::ExternalSecret, true);
+    assert_eq!(certainty(&mut engine), Some(Certainty::Probable));
+}
+
 /// An action names its object by key. From a drawer over a list of the generic
 /// browser (a Service, a Deployment), the UI stamps it with the view of that list,
 /// counted by the browser and never published by the engine: only another context
@@ -555,6 +593,55 @@ fn a_full_secret_stops_the_metadata_watch() {
         kd_core::engine::ApplyOutcome::Ignored
     );
     assert!(!format!("{:?}", engine.state()).contains("a2Qtd2l0bmVzcw=="));
+}
+
+/// The server ends a watch that is too old (410 Gone) in the normal course of things, and the
+/// list is asked again at once: there is nothing to tell. Any other failure is told.
+#[test]
+fn a_watch_too_old_sends_no_notice_and_another_failure_does() {
+    let (mut engine, handles) = memory_engine(kd_core::engine::DEFAULT_EVENT_CAPACITY);
+    engine.replay(&recorded_s1());
+    while handles.events.try_recv().is_ok() {}
+    let notices = |handles: &UiHandles| -> Vec<Code> {
+        let messages = handles.events.try_iter();
+        messages
+            .filter_map(|message| match message.body {
+                Event::Notice { code, .. } => Some(code),
+                _ => None,
+            })
+            .collect()
+    };
+    let mut at = session_end() + 100;
+    let gone = Delta {
+        error: Some(Code::WatchRelist),
+        ..watch_error(500_000, at)
+    };
+    engine.apply_delta(&gone, at);
+    engine.tick(at);
+    assert!(matches!(
+        engine.state().freshness_for(Kind::Pod, None),
+        Freshness::PossiblyStale { .. }
+    ));
+    let listed = pod("payments", "db-0", None, 0, PodState::Running);
+    for (seq, op, object) in [
+        (500_001, DeltaOp::InitStarted, None),
+        (500_002, DeltaOp::InitApplied, Some(listed)),
+        (500_003, DeltaOp::InitDone, None),
+    ] {
+        at += 1_000;
+        engine.apply_delta(&delta(seq, at, op, object), at);
+        engine.tick(at);
+    }
+    assert_eq!(
+        engine.state().freshness_for(Kind::Pod, None),
+        Freshness::Live
+    );
+    assert_eq!(notices(&handles), []);
+
+    at += 1_000;
+    engine.apply_delta(&watch_error(500_004, at), at);
+    engine.tick(at);
+    assert_eq!(notices(&handles), [Code::WatchError]);
 }
 
 /// A Pod replaced under the same name (a StatefulSet, a delete then a create the watch

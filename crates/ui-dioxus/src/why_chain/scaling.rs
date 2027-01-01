@@ -3,7 +3,7 @@
 //! `docs/behaviour.md`.
 //!
 //! The chain is short: what blocks, then the objects between it and the one the detail shows.
-//! Red is broken; a limit or a choice is amber. When nothing blocks there is no chain, a
+//! Red is broken; no room, a limit or a choice is amber. When nothing blocks there is no chain, a
 //! sentence with its numbers instead. The whole road, passed steps too, is drawn under it
 //! ([`road`]), with what the blocked step is made of beside it ([`sides`]).
 
@@ -11,9 +11,8 @@ use kd_api::compliance::NamedRule;
 use kd_api::deletion::Said as ClusterSaid;
 use kd_api::resources::ResourceId;
 use kd_api::scaling::{
-    AutoscalerHop, BlockGravity, BlockKind as Stops, KedaHop, MetricHop, NewNodes, NodeScaler,
-    NodeStep, Refusal, RoomHop, Scaling, ScalingBlock, ScalingState, TargetHop, Verdict,
-    has_scaling, scaled_jobs,
+    AutoscalerHop, BlockKind as Stops, KedaHop, MetricHop, NewNodes, NodeScaler, NodeStep, Refusal,
+    RoomHop, Scaling, ScalingBlock, ScalingState, TargetHop, Verdict, has_scaling, scaled_jobs,
 };
 use kd_catalog::compliance::keys as rule_words;
 use kd_catalog::reach::keys as reach_keys;
@@ -23,12 +22,14 @@ use kd_catalog::{CopyList, CopyText};
 use super::deletion::total;
 use super::reach::{Said, Where, Words, counted, empty_chain, link, unread_note, words_of};
 use super::*;
+use crate::scaling::is_failure;
 
 mod road;
 
 pub use self::road::{Mark, Meter, RoadLine, Side, SideRow, road, room_sides, sides};
 
-/// The class of the tag of a cause that is a limit, or somebody's choice: amber.
+/// The class of the tag of a cause that breaks nothing (what waits, a limit, somebody's
+/// choice): amber.
 pub const HELD_CAUSE: &str = "root held";
 
 /// The ids of the steps that stand alone; those of the Pods come from their names.
@@ -82,7 +83,7 @@ pub fn scaling_chain(
             let place = Where::of(input.key.namespace.as_deref());
             whole
                 .notes
-                .extend(unread_note(catalog, &step_of(read, &name), read, place));
+                .extend(unread_note(catalog, &name, read, place, context));
             whole.reveal_key = reveal_key_of(&[&input.key.name, "unread"]);
             whole.copy = summary_copy(catalog, &whole, &[], &[], context);
             WhyState::Shown(Box::new(whole))
@@ -91,20 +92,11 @@ pub fn scaling_chain(
             let drawn = Drawn {
                 catalog,
                 scaling,
+                context,
                 now,
             };
-            WhyState::Shown(Box::new(drawn.chain(expanded, others_open, context)))
+            WhyState::Shown(Box::new(drawn.chain(expanded, others_open)))
         }
-    }
-}
-
-/// What a note calls a step that was not read: what was asked for, else the object.
-fn step_of(read: &ChainRead, name: &str) -> String {
-    match read {
-        ChainRead::Forbidden { resource, .. } | ChainRead::Unavailable { resource } => {
-            safe(resource)
-        }
-        _ => name.to_string(),
     }
 }
 
@@ -149,11 +141,13 @@ enum Level {
 struct Drawn<'a> {
     catalog: &'a Catalog,
     scaling: &'a Scaling,
+    /// The context in use.
+    context: Option<&'a str>,
     now: UnixMillis,
 }
 
 impl Drawn<'_> {
-    fn chain(&self, expanded: bool, others_open: bool, context: Option<&str>) -> WhyChain {
+    fn chain(&self, expanded: bool, others_open: bool) -> WhyChain {
         let catalog = self.catalog;
         let scaling = self.scaling;
         let main = scaling.cause();
@@ -169,9 +163,12 @@ impl Drawn<'_> {
             None => self.fine(),
         };
         let mut whole = empty_chain(&scaling.start, headline.segments(catalog));
-        whole.header.gravity = main.map(|found| match tone_of(found) {
-            Tone::Critical => Gravity::Critical,
-            _ => Gravity::Attention,
+        whole.header.gravity = main.map(|found| {
+            if is_failure(scaling, found) {
+                Gravity::Critical
+            } else {
+                Gravity::Attention
+            }
         });
         whole.header.since = main
             .and_then(|found| self.since(found))
@@ -212,7 +209,7 @@ impl Drawn<'_> {
             &root.as_ref().map(cause_text).unwrap_or_default(),
             headline.key,
         ]);
-        whole.copy = summary_copy(catalog, &whole, &every, &[], context);
+        whole.copy = summary_copy(catalog, &whole, &every, &[], self.context);
         whole.copy.lists.extend(self.copied());
         whole
     }
@@ -342,6 +339,7 @@ impl Drawn<'_> {
                 }
                 Refusal::Other => target(words::TITLE_REFUSED),
             },
+            Stops::PausedFromStart => target(words::TITLE_NEVER_STARTED),
             Stops::WaitsForPod { pod } => target(words::TITLE_WAITS).code("pod", &pod.name),
             Stops::NoRoom { pods } => {
                 let new_nodes = self.scaling.room.as_ref().map(|room| &room.new_nodes);
@@ -406,12 +404,14 @@ impl Drawn<'_> {
             Verdict::Growing => {
                 let ready = hop.map_or(0, |hop| hop.ready);
                 let asked = (scaling.autoscaler.as_ref()).map_or(wanted, |hop| hop.desired);
-                target(words::FINE_GROWING)
-                    .with("ready", self.catalog.count(u64::from(ready)))
+                counted(words::FINE_GROWING, ready)
+                    .code("target", self.target())
                     .with("wanted", self.catalog.count(u64::from(asked.max(wanted))))
             }
             Verdict::Idle => counted(words::FINE_IDLE, wanted).code("target", self.target()),
-            Verdict::NotKnown => name(words::FINE_NOT_KNOWN),
+            Verdict::NotKnown if scaling.cut.is_empty() => name(words::FINE_NOT_KNOWN),
+            Verdict::NotKnown if is_short => target(words::FINE_SHORT),
+            Verdict::NotKnown => name(words::FINE_CUT),
             Verdict::Blocked | Verdict::Unexplained if is_short => target(words::FINE_SHORT),
             Verdict::Blocked | Verdict::Unexplained => name(words::FINE_NOTHING),
         }
@@ -425,7 +425,7 @@ impl Drawn<'_> {
             Verdict::Idle => words::OUTCOME_KEDA,
             Verdict::Enough | Verdict::Tolerated => words::OUTCOME_FINE,
             Verdict::Growing => words::OUTCOME_GROWING,
-            Verdict::NotKnown => words::OUTCOME_PARTIAL,
+            Verdict::NotKnown => words::OUTCOME_CUT,
             Verdict::Blocked | Verdict::Unexplained => words::OUTCOME_READ,
         }
     }
@@ -459,9 +459,10 @@ impl Drawn<'_> {
                 });
                 OtherRow {
                     id: u32::try_from(index).unwrap_or(u32::MAX),
-                    severity: match tone_of(found) {
-                        Tone::Critical => "crit",
-                        _ => "warn",
+                    severity: if is_failure(self.scaling, found) {
+                        "crit"
+                    } else {
+                        "warn"
                     },
                     sentence: self.title(found).text(self.catalog),
                     who,
@@ -481,11 +482,20 @@ impl Drawn<'_> {
         })
     }
 
-    /// A workload whose rollout is paused, then the steps that were not read.
+    /// A workload whose rollout is paused and that still gets Pods, then the lists that were cut
+    /// and the steps that were not read.
     fn notes(&self) -> Vec<WhyNote> {
-        let paused = (self.scaling.target.as_ref()).filter(|hop| hop.paused);
+        let has_started =
+            (self.scaling.blocks.iter()).all(|found| found.what != Stops::PausedFromStart);
+        let paused = (self.scaling.target.as_ref()).filter(|hop| hop.paused && has_started);
         let paused = paused.map(|hop| {
             let line = words_of(words::PAUSED_ROLLOUT).code("target", &hop.name);
+            WhyNote::from(line.said(self.catalog))
+        });
+        let cut = self.scaling.cut.iter().map(|list| {
+            let line = words_of(words::CUT)
+                .with("count", self.catalog.count(u64::from(list.read)))
+                .with("kinds", list.kinds.clone());
             WhyNote::from(line.said(self.catalog))
         });
         let unread = self.scaling.unread.iter().filter_map(|read| {
@@ -500,10 +510,9 @@ impl Drawn<'_> {
                 }
                 _ => Where::of(self.scaling.start.namespace.as_deref()),
             };
-            let step = step_of(read, &safe(self.name()));
-            unread_note(self.catalog, &step, read, place)
+            unread_note(self.catalog, &safe(self.name()), read, place, self.context)
         });
-        paused.into_iter().chain(unread).collect()
+        paused.into_iter().chain(cut).chain(unread).collect()
     }
 
     /// The road and its sections, for the copy.
@@ -555,6 +564,7 @@ impl Drawn<'_> {
             | Stops::TargetUnread
             | Stops::SelectorInvalid
             | Stops::TurnedOff
+            | Stops::PausedFromStart
             | Stops::RequestMissing { .. } => self.chain_from(Level::Target, found),
             Stops::SharedPods { others } => {
                 let Some(other) = others.first() else {
@@ -642,7 +652,7 @@ impl Drawn<'_> {
         };
         let source = self.node_source(room);
         let mut pods: Vec<WhyNode> = (room.pods.iter())
-            .map(|pod| self.pending(pod, room, tone_of(found)))
+            .map(|pod| self.pending(pod, room, tone_of(self.scaling, found)))
             .collect();
         unique_ids(&mut pods, &[START_ID, CAUSE_ID, LINK_ID]);
         // A Pod that waits is asked about itself.
@@ -809,15 +819,13 @@ impl Drawn<'_> {
         if let Some(said) = self.asked() {
             node = node.with_sentence(said);
         }
-        node.icon = NodeIcon::Scaler;
         node.object = Some(hop.key.clone());
         node
     }
 
     fn scaler_node(&self, hop: &AutoscalerHop, id: u32) -> WhyNode {
-        let state = words_of(words::STATE_PODS)
-            .with("pods", self.catalog.count(u64::from(hop.current)))
-            .with("maximum", self.catalog.count(u64::from(hop.maximum)));
+        let state = counted(words::STATE_PODS, hop.maximum)
+            .with("pods", self.catalog.count(u64::from(hop.current)));
         let name = safe(&qualified_key(&hop.key));
         let mut node = link(id, "HorizontalPodAutoscaler", name, Tone::Neutral)
             .with_state(vec![part(state.text(self.catalog), Tone::Neutral)]);
@@ -825,7 +833,6 @@ impl Drawn<'_> {
             let said = counted(words::NODE_WANTS, hop.desired);
             node = node.with_sentence(said.said(self.catalog));
         }
-        node.icon = NodeIcon::Scaler;
         node.object = Some(hop.key.clone());
         node
     }
@@ -844,10 +851,11 @@ impl Drawn<'_> {
                 node
             };
         }
-        let state = words_of(words::STATE_READY)
-            .with("ready", self.catalog.count(u64::from(hop.ready)))
+        let state = counted(words::STATE_READY, hop.ready)
             .with("wanted", self.catalog.count(u64::from(hop.wanted)));
-        node = node.with_state(vec![part(state.text(self.catalog), Tone::Good)]);
+        let is_whole = hop.wanted > 0 && hop.ready >= hop.wanted;
+        let tone = if is_whole { Tone::Good } else { Tone::Neutral };
+        node = node.with_state(vec![part(state.text(self.catalog), tone)]);
         if let Some(said) = self.asked() {
             node = node.with_sentence(said);
         }
@@ -863,9 +871,11 @@ impl Drawn<'_> {
     /// Makes `node` the cause: its tone, its tag, what it does wrong, and what the cluster
     /// says of it.
     fn blame(&self, node: &mut WhyNode, found: &ScalingBlock) {
-        let tone = tone_of(found);
+        let tone = tone_of(self.scaling, found);
         node.tone = tone;
-        for part in &mut node.state_parts {
+        // What is fine about it is not what is wrong: all its Pods can be ready.
+        let parts = node.state_parts.iter_mut();
+        for part in parts.filter(|part| part.tone != Tone::Good) {
             part.tone = tone;
         }
         let said = self.blame_words(found).said(self.catalog);
@@ -883,7 +893,7 @@ impl Drawn<'_> {
                     text: self.catalog.text(why_keys::PROBABLE_CAUSE),
                 };
             } else if tone != Tone::Critical {
-                // A limit, or somebody's choice: nothing is broken.
+                // No room, a limit, or somebody's choice: nothing is broken.
                 tag.class = HELD_CAUSE;
             }
         }
@@ -941,6 +951,7 @@ impl Drawn<'_> {
                 Refusal::ServiceAccount { .. } => words_of(words::NODE_ACCOUNT),
                 Refusal::LimitRange | Refusal::Other => words_of(words::NODE_REFUSED),
             },
+            Stops::PausedFromStart => words_of(words::NODE_NEVER_STARTED),
             Stops::WaitsForPod { .. } => words_of(words::NODE_HOLDS),
             Stops::NoRoom { .. } => {
                 let room = self.scaling.room.as_ref();
@@ -999,17 +1010,22 @@ impl Drawn<'_> {
     }
 }
 
-/// Red for what is broken and proven; amber for a lead, a limit or a choice.
-fn tone_of(found: &ScalingBlock) -> Tone {
-    match found.gravity {
-        BlockGravity::Broken if found.certain => Tone::Critical,
-        _ => Tone::Warning,
+/// Probable for a lead; red for what is broken and proven; amber for a limit or a choice, and
+/// for Pods that wait for room on the Nodes while others are ready, as in "Problèmes" (rule
+/// A5).
+fn tone_of(scaling: &Scaling, found: &ScalingBlock) -> Tone {
+    if !found.certain {
+        Tone::Probable
+    } else if is_failure(scaling, found) {
+        Tone::Critical
+    } else {
+        Tone::Warning
     }
 }
 
-/// "15s", "5m".
+/// What a behaviour of the autoscaler asks for: "15s", "5m".
 fn seconds_text(seconds: u32) -> String {
-    human_duration(i64::from(seconds) * 1_000)
+    chosen_duration(i64::from(seconds) * 1_000)
 }
 
 #[cfg(test)]

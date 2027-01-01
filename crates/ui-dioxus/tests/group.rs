@@ -12,6 +12,7 @@
 //! smallest window too.
 
 use dioxus::prelude::*;
+use kd_api::codes::param;
 use kd_api::connection::ConnectionState;
 use kd_api::group::{GroupAction, GroupEnd, GroupReason};
 use kd_api::view::TableId;
@@ -368,6 +369,7 @@ fn each_row_has_its_box_and_a_checked_row_is_not_the_current_one() {
     let checked = row("opensearch-data-2");
     assert!(checked.contains(" checked"));
     assert!(!checked.contains(" sel"), "checked, not current");
+    assert!(!checked.contains(" joined"), "no checked row under it");
     // A row whose object is gone keeps the place, without a box.
     let (mut fixture, ui) = five_pods();
     let mut view = (*fixture.pods).clone();
@@ -382,6 +384,42 @@ fn each_row_has_its_box_and_a_checked_row_is_not_the_current_one() {
     // Nothing checked: no bar, no room for it.
     let html = render("group-none", (pods(&[], 0), pods_ui()));
     assert!(!html.contains("selbar") && !html.contains("table checking"));
+}
+
+/// Checked rows that follow each other are one block: each but the last says that another one is
+/// under it. The current row is never in the block.
+#[test]
+fn checked_rows_that_follow_each_other_are_one_block() {
+    let joined = |html: &str| html.matches("checked joined").count();
+    let (fixture, _) = five_pods();
+    let rows: Vec<ObjectKey> = fixture
+        .pods
+        .rows
+        .iter()
+        .map(|row| row.key.clone())
+        .collect();
+    let current = rows
+        .iter()
+        .position(|key| key.name == SELECTED_POD)
+        .expect("the current row");
+    let around = &rows[current + 1..current + 4];
+    assert_eq!(
+        joined(&render("group-block", (pods(around, 0), pods_ui()))),
+        2
+    );
+    let with_current = &rows[current..current + 3];
+    assert_eq!(
+        joined(&render(
+            "group-block-current",
+            (pods(with_current, 0), pods_ui())
+        )),
+        1,
+        "two rows under the current one"
+    );
+    let html = render("group-block-kind", deployments());
+    let table = &html[html.find("class=\"table checking\"").expect("the list")..];
+    assert_eq!(table.matches("aria-checked=\"true\"").count(), 3);
+    assert_eq!(joined(&html), 2);
 }
 
 /// The bar counts, says how many are hidden, and has the actions of the kind in order.
@@ -536,6 +574,14 @@ fn the_popup_writes_every_object_before_anything_is_sent() {
         assert!(popup.contains(&format!(">{}<", &uid[..8])), "its start");
     }
     assert!(!popup.contains("progressbar"));
+    assert!(popup.contains("<code>batch</code> <span class=\"n\">1<"));
+    // Every name left out is in the tooltip of the names: on the line, it would be its name
+    // for a screen reader, in the place of the reason.
+    assert!(popup.contains("<p>1 objet ignoré"));
+    assert!(popup.contains("<code title=\"monitoring/prometheus-k8s-1\">"));
+    // The reason ends before the names begin.
+    let said = text_of(popup);
+    assert!(said.contains(" · monitoring/prometheus-k8s-1"), "{said}");
     // The other actions: the new count of each object, the Job each CronJob gets.
     let scale = GroupAction::Scale { replicas: 5 };
     let html = render("group-scale", write(deployments(), scale, "Deployment"));
@@ -613,6 +659,58 @@ fn the_result_says_refused_without_an_answer_and_not_sent_apart() {
     assert!(!silent.contains("refusé"), "{silent}");
     assert!(!silent.contains("Pas de réponse"), "said once: {silent}");
     assert!(popup.contains("kubectl auth can-i delete pods -n data"));
+}
+
+/// A delete that a policy of the cluster refuses answers 422: it is refused, and an error of the
+/// cluster is not.
+#[test]
+fn a_delete_that_a_policy_refuses_is_said_refused() {
+    let line = |status: &str| {
+        let (mut fixture, ui) = asking();
+        let keys = checked_pods();
+        stay_checked(&mut fixture, &keys);
+        let reason = GroupReason {
+            code: Code::DeleteFailed,
+            params: Params::from([(param::STATUS.to_string(), status.to_string())]),
+            objects: keys[..1].to_vec(),
+            causes: Vec::new(),
+        };
+        fixture.data.protected.group.report = Some(std::sync::Arc::new(report(
+            vec![reason],
+            Vec::new(),
+            GroupEnd::Done,
+        )));
+        let ui = popup_open(&fixture, ui);
+        let html = render(&format!("group-delete-{status}"), (fixture, ui));
+        let line = between(popup(&html), "class=\"why\">", "</p>");
+        line.trim_start_matches("class=\"why\">").to_string()
+    };
+    let reason = |status: &str| format!("\u{a0}: Échec de la suppression (HTTP {status})");
+    assert_eq!(line("422"), format!("1 refusé{}", reason("422")));
+    assert_eq!(line("500"), format!("1 en échec{}", reason("500")));
+}
+
+/// What the network cut is not sent again by itself.
+#[test]
+fn a_reason_of_the_network_promises_no_new_try() {
+    let (mut fixture, ui) = asking();
+    let keys = checked_pods();
+    stay_checked(&mut fixture, &keys);
+    let cut = GroupReason {
+        code: Code::WatchUnreachable,
+        params: Params::new(),
+        objects: keys,
+        causes: Vec::new(),
+    };
+    fixture.data.protected.group.report = Some(std::sync::Arc::new(report(
+        vec![cut],
+        Vec::new(),
+        GroupEnd::Done,
+    )));
+    let ui = popup_open(&fixture, ui);
+    let html = render("group-cut", (fixture, ui));
+    assert!(html.contains("Serveur injoignable"), "{html}");
+    assert!(!html.contains("Nouvelle tentative"));
 }
 
 /// The host clears every check when the identity changes: the result does not say that

@@ -4,7 +4,7 @@
 //! they ask is in [`crate::compliance::order`].
 
 use dioxus::prelude::*;
-use kd_api::compliance::{ExceptionFor, MAX_REASON_CHARS, PolicyMode, PolicyOrder};
+use kd_api::compliance::{ExceptionFor, MAX_REASON_CHARS, PolicyFamily, PolicyMode, PolicyOrder};
 use kd_api::protected::{ConfirmationRequest, ProtectedAction};
 use kd_api::view::SortColumn;
 use kd_api::{Command, ObjectKey};
@@ -20,11 +20,10 @@ use super::{View, icons};
 use crate::actions::ObjectAction;
 use crate::compliance::order::{
     Breaking, ExceptDialog, MODELS, NewRule, OrderText, PolicyDialog, WORKLOADS, ask,
-    change_except, change_new, listed_in, mode_items, new_family, new_tools, open_except, open_new,
-    open_yaml, order_text, submit_except,
+    change_except, change_new, family_name, listed_in, mode_items, new_families, open_except,
+    open_new, open_yaml, order_text, submit_except,
 };
 use crate::compliance::rule::Removal;
-use crate::compliance::tool_name;
 use crate::keys::{Effect, FocusTarget};
 use crate::protected::{ConfirmButton, delete_request};
 use crate::scans::safe;
@@ -51,9 +50,10 @@ pub(super) fn new_button(view: &View) -> Element {
             r#type: "button",
             onclick: move |_| {
                 let report = click_view.host_data.peek().compliance.clone();
+                let kinds = std::sync::Arc::clone(&click_view.frame.kinds);
                 click_view
                     .update(move |ui| {
-                        report.map(|report| open_new(ui, &report)).unwrap_or_default()
+                        report.map(|report| open_new(ui, &report, &kinds)).unwrap_or_default()
                     })
             },
             {icons::plus(13)}
@@ -62,18 +62,25 @@ pub(super) fn new_button(view: &View) -> Element {
     }
 }
 
-/// "Exception…", at the end of a row: the form, for that object.
+/// "Exception…", at the end of a row: the form, for that object. Dimmed offline, as the
+/// button of the detail.
 pub(super) fn except_button(view: &View, key: &ObjectKey, target: &ExceptionFor) -> Element {
     let label = view.catalog().text(keys::ROW_EXCEPT);
+    let offline = super::offline_reason(view);
+    let dimmed = offline.is_some();
     let click_view = view.clone();
     let (key, target) = (key.clone(), target.clone());
     rsx! {
         button {
             class: guarded_class(view, "btn small"),
             r#type: "button",
+            title: offline,
+            "aria-disabled": if dimmed { "true" },
             onclick: move |event| {
                 event.stop_propagation();
-                except(&click_view, &key, Some(target.clone()));
+                if !dimmed {
+                    except(&click_view, &key, Some(target.clone()));
+                }
             },
             "{label}"
         }
@@ -140,11 +147,13 @@ pub(super) fn remove(view: &View, rule: &ObjectKey, removal: &Removal) {
 // ---------------------------------------------------------------- the menu of the modes
 
 /// The modes a rule can take, each with what it does; a click asks the host for its popup.
+/// Those it can take are dimmed offline.
 pub(super) fn mode_menu(view: &View, key: &ObjectKey) -> Element {
     let Some(own) = rule(view, key) else {
         return rsx! {};
     };
     let label = view.catalog().text(keys::ACTION_MODE);
+    let offline = super::offline_reason(view);
     let items = mode_items(view.catalog(), own)
         .into_iter()
         .enumerate()
@@ -155,6 +164,8 @@ pub(super) fn mode_menu(view: &View, key: &ObjectKey) -> Element {
                 PolicyMode::Observe => icons::eye(14),
             };
             let now = item.now.is_some();
+            let offline = offline.clone().filter(|_| !now);
+            let dimmed = offline.is_some();
             let click_view = view.clone();
             let key = key.clone();
             let mode = item.mode;
@@ -165,9 +176,14 @@ pub(super) fn mode_menu(view: &View, key: &ObjectKey) -> Element {
                     r#type: "button",
                     role: "menuitemradio",
                     "aria-checked": if now { "true" } else { "false" },
+                    title: offline,
+                    "aria-disabled": if dimmed { "true" },
                     disabled: now,
                     onclick: move |event| {
                         event.stop_propagation();
+                        if dimmed {
+                            return;
+                        }
                         let command = ask(key.clone(), PolicyOrder::SetMode { mode });
                         send(&click_view.app.source, &click_view.frame, command);
                         click_view
@@ -289,8 +305,8 @@ fn except_dialog(view: &View, form: &ExceptDialog) -> Element {
     let focused = form.from.is_some() || !form.namespace.is_empty();
     let type_view = view.clone();
     let enter_view = view.clone();
-    let submit_view = view.clone();
     let cancel_view = view.clone();
+    let handles = view.handles;
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
@@ -315,7 +331,7 @@ fn except_dialog(view: &View, form: &ExceptDialog) -> Element {
                         value: "{form.reason}",
                         onmounted: move |event| {
                             if focused {
-                                focus_on_mount(&event);
+                                focus_on_mount(handles, &event);
                             }
                         },
                         oninput: move |event| {
@@ -342,13 +358,7 @@ fn except_dialog(view: &View, form: &ExceptDialog) -> Element {
                     onclick: move |_| cancel(&cancel_view),
                     "{cancel_label}"
                 }
-                button {
-                    class: "btn primary",
-                    r#type: "button",
-                    disabled: !ready,
-                    onclick: move |_| submit(&submit_view),
-                    "{continue_label}"
-                }
+                {super::next_step(view, &continue_label, ready, false, submit)}
             }
         }
     }
@@ -420,6 +430,7 @@ fn target_fields(view: &View, form: &ExceptDialog) -> Element {
         }
     });
     let type_view = view.clone();
+    let handles = view.handles;
     rsx! {
         div { class: "pf-fields rul-fields",
             div { class: "pf-field",
@@ -434,7 +445,7 @@ fn target_fields(view: &View, form: &ExceptDialog) -> Element {
                     value: "{form.namespace}",
                     onmounted: move |event| {
                         if !fixed {
-                            focus_on_mount(&event);
+                            focus_on_mount(handles, &event);
                         }
                     },
                     oninput: move |event| {
@@ -452,8 +463,12 @@ fn target_fields(view: &View, form: &ExceptDialog) -> Element {
     }
 }
 
-/// "Continue…": the host is asked for the popup, and the form closes.
-fn submit(view: &View) {
+/// "Continue…": the host is asked for the popup, and the form closes. Offline it stays
+/// ([`super::next_step`]).
+pub(super) fn submit(view: &View) {
+    if crate::protected::offline(&view.frame).is_some() {
+        return;
+    }
     let mut next = view.state.peek().protected.clone();
     let Some(command) = submit_except(&mut next) else {
         return;
@@ -469,17 +484,19 @@ fn send_and_close(view: &View, command: Command) {
     });
 }
 
-/// "New rule…": the tool when there are two, and what to start from. The YAML opens next.
+/// "New rule…": the family when there are several, and what to start from. The YAML opens next.
 fn new_dialog(view: &View, form: &NewRule) -> Element {
     let catalog = view.catalog();
     let title = catalog.text(keys::NEW_TITLE);
     let from = catalog.text(keys::NEW_FROM);
-    let tools = report(view).map(new_tools).unwrap_or_default();
-    let switch = (tools.len() > 1).then(|| {
-        let buttons = tools.iter().map(|tool| {
-            let tool = *tool;
-            let on = tool == form.tool;
-            let name = tool_name(tool);
+    let families = report(view)
+        .map(|report| new_families(report, &view.frame.kinds))
+        .unwrap_or_default();
+    let switch = (families.len() > 1).then(|| {
+        let buttons = families.iter().map(|family| {
+            let family = *family;
+            let on = family == form.family;
+            let name = family_name(family, &families);
             let click_view = view.clone();
             rsx! {
                 button {
@@ -491,7 +508,7 @@ fn new_dialog(view: &View, form: &NewRule) -> Element {
                     onclick: move |_| {
                         click_view
                             .update(move |ui| {
-                                change_new(&mut ui.protected, |form| form.tool = tool);
+                                change_new(&mut ui.protected, |form| form.family = family);
                                 Vec::new()
                             })
                     },
@@ -527,12 +544,11 @@ fn new_dialog(view: &View, form: &NewRule) -> Element {
         }
     });
     // A rule of Gatekeeper is of a kind that its template makes: the template comes first.
-    let family = new_family(form.tool, &view.frame.kinds);
     let id = MODELS[form.model.min(MODELS.len() - 1)].0;
     let note = if id.is_empty() {
         None
-    } else if form.tool == kd_api::compliance::PolicyTool::Gatekeeper {
-        let ready = kd_shell::policy_models::is_ready(id, family, &view.frame.kinds);
+    } else if form.family == PolicyFamily::Gatekeeper {
+        let ready = kd_shell::policy_models::is_ready(id, form.family, &view.frame.kinds);
         Some(if ready {
             keys::NEW_READY
         } else {
@@ -547,6 +563,7 @@ fn new_dialog(view: &View, form: &NewRule) -> Element {
     let open_view = view.clone();
     let enter_view = view.clone();
     let cancel_view = view.clone();
+    let handles = view.handles;
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
@@ -561,7 +578,7 @@ fn new_dialog(view: &View, form: &NewRule) -> Element {
                 role: "radiogroup",
                 "aria-label": "{from}",
                 tabindex: "0",
-                onmounted: move |event| focus_on_mount(&event),
+                onmounted: move |event| focus_on_mount(handles, &event),
                 onkeydown: move |event| {
                     if enters(&event) {
                         event.prevent_default();
@@ -615,39 +632,39 @@ pub(super) fn popup(view: &View, request: &ConfirmationRequest) -> Option<(Eleme
     let read = report(view);
     let own = read.and_then(|report| crate::compliance::rule_of(report, object));
     let text = order_text(view.catalog(), read.unwrap_or(&empty), order, facts, own);
-    let rows = text
-        .rows
-        .iter()
-        .enumerate()
-        .map(|(index, (label, before, after))| {
-            rsx! {
-                div { key: "{index}", class: "recap-row",
-                    dt { "{label}" }
-                    dd {
-                        if let Some(before) = before {
-                            "{before}"
-                            span { class: "rul-arrow", " → " }
-                            b { "{after}" }
-                        } else {
-                            "{after}"
-                        }
+    let rows = text.rows.iter().enumerate().map(|(index, row)| {
+        rsx! {
+            div { key: "{index}", class: "recap-row",
+                dt { "{row.label}" }
+                dd {
+                    if let Some(before) = &row.before {
+                        "{before}"
+                        span { class: "rul-arrow", " → " }
+                        b { "{row.value}" }
+                    } else {
+                        "{row.value}"
+                    }
+                    if let Some(name) = &row.name {
+                        " "
+                        code { "{name}" }
                     }
                 }
             }
-        });
+        }
+    });
     Some((rsx! { {rows} }, notes(view, &text)))
 }
 
 fn notes(view: &View, text: &OrderText) -> Element {
     rsx! {
+        {text.breaking.as_ref().map(|breaking| now(view, breaking))}
         div { class: "write-notes plain rul-effect",
             for (index , line) in text.effects.iter().enumerate() {
                 p { key: "{index}", "{line}" }
             }
         }
-        {text.breaking.as_ref().map(|breaking| now(view, breaking))}
         if !text.notes.is_empty() {
-            div { class: "write-notes rul-undo", role: "note",
+            div { class: "write-notes", role: "note",
                 for (index , line) in text.notes.iter().enumerate() {
                     p { key: "{index}", "{line}" }
                 }
@@ -690,6 +707,9 @@ fn now(view: &View, breaking: &Breaking) -> Element {
             }
             if let Some(more) = &breaking.more {
                 p { class: "rest", "{more}" }
+            }
+            for (index , line) in breaking.skipped.iter().enumerate() {
+                p { key: "{index}", class: "rest", "{line}" }
             }
         }
     }

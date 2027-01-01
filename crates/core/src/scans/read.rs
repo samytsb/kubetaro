@@ -185,6 +185,8 @@ pub struct Lists {
     pub rules: Vec<RuleHead>,
     /// The lists that could not be read.
     pub missing: Vec<Missing>,
+    /// One of the lists could be, empty or not.
+    pub answered: bool,
 }
 
 /// The reports of one list.
@@ -222,6 +224,7 @@ pub async fn read_lists(
         .await;
     let mut lists = Lists::default();
     for (kind, namespace, listed) in answers {
+        lists.answered |= listed.is_ok();
         match listed {
             Ok(Listed::Images(heads)) => lists.images.extend(heads),
             Ok(Listed::Rules(heads)) => lists.rules.extend(heads),

@@ -274,7 +274,9 @@ fn the_editor_opens_empty_and_checks_a_text() {
     let html = page("create-checking", fixture, ui);
     let shown = editor(&html);
     in_order(shown, &["Vérifiés : 1 sur 3", "Annuler", "Vérification…"]);
-    assert!(button(shown, "Vérification…").contains("disabled"));
+    let check = button(shown, "Vérification…");
+    assert!(check.contains("aria-disabled=\"true\""), "{check}");
+    assert!(!check.contains(" disabled"), "it keeps the focus: {check}");
     assert!(shown.contains("readonly"));
 
     // Without the cluster the text can be written, not checked.
@@ -282,7 +284,7 @@ fn the_editor_opens_empty_and_checks_a_text() {
     fixture.status.connection.state = ConnectionState::Offline;
     let html = page("create-offline", fixture, ui);
     let check = button(editor(&html), "Vérifier…");
-    assert!(check.contains("disabled") && check.contains("create-check-reason"));
+    assert!(check.contains("aria-disabled=\"true\"") && check.contains("create-check-reason"));
 }
 
 #[test]
@@ -312,9 +314,8 @@ fn every_problem_says_its_line_and_what_to_do() {
         shown,
         &[
             "3 problèmes, rien n'a été créé",
-            "Ligne 1<",
-            &format!("Création de Deployment shop/api refusée (403) pour {IDENTITY}"),
-            "Vérifier les droits avec kubectl auth can-i create",
+            "Ligne 1</span> Création",
+            &format!(" de Deployment shop/api refusée (403) pour {IDENTITY}"),
             CAN_I,
             "Copier la commande",
             "Ligne 20<",
@@ -327,9 +328,28 @@ fn every_problem_says_its_line_and_what_to_do() {
             "Vérifier…",
         ],
     );
+    // The whole command, once: none that is cut before the resource.
+    assert_eq!(shown.matches("can-i create").count(), 1);
+    // What describes the field is the sentence, not the alert around it: WebKitGTK reads
+    // nothing of an element with that role.
+    let described = "<p id=\"create-problems\" class=\"fail-title\">3 problèmes";
+    assert!(shown.contains(described));
     // The text stays, and can be checked again.
     assert!(shown.contains("registry.example.com/shop/api:2.4.0"));
     assert!(!button(shown, "Vérifier…").contains("disabled"));
+}
+
+/// What the network cut is not checked again by itself.
+#[test]
+fn a_check_that_the_network_cut_promises_no_new_try() {
+    let (mut fixture, ui) = editing(TEXT);
+    let service = object("Service", "v1", Some("shop"), "api");
+    fixture.data.protected.apply_create(Event::CreateRejected {
+        problems: vec![problem(service, Code::WatchUnreachable, Params::new())],
+    });
+    let html = page("create-cut", fixture, ui);
+    assert!(editor(&html).contains("Serveur injoignable"), "{html}");
+    assert!(!html.contains("Nouvelle tentative"));
 }
 
 #[test]
@@ -364,6 +384,16 @@ fn the_popup_lists_what_will_be_created_in_order() {
         ],
     );
     assert!(!button(shown, "Créer").contains("disabled"));
+
+    // The network goes away under it.
+    let (mut fixture, ui) = asking(objects());
+    fixture.status.connection.unreachable = true;
+    let ui = popup_open(&fixture, ui);
+    let html = page("create-popup-offline", fixture, ui);
+    let create = button(popup(&html), "Créer");
+    assert!(create.contains("aria-disabled=\"true\""), "{create}");
+    assert!(create.contains("title=\"Hors ligne"), "{create}");
+    assert!(!button(popup(&html), "Annuler").contains("disabled"));
 
     let (fixture, ui) = asking(vec![object("Deployment", "apps/v1", Some("shop"), "api")]);
     let ui = popup_open(&fixture, ui);

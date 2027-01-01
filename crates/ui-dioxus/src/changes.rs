@@ -17,15 +17,17 @@ use kd_api::changes::{
 };
 use kd_api::detail::{DetailStatus, DetailSummary, DetailTab, DetailView};
 use kd_api::issues::{Issue, IssueList, IssueSource};
+use kd_api::resources::argo::applications;
+use kd_api::resources::cert_manager::certificates;
 use kd_api::resources::{KindList, ResourceId};
 use kd_api::rows::{EsoSyncState, Severity};
 use kd_api::{Command, Kind, ObjectKey, UnixMillis};
 use kd_catalog::Catalog;
 use kd_catalog::changes::keys;
 
-use crate::issues::{duration, kind_word};
+use crate::issues::{Unread, duration, kind_word};
 use crate::keys::{Effect, KeyContext, KeyInput, KeyName, KeyOutcome};
-use crate::state::{Screen, UiState};
+use crate::state::{Region, Screen, UiState};
 use crate::text::display_safe;
 
 /// The tabs, in order: all, then each group (keys `1` to `5`).
@@ -200,21 +202,23 @@ pub fn items<'a>(
     items
 }
 
-/// The sources of the page the account may not read, as the Issues screen says them.
-pub fn unreadable(issues: Option<&IssueList>) -> Vec<IssueSource> {
-    let read = |source: &IssueSource| {
+/// The sources of the page that were refused or could not be read, as the Issues screen says
+/// them.
+pub fn unread(issues: Option<&IssueList>) -> Vec<Unread> {
+    let mut unread = crate::issues::unread(issues, None);
+    unread.retain(|unread| {
         matches!(
-            source,
-            IssueSource::Pods
-                | IssueSource::ExternalSecrets
-                | IssueSource::SecretStores
-                | IssueSource::Deployments
-                | IssueSource::Applications
+            unread.source,
+            Some(
+                IssueSource::Pods
+                    | IssueSource::ExternalSecrets
+                    | IssueSource::SecretStores
+                    | IssueSource::Deployments
+                    | IssueSource::Applications
+            )
         )
-    };
-    issues.map_or_else(Vec::new, |issues| {
-        issues.unreadable.iter().copied().filter(read).collect()
-    })
+    });
+    unread
 }
 
 // ---------------------------------------------------------------- around a failure
@@ -248,10 +252,23 @@ pub fn failure_of_detail(
         DetailStatus::ExternalSecret { state } => *state == EsoSyncState::Failing,
         _ => false,
     };
+    // An open problem can be older than the detail (an Application, a Certificate, read every few
+    // minutes), or be about the other Pods of the workload.
+    let is_well = match &detail.summary {
+        DetailSummary::Pod(_) => true,
+        DetailSummary::Resource(summary) => {
+            summary.severity == Severity::Healthy
+                && [certificates(), applications()]
+                    .map(Kind::Resource)
+                    .contains(&detail.key.kind)
+        }
+        _ => false,
+    };
     // The host finds the start of a failure that lasts from any time inside it.
-    let pod_is_well = matches!(detail.summary, DetailSummary::Pod(_)) && !status_fails && !fails;
     match issue {
-        Some(issue) if !pod_is_well => Some(failure_of_issue(issue, detail.computed_at)),
+        Some(issue) if !is_well || status_fails || fails => {
+            Some(failure_of_issue(issue, detail.computed_at))
+        }
         _ => (fails || status_fails).then_some(ChangeFocus {
             object,
             at: detail.computed_at,
@@ -319,6 +336,12 @@ pub fn leave_failure(ui: &mut UiState) {
     ui.changes.selected = None;
 }
 
+/// [`leave_failure`] from its × or from "Voir tout ce qui a changé", which go away with it.
+pub fn show_all(ui: &mut UiState) -> Vec<Effect> {
+    leave_failure(ui);
+    crate::keys::focus_region(ui, Region::Table)
+}
+
 // ---------------------------------------------------------------- the clicks and the keys
 
 /// Shows a tab.
@@ -380,6 +403,7 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
     if let Some(tab) = tab_key(input) {
         if whole {
             set_tab(ui, tab);
+            return KeyOutcome::handled(crate::keys::focus_after_pick(ui));
         }
         return KeyOutcome::handled(Vec::new());
     }
@@ -387,6 +411,7 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
         if whole {
             let next = ui.changes.range.next();
             set_range(ui, next);
+            return KeyOutcome::handled(crate::keys::focus_after_pick(ui));
         }
         return KeyOutcome::handled(Vec::new());
     }
@@ -732,12 +757,11 @@ fn short_tag(tag: &str) -> String {
     display_safe(&short).into_owned()
 }
 
-/// A commit by its first 7 characters, as Argo CD writes it; the version of a chart as it
-/// is.
+/// A commit by its first 12 characters, as everywhere; the version of a chart as it is.
 fn short_revision(revision: &str) -> String {
     let commit = revision.len() >= 40 && revision.bytes().all(|byte| byte.is_ascii_hexdigit());
     if commit {
-        revision.chars().take(7).collect()
+        revision.chars().take(12).collect()
     } else {
         revision.to_string()
     }

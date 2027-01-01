@@ -20,7 +20,7 @@ use dioxus::html::geometry::PixelsVector2D;
 use dioxus::prelude::*;
 use kd_api::resources::{
     CellValue, ColumnDef, ColumnType, GenericRow, KindMode, KindStatus, KindView, ResourceId,
-    ResourceKind, WATCH_ROW_LIMIT,
+    ResourceKind, WATCH_ROW_LIMIT, argo,
 };
 use kd_api::rows::Severity;
 use kd_api::usage::Resource;
@@ -31,26 +31,29 @@ use kd_catalog::kinds::keys as kind_keys;
 use kd_catalog::{keys, sort_arrow as arrow_of};
 
 use crate::checks::RowPress;
-use crate::keys::{Effect, note_row_click, open_detail};
+use crate::keys::{Effect, FocusTarget, note_row_click, open_detail};
 use crate::row_menu::RowMenu;
 use crate::state::Region;
 use crate::table::{
-    Fit, Give, NEVER_CUT, StatusTone, Track, Want, cell_width, columns_width, fit_columns,
-    header_width, list_key, name_want, next_sort, row_window, sort_arrow, status_width,
-    with_side_tracks,
+    Fit, Give, NEVER_CUT, StatusTone, Track, Want, age_width, cell_width, columns_width,
+    fit_columns, header_width, list_key, name_want, next_sort, row_window, sort_arrow,
+    status_width, with_side_tracks,
 };
-use crate::text::display_safe;
+use crate::text::{display_safe, with_context};
+use crate::ui::banner::can_i;
 use crate::ui::lists::{EmptyList, empty_list, ghost_rows};
+use crate::ui::operate::short_commit;
 use crate::ui::tables::{OpenRow, header_class, name_cell, status_cell};
 use crate::ui::usage::{self, Top};
-use crate::ui::{View, checks, focus_table, group, icons, row_menu, volume_usage};
+use crate::ui::{View, checks, focus_table, group, icons, offline_reason, row_menu, volume_usage};
 
 const TABLE: TableId = TableId::Resources;
 
 /// One shown column: a column of the server, or the namespace of the key.
 #[derive(Debug, Clone, PartialEq)]
 enum Shown {
-    /// The column of the server at this index of [`KindView::columns`].
+    /// The column of the server at this index of [`KindView::columns`], an integer one when
+    /// it holds only numbers ([`typed`]).
     Server(usize, ColumnDef),
     /// The namespace (namespaced kinds, every namespace).
     Namespace,
@@ -86,7 +89,7 @@ pub fn list_page(view: &View, kind: ResourceId) -> Element {
             } else {
                 div { class: "fresh", role: "status",
                     {icons::sync(14)}
-                    span { {catalog.text_with(kind_keys::LOADING, &[("count", "0")])} }
+                    span { {catalog.text_count(kind_keys::LOADING, 0, &[])} }
                 }
             }
         }
@@ -111,11 +114,10 @@ pub(in crate::ui) fn banner(
     let mut lines: Vec<(String, Option<String>)> = Vec::new();
     let mut refresh = false;
     match &kind_view.mode {
+        // The line of its status alone.
+        _ if kind_view.unread() => {}
         KindMode::Loading { received } => lines.push((
-            catalog.text_with(
-                kind_keys::LOADING,
-                &[("count", &catalog.count(u64::from(*received)))],
-            ),
+            catalog.text_count(kind_keys::LOADING, u64::from(*received), &[]),
             None,
         )),
         KindMode::Snapshot {
@@ -179,7 +181,9 @@ pub(in crate::ui) fn banner(
                     Some(catalog.text_with(kind_keys::FORBIDDEN_COMMAND, &values)),
                 ),
             };
-            lines.push(line);
+            let (text, command) = line;
+            let context = view.frame.context_name();
+            lines.push((text, command.map(|command| with_context(command, context))));
             if releases && picked.is_all() && kind_view.mode == KindMode::Watching {
                 lines.push((catalog.text(helm_keys::FOLLOWED_ONLY), None));
             }
@@ -193,16 +197,26 @@ pub(in crate::ui) fn banner(
     if lines.is_empty() {
         return rsx! {};
     }
+    let icon = match (&kind_view.status, &kind_view.mode) {
+        (KindStatus::Forbidden { .. }, _) => icons::lock(14),
+        (KindStatus::Offline | KindStatus::Failed { .. }, _) => icons::alert_circle(14),
+        (KindStatus::Ok, KindMode::Loading { .. }) => icons::sync(14),
+        (KindStatus::Ok, KindMode::Snapshot { .. }) => icons::clock(14),
+        // The columns the cluster could not give.
+        (KindStatus::Ok, _) => icons::alert_circle(14),
+    };
     let refresh_label = catalog.text(kind_keys::REFRESH);
     let refresh_view = view.clone();
+    let offline = offline_reason(view);
+    let dimmed = offline.is_some();
     rsx! {
         div { class: "fresh kind-banner", role: "status",
-            {icons::sync(14)}
+            {icon}
             for (index , (text , command)) in lines.into_iter().enumerate() {
-                span { key: "{index}",
-                    "{text}"
+                Fragment { key: "{index}",
+                    span { "{text}" }
                     if let Some(command) = command {
-                        code { class: "mono", " {command}" }
+                        {can_i(view, KIND_COMMAND_ID, command)}
                     }
                 }
             }
@@ -210,13 +224,21 @@ pub(in crate::ui) fn banner(
                 button {
                     class: "btn small",
                     r#type: "button",
+                    title: offline,
+                    "aria-disabled": if dimmed { "true" },
                     onclick: move |_| {
+                        if dimmed {
+                            return;
+                        }
                         refresh_view
                             .update(|_| {
-                                vec![Effect::Send {
-                                    table: TABLE,
-                                    command: Command::Refresh,
-                                }]
+                                vec![
+                                    Effect::Send {
+                                        table: TABLE,
+                                        command: Command::Refresh,
+                                    },
+                                    Effect::Focus(FocusTarget::Table),
+                                ]
                             })
                     },
                     "{refresh_label}"
@@ -225,6 +247,9 @@ pub(in crate::ui) fn banner(
         }
     }
 }
+
+/// The element of the command of a refused list.
+const KIND_COMMAND_ID: &str = "kd-kind-command";
 
 /// The columns shown, in order: the name, the namespace (unless one namespace alone is
 /// picked), then the columns of the server the column chooser shows
@@ -237,7 +262,7 @@ fn shown_columns(view: &View, kind_view: &KindView, resource: Option<&ResourceKi
         .iter()
         .enumerate()
         .filter(|(index, _)| chosen.server_shown(kind_view, *index))
-        .map(|(index, column)| Shown::Server(index, column.clone()))
+        .map(|(index, column)| Shown::Server(index, typed(kind_view, index, column)))
         .collect();
     if crate::columns::usage_columns(&view.frame, kind_view) {
         let place = crate::columns::usage_place(kind_view);
@@ -289,27 +314,63 @@ fn sort_column(column: &Shown) -> SortColumn {
     }
 }
 
-/// Whether the cells of a column are drawn with a status dot (the sync and health of
-/// an Application, the `Ready` of cert-manager).
-fn has_dot(column: &str) -> bool {
+/// Whether the cells of a column are drawn in the tone of a status (the sync and health of
+/// an Application, the `Ready` of cert-manager, the word a row is severe by).
+fn has_tone(kind_view: &KindView, column: &str) -> bool {
     crate::argo::status_tone(column, "").is_some()
-        || crate::cert_manager::ready_tone(column, "True").is_some()
+        || crate::cert_manager::ready_tone(column, "True", Severity::Unknown).is_some()
+        || says_severity(kind_view, column)
+}
+
+/// Whether `column` holds the word the severity of a row was read from: the phase of a Rollout,
+/// the state of an ACME Order or Challenge, the status of the kinds the core reads it of. The
+/// "Status" of any other kind may be a sentence.
+fn says_severity(kind_view: &KindView, column: &str) -> bool {
+    use kd_api::{application_set, argo_rollout, helm, resources::cert_manager};
+    const BY_STATUS: [(&str, &str); 7] = [
+        ("", "nodes"),
+        ("", "namespaces"),
+        ("", "persistentvolumes"),
+        ("", "persistentvolumeclaims"),
+        ("batch", "jobs"),
+        (argo::GROUP, application_set::APPLICATION_SETS),
+        (helm::GROUP, helm::RELEASES),
+    ];
+    let is = |name: &str| column.eq_ignore_ascii_case(name);
+    let of = |kind: ResourceId| kind_view.kind == Some(kind);
+    if is("Status") {
+        let mut kinds = BY_STATUS.iter();
+        kinds.any(|(group, plural)| of(ResourceId::of(group, plural)))
+    } else if is("Phase") {
+        of(ResourceId::of(argo::GROUP, argo_rollout::ROLLOUTS))
+    } else {
+        is("State") && (of(cert_manager::orders()) || of(cert_manager::challenges()))
+    }
 }
 
 /// The tracks of the shown columns: how narrow their values may be cut (the name the
 /// widest; a status, a time or a number never: the column goes away instead; never past
-/// a header, [`crate::table::fit_columns`]) and their share of the room to spare (the
-/// name the largest, a number the smallest).
-fn tracks(shown: &[Shown]) -> Vec<Track> {
+/// a header, [`crate::table::fit_columns`]) and their share of the room to spare (a
+/// message and the name the largest, a number the smallest). An Event starts with its
+/// type, a word that needs no more than its width.
+fn tracks(kind_view: &KindView, shown: &[Shown]) -> Vec<Track> {
     shown
         .iter()
         .enumerate()
         .map(|(index, column)| match (index, column) {
+            (0, Shown::Server(_, def)) if !def.name.eq_ignore_ascii_case("Name") => {
+                Track::flexible(80.0, 0.0)
+            }
             (0, _) => Track::flexible(180.0, 2.2),
             (_, Shown::Namespace) => Track::flexible(96.0, 0.8),
             (_, Shown::Usage(_) | Shown::Filled | Shown::FullIn) => Track::fixed(NEVER_CUT),
             (_, Shown::Server(_, def)) if is_numeric(def) => Track::flexible(NEVER_CUT, 0.6),
-            (_, Shown::Server(_, def)) if has_dot(&def.name) => Track::flexible(NEVER_CUT, 0.8),
+            (_, Shown::Server(_, def)) if has_tone(kind_view, &def.name) => {
+                Track::flexible(NEVER_CUT, 0.8)
+            }
+            (_, Shown::Server(_, def)) if def.name.eq_ignore_ascii_case("Message") => {
+                Track::flexible(80.0, 4.0)
+            }
             (_, Shown::Server(..)) => Track::flexible(80.0, 1.0),
         })
         .collect()
@@ -333,9 +394,15 @@ fn gives(shown: &[Shown]) -> Vec<Give> {
 /// The columns of the table laid out in `width` px for what they want (one [`Want`] per
 /// shown column): its IP columns give way as soon as a value would be cut, its last
 /// columns when much more room is missing ([`fit_columns`]).
-fn fit(shown: &[Shown], wants: &[Want], width: f64) -> Fit {
+fn fit(kind_view: &KindView, shown: &[Shown], wants: &[Want], width: f64) -> Fit {
     let early = shown.iter().skip(1).filter(|column| is_ip(column)).count();
-    fit_columns(&tracks(shown), wants, &gives(shown), early, width)
+    fit_columns(
+        &tracks(kind_view, shown),
+        wants,
+        &gives(shown),
+        early,
+        width,
+    )
 }
 
 /// What the shown columns want for the rows drawn (`len` rows from `start`), never less
@@ -361,8 +428,12 @@ fn wants(
             ))
         })
         .collect();
-    if let Some(name) = wants.first_mut() {
-        name.value = name_want(snapshot.window(start, len).map(|row| row.key.name.as_ref()));
+    if let Some((column, want)) = shown.first().zip(wants.first_mut()) {
+        let names: Vec<String> = snapshot
+            .window(start, len)
+            .map(|row| cell_value(view, kind_view, column, row, &empty, now).0)
+            .collect();
+        want.value = name_want(names.iter().map(String::as_str));
     }
     for row in snapshot.window(start, len) {
         for (column, want) in shown.iter().zip(wants.iter_mut()).skip(1) {
@@ -379,6 +450,8 @@ fn wants(
             let (text, tone) = cell_value(view, kind_view, column, row, &empty, now);
             want.grow(if tone.is_some() {
                 status_width(&text)
+            } else if is_date(column) {
+                age_width(&text)
             } else {
                 cell_width(&text)
             });
@@ -402,8 +475,9 @@ fn wants(
 
 /// The text of the cell of `row` in `column`, and the tone it is drawn with: the sync
 /// and health statuses of Argo CD Applications, the `Ready` states of cert-manager (and
-/// of the CRDs that print `True` or `False`) and the expiry of a Certificate that comes
-/// close, like the states of the ESO table.
+/// of the CRDs that print `True` or `False`), the expiry of a Certificate that comes
+/// close, and the word a row is severe by ([`says_severity`]), like the states of the ESO
+/// table.
 fn cell_value(
     view: &View,
     kind_view: &KindView,
@@ -424,11 +498,19 @@ fn cell_value(
             None,
         ),
         Shown::Server(index, def) => {
-            let text = cell_text(view, row.cells.get(*index), empty, now);
+            let mut text = cell_text(view, row.cells.get(*index), empty, now);
             let tone = crate::argo::status_tone(&def.name, &text)
-                .or_else(|| crate::cert_manager::ready_tone(&def.name, &text))
+                .or_else(|| crate::cert_manager::ready_tone(&def.name, &text, row.severity))
                 .or_else(|| expiry_tone(kind_view, def, row.cells.get(*index), now))
+                .or_else(|| {
+                    let said = says_severity(kind_view, &def.name);
+                    said.then(|| name_tone(row)).flatten()
+                })
                 .filter(|_| !text.is_empty());
+            // A commit, whole in the tooltip of the cell.
+            if def.name == argo::columns::REVISION {
+                text = short_commit(&text).unwrap_or(text);
+            }
             (text, tone)
         }
     }
@@ -442,6 +524,85 @@ fn name_tone(row: &GenericRow) -> Option<StatusTone> {
         Severity::Progressing => Some(StatusTone::Progress),
         Severity::Healthy | Severity::Unknown => None,
     }
+}
+
+/// The column at `index`, an integer one when every value it holds is a number: the server
+/// says "string" of many of them (`Data` of the ConfigMaps, `Available` of the Deployments).
+/// A snapshot has more rows than a drawing may walk: its first ones answer for it. Without a
+/// value to look at, the columns known to hold numbers do ([`holds_numbers`]). A name is one,
+/// also when it is made of digits, and so is a port.
+fn typed(kind_view: &KindView, index: usize, column: &ColumnDef) -> ColumnDef {
+    let mut column = column.clone();
+    if holds_ports(&column.name) {
+        column.column_type = ColumnType::String;
+    } else if !is_numeric(&column) && column.format != "name" {
+        let table = &kind_view.table;
+        let mut values = table
+            .window(0, WATCH_ROW_LIMIT)
+            .filter_map(|row| row.cells.get(index))
+            .filter(|cell| !is_unset(cell))
+            .peekable();
+        let numbers = if values.peek().is_some() {
+            values.all(is_number)
+        } else {
+            holds_numbers(kind_view.kind, &column.name)
+        };
+        if numbers {
+            column.column_type = ColumnType::Integer;
+        }
+    }
+    column
+}
+
+/// Whether the column `name` holds ports ("Ports", "PORT(S)", "Node Port").
+fn holds_ports(name: &str) -> bool {
+    let last = name.rsplit(' ').next().unwrap_or_default();
+    ["port", "ports", "port(s)"]
+        .iter()
+        .any(|word| last.eq_ignore_ascii_case(word))
+}
+
+/// Whether a cell holds no value: empty, or one of the words the server writes for it.
+fn is_unset(cell: &CellValue) -> bool {
+    match cell {
+        CellValue::Empty => true,
+        CellValue::Text(text) => {
+            matches!(text.as_str(), "<none>" | "<unset>" | "<unknown>" | "N/A")
+        }
+        _ => false,
+    }
+}
+
+fn is_number(cell: &CellValue) -> bool {
+    match cell {
+        CellValue::Integer(_) | CellValue::Number(_) => true,
+        CellValue::Text(text) => text.parse::<i64>().is_ok(),
+        _ => false,
+    }
+}
+
+/// Whether `column` is one of those the API server calls text and fills with numbers: a list
+/// without a row has its headers where the first one puts them.
+fn holds_numbers(kind: Option<ResourceId>, column: &str) -> bool {
+    const NUMBERS: [(&str, &str, &[&str]); 5] = [
+        ("apps", "deployments", &["Up-to-date", "Available"]),
+        ("", "configmaps", &["Data"]),
+        ("", "secrets", &["Data"]),
+        ("", "serviceaccounts", &["Secrets"]),
+        (
+            "autoscaling",
+            "horizontalpodautoscalers",
+            &["MinPods", "MaxPods", "Replicas"],
+        ),
+    ];
+    NUMBERS.iter().any(|(group, plural, columns)| {
+        kind == Some(ResourceId::of(group, plural)) && columns.contains(&column)
+    })
+}
+
+/// Whether a column holds times, shown as ages.
+fn is_date(column: &Shown) -> bool {
+    matches!(column, Shown::Server(_, def) if def.column_type == ColumnType::Date)
 }
 
 fn is_numeric(column: &ColumnDef) -> bool {
@@ -466,7 +627,10 @@ pub(in crate::ui) fn table_bar(
                 .columns
                 .get(usize::from(index))
                 .map_or_else(String::new, |column| column.name.clone());
-            let label = format!("{name} {}", arrow_of(sort.direction));
+            let label = catalog.text_with(
+                keys::TABLE_SORT_BY,
+                &[("column", &name), ("arrow", arrow_of(sort.direction))],
+            );
             (label.clone(), label)
         }
         _ => (catalog.sort_label_short(sort), catalog.sort_label(sort)),
@@ -505,6 +669,7 @@ pub(in crate::ui) fn table(
     let wants = wants(view, kind_view, &all_shown, window.start, window.len);
     // The box of the rows takes its track at the start, their "⋮" at the end.
     let fit = with_side_tracks(fit(
+        kind_view,
         &all_shown,
         &wants,
         columns_width(view.ui.table_width(TABLE)),
@@ -522,6 +687,12 @@ pub(in crate::ui) fn table(
     // The row of the open menu, among the rows drawn.
     let menu_key = view.ui.row_menu.as_ref().map(|menu| &menu.key);
     let mut menu_index = None;
+    let in_block = |index: usize| {
+        checking
+            && snapshot.rows.get(index).is_some_and(|row| {
+                checked.contains(&row.key) && !row.deleted && selected.as_ref() != Some(&row.key)
+            })
+    };
     let rows: Vec<Element> = snapshot
         .window(window.start, window.len)
         .enumerate()
@@ -533,6 +704,7 @@ pub(in crate::ui) fn table(
             let marks = RowMarks {
                 selected: selected.as_ref() == Some(&row.key),
                 checked: checking && checked.contains(&row.key),
+                joined: in_block(index) && in_block(index + 1),
             };
             row_element(view, kind_view, &shown, &fit, index, row, marks)
         })
@@ -547,7 +719,8 @@ pub(in crate::ui) fn table(
     let top = window.top_spacer();
     let bottom = window.bottom_spacer();
     let releases = resource.is_some_and(|resource| kd_api::helm::is_release(resource.kind));
-    let empty = (snapshot.row_count() == 0).then(|| {
+    let unread = kind_view.unread();
+    let empty = (snapshot.row_count() == 0 && !unread).then(|| {
         if matches!(kind_view.mode, KindMode::Loading { .. }) {
             return ghost_rows();
         }
@@ -557,9 +730,15 @@ pub(in crate::ui) fn table(
             kind_keys::EMPTY
         });
         let (filter, namespace) = (&snapshot.filter, &kind_view.namespace);
-        let mut empty = EmptyList::of(view, filter, snapshot.view, namespace, nothing);
+        // Read in some namespaces only, it does not know what the others hold.
+        let none = snapshot.unfiltered_count == 0 && kind_view.scope.is_all();
+        let mut empty = if none {
+            EmptyList::nothing(nothing)
+        } else {
+            EmptyList::of(view, filter, snapshot.view, namespace, nothing)
+        };
         // An application Argo CD deploys has no release: nothing is broken.
-        if releases && filter.is_empty() && snapshot.view == ListView::All {
+        if releases && (none || filter.is_empty() && snapshot.view == ListView::All) {
             empty.note = Some(argo_note(view));
         }
         empty_list(view, TABLE, empty)
@@ -573,13 +752,16 @@ pub(in crate::ui) fn table(
     let focus_view = view.clone();
     rsx! {
         div { class: if checking { "table checking" } else { "table" },
-            div {
-                class: "thead grid",
-                role: "row",
-                grid_template_columns: "{template}",
-                {check_all}
-                {headers.into_iter()}
-                div { class: "th static", "aria-hidden": "true" }
+            // A list that could not be read says why, and nothing else (V1).
+            if !unread {
+                div {
+                    class: "thead grid",
+                    role: "row",
+                    grid_template_columns: "{template}",
+                    {check_all}
+                    {headers.into_iter()}
+                    div { class: "th static", "aria-hidden": "true" }
+                }
             }
             div {
                 class: "table-scroll",
@@ -704,6 +886,8 @@ struct RowMarks {
     selected: bool,
     /// Its box is checked.
     checked: bool,
+    /// It is checked, and so is the row under it: they are one block.
+    joined: bool,
 }
 
 /// One row.
@@ -729,6 +913,9 @@ fn row_element(
     }
     if marks.checked && !row.deleted {
         class.push_str(" checked");
+    }
+    if marks.joined {
+        class.push_str(" joined");
     }
     if row.deleted {
         class.push_str(" deleted");
@@ -756,6 +943,9 @@ fn row_element(
             }
         })
         .collect();
+    let deleted_title = row
+        .deleted
+        .then(|| view.catalog().text(keys::TABLE_ROW_DELETED));
     let aria_selected = if marks.selected { "true" } else { "false" };
     let click_view = view.clone();
     let open_view = view.clone();
@@ -777,6 +967,7 @@ fn row_element(
             key: "{dom_key}",
             class: "{class}",
             role: "row",
+            title: deleted_title,
             grid_template_columns: "{template}",
             "aria-selected": aria_selected,
             oncontextmenu: move |event: MouseEvent| {
@@ -837,20 +1028,24 @@ fn value_cell(
         _ => {}
     }
     let (text, tone) = cell_value(view, kind_view, column, row, empty, view.frame.now);
-    if let Some(tone) = tone {
-        return status_cell(&text, tone);
-    }
     let (numeric, age) = match column {
         Shown::Server(_, def) => (is_numeric(def), def.column_type == ColumnType::Date),
         _ => (false, false),
     };
+    if let Some(tone) = tone {
+        return status_cell(&text, tone, numeric);
+    }
     let class = match (numeric, age || text == "0") {
         (true, true) => "cell num z",
         (true, false) => "cell num",
         (false, _) => "cell",
     };
+    let whole = match column {
+        Shown::Server(index, _) => cell_text(view, row.cells.get(*index), empty, view.frame.now),
+        _ => text.clone(),
+    };
     rsx! {
-        div { class: class, role: "gridcell", title: "{text}",
+        div { class: class, role: "gridcell", title: "{whole}",
             span { "{text}" }
         }
     }

@@ -9,7 +9,7 @@ use kd_api::overview::{NodeCounts, Reading};
 use kd_api::resources::{KindList, ResourceId, argo};
 use kd_api::view::TableId;
 use kd_api::volume_usage::{Filled, VolumeLimit};
-use kd_api::{Command, Kind, ObjectKey};
+use kd_api::{Code, Command, Kind, ObjectKey};
 use kd_catalog::Catalog;
 
 use super::*;
@@ -159,6 +159,14 @@ fn every_reason_has_its_title_sentence() {
     let mut node = make(IssueReason::NodeNotReady);
     node.cause.state = None;
     assert_eq!(title(&catalog, &node, now), "Node api is NotReady");
+    // One failure is not said to go on: what repeats has the title of the crash loop.
+    let mut failed = make(IssueReason::ContainerFailed);
+    failed.cause.key.name = "too-big".to_string();
+    failed.cause.state = Some("OutOfcpu".to_string());
+    assert_eq!(
+        title(&french, &failed, now),
+        "too-big est en échec\u{a0}: OutOfcpu"
+    );
     // A store without a known provider name keeps its key; the not-ready store.
     let mut store = list.open[0].clone();
     store.facts.provider = Some("webhook".to_string());
@@ -229,9 +237,88 @@ fn rows_say_their_area_their_affected_and_their_age() {
         "Resolved · cleared at 21:27 · lasted 1h 12m"
     );
     assert_eq!(
-        unreadable(&catalog, IssueSource::Applications),
+        not_read(
+            &catalog,
+            &[Unread {
+                source: Some(IssueSource::Applications),
+                refused: true
+            }]
+        ),
         "Can't read Argo CD Applications: forbidden"
     );
+}
+
+/// On one line, two sources have their name and the others are counted: the words that say what
+/// became of them are never too far to be read.
+#[test]
+fn one_line_names_two_sources_and_counts_the_others() {
+    use IssueSource as S;
+    let line = |catalog: &Catalog, refused: &[S], failed: &[Option<S>]| {
+        let of = |source, refused| Unread { source, refused };
+        let mut unread: Vec<Unread> = refused.iter().map(|own| of(Some(*own), true)).collect();
+        unread.extend(failed.iter().map(|own| of(*own, false)));
+        not_read_short(catalog, &unread, |_| true)
+    };
+    let english = Catalog::english_utc();
+    let some = [S::Nodes, S::Deployments, S::Applications];
+    let events = [None, Some(S::Pods), Some(S::SecretStores)];
+    for (refused, failed, said) in [
+        (&some[..0], &events[..0], ""),
+        (
+            &some[..2],
+            &events[..0],
+            "Can't read Nodes, Deployments: forbidden",
+        ),
+        (
+            &some[..1],
+            &events[..1],
+            "Can't read Nodes: forbidden · Can't read Events",
+        ),
+        (
+            &some[..3],
+            &events[..0],
+            "Can't read Nodes, Deployments and 1 other: forbidden",
+        ),
+        (
+            &some[..0],
+            &events[..3],
+            "Can't read Events, Pods and 1 other",
+        ),
+        (
+            &some[..1],
+            &events[..3],
+            "Can't read Nodes: forbidden · Can't read Events and 2 others",
+        ),
+        // The others are not all refused: nothing says so.
+        (
+            &some[..3],
+            &events[..1],
+            "Can't read Nodes, Deployments: forbidden · and 2 others",
+        ),
+    ] {
+        assert_eq!(line(&english, refused, failed), said);
+    }
+    // One name where two are too long.
+    let some = some.map(|source| Unread {
+        source: Some(source),
+        refused: true,
+    });
+    for (unread, said) in [
+        (&some[..3], "Can't read Nodes and 2 others: forbidden"),
+        (&some[..2], "Can't read Nodes and 1 other: forbidden"),
+        (&some[..1], "Can't read Nodes: forbidden"),
+    ] {
+        assert_eq!(not_read_short(&english, unread, |_| false), said);
+    }
+    // In German too the word comes before the end of the one line that a long title leaves:
+    // 470 px, in letters of 14.5 px (`.hero.tall .hero-cause`).
+    let german = Catalog::new(kd_catalog::Locale::De);
+    let long = [S::PersistentVolumeClaims, S::Applications, S::Certificates];
+    let said = line(&german, &long, &[]);
+    let word = "nicht lesbar";
+    let end = said.to_lowercase().find(word).expect("the word") + word.len();
+    let width = crate::text::ui_text_width(&said[..end], 14.5, crate::text::Weight::Regular);
+    assert!(width <= 470.0, "{width}: {said}");
 }
 
 // ---------------------------------------------------------------- list and keys
@@ -291,8 +378,11 @@ fn moving_folding_and_the_tabs_send_nothing() {
     effects.extend(press(&mut ui, &list, KeyInput::plain(KeyName::ArrowLeft)).effects);
     assert!(ui.issues.folded.contains(&IssueGroup::Critical));
     assert_eq!(ui.issues.header, Some(IssueGroup::Critical));
-    // The tabs: `2` Watching, `3` Resolved today, `1` Open; each highlights its first.
-    effects.extend(press(&mut ui, &list, KeyInput::char("2")).effects);
+    // The tabs: `2` Watching, `3` Resolved today, `1` Open; each highlights its first, and
+    // gives the keyboard to the rows (the ring is not left on the tab that was clicked).
+    let picked = press(&mut ui, &list, KeyInput::char("2")).effects;
+    assert_eq!(picked, [Effect::Focus(FocusTarget::Table)]);
+    effects.extend(picked);
     assert_eq!(ui.issues.tab, IssueTab::Watching);
     assert_eq!(ui.issues.selected, Some(list.watching[0].id.clone()));
     effects.extend(press(&mut ui, &list, KeyInput::char("3")).effects);
@@ -728,6 +818,43 @@ fn a_double_click_through_the_drawer_opens_the_cause_of_the_row() {
     assert!(drawer_double_click(&mut ui, &KindList::default()).is_empty());
 }
 
+/// Enter and a double click open what the button of the pane says (I1, I5); the menu of the
+/// row keeps the object that the row names.
+#[test]
+fn a_problem_opens_the_cause_that_its_chain_tags() {
+    let opens = |key: &ObjectKey| vec![Command::OpenDetail { key: key.clone() }];
+    for (issue, kind) in [
+        (fixture::lone_issue(), Kind::SecretStore),
+        (fixture::unsure_issue(), Kind::SecretStore),
+        (
+            fixture::workload_issue(),
+            fixture::workload_issue().cause.key.kind,
+        ),
+        // Its Secret does not exist: there is only the Pod to look at.
+        (fixture::absent_secret_issue(), Kind::Pod),
+    ] {
+        let (mut ui, mut list) = screen();
+        list.open[0] = issue.clone();
+        select(&mut ui, issue.id.clone());
+        let outcome = press(&mut ui, &list, KeyInput::plain(KeyName::Enter));
+        let key = match sent(&outcome.effects).as_slice() {
+            [Command::OpenDetail { key }] => key.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(key.kind, kind);
+        // The first click opens the drawer over the row, the second one lands in it.
+        let (mut ui, _) = screen();
+        ui.window.width = 1_100.0;
+        ui.pane.open = false;
+        select(&mut ui, issue.id.clone());
+        note_row_click(&mut ui, &issue);
+        let effects = drawer_double_click(&mut ui, &KindList::default());
+        assert_eq!(sent(&effects), opens(&key));
+        let menu = row_menu(&issue).expect("the menu of the row");
+        assert_eq!(menu.key, issue.cause.key);
+    }
+}
+
 #[test]
 fn the_buttons_of_the_drawer_ignore_the_second_click_of_a_double_click() {
     // Under 1 280 px the first click on the Application row opens the drawer over it;
@@ -875,12 +1002,36 @@ fn s_opens_a_shell_in_the_pod_of_the_chain_with_its_protected_flow() {
 
 // ---------------------------------------------------------------- healthy strip
 
+/// Any source of the page that was refused, or that could not be read.
+#[test]
+fn a_source_that_is_missing_leaves_the_page_read_in_part() {
+    let now = fixture::NOW;
+    let (summary, _) = fixture::overview::fixture(now, kd_api::OverviewRange::Day);
+    let mut list = fixture::issue_list();
+    assert!(!read_in_part(None, None), "nothing was read yet");
+    assert!(!read_in_part(Some(&list), Some(&summary)));
+
+    let mut events = summary.clone();
+    events.warnings.freshness = Freshness::Forbidden { at: now };
+    assert!(read_in_part(Some(&list), Some(&events)));
+    let mut claims = summary.clone();
+    let failed = |code| Reading::Failed { code, at: now };
+    claims.kinds.persistent_volume_claims = failed(Code::WatchUnreachable);
+    assert!(read_in_part(Some(&list), Some(&claims)));
+    // The cluster does not serve the kind: there is nothing to read.
+    claims.kinds.persistent_volume_claims = failed(Code::DetailNotFound);
+    assert!(!read_in_part(Some(&list), Some(&claims)));
+
+    list.unreadable = vec![IssueSource::Deployments];
+    assert!(read_in_part(Some(&list), Some(&summary)));
+}
+
 #[test]
 fn the_stats_read_the_dashboard_and_say_when_they_cannot() {
     let catalog = Catalog::english_utc();
     let now = fixture::NOW;
     let (mut summary, series) = fixture::overview::fixture(now, kd_api::OverviewRange::Day);
-    let all = stats(&catalog, Some(&summary), Some(&series));
+    let all = stats(&catalog, Some(&summary), Some(&series), None);
     assert_eq!(all.len(), 4);
     assert_eq!(all[0].label, "Pods running");
     assert_eq!(all[0].value.as_deref(), Some("49,268"));
@@ -891,14 +1042,19 @@ fn the_stats_read_the_dashboard_and_say_when_they_cannot() {
     assert!(all.iter().all(|stat| stat.spark.len() > 1));
     // Nodes refused: "—" and why.
     summary.kinds.nodes = Reading::<NodeCounts>::Forbidden { at: now };
-    let all = stats(&catalog, Some(&summary), Some(&series));
+    let all = stats(&catalog, Some(&summary), Some(&series), None);
     assert_eq!(all[1].value, None);
     assert_eq!(
         all[1].reason.as_deref(),
         Some("Can't read Nodes: forbidden")
     );
+    // Its reading failed: it is not still reading.
+    let code = Code::WatchUnreachable;
+    summary.kinds.nodes = Reading::<NodeCounts>::Failed { code, at: now };
+    let all = stats(&catalog, Some(&summary), Some(&series), None);
+    assert_eq!(all[1].reason.as_deref(), Some("Can't read Nodes"));
     // Before the first summary.
-    let none = stats(&catalog, None, None);
+    let none = stats(&catalog, None, None, None);
     assert!(
         none.iter()
             .all(|stat| stat.value.is_none() && stat.reason.is_some())
@@ -908,6 +1064,62 @@ fn the_stats_read_the_dashboard_and_say_when_they_cannot() {
         crate::overview::Target::View(Screen::ExternalSecrets, kd_api::view::ListView::Failing)
     );
     let _ = ResourceId::of("", "nodes");
+}
+
+/// A list that was refused is not an empty one.
+#[test]
+fn a_refused_list_is_not_counted_as_none() {
+    let catalog = Catalog::english_utc();
+    let now = fixture::NOW;
+    let (whole, series) = fixture::overview::fixture(now, kd_api::OverviewRange::Day);
+    let refused = Freshness::Forbidden { at: now };
+    // Of each stat: its value, its total and why it has none.
+    let read = |change: &dyn Fn(&mut OverviewSummary), unreadable: &[IssueSource]| {
+        let mut summary = whole.clone();
+        change(&mut summary);
+        let list = IssueList {
+            unreadable: unreadable.to_vec(),
+            ..IssueList::empty(now)
+        };
+        let all = stats(&catalog, Some(&summary), Some(&series), Some(&list));
+        let [pods, _, restarts, secrets] = all.try_into().expect("four stats");
+        [pods, restarts, secrets].map(|stat| (stat.value, stat.of, stat.reason))
+    };
+    let some = |text: &str| Some(text.to_string());
+    let no_secret = |summary: &mut OverviewSummary| {
+        summary.external_secrets.total = 0;
+        summary.external_secrets.segments = Default::default();
+        summary.external_secrets.freshness = refused.clone();
+    };
+    let no_pod = |summary: &mut OverviewSummary| {
+        summary.pods.counts = Default::default();
+        summary.pods.freshness = refused.clone();
+    };
+
+    let [_, _, secrets] = read(&no_secret, &[IssueSource::ExternalSecrets]);
+    let why = "Can't read ExternalSecrets: forbidden";
+    assert_eq!(secrets, (None, None, some(why)));
+    let [pods, restarts, _] = read(&no_pod, &[IssueSource::Pods]);
+    let why = "Can't read Pods: forbidden";
+    assert_eq!(pods, (None, None, some(why)));
+    assert_eq!(restarts, (None, None, some(why)));
+
+    // One namespace of the Pods was read, with a Pod in it or without.
+    let one_pod = |summary: &mut OverviewSummary| {
+        no_pod(summary);
+        summary.pods.counts.running = 1;
+    };
+    let [pods, ..] = read(&one_pod, &[IssueSource::Pods]);
+    assert_eq!(pods, (some("1"), some("/ 1"), None));
+    let [pods, ..] = read(&no_pod, &[]);
+    assert_eq!(pods, (some("0"), some("/ 0"), None));
+    // The cluster has none.
+    let none = |summary: &mut OverviewSummary| {
+        no_secret(summary);
+        summary.external_secrets.freshness = whole.external_secrets.freshness.clone();
+    };
+    let [_, _, secrets] = read(&none, &[]);
+    assert_eq!(secrets, (some("0"), some("/ 0"), None));
 }
 
 // ---------------------------------------------------------------- the permission

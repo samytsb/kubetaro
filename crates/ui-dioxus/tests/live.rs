@@ -24,10 +24,12 @@ use kd_api::connection::{
     AccessLimit, AccessLimitReason, ConnectionFailure, ConnectionState, ConnectionStatus,
     IdentityStatus, PluginApprovalRequest,
 };
-use kd_api::{Code, Command, ConnectionCommand, Kind, Params};
+use kd_api::issues::{IssueList, IssueSource};
+use kd_api::view::{SectionFreshness, TableId, TableSnapshot};
+use kd_api::{Code, Command, ConnectionCommand, Freshness, Kind, Params};
 use kd_catalog::Catalog;
 use kd_shell::settings::AppDirs;
-use kd_shell::{HostChoice, HostStatus, LiveConfig, PluginEnv};
+use kd_shell::{HostChoice, HostStatus, ListProgress, LiveConfig, PluginEnv};
 use kd_ui_dioxus::fixture;
 use kd_ui_dioxus::keys::open_picker;
 use kd_ui_dioxus::source::{Fixture, Source};
@@ -752,6 +754,158 @@ fn a_limited_view_says_so_above_the_table() {
     assert!(!html.contains("Vue limitée"));
 }
 
+/// Refused in every namespace, the Pods are not known, not even that there is none: no count, no
+/// "no Pod" and no row to come, as the other lists (V1).
+#[test]
+fn a_list_of_its_own_that_is_refused_everywhere_counts_nothing() {
+    let unreadable = |kind: Kind| AccessLimit {
+        kind,
+        reason: AccessLimitReason::Unreadable {
+            code: Code::RbacForbidden,
+            params: params(&[("kind", kind.as_str())]),
+            can_i: None,
+        },
+    };
+    let page = |limits: Vec<AccessLimit>, screen: Screen, keep: bool| {
+        let mut fixture = fixture_with(ConnectionStatus {
+            limits,
+            ..connected()
+        });
+        fixture.status.lists.clear();
+        if !keep {
+            fixture.pods = TableSnapshot::empty(TableId::Pods).into();
+            fixture.external_secrets = TableSnapshot::empty(TableId::ExternalSecrets).into();
+        }
+        let ui = UiState {
+            screen,
+            ..UiState::default()
+        };
+        render(Source::fixture(fixture), ui)
+    };
+    for (kind, screen, title, nothing) in [
+        (Kind::Pod, Screen::Pods, "Pods", "Aucun Pod"),
+        (
+            Kind::ExternalSecret,
+            Screen::ExternalSecrets,
+            "External Secrets",
+            "Aucun ExternalSecret",
+        ),
+    ] {
+        let counted = format!("<h1>{title}</h1><span class=\"count\"");
+        let html = page(Vec::new(), screen, false);
+        assert!(html.contains(&counted) && html.contains(nothing), "{title}");
+        assert!(html.contains("class=\"thead grid\""), "{title}");
+
+        let html = page(vec![unreadable(kind)], screen, false);
+        assert!(html.contains("<b>non lisible : droits insuffisants</b>"));
+        assert!(html.contains("<span class=\"n\">En échec</span>"));
+        for wrong in [
+            counted.as_str(),
+            nothing,
+            "class=\"ghosts",
+            "<span class=\"c\">0</span>",
+            "class=\"thead grid\"",
+            "Sélectionner toutes les lignes affichées",
+        ] {
+            assert!(!html.contains(wrong), "{title}: {wrong}");
+        }
+        // What was read before stays, with its count.
+        let html = page(vec![unreadable(kind)], screen, true);
+        assert!(html.contains(&counted), "{title}");
+    }
+}
+
+/// The first list of a kind failed, but was not refused: what the cluster holds is not known
+/// either, and nothing is being read (V1).
+#[test]
+fn a_list_of_its_own_that_failed_from_the_start_counts_nothing() {
+    let page = |kind: Kind, screen: Screen, unanswered: bool, sections: &[Freshness]| {
+        let mut fixture = fixture_with(connected());
+        // It stopped before its end.
+        fixture.status.lists = vec![ListProgress {
+            kind,
+            namespace: None,
+            received: 0,
+            expected: 0,
+            done: false,
+        }];
+        let sections: Vec<SectionFreshness> = sections
+            .iter()
+            .map(|freshness| SectionFreshness {
+                kind,
+                namespace: None,
+                freshness: freshness.clone(),
+                undecoded: 0,
+            })
+            .collect();
+        let mut pods = TableSnapshot::empty(TableId::Pods);
+        pods.sections = sections.clone();
+        fixture.pods = pods.into();
+        let mut external_secrets = TableSnapshot::empty(TableId::ExternalSecrets);
+        external_secrets.sections = sections;
+        fixture.external_secrets = external_secrets.into();
+        let source = match kind {
+            Kind::Pod => IssueSource::Pods,
+            _ => IssueSource::ExternalSecrets,
+        };
+        let mut issues = IssueList::empty(fixture::NOW);
+        issues.failed = vec![source];
+        issues.unanswered = unanswered.then_some(source).into_iter().collect();
+        fixture.data.issues = Some(Box::new(issues));
+        let ui = UiState {
+            screen,
+            ..UiState::default()
+        };
+        render(Source::fixture(fixture), ui)
+    };
+    let refused = Freshness::Forbidden { at: fixture::NOW };
+    for (kind, screen, title, said, nothing) in [
+        (
+            Kind::Pod,
+            Screen::Pods,
+            "Pods",
+            ">Impossible de lire les Pods<",
+            "Aucun Pod",
+        ),
+        (
+            Kind::ExternalSecret,
+            Screen::ExternalSecrets,
+            "External Secrets",
+            ">Impossible de lire les ExternalSecrets<",
+            "Aucun ExternalSecret",
+        ),
+    ] {
+        let counted = format!("<h1>{title}</h1><span class=\"count\"");
+        // The whole list was refused, and the one of a namespace failed; or there is one list.
+        for sections in [
+            &[Freshness::Untracked][..],
+            &[refused.clone(), Freshness::Untracked],
+        ] {
+            let html = page(kind, screen, false, sections);
+            assert!(html.contains(said), "{title}: {html}");
+            for wrong in [
+                counted.as_str(),
+                nothing,
+                "Chargement des",
+                "class=\"ghosts",
+                "<span class=\"c\">0</span>",
+                "class=\"thead grid\"",
+            ] {
+                assert!(!html.contains(wrong), "{title}: {wrong}");
+            }
+        }
+        // Another namespace has not answered yet, or one was read: the list says so.
+        assert!(!page(kind, screen, true, &[Freshness::Untracked]).contains(said));
+        let read = page(
+            kind,
+            screen,
+            false,
+            &[Freshness::Untracked, Freshness::Live],
+        );
+        assert!(!read.contains(said) && read.contains(&counted), "{title}");
+    }
+}
+
 /// A failure whose re-login command the host knows (`login_in_terminal`).
 fn aws_timeout(in_terminal: bool) -> ConnectionFailure {
     let mut failure = ConnectionFailure::new(
@@ -858,7 +1012,7 @@ fn a_cache_of_another_identity_is_hidden_and_said() {
     let banner = html.find("<section class=\"banner").expect("the banner");
     let screen = html.find("class=\"cols\"").expect("the screen");
     assert!(main < bar && bar < banner && banner < screen);
-    assert!(html.contains("Ce cache appartenait à une autre identité : masqué · données de bob"));
+    assert!(html.contains("Cache d'une autre identité masqué · données affichées : celles de bob"));
     let delete = html
         .split("<button")
         .find(|button| button.contains(">Supprimer ce cache<"))

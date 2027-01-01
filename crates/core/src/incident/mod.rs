@@ -17,6 +17,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
+use kd_api::codes::param;
 use kd_api::detail::{ContainerRole, ContainerStateView, ContainerView};
 use kd_api::incident::{
     INCIDENT_LOG_LINE_CHARS, INCIDENT_LOG_LINES, INCIDENT_MAX_EVENTS, INCIDENT_MAX_OBJECTS,
@@ -29,7 +30,7 @@ use kd_api::{Code, Kind, ObjectKey, Params, UnixMillis};
 use crate::assistant::redact::redact_numbered;
 use crate::detail::container_views;
 use crate::live::{ApiTransport, HasCode};
-use crate::model::event::EventType;
+use crate::model::event::{EventCompact, EventType};
 use crate::model::pod::PodPhase;
 use crate::model::{Pod, State};
 use crate::pod_logs::{LogOpen, LogRequest, LogStart, RawLogLine, open_logs};
@@ -49,6 +50,10 @@ pub struct Held {
     pub events: Vec<IncidentEvent>,
     /// How many are left out.
     pub more_events: u32,
+    /// The Events of one of its namespaces cannot be read (403).
+    pub events_refused: bool,
+    /// The Events could not be read, for another reason.
+    pub events_failed: bool,
     /// The container that fails.
     pub container: Option<IncidentContainer>,
     /// Its log, as far as the state tells: [`IncidentLog::Reading`] when it must be read
@@ -112,6 +117,10 @@ pub fn held(state: &State, objects: &[IncidentObject], span: Span) -> Held {
     Held {
         events,
         more_events,
+        events_refused: objects
+            .iter()
+            .any(|object| state.events_refused(object.key.namespace.as_deref())),
+        events_failed: state.events_failed(),
         container: found.map(|(container, _)| container),
         log,
         request,
@@ -178,11 +187,14 @@ fn events(
         .chain(pods.iter().map(|(key, _)| (key, "Pod".to_string())))
         .map(|(key, kind)| (kind, key.namespace.clone(), key.name.clone()))
         .collect();
-    let mut same: HashMap<(Named, String), (IncidentEvent, HashSet<String>)> = HashMap::new();
-    for event in state.events.values() {
-        if event.event_type != EventType::Warning {
-            continue;
-        }
+    let mut warnings: Vec<&EventCompact> = (state.events.values())
+        .filter(|event| event.event_type == EventType::Warning)
+        .collect();
+    warnings.sort_by(|first, second| first.newest_first(second));
+    // The first one met is the newest: its name, its message and its place are those told.
+    let mut same: Vec<(IncidentEvent, HashSet<String>)> = Vec::new();
+    let mut places: HashMap<(Named, String), usize> = HashMap::new();
+    for event in warnings {
         let kind = event.involved.kind.to_string();
         let namespace = event
             .involved
@@ -220,45 +232,29 @@ fn events(
             ),
             said,
         );
-        let (known, names) = same.entry(key).or_insert_with(|| {
+        let place = *places.entry(key).or_insert_with(|| {
             let new = IncidentEvent {
                 kind,
                 namespace,
                 name: name.clone(),
                 objects: 0,
                 reason,
-                message: message.clone(),
+                message,
                 count: 0,
                 first_at,
                 last_at,
             };
-            (new, HashSet::new())
+            same.push((new, HashSet::new()));
+            same.len() - 1
         });
+        let (known, names) = &mut same[place];
         known.count = known.count.saturating_add(count);
         known.first_at = known.first_at.min(first_at);
-        // The names decide between two of the same time, whatever the order of the state.
-        if (last_at, &known.name) > (known.last_at, &name) {
-            known.last_at = last_at;
-            known.name.clone_from(&name);
-            known.message = message;
-        }
+        known.last_at = known.last_at.max(last_at);
         names.insert(name);
         known.objects = u32::try_from(names.len()).unwrap_or(u32::MAX);
     }
-    let mut events: Vec<IncidentEvent> = same.into_values().map(|(event, _)| event).collect();
-    events.sort_by(|a, b| {
-        let rest = |event: &IncidentEvent| {
-            (
-                event.kind.clone(),
-                event.name.clone(),
-                event.reason.clone(),
-                event.message.clone(),
-            )
-        };
-        b.last_at
-            .cmp(&a.last_at)
-            .then_with(|| rest(a).cmp(&rest(b)))
-    });
+    let mut events: Vec<IncidentEvent> = same.into_iter().map(|(event, _)| event).collect();
     let more = events.len().saturating_sub(INCIDENT_MAX_EVENTS);
     events.truncate(INCIDENT_MAX_EVENTS);
     (events, u32::try_from(more).unwrap_or(u32::MAX))
@@ -383,8 +379,12 @@ async fn read(opened: LogOpen, previous: bool) -> IncidentLog {
     let mut reader = match opened {
         LogOpen::Streaming(reader) => reader,
         LogOpen::WaitingToStart { reason } => return IncidentLog::NotStarted { reason },
-        LogOpen::Failed { code, params } => return IncidentLog::Failed { code, params },
-        LogOpen::Interrupted { code } => return broken(code),
+        // Without the sentence of the cluster: it may name the Node or the server, which never
+        // go into a report.
+        LogOpen::Failed { code, mut params } | LogOpen::Interrupted { code, mut params } => {
+            params.remove(param::MESSAGE);
+            return IncidentLog::Failed { code, params };
+        }
     };
     let keep = INCIDENT_LOG_LINES as usize;
     let mut last: VecDeque<RawLogLine> = VecDeque::new();
@@ -400,22 +400,19 @@ async fn read(opened: LogOpen, previous: bool) -> IncidentLog {
             }
             // The oldest lines come first: what was read ends before the failure, and would
             // be taken for it.
-            Err(error) => return broken(error.code()),
+            // Without the parameters of the error: they name the server.
+            Err(error) => {
+                return IncidentLog::Failed {
+                    code: error.code(),
+                    params: Params::new(),
+                };
+            }
         }
     }
     IncidentLog::Read {
         previous,
         lines: hidden_lines(&last),
         more,
-    }
-}
-
-/// The connection did not hold. Without the parameters of the error: they name the server,
-/// which never goes into a report.
-fn broken(code: Code) -> IncidentLog {
-    IncidentLog::Failed {
-        code,
-        params: Params::new(),
     }
 }
 

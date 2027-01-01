@@ -22,8 +22,9 @@ mod problems;
 mod table;
 
 use dioxus::prelude::*;
+use kd_api::codes::param;
 use kd_api::overview::{OverviewBucket, OverviewSeries, OverviewWarning, Reading};
-use kd_api::{Kind, ObjectKey, UnixMillis};
+use kd_api::{Kind, ObjectKey, Params, UnixMillis};
 use kd_catalog::keys as ui_keys;
 use kd_catalog::kinds::keys as kind_keys;
 use kd_catalog::overview::keys;
@@ -239,13 +240,13 @@ fn split<T>(
     if figure.is_some() {
         return figure;
     }
-    let text = reading_state(page.view, reading, resource)?;
+    let (text, whole) = reading_state(page.view, reading, resource)?;
     let check = matches!(reading, Reading::Forbidden { .. })
         .then(|| page.check(resource))
         .flatten()
         .map(|command| check(page, &format!("last-check-{resource}"), &command));
     Some(rsx! {
-        p { class: "cut", role: "status", title: "{text}", "{text}" }
+        p { class: "cut", role: "status", title: "{whole}", "{text}" }
         {check}
     })
 }
@@ -476,25 +477,27 @@ fn reading_count<T>(view: &View, reading: &Reading<T>, value: u32) -> String {
     }
 }
 
-/// Why a reading has no value: not read yet, refused by RBAC ("Vue limitée : list
-/// refusé sur nodes"), or failed ("Lecture impossible (…), nouvel essai…").
-fn reading_state<T>(view: &View, reading: &Reading<T>, resource: &str) -> Option<String> {
+/// Why a reading of `resource`, a kind of the core group, has no value: not read yet, refused by
+/// RBAC ("Vue limitée : list refusé sur services"), or failed ("Lecture impossible (Services),
+/// nouvel essai…"). With its tooltip: the same, or why it failed, which no column can hold.
+fn reading_state<T>(view: &View, reading: &Reading<T>, resource: &str) -> Option<(String, String)> {
     let catalog = view.catalog();
-    match reading {
-        Reading::Ready { .. } => None,
-        Reading::Pending => Some(catalog.text(keys::READING_PENDING)),
-        Reading::Forbidden { .. } => Some(catalog.text_with(
+    let text = match reading {
+        Reading::Ready { .. } => return None,
+        Reading::Pending => catalog.text(keys::READING_PENDING),
+        Reading::Forbidden { .. } => catalog.text_with(
             kind_keys::FORBIDDEN,
             &[("verb", "list"), ("resource", resource)],
-        )),
-        Reading::Failed { code, .. } => Some(catalog.text_with(
-            kind_keys::FAILED,
-            &[(
-                "code",
-                &catalog.label(*code, &kd_api::Params::new(), view.frame.now),
-            )],
-        )),
-    }
+        ),
+        Reading::Failed { code, .. } => {
+            let failed = |of: &str| catalog.text_with(kind_keys::FAILED, &[("code", of)]);
+            let params = Params::from([(param::KIND.to_string(), resource.to_string())]);
+            let why = catalog.label(*code, &params, view.frame.now);
+            let kind = catalog.text(&kd_catalog::kinds::label_key("", resource));
+            return Some((failed(&kind), failed(&why)));
+        }
+    };
+    Some((text.clone(), text))
 }
 
 /// "relevé à 18:31" next to the title of a card whose reading is old.
@@ -543,10 +546,12 @@ fn history_note(view: &View, series: Option<&OverviewSeries>) -> Option<String> 
     }
 }
 
-/// A duration in minutes: "47 min", "2 h", "3 h 15 min".
+/// A duration in minutes: "moins d'une minute", "47 min", "2 h", "3 h 15 min".
 pub(super) fn minutes_text(view: &View, minutes: i64) -> String {
     let catalog = view.catalog();
-    if minutes < 60 {
+    if minutes < 1 {
+        catalog.text(keys::DURATION_UNDER_MINUTE)
+    } else if minutes < 60 {
         catalog.text_with(keys::DURATION_MINUTES, &[("count", &minutes.to_string())])
     } else if minutes % 60 == 0 {
         catalog.text_with(

@@ -30,7 +30,7 @@ use std::collections::HashMap;
 use std::fmt::Debug;
 
 use kd_api::issues::{Issue, IssueId, IssueSeverity};
-use kd_api::time::{DurationMillis, UnixMillis};
+use kd_api::time::{DurationMillis, UnixMillis, is_due};
 
 /// Time between two looks at the open issues.
 pub const LOOK_EVERY_MS: DurationMillis = 5_000;
@@ -192,9 +192,8 @@ impl IssueNews {
                 told: None,
             });
             seen.gone = None;
-            seen.first = seen.first.min(now);
-            seen.critical = (severity == IssueSeverity::Critical)
-                .then(|| seen.critical.map_or(now, |since| since.min(now)));
+            seen.critical =
+                (severity == IssueSeverity::Critical).then(|| seen.critical.unwrap_or(now));
         }
     }
 
@@ -235,7 +234,7 @@ impl IssueNews {
         } else {
             ATTENTION_AFTER_MS
         };
-        since.is_some_and(|since| now - since >= after)
+        since.is_some_and(|since| is_due(Some(since), now, after))
     }
 
     /// `issue` is announced, or learnt: its object and those it gathers are known.

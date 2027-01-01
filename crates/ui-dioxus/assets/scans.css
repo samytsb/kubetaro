@@ -6,10 +6,10 @@
   display: block; padding: 0 0 28px; overflow-x: hidden; overflow-y: auto; container-type: inline-size; scroll-padding-top: var(--fbar-h);
 }
 .center.scn > .fbar { position: sticky; top: 0; z-index: 2; background: var(--app); }
-.scn-read { flex: none; display: flex; align-items: center; gap: 2px; white-space: nowrap; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.scn-read { flex: none; display: flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .scn-again { width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--r-radius-control); background: transparent; color: var(--text-2); cursor: pointer; }
-.scn-again:hover:not(:disabled) { background: var(--hover-wash); color: var(--text); }
-.scn-again:disabled { color: var(--text-3); cursor: default; }
+.scn-again:hover:not([aria-disabled="true"]) { background: var(--hover-wash); color: var(--text); }
+.scn-again[aria-disabled="true"] { color: var(--text-3); cursor: default; }
 .center.scn > .fbar .copied { flex: none; white-space: nowrap; }
 .btn.scn-quiet { background: transparent; }
 .btn.scn-quiet:hover { background: var(--hover-wash); }
@@ -29,20 +29,23 @@
 .scn-head { height: 27px; margin: 12px 0 0; padding: 0 18px; border-bottom: var(--border) solid var(--line); font-size: 12px; font-stretch: 89%; color: var(--text-3); white-space: nowrap; }
 .scn-head > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .scn-sec { margin: 12px 18px 5px; font-size: 12.5px; font-weight: 560; font-stretch: 95%; color: var(--text); }
-.scn-sec .c { margin-left: 8px; font-weight: 440; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.scn-sec .c { margin-left: 6px; font-weight: 440; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .scn-row, .scn-fold { position: relative; height: 34px; margin: 0 6px; padding: 0 12px; border-radius: var(--r-radius-row); font-size: 12.5px; font-stretch: 89%; color: var(--text-2); white-space: nowrap; cursor: pointer; }
 .scn-row { font-variant-numeric: tabular-nums; }
-.scn-row::after { content: ""; position: absolute; left: 39px; right: 12px; bottom: 0; height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+/* The line between two rows belongs to the second: the last row of a section has none to hide,
+   whatever the filter took away or gave back after it. */
+.scn-row::after { position: absolute; left: 39px; right: 12px; top: calc(-1 * var(--border)); height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.scn-row + .scn-row::after { content: ""; }
 .scn-row:hover, .scn-fold:hover { background: var(--hover-wash); }
 .scn-row.on, .scn-fold.on { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
-.scn-row.on::after, .scn-row.open::after, .scn-row:has(+ .scn-row.on)::after, .scn-row:not(:has(+ .scn-row))::after { display: none; }
+.scn-row.on::after, .scn-row.on + .scn-row::after { display: none; }
 .scn-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .scn-row > .scn-chev, .scn-fold > .scn-chev { flex: none; display: flex; overflow: visible; color: var(--text-3); }
 .scn-row.open > .scn-chev, .scn-fold.open > .scn-chev { transform: rotate(90deg); }
 .scn-name b { font-weight: 540; color: var(--text); }
-.scn-name .t { margin-left: 8px; color: var(--text-3); }
+.scn-name .t { margin-left: 5px; color: var(--text-3); }
 .scn-name .reg { color: var(--text-3); }
-.scn-who .scn-rest { margin-left: 6px; color: var(--text-3); }
+.scn-who .scn-rest { margin-left: 4px; color: var(--text-3); }
 .scn-num { text-align: right; }
 .scn-num + .scn-fix, .scn-num + .scn-sev, .scn-head > .scn-after { padding-left: 16px; }
 .scn-row .scn-num { color: var(--text-2); }
@@ -53,13 +56,13 @@
 .use-bar.scn-bar { width: 64px; }
 .use-bar.scn-bar i { background: var(--text-2); }
 .scn-fix .of { color: var(--text); }
-.scn-tag { display: inline-block; margin-left: 8px; padding: 0 5px; border-radius: var(--r-radius-tag); box-shadow: inset 0 0 0 1px var(--line); font-size: 11.5px; font-weight: 440; line-height: 17px; color: var(--text-2); }
+.scn-tag { display: inline-block; margin-left: 5px; padding: 0 5px; border-radius: var(--r-radius-tag); box-shadow: inset 0 0 0 1px var(--line); font-size: 11.5px; font-weight: 440; line-height: 17px; color: var(--text-2); }
 .scn-age { text-align: right; color: var(--text-3); }
 .scn-fold { width: calc(100% - 12px); display: flex; align-items: center; gap: 14px; border: 0; background: none; font-family: inherit; text-align: left; }
 .scn-fold .scn-title { flex: 1; min-width: 0; display: flex; gap: 14px; overflow: hidden; }
 .scn-fold .scn-title span { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-3); }
 .scn-fold b { flex: none; font-weight: 540; color: var(--text); }
-.scn-fold b .c { margin-left: 8px; font-style: normal; font-weight: 440; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.scn-fold b .c { margin-left: 6px; font-style: normal; font-weight: 440; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .scn-line { display: flex; align-items: center; gap: 14px; }
 .scn-line .scn-fold { flex: 1; min-width: 0; }
 .scn-line .btn { flex: none; margin-right: 18px; }
@@ -70,7 +73,9 @@
 .scn-open { margin: 4px 18px 12px 39px; padding: 14px 16px 16px; display: grid; grid-template-columns: minmax(0, 1fr) 232px; column-gap: 32px; row-gap: 14px; border-radius: var(--r-radius-table); background: var(--r-slab-wash); }
 .scn-open.whole { grid-template-columns: minmax(0, 1fr); }
 .scn-what { min-width: 0; }
-.scn-t { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12.5px; font-stretch: 89%; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Each engine draws a collapsed border at its own height: the rule under the titles is level
+   with the one of .scn-side. */
+.scn-t { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: 12.5px; font-stretch: 89%; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .scn-t th, .scn-t td { overflow: hidden; text-overflow: ellipsis; }
 .scn-t thead th { height: 24px; padding: 0 14px 4px 0; border-bottom: 1px solid var(--line); font-weight: 440; font-size: 12px; text-align: left; color: var(--text-3); }
 .scn-t td, .scn-t tbody th { height: 27px; padding: 0 14px 0 0; text-align: left; }
@@ -86,8 +91,8 @@
 .scn-t .says { padding: 6px 14px 6px 0; line-height: 1.4; white-space: normal; overflow-wrap: anywhere; }
 .scn-t tr:has(> .says) > * { vertical-align: top; }
 .scn-t tr:has(> .says) > :not(.says) { padding-block: 6px; line-height: 1.4; }
-.scn-t .scn-tag { margin: 0 8px 0 0; }
-.scn-t tbody th .scn-tag { margin: 0 0 0 8px; }
+.scn-t .scn-tag { margin: 0 5px 0 0; }
+.scn-t tbody th .scn-tag { margin: 0 0 0 5px; }
 .scn-t td.to { font-weight: 540; color: var(--text); }
 .scn-t td.w { font-weight: 600; color: var(--text); }
 .scn-t td.z, .scn-t td.q { color: var(--text-3); }
@@ -95,12 +100,18 @@
 .scn-cve { text-decoration: underline 1px color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; cursor: pointer; }
 .scn-cve:hover { color: var(--text); text-decoration-color: currentColor; }
 /* The name of an object: a click opens it. */
-.scn-go { max-width: 100%; padding: 0; border: 0; border-radius: var(--r-radius-tag); background: none; font: inherit; font-weight: 540; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; cursor: pointer; }
-.scn-go:hover { text-decoration: underline 1px; text-underline-offset: 3px; }
-.scn-go.on { box-shadow: 0 0 0 3px var(--r-row-cursor), 0 0 0 4.5px var(--r-row-cursor-ring); }
+.scn-go { max-width: calc(100% + 2px); margin-right: -2px; padding: 0 2px 0 0; border: 0; background: none; font: inherit; font-weight: 540; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; cursor: pointer; }
+.scn-go:hover:not(.on), .scn-side .scn-go.on:hover { text-decoration: underline 1px; text-underline-offset: 3px; }
+/* Round for its ring only: round corners cut the underline at both ends. */
+.scn-go.on, .scn-go:focus-visible { border-radius: var(--r-radius-tag); }
+/* The mark goes out of the text by what its margins give back: the name does not move. */
+.scn-go.on { max-width: calc(100% + 10px); margin: -4px -6px -4px -4px; padding: 4px 6px 4px 4px; background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
 .scn-side { min-width: 0; font-size: 12.5px; font-stretch: 91%; color: var(--text-2); }
 .scn-side h3 { margin: 0 0 6px; height: 24px; line-height: 20px; border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 440; font-stretch: 89%; color: var(--text-3); }
 .scn-side p { margin: 0; padding: 0 5px; margin-inline: -5px; line-height: 27px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The current workload: its line has the mark, since it would cut the ring of its name. */
+.scn-side p.on { border-radius: var(--r-radius-row); background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
+.scn-side .scn-go.on { max-width: calc(100% + 2px); margin: 0 -2px 0 0; padding: 0 2px 0 0; background: none; box-shadow: none; border-radius: 0; }
 .scn-side p b { font-weight: 540; color: var(--text); }
 .scn-side p span, .scn-side .more-runs { color: var(--text-3); }
 .scn-side p span { margin-left: 7px; }
@@ -132,7 +143,7 @@
 .scn-ct { margin-top: 26px; }
 .scn-tab > .scn-read + .scn-ct { margin-top: 4px; }
 .scn-ct h3 { margin: 0 0 2px; padding-right: 120px; font-size: 13.5px; font-weight: 560; line-height: 22px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.scn-ct h3 code { margin-left: 8px; font: 400 12px var(--mono); color: var(--text-2); }
+.scn-ct h3 code { margin-left: 5px; font: 400 12px var(--mono); color: var(--text-2); }
 .scn-sub { margin: 0 0 8px; font-stretch: 91%; line-height: 1.5; color: var(--text-2); }
 .scn-tab > .scn-sub { margin-top: 6px; padding-right: 140px; }
 .scn-sub p { margin: 0; max-width: 90ch; text-wrap: pretty; overflow-wrap: anywhere; }

@@ -426,6 +426,31 @@ fn a_session_that_ends_reads_its_group_again() {
 }
 
 #[test]
+fn offline_the_numbers_stay_with_their_time() {
+    let mut bench = Bench::new(2);
+    bench.host.handle(&ask(&[]), false, NOW);
+    assert!(!bench.host.holds(), "asking replaces nothing");
+    let first = bench.group(NOW);
+    bench.answer_all(first, NOW);
+    bench.told();
+    assert!(!bench.host.holds(), "nothing is due");
+
+    let later = NOW + 60_000;
+    bench.host.handle(&Command::RefreshSizing, false, later);
+    assert!(bench.host.holds());
+    bench.connected = false;
+    assert_eq!(bench.group(later), None);
+    let report = bench.told().expect("a report");
+    assert_eq!((report.reading, report.read_at), (None, Some(NOW)));
+    assert_eq!(report.workloads.len(), 2);
+
+    bench.connected = true;
+    let again = bench.group(later);
+    assert_eq!(bench.answer_all(again, later), 2);
+    assert_eq!(bench.told().expect("a report").read_at, Some(later));
+}
+
+#[test]
 fn an_unfolded_row_reads_its_workload_once_and_only_when_it_changes() {
     let mut bench = Bench::new(2);
     let first = bench.send(&ask(&[]), NOW);
@@ -461,4 +486,133 @@ fn an_unfolded_row_reads_its_workload_once_and_only_when_it_changes() {
     };
     bench.host.handle(&unfold(Some(gone)), false, NOW);
     assert!(bench.tick(NOW).is_empty());
+}
+
+impl Bench {
+    fn cut(&mut self, group: &Group, now: UnixMillis) {
+        let input = SizingInput::Group {
+            id: group.0,
+            scalers: Some(Scalers::default()),
+            result: Err(failure(Code::WatchUnreachable)),
+        };
+        assert!(self.host.cut(input, now));
+        assert!(self.host.holds(), "or it would be read again and again");
+        self.connected = false;
+        assert_eq!(self.group(now), None);
+    }
+}
+
+#[test]
+fn a_group_that_the_network_cuts_is_read_again() {
+    let mut bench = Bench::new(2);
+    let first = bench.send(&ask(&[]), NOW).expect("n00");
+    // Nothing is on the page yet: it says why.
+    bench.cut(&first, NOW);
+    let said = bench.told().expect("a report");
+    assert_eq!(said.failed, Some(failure(Code::WatchUnreachable)));
+    assert!(said.reading.is_none());
+    bench.connected = true;
+    let again = bench.group(NOW).expect("the same group");
+    assert_eq!(again.1, first.1);
+    assert_eq!(bench.told().expect("a report").failed, None);
+
+    let second = bench.answer(&again, Ok(measured(&again.1)), NOW);
+    let second = second.expect("n01");
+    bench.told();
+    bench.cut(&second, NOW);
+    let kept = bench.told().expect("a report");
+    assert_eq!((kept.failed, kept.reading), (None, None));
+    assert_eq!(kept.read_at, Some(NOW));
+    bench.connected = true;
+    let again = bench.group(NOW).expect("the same group");
+    assert_eq!(again.1, second.1);
+    assert_eq!(bench.answer_all(Some(again), NOW), 1);
+}
+
+/// A group whose numbers were read, with autoscalers that miss something.
+fn listed(group: &Group, missing: Code) -> SizingInput {
+    let mut scalers = Scalers::default();
+    scalers.gaps.push(failure(missing));
+    SizingInput::Group {
+        id: group.0,
+        scalers: Some(scalers),
+        result: Ok(measured(&group.1)),
+    }
+}
+
+#[test]
+fn autoscalers_that_the_network_cuts_stay_and_are_listed_again() {
+    let (refused, lost) = (Code::AccessForbidden, Code::WatchUnreachable);
+    let mut bench = Bench::new(1);
+    let first = bench.send(&ask(&[]), NOW).expect("n00");
+    bench.host.apply(listed(&first, refused), NOW);
+    assert_eq!(bench.group(NOW), None);
+    let later = NOW + MINUTE;
+    let next = bench.send(&Command::RefreshSizing, later).expect("n00");
+    assert!(bench.host.cut(listed(&next, lost), later));
+    assert!(bench.host.holds(), "or it would be read again and again");
+    bench.connected = false;
+    assert_eq!(bench.group(later), None);
+    let report = bench.told().expect("a report");
+    assert_eq!(report.gaps, [failure(refused)], "what was known");
+    assert_eq!(report.read_at, Some(later), "the numbers are new");
+    bench.connected = true;
+    let again = bench.group(later).expect("for the autoscalers");
+    assert_eq!(again.1, next.1);
+    bench.cut(&again, later);
+    bench.connected = true;
+    let again = bench.group(later).expect("cut once more");
+    assert_eq!(again.1, next.1);
+    assert_eq!(bench.answer_all(Some(again), later), 1);
+    assert!(bench.told().expect("a report").gaps.is_empty());
+
+    // Nothing was known: what could be read is there, with what misses.
+    let mut bench = Bench::new(1);
+    let first = bench.send(&ask(&[]), NOW).expect("n00");
+    assert!(bench.host.cut(listed(&first, lost), NOW));
+    bench.tick(NOW);
+    assert_eq!(bench.told().expect("a report").gaps, [failure(lost)]);
+}
+
+#[test]
+fn autoscalers_still_to_list_when_the_page_closes_are_listed_when_it_opens() {
+    let lost = Code::WatchUnreachable;
+    let mut bench = Bench::new(1);
+    let first = bench.send(&ask(&[]), NOW).expect("n00");
+    assert!(bench.host.cut(listed(&first, lost), NOW));
+    let again = bench.group(NOW).expect("for the autoscalers");
+    let left = bench.host.handle(&Command::LeaveSizing, false, NOW);
+    assert_eq!(left, Some(SizingTask::Cancel));
+
+    let reopened = bench.send(&ask(&[]), NOW).expect("for the autoscalers");
+    assert_eq!(reopened.1, again.1);
+    assert_eq!(bench.answer_all(Some(reopened), NOW), 1);
+    assert!(bench.told().expect("a report").gaps.is_empty());
+}
+
+#[test]
+fn an_unfolded_row_that_the_network_cuts_is_read_again() {
+    let mut bench = Bench::new(1);
+    let first = bench.send(&ask(&[]), NOW);
+    bench.answer_all(first, NOW);
+    let report = bench.told().expect("a report");
+    let row = report.workloads.first().expect("a workload");
+    let key = Some(row.key.clone());
+    let opens = |tasks: Vec<SizingTask>| match tasks.as_slice() {
+        [SizingTask::Open { id, .. }] => *id,
+        other => panic!("{other:?}"),
+    };
+    bench
+        .host
+        .handle(&Command::UnfoldSizing { key }, false, NOW);
+    let id = opens(bench.tick(NOW));
+    let result = Err(SizingUnreadable::Failed);
+    assert!(bench.host.cut(SizingInput::Workload { id, result }, NOW));
+    assert!(bench.host.holds());
+    bench.connected = false;
+    assert_eq!(bench.tick(NOW), []);
+    let open = bench.told().expect("a report").open.expect("unfolded");
+    assert!(!open.reading);
+    bench.connected = true;
+    assert_ne!(opens(bench.tick(NOW)), id);
 }

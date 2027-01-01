@@ -105,9 +105,14 @@ pub(super) fn note(view: &View, ui: &mut UiState) {
     };
 }
 
-/// Every resource, with the state the app read itself where Argo CD writes none.
+/// Every resource, with the state the app read itself where Argo CD writes none, in the word
+/// of the page of the object.
 fn all_rows<'a>(view: &View, depth: &'a ApplicationDepth) -> Vec<Row<'a>> {
-    tabs::rows(depth, &tabs::seen(depth, &view.app.source.palette()))
+    let mut seen = tabs::seen(depth, &view.app.source.palette());
+    for (state, _) in seen.values_mut() {
+        *state = super::why::state_word(view.catalog(), state);
+    }
+    tabs::rows(depth, &seen)
 }
 
 /// Why `version` cannot come back: Argo CD refuses it, else the gate of a rollback.
@@ -143,20 +148,35 @@ fn short_revision(revision: &str) -> (String, Option<String>) {
     }
 }
 
-/// The revision of `version` in a row: the one of its first source, and how many others.
-fn revision_of(view: &View, version: &DeployedVersion) -> (String, Option<String>) {
+/// The revision of `version` in a row: the one of its first source and "and 1 more" for the
+/// others, all of them whole in its tooltip.
+fn revision_of(view: &View, version: &DeployedVersion) -> Element {
+    let (short, more, whole) = revision_parts(view, version);
+    rsx! {
+        code { title: whole.as_deref(), "{short}" }
+        if let Some(more) = more {
+            span { class: "ag-more", title: whole.as_deref(), "{more}" }
+        }
+    }
+}
+
+/// The short revision, the words for the other sources, the whole ones.
+fn revision_parts(
+    view: &View,
+    version: &DeployedVersion,
+) -> (String, Option<String>, Option<String>) {
     let catalog = view.catalog();
     let first = version
         .sources
         .iter()
         .find_map(|source| source.revision.as_deref());
     let Some(first) = first else {
-        return (catalog.text(text::TABLE_CELL_EMPTY), None);
+        return (catalog.text(text::TABLE_CELL_EMPTY), None, None);
     };
     let (short, whole) = short_revision(first);
     let others = version.sources.len().saturating_sub(1);
     if others == 0 {
-        return (short, whole);
+        return (short, None, whole);
     }
     let count = catalog.count(u64::try_from(others).unwrap_or(u64::MAX));
     let more = catalog.text_with(group_keys::MORE, &[("count", &count)]);
@@ -166,7 +186,7 @@ fn revision_of(view: &View, version: &DeployedVersion) -> (String, Option<String
         .filter_map(|source| source.revision.as_deref())
         .map(safe)
         .collect();
-    (format!("{short} {more}"), Some(all.join("\n")))
+    (short, Some(more), Some(all.join("\n")))
 }
 
 /// Who started the sync of `version`. None: Argo CD did not write it.
@@ -577,8 +597,7 @@ pub(super) fn history(view: &View, state: &DetailUi, detail: &DetailView) -> Ele
         return rsx! {};
     };
     let catalog = view.catalog();
-    let kept = catalog.count(u64::from(depth.kept));
-    let kept = catalog.text_with(keys::KEPT, &[("count", &kept)]);
+    let kept = catalog.text_count(keys::KEPT, u64::from(depth.kept), &[]);
     let auto = depth.auto_sync.then(|| {
         say(
             catalog.text(keys::AUTO),
@@ -662,7 +681,7 @@ fn version_row(view: &View, index: usize, version: &DeployedVersion, selected: b
     let catalog = view.catalog();
     let id = version.id;
     let empty = catalog.text(text::TABLE_CELL_EMPTY);
-    let (revision, whole) = revision_of(view, version);
+    let revision = revision_of(view, version);
     let here = version.current.then(|| catalog.text(keys::IN_PLACE));
     let when = catalog.date_time(version.deployed_at, view.frame.now);
     let age = catalog.age(version.deployed_at, view.frame.now);
@@ -686,7 +705,7 @@ fn version_row(view: &View, index: usize, version: &DeployedVersion, selected: b
             },
             span { role: "gridcell", "{id}" }
             span { class: "rev", role: "gridcell",
-                code { title: whole, "{revision}" }
+                {revision}
                 if let Some(here) = here {
                     span { class: "ag-here", "{here}" }
                 }
@@ -847,10 +866,13 @@ fn back_button(view: &View, key: &ObjectKey, id: u64, disabled: bool, note: &str
                 button {
                     class: "{class}",
                     r#type: "button",
-                    disabled: disabled,
+                    "aria-disabled": if disabled { "true" },
                     "aria-label": "{spoken}",
                     "aria-describedby": BACK_NOTE_ID,
                     onclick: move |_| {
+                        if disabled {
+                            return;
+                        }
                         let command = tabs::request_click(&click_view.state.peek(), &key, id);
                         if let Some(command) = command {
                             super::protected::send(&click_view.app.source, &click_view.frame, command);
@@ -980,14 +1002,14 @@ pub(super) fn versions_section(view: &View, detail: &DetailView) -> Option<Eleme
         .take(FEW_VERSIONS)
         .map(|version| {
             let id = version.id;
-            let (revision, whole) = revision_of(view, version);
+            let revision = revision_of(view, version);
             let here = version.current.then(|| catalog.text(keys::IN_PLACE));
             let when = catalog.date_time(version.deployed_at, view.frame.now);
             let age = catalog.age(version.deployed_at, view.frame.now);
             rsx! {
                 div { key: "{id}", class: "rel ag-ver",
                     span { class: "kd", "{id}" }
-                    code { title: whole, "{revision}" }
+                    {revision}
                     if let Some(here) = here {
                         span { class: "ag-here", "{here}" }
                     }
@@ -1027,6 +1049,53 @@ fn facts(request: &ConfirmationRequest) -> Option<(u64, Option<&ApplicationRollb
     }
 }
 
+/// A source of the recap: its revision, its repository, then its path or its chart, `None`
+/// when it has neither.
+struct SourceRows {
+    revision: Change,
+    repository: String,
+    place: Option<Place>,
+}
+
+/// The path or the chart of a source: the same in both versions, or what it becomes.
+enum Place {
+    Same { label: String, value: String },
+    Moved(Change),
+}
+
+/// The path of `source`, or its chart, against the one of `running`, the same source in the
+/// version that runs.
+fn place_of(
+    view: &View,
+    source: &VersionSource,
+    running: Option<&VersionSource>,
+    empty: &str,
+) -> Option<Place> {
+    let filled = |value: &Option<String>| value.clone().filter(|value| !value.is_empty());
+    let (label, after, before) = if filled(&source.chart).is_some() {
+        let before = running.and_then(|running| filled(&running.chart));
+        (keys::CHART, filled(&source.chart), before)
+    } else {
+        let before = running.and_then(|running| filled(&running.path));
+        (keys::PATH, filled(&source.path), before)
+    };
+    let label = view.catalog().text(label);
+    let shown = |value: Option<&str>| value.map_or_else(|| empty.to_string(), safe);
+    match (before, after) {
+        (None, None) => None,
+        (before, Some(value)) if before.as_ref() == Some(&value) => Some(Place::Same {
+            label,
+            value: safe(&value),
+        }),
+        (before, after) => Some(Place::Moved(Change {
+            label,
+            before: shown(before.as_deref()),
+            after: shown(after.as_deref()),
+            when: None,
+        })),
+    }
+}
+
 /// A row "before → after" of the recap: its label, its values, and when the version was
 /// deployed (in short, then whole).
 struct Change {
@@ -1036,9 +1105,9 @@ struct Change {
     when: Option<(String, String)>,
 }
 
-/// The rows of the recap of a way back: the versions, then the revision and the repository
-/// of each source. They are there while the host reads them, so that nothing moves when
-/// they come. Nothing for another action.
+/// The rows of the recap of a way back: the versions, then the revision, the repository and the
+/// path (or the chart) of each source. They are there while the host reads them, so that nothing
+/// moves when they come. Nothing for another action.
 pub(super) fn recap_rows(view: &View, request: &ConfirmationRequest) -> Element {
     let Some((asked, facts)) = facts(request) else {
         return rsx! {};
@@ -1062,7 +1131,7 @@ pub(super) fn recap_rows(view: &View, request: &ConfirmationRequest) -> Element 
             .and_then(|source| source.revision.as_deref())
             .map_or_else(|| empty.clone(), |revision| short_revision(revision).0)
     };
-    let sources: Vec<(Change, String)> = match facts {
+    let sources: Vec<SourceRows> = match facts {
         Some(facts) => facts
             .to
             .sources
@@ -1073,26 +1142,31 @@ pub(super) fn recap_rows(view: &View, request: &ConfirmationRequest) -> Element 
                 // The same place in the version that runs, when it is the same repository.
                 let running = facts.from.sources.get(index);
                 let running = running.filter(|from| from.repository == source.repository);
-                (
-                    Change {
+                SourceRows {
+                    revision: Change {
                         label: catalog.text(keys::REVISION),
                         before: revision(running),
                         after: revision(Some(source)),
                         when: None,
                     },
-                    safe(&source.repository),
-                )
+                    repository: safe(&source.repository),
+                    place: place_of(view, source, running, &empty),
+                }
             })
             .collect(),
-        None => vec![(
-            Change {
+        None => vec![SourceRows {
+            revision: Change {
                 label: catalog.text(keys::REVISION),
                 before: WAITED.to_string(),
                 after: WAITED.to_string(),
                 when: None,
             },
-            WAITED.to_string(),
-        )],
+            repository: WAITED.to_string(),
+            place: Some(Place::Same {
+                label: catalog.text(keys::PATH),
+                value: WAITED.to_string(),
+            }),
+        }],
     };
     let more = facts
         .map(|facts| facts.to.sources.len().saturating_sub(SOURCES))
@@ -1103,12 +1177,22 @@ pub(super) fn recap_rows(view: &View, request: &ConfirmationRequest) -> Element 
         });
     rsx! {
         {change_row(versions)}
-        for (index , (change , repository)) in sources.into_iter().enumerate() {
+        for (index , source) in sources.into_iter().enumerate() {
             Fragment { key: "{index}",
-                {change_row(change)}
+                {change_row(source.revision)}
                 div { class: "recap-row",
                     dt { "{source_label}" }
-                    dd { code { "{repository}" } }
+                    dd { code { "{source.repository}" } }
+                }
+                match source.place {
+                    Some(Place::Moved(change)) => change_row(change),
+                    Some(Place::Same { label, value }) => rsx! {
+                        div { class: "recap-row",
+                            dt { "{label}" }
+                            dd { code { "{value}" } }
+                        }
+                    },
+                    None => rsx! {},
                 }
             }
         }
@@ -1158,7 +1242,7 @@ pub(super) fn prune_note(view: &View, prune: bool) -> Element {
     let pruned = catalog.text(keys::PRUNED);
     let last = catalog.text(text::DELETE_CONSEQUENCE_FINAL);
     rsx! {
-        div { class: "ag-gone", role: "note",
+        div { class: "delete-consequences", role: "note",
             p { "{pruned}" }
             p { class: "final", "{last}" }
         }

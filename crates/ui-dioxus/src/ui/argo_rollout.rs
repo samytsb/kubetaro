@@ -133,8 +133,11 @@ fn retry_button(view: &View, key: &ObjectKey) -> Element {
             button {
                 class: "{class}",
                 r#type: "button",
-                disabled: disabled,
+                "aria-disabled": if disabled { "true" },
                 onclick: move |_| {
+                    if disabled {
+                        return;
+                    }
                     let key = key.clone();
                     click_view
                         .update(move |ui| {
@@ -333,8 +336,8 @@ fn version_row(
     } else {
         catalog.text_count(
             keys::VERSION_PODS,
-            u64::from(side.pod_count),
-            &[("ready", &side.ready.to_string())],
+            u64::from(side.ready),
+            &[("total", &catalog.count(u64::from(side.pod_count)))],
         )
     };
     let discs: Vec<Element> = side

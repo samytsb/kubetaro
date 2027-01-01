@@ -175,7 +175,7 @@ impl Failures {
             }
             let pods = found.entry(workload).or_default();
             pods.any = true;
-            if pod_problem(pod, now).is_some() {
+            if pod_problem(state, pod, now).is_some() {
                 pods.failing.push((key.name.clone(), pod.meta.created_at));
             } else if pod.phase == Some(PodPhase::Succeeded) {
                 pods.works = true;
@@ -226,11 +226,12 @@ pub(super) fn pods_of_namespace<'a>(
 
 /// The workload of a Pod and what is wrong with it.
 pub(super) fn owner_and_problem(
+    state: &State,
     key: &ObjectKey,
     pod: &Pod,
     now: UnixMillis,
 ) -> Option<(PodOwner, PodProblem)> {
-    pod_problem(pod, now).map(|problem| (pod_owner(key, pod), problem))
+    pod_problem(state, pod, now).map(|problem| (pod_owner(key, pod), problem))
 }
 
 /// Adds the reason of one more failing Pod to those of its record: codes only, each once,

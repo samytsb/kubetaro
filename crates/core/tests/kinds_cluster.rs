@@ -2,14 +2,17 @@
 //! the Node summary, the Pods of a Node and the counts of a Namespace.
 
 use kd_api::detail::DetailSummary;
-use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind};
+use kd_api::resources::{CellValue, ColumnType, KindCategory, KindList, ResourceId, ResourceKind};
 use kd_api::rows::Severity;
 use kd_api::{Kind, ObjectKey};
 use kd_core::kinds::{KindRef, RelationContext, builtin_kinds, enricher_for, resource_kind};
 use kd_core::model::pod::PodPhase;
-use kd_core::model::{Meta, Pod, PodIndex, State, Sym};
-use kd_core::resources::{ObjectState, TableConverter, parse_table, resource_detail_view};
+use kd_core::model::{Meta, OwnerRef, Pod, PodIndex, State, Sym, Uid};
+use kd_core::resources::{
+    ObjectState, TableConverter, compare_cells, parse_table, resource_detail_view,
+};
 use serde_json::{Value, json};
+use std::cmp::Ordering;
 
 const EVENTS_TABLE: &str = r#"{
   "kind": "Table", "apiVersion": "meta.k8s.io/v1", "metadata": {"resourceVersion": "7"},
@@ -84,6 +87,52 @@ fn event_rows_put_warnings_first_with_the_page_columns() {
     assert_eq!(rows[1].key.kind, Kind::Event);
 }
 
+/// The server writes how long ago an Event was, once: the list counts on from it.
+#[test]
+fn the_times_of_an_event_and_of_a_cron_job_go_on() {
+    const NOW: i64 = 1_763_107_200_000;
+    let cells = |kind: ResourceKind, column: &str, said: &[&str]| {
+        let rows = said.iter().map(|text| {
+            json!({"cells": ["one", text], "object": {"metadata": {"name": "one", "namespace": "shop"}}})
+        });
+        let table = json!({
+            "kind": "Table", "apiVersion": "meta.k8s.io/v1", "metadata": {},
+            "columnDefinitions": [
+                {"name": "Name", "type": "string", "format": "name", "priority": 0},
+                {"name": column, "type": "string", "priority": 0}],
+            "rows": rows.collect::<Vec<_>>(),
+        });
+        let page = parse_table(table.to_string().as_bytes()).expect("a table");
+        let mut converter = TableConverter::new(kind);
+        converter.set_columns(page.columns.clone().expect("columns"));
+        converter.set_now(NOW);
+        let index = (converter.columns().iter())
+            .position(|own| own.name == column)
+            .expect("the column");
+        assert_eq!(converter.columns()[index].column_type, ColumnType::Date);
+        let rows = converter.rows(&page).into_iter();
+        rows.map(|row| row.cells[index].clone()).collect::<Vec<_>>()
+    };
+    let ago = |seconds: i64| CellValue::Date(NOW - seconds * 1_000);
+    let events = cells(
+        kind("", "events"),
+        "Last Seen",
+        &["2m13s", "9s", "10m", "3d4h", "<unknown>"],
+    );
+    assert_eq!(events[0], ago(133));
+    assert_eq!(events[3], ago(3 * 86_400 + 4 * 3_600));
+    assert_eq!(events[4], CellValue::Text("<unknown>".to_string()));
+    let order = compare_cells(Some(&events[1]), Some(&events[2]));
+    assert_eq!(order, Ordering::Less, "9s is before 10m");
+    let schedules = cells(
+        kind("batch", "cronjobs"),
+        "Last Schedule",
+        &["45s", "<none>"],
+    );
+    let none = CellValue::Text("<none>".to_string());
+    assert_eq!(schedules, [ago(45), none]);
+}
+
 #[test]
 fn a_node_summary_has_roles_resources_pressure_taints_and_cordon() {
     let nodes = kind("", "nodes");
@@ -121,8 +170,8 @@ fn a_node_summary_has_roles_resources_pressure_taints_and_cordon() {
         value("kinds.field.node_os"),
         Some("linux/arm64 · Ubuntu 24.04.1 LTS")
     );
-    assert_eq!(value("kinds.field.node_cpu"), Some("3.92 / 4"));
-    assert_eq!(value("kinds.field.node_memory"), Some("15Gi / 16Gi"));
+    assert_eq!(value("kinds.field.node_cpu"), Some("3920m / 4000m"));
+    assert_eq!(value("kinds.field.node_memory"), Some("15360Mi / 16384Mi"));
     assert_eq!(value("kinds.field.node_pods"), Some("110 / 110"));
     assert_eq!(value("kinds.field.node_pressure"), Some("MemoryPressure"));
     assert_eq!(
@@ -195,6 +244,54 @@ fn nodes_list_their_pods_and_namespaces_count_what_is_loaded() {
     assert_eq!(
         object.first().and_then(|related| related.key.clone()),
         Some(ObjectKey::namespaced(Kind::Pod, "shop", "web-0"))
+    );
+}
+
+/// A Node owns its static Pods, which also run on it: one line each, with their health.
+#[test]
+fn a_node_lists_its_static_pods_once() {
+    const NODE_UID: &str = "00000000-0000-4000-8000-0000000000aa";
+    let mut state = State::default();
+    let (etcd, mut mirror) = pod("kube-system", "etcd-node-a", "node-a", PodPhase::Running);
+    mirror.meta.owner_references = vec![OwnerRef {
+        kind: Sym::new("Node"),
+        name: Sym::new("node-a"),
+        uid: Uid::parse(NODE_UID).expect("a uid"),
+        controller: true,
+    }];
+    state.pods.insert(etcd.clone(), mirror);
+    let (web, running) = pod("shop", "web-0", "node-a", PodPhase::Running);
+    state.pods.insert(web, running);
+    let kinds = KindList {
+        kinds: builtin_kinds(),
+        ..KindList::default()
+    };
+    let nodes = kind("", "nodes");
+    let view = resource_detail_view(
+        &nodes,
+        &ObjectKey::cluster(nodes.kind, "node-a"),
+        ObjectState::Found(&json!({"metadata": {"name": "node-a", "uid": NODE_UID}})),
+        Vec::new(),
+        &RelationContext {
+            state: &state,
+            pods: &PodIndex::from_state(&state),
+            kinds: &kinds,
+            rows: &[],
+        },
+        0,
+    );
+    let DetailSummary::Resource(summary) = view.summary else {
+        panic!("{:?}", view.summary);
+    };
+    assert_eq!(summary.relations.len(), 2, "{:?}", summary.relations);
+    let line = summary
+        .relations
+        .iter()
+        .find(|related| related.key.as_ref() == Some(&etcd))
+        .expect("the static Pod");
+    assert_eq!(
+        line.label.as_deref(),
+        Some("kinds.relation.node_pod_healthy")
     );
 }
 

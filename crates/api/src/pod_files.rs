@@ -318,6 +318,7 @@ impl FilesEnd {
                 // A copy adds no debug container.
                 ShellEnd::Debug(end) => end.name(),
                 ShellEnd::Refused { .. } => "refused",
+                ShellEnd::Failed { .. } => "failed",
             },
             FilesEnd::NoTool { .. } => "no_tool",
             FilesEnd::NotFound => "not_found",

@@ -93,6 +93,7 @@ fn burst_of_deltas_with_a_selection_keeps_the_order() {
     assert_eq!(last_old_row.status, "CrashLoopBackOff");
     assert_eq!(view.rows.get(0).expect("row 0").restarts, 112);
     assert_eq!(view.unfiltered_count, 8, "greyed rows are not counted");
+    assert_eq!(view.greyed, 2);
 
     // "R to reorder": greyed rows go away, the selection moves to the next row.
     assert!(pods.reorder());
@@ -114,6 +115,7 @@ fn burst_of_deltas_with_a_selection_keeps_the_order() {
     assert_eq!(view.pending_updates, 0);
     assert!(view.frozen);
     assert!(view.rows.iter().all(|row| !row.deleted));
+    assert_eq!(view.greyed, 0);
 
     // Highlighting comes back once the burst is over.
     pods.note_changes(0, now + 1_000);

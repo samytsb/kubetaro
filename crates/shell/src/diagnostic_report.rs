@@ -255,7 +255,7 @@ fn render(input: &Input<'_>) -> String {
         (None, _) => "none".to_string(),
     };
     line(&mut out, "context", &context);
-    line(&mut out, "state", &state_text(&connection.state));
+    line(&mut out, "state", &state_text(connection.shown_state()));
     line(&mut out, "identity", identity_text(&connection.identity));
     line(&mut out, "auth", &auth_text(input.auth, input.key));
     let tls = if connection.tls_verification_disabled {
@@ -882,6 +882,15 @@ mod tests {
         ] {
             assert!(!text.contains(leaked), "{leaked} in\n{text}");
         }
+    }
+
+    /// As the foot says it: the session goes on, and nothing reaches the cluster.
+    #[test]
+    fn a_connection_that_reaches_nothing_is_not_connected() {
+        let mut status = status();
+        status.connection.unreachable = true;
+        let text = report(&status, None, None);
+        assert!(text.contains("state: offline\n"), "{text}");
     }
 
     #[test]

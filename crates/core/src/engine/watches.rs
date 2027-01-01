@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 use kd_api::time::DurationMillis;
 use kd_api::{Scope, UnixMillis};
 
+use crate::overview::HOLE_MS;
+
 /// Silence after which a live watch becomes "possibly stale" (3 minutes).
 pub const STALE_AFTER_MS: DurationMillis = 3 * 60 * 1_000;
 
@@ -23,6 +25,8 @@ struct WatchLife {
     /// The watch was stopped for good (metadata-only form refused): its deltas
     /// are ignored.
     stopped: bool,
+    /// When it ended, while its scope is "possibly stale" for that.
+    lost_at: Option<UnixMillis>,
 }
 
 /// The proof of life of every watch seen so far.
@@ -43,6 +47,7 @@ impl Watches {
             listed: false,
             last_proof: at,
             stopped: false,
+            lost_at: None,
         });
         // Replayed or late deltas never move the proof back in time.
         life.last_proof = life.last_proof.max(at);
@@ -72,6 +77,24 @@ impl Watches {
     /// The last proof of life of the watch of `scope`, if it was seen.
     pub(crate) fn last_proof(&self, scope: &Scope) -> Option<UnixMillis> {
         self.by_scope.get(scope).map(|life| life.last_proof)
+    }
+
+    /// The live watch of `scope` ended at `at`.
+    pub(crate) fn note_lost(&mut self, scope: &Scope, at: UnixMillis) {
+        if let Some(life) = self.by_scope.get_mut(scope) {
+            life.lost_at = Some(at);
+        }
+    }
+
+    /// Since when the watch of `scope` is lost: it is back, or refused.
+    pub(crate) fn take_lost(&mut self, scope: &Scope) -> Option<UnixMillis> {
+        self.by_scope.get_mut(scope)?.lost_at.take()
+    }
+
+    /// Whether the watch of `scope` ended less than [`HOLE_MS`] ago.
+    pub(crate) fn is_just_lost(&self, scope: &Scope, now: UnixMillis) -> bool {
+        let lost_at = self.by_scope.get(scope).and_then(|life| life.lost_at);
+        lost_at.is_some_and(|at| now - at < HOLE_MS)
     }
 
     /// Stops the watch of `scope` for good: its later deltas are ignored.

@@ -8,7 +8,7 @@ use kd_api::Code;
 
 use super::DiscoveredResource;
 use super::wire::{parse_aggregated, parse_group_list, parse_resource_list};
-use crate::live::{ApiTransport, HasCode, code_for_status};
+use crate::live::{ApiTransport, HasCode, asked_again, code_for_status};
 
 /// The `Accept` of the discovery of `/api` and `/apis`: aggregated discovery v2, then
 /// v2beta1, then the legacy documents (what kubectl sends).
@@ -24,7 +24,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// Discovers every resource the cluster serves: aggregated discovery when served, else
 /// the legacy documents. A legacy group that fails is skipped; a failure of `/api` or of
 /// `/apis` fails the whole discovery (with its code: `rbac.forbidden`, `watch.error`, a
-/// transport code), as half an answer would read as kinds the cluster does not serve.
+/// transport code: the host asks again), as half an answer would read as kinds the cluster does
+/// not serve.
 pub async fn discover(transport: &dyn ApiTransport) -> Result<Vec<DiscoveredResource>, Code> {
     let mut resources = Vec::new();
     // Legacy discovery: the core group, then each group in its preferred version.
@@ -84,4 +85,5 @@ async fn get(
     tokio::time::timeout(REQUEST_TIMEOUT, exchange)
         .await
         .unwrap_or(Err(Code::WatchUnreachable))
+        .map_err(asked_again)
 }

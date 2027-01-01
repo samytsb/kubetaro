@@ -43,14 +43,14 @@ use std::time::Instant;
 
 use kd_api::codes::param;
 use kd_api::connection::{ConnectionState, LoginTerminalOutcome};
-use kd_api::detail::{DetailSummary, DetailTab, DetailView};
+use kd_api::detail::{DetailPresence, DetailSummary, DetailTab, DetailView};
 use kd_api::edit::EditCause;
 use kd_api::group::GroupAction;
 use kd_api::protected::{
     ConfirmationRequest, ExecFacts, ExecShellChoice, MAX_REPLICAS, ProtectedAction, is_node,
 };
-use kd_api::resources::ResourceId;
-use kd_api::{Code, Command, Event, Kind, ObjectKey, Params, TableId, UnixMillis};
+use kd_api::resources::{KindList, ResourceId};
+use kd_api::{Code, Command, Event, Kind, ObjectKey, Params, UnixMillis};
 
 use kd_catalog::Locale;
 
@@ -60,7 +60,7 @@ use crate::debug_shell::{DebugAsk, Stage as DebugStage};
 use crate::group::{GroupData, GroupScale, GroupStep, GroupUi};
 use crate::keys::{Effect, KeyInput, KeyName};
 use crate::source::Frame;
-use crate::state::{CLICK_GUARD, UiState};
+use crate::state::{CLICK_GUARD, Region, UiState};
 
 /// How long a toast stays on screen.
 pub const TOAST_MILLIS: i64 = 5_000;
@@ -325,11 +325,15 @@ pub enum Toast {
         /// How many.
         count: u32,
     },
+    /// "Copié dans le presse-papiers", of a copy with no place of its own to say it.
+    TextCopied,
     /// "12 noms copiés".
     NamesCopied {
         /// How many.
         count: usize,
     },
+    /// "Rien n'a été copié : le presse-papiers n'a pas accepté le texte".
+    CopyFailed,
     /// "Drainage ouvert dans Terminal".
     DrainLaunched {
         /// The terminal.
@@ -418,8 +422,13 @@ pub struct ProtectedData {
     pub confirmation: Option<Box<ConfirmationRequest>>,
     /// The last action the host refused, shown disabled with its reason.
     pub unavailable: Option<Unavailable>,
+    /// The object of the detail, once it left the cluster: its actions are disabled.
+    pub gone: Option<ObjectKey>,
     /// The toast or banner of the last action.
     pub notice: Option<ProtectedNotice>,
+    /// The toast of a copy made while a banner shows, and when it was first shown: the banner
+    /// stays, with its command.
+    pub copy_toast: Option<(Toast, Option<UnixMillis>)>,
     /// The object whose delete the host accepted: its detail, if open, goes back to its
     /// list (taken by the next wake-up).
     pub deleted: Option<ObjectKey>,
@@ -439,6 +448,13 @@ pub struct ProtectedData {
 }
 
 impl ProtectedData {
+    /// Notes whether the object of `detail` is gone; `None`: no detail is shown.
+    pub fn note_detail(&mut self, detail: Option<&DetailView>) {
+        self.gone = detail
+            .filter(|detail| matches!(detail.presence, DetailPresence::Deleted { .. }))
+            .map(|detail| detail.key.clone());
+    }
+
     /// Folds one event of the host about a protected action (each one counts in
     /// [`ProtectedData::answers`]). Other events are ignored.
     pub fn apply(&mut self, event: Event) {
@@ -703,8 +719,9 @@ impl ProtectedData {
         self.toast(Toast::Reason { code, params });
     }
 
-    /// The host refused to start `action`: it is shown disabled with the reason. An
-    /// unknown uid is only a toast: the detail's GET brings it, and the next try works.
+    /// The host refused to start `action`, and the reason is said. It stays on the action, shown
+    /// disabled, only when it is about the object itself: the network, the identity, the session,
+    /// a uid not read yet or kubectl may be there at the next try.
     fn refused(&mut self, action: ProtectedAction, code: Code, params: Params) {
         if self
             .confirmation
@@ -715,7 +732,8 @@ impl ProtectedData {
         }
         // The read before a popup failed: that says nothing about the next try, so the
         // action stays enabled.
-        if code.family() == kd_api::codes::CodeFamily::Write {
+        use kd_api::codes::CodeFamily;
+        if matches!(code.family(), CodeFamily::Read | CodeFamily::Write) {
             self.write_refused(code, params, Vec::new());
             return;
         }
@@ -727,7 +745,10 @@ impl ProtectedData {
                 params: params.clone(),
             });
         }
-        if matches!(code, Code::DeleteUidUnknown | Code::ProtectedUidUnknown) {
+        if !matches!(
+            code,
+            Code::ProtectedInvalidTarget | Code::ExecInvalidArgument
+        ) {
             return;
         }
         self.unavailable = Some(Unavailable {
@@ -735,6 +756,14 @@ impl ProtectedData {
             code,
             params,
         });
+    }
+
+    /// Closes the popups that wait for an answer: what they tell was read by the user before.
+    pub(crate) fn close_questions(&mut self) {
+        self.confirmation = None;
+        if self.group.progress.is_none() && self.group.report.is_none() {
+            self.group.confirmation = None;
+        }
     }
 
     /// Closes the popup once its action answered.
@@ -748,7 +777,27 @@ impl ProtectedData {
         }
     }
 
+    /// The toast to show.
+    pub fn shown_toast(&self) -> Option<&Toast> {
+        match (&self.copy_toast, &self.notice) {
+            (Some((toast, _)), _) | (None, Some(ProtectedNotice::Toast { toast, .. })) => {
+                Some(toast)
+            }
+            _ => None,
+        }
+    }
+
+    /// How a copy ended.
+    pub(crate) fn copy_said(&mut self, toast: Toast) {
+        if matches!(self.notice, Some(ProtectedNotice::Banner(_))) {
+            self.copy_toast = Some((toast, None));
+        } else {
+            self.toast(toast);
+        }
+    }
+
     pub(crate) fn toast(&mut self, toast: Toast) {
+        self.copy_toast = None;
         self.notice = Some(ProtectedNotice::Toast {
             toast,
             shown_at: None,
@@ -828,7 +877,7 @@ impl ProtectedData {
 
     /// "Copier les noms" copied `count` names.
     pub fn names_copied(&mut self, count: usize) {
-        self.toast(Toast::NamesCopied { count });
+        self.copy_said(Toast::NamesCopied { count });
     }
 
     /// A context switch stopped `count` running port-forwards of `context`.
@@ -838,12 +887,19 @@ impl ProtectedData {
 
     /// Time goes by: a toast gets its first time, then goes after [`TOAST_MILLIS`].
     pub fn tick(&mut self, now: UnixMillis) {
-        if let Some(ProtectedNotice::Toast { shown_at, .. }) = self.notice.as_mut() {
-            match shown_at {
-                None => *shown_at = Some(now),
-                Some(at) if now - *at >= TOAST_MILLIS => self.notice = None,
-                Some(_) => {}
-            }
+        let ends = |shown_at: &mut Option<UnixMillis>| {
+            let since = *shown_at.get_or_insert(now);
+            now - since >= TOAST_MILLIS
+        };
+        if let Some(ProtectedNotice::Toast { shown_at, .. }) = self.notice.as_mut()
+            && ends(shown_at)
+        {
+            self.notice = None;
+        }
+        if let Some((_, shown_at)) = self.copy_toast.as_mut()
+            && ends(shown_at)
+        {
+            self.copy_toast = None;
         }
     }
 }
@@ -909,22 +965,63 @@ pub enum ActionKind {
 /// and for any action but the exec and the drain (kubectl talks to the cluster) no
 /// connection. `None`: enabled.
 pub fn block_reason(frame: &Frame, kind: ActionKind) -> Option<(Code, Params)> {
-    let connection = &frame.status.connection;
-    if !connection.identity.is_confirmed() {
+    if !frame.status.connection.identity.is_confirmed() {
         return Some((Code::ProtectedIdentityUnconfirmed, Params::new()));
     }
-    let runs_kubectl = matches!(kind, ActionKind::Exec | ActionKind::Drain);
-    if !runs_kubectl && connection.state != ConnectionState::Connected {
-        let context = frame.context_name().unwrap_or_default().to_string();
-        let params = Params::from([(param::CONTEXT.to_string(), context)]);
-        return Some((Code::ProtectedOffline, params));
+    if matches!(kind, ActionKind::Exec | ActionKind::Drain) {
+        return None;
     }
-    None
+    offline(frame)
 }
 
-/// Why an exec into `pod` is disabled: [`block_reason`], or the host refused one.
+/// Why nothing can be asked of the cluster: there is no connection. `None`: there is one.
+pub fn offline(frame: &Frame) -> Option<(Code, Params)> {
+    if *frame.status.connection.shown_state() == ConnectionState::Connected {
+        return None;
+    }
+    let context = frame.context_name().unwrap_or_default().to_string();
+    let params = Params::from([(param::CONTEXT.to_string(), context)]);
+    Some((Code::ProtectedOffline, params))
+}
+
+/// Why nothing can be done to `object`: it left the cluster while its detail was open, or with
+/// its row in a list whose order is frozen.
+pub fn gone_block(
+    frame: &Frame,
+    data: &ProtectedData,
+    object: &ObjectKey,
+) -> Option<(Code, Params)> {
+    let gone = data.gone.as_ref() == Some(object)
+        || frame.pods.is_greyed(object)
+        || frame.external_secrets.is_greyed(object)
+        || frame.kind_view.table.is_greyed(object);
+    gone.then(|| (Code::ProtectedObjectGone, Params::new()))
+}
+
+/// Why the action button of the popup on screen is off: the connection changed under it, and
+/// what opened it would be off too ([`block_reason`]). A popup whose button hands over to
+/// kubectl does not wait for the network.
+pub fn confirm_block(frame: &Frame, data: &ProtectedData) -> Option<(Code, Params)> {
+    let kind = match &data.confirmation {
+        Some(request) => match (&request.action, &request.exec) {
+            (ProtectedAction::Exec { .. }, exec)
+                if !exec.as_ref().is_some_and(ExecFacts::in_app) =>
+            {
+                ActionKind::Exec
+            }
+            (ProtectedAction::Drain { .. }, _) => ActionKind::Drain,
+            _ => ActionKind::Edit,
+        },
+        None => ActionKind::Edit,
+    };
+    block_reason(frame, kind)
+}
+
+/// Why an exec into `pod` is disabled: [`gone_block`], [`block_reason`], or the host refused one.
 pub fn exec_block(frame: &Frame, data: &ProtectedData, pod: &ObjectKey) -> Option<(Code, Params)> {
-    if let Some(reason) = block_reason(frame, ActionKind::Exec) {
+    if let Some(reason) =
+        gone_block(frame, data, pod).or_else(|| block_reason(frame, ActionKind::Exec))
+    {
         return Some(reason);
     }
     let unavailable = data.unavailable.as_ref()?;
@@ -973,14 +1070,16 @@ pub fn delete_block(
     }
 }
 
-/// Why the edit of `object` is disabled: [`block_reason`], or the host refused it (the
-/// same gate on the action bar, the menu of a row, the palette, ⌘E and "Vérifier…").
+/// Why the edit of `object` is disabled: [`gone_block`], [`block_reason`], or the host refused
+/// it (the same gate on the action bar, the menu of a row, the palette, ⌘E and "Vérifier…").
 pub fn edit_block(
     frame: &Frame,
     data: &ProtectedData,
     object: &ObjectKey,
 ) -> Option<(Code, Params)> {
-    if let Some(reason) = block_reason(frame, ActionKind::Edit) {
+    if let Some(reason) =
+        gone_block(frame, data, object).or_else(|| block_reason(frame, ActionKind::Edit))
+    {
         return Some(reason);
     }
     let unavailable = data.unavailable.as_ref()?;
@@ -994,7 +1093,8 @@ pub fn edit_block(
 
 /// Why the write `kind` of `object` (a scale, a restart, a cordon or an uncordon, a
 /// suspend or a resume, a trigger, a rollback, a request of [`crate::operate`]) is
-/// disabled: [`block_reason`], or the host refused it (the same gate on the action bar, the menu of a row and the palette). Any other
+/// disabled: [`gone_block`], [`block_reason`], or the host refused it (the same gate on the
+/// action bar, the menu of a row and the palette). Any other
 /// `kind` is not gated here.
 pub fn write_block(
     frame: &Frame,
@@ -1002,7 +1102,7 @@ pub fn write_block(
     object: &ObjectKey,
     kind: ActionKind,
 ) -> Option<(Code, Params)> {
-    if let Some(reason) = block_reason(frame, kind) {
+    if let Some(reason) = gone_block(frame, data, object).or_else(|| block_reason(frame, kind)) {
         return Some(reason);
     }
     let unavailable = data.unavailable.as_ref()?;
@@ -1273,8 +1373,8 @@ pub fn leave_group(ui: &mut UiState, data: &ProtectedData, escape: bool) -> Grou
     }
 }
 
-/// The container chooser of the Pod of `detail`: its containers, the keyboard row on
-/// the default container. `None` for another kind or a Pod without container.
+/// The container chooser of the Pod of `detail`: its containers, the keyboard row on the one
+/// the tab "Fichiers" starts with. `None` for another kind or a Pod without container.
 pub fn chooser_for(detail: &DetailView) -> Option<ContainerChooser> {
     let DetailSummary::Pod(pod) = &detail.summary else {
         return None;
@@ -1288,10 +1388,8 @@ pub fn chooser_for(detail: &DetailView) -> Option<ContainerChooser> {
     if containers.is_empty() {
         return None;
     }
-    let cursor = pod
-        .default_container
-        .as_ref()
-        .and_then(|name| containers.iter().position(|candidate| candidate == name))
+    let cursor = crate::pod_files::first_container(detail)
+        .and_then(|name| containers.iter().position(|candidate| *candidate == name))
         .unwrap_or(0);
     Some(ContainerChooser {
         pod: detail.key.clone(),
@@ -1431,10 +1529,15 @@ fn job_key(namespace: &str, job: &str) -> ObjectKey {
 }
 
 /// The host created the Job of a trigger: when the drawer still shows its CronJob, the
-/// drawer opens the Job (Escape goes back to the CronJob). Taken once; nothing else
-/// moves. The editor of the YAML of the CronJob, if open, stays with its draft: the
-/// toast names the Job (this move skips the question "Abandonner les modifications ?").
-pub fn open_triggered_job(ui: &mut UiState, data: &mut ProtectedData) -> Vec<Effect> {
+/// Job opens as a related object does, over the list of the Jobs (⌘[ goes back to the
+/// CronJob). Taken once; nothing else moves. The editor of the YAML of the CronJob, if
+/// open, stays with its draft: the toast names the Job (this move skips the question
+/// "Abandonner les modifications ?").
+pub fn open_triggered_job(
+    ui: &mut UiState,
+    data: &mut ProtectedData,
+    kinds: &KindList,
+) -> Vec<Effect> {
     let Some((cron_job, job)) = data.triggered.take() else {
         return Vec::new();
     };
@@ -1443,7 +1546,18 @@ pub fn open_triggered_job(ui: &mut UiState, data: &mut ProtectedData) -> Vec<Eff
     {
         return Vec::new();
     }
-    crate::keys::open_drawer(ui, TableId::Resources, job, DetailTab::Overview, false)
+    // No key asked for it: what stands beside the page keeps the keyboard.
+    let in_sidebar = ui.focus == Region::Sidebar;
+    let beside = in_sidebar || ui.assistant.focused || ui.picker.open;
+    let list = crate::palette::list_screen(&job, kinds);
+    let mut effects = crate::drawer::open_object(ui, list, job, DetailTab::Overview);
+    if beside {
+        effects.retain(|effect| !matches!(effect, Effect::Focus(_)));
+    }
+    if in_sidebar {
+        ui.focus = Region::Sidebar;
+    }
+    effects
 }
 
 /// "Mettre à l'échelle…" of `object`: its dialog opens, empty until the replicas the app
@@ -1843,6 +1957,25 @@ pub fn move_chooser(ui: &mut ProtectedUi, step: isize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::Screen;
+    use kd_api::TableId;
+
+    #[test]
+    fn no_action_is_offered_while_no_watch_reaches_the_cluster() {
+        let offered = |unreachable: bool, kind: ActionKind| {
+            let mut fixture = crate::fixture::screen_two();
+            fixture.status.connection.state = ConnectionState::Connected;
+            fixture.status.connection.unreachable = unreachable;
+            let frame = crate::source::Source::fixture(fixture).frame();
+            block_reason(&frame, kind).map(|(code, _)| code)
+        };
+        assert_eq!(offered(false, ActionKind::Edit), None);
+        assert_eq!(
+            offered(true, ActionKind::Edit),
+            Some(Code::ProtectedOffline)
+        );
+        assert_eq!(offered(true, ActionKind::Exec), None, "kubectl says it");
+    }
 
     #[test]
     fn a_stale_request_closes_the_popup_with_a_toast() {
@@ -1871,6 +2004,28 @@ mod tests {
         assert!(data.notice.is_some());
         data.tick(1_000 + TOAST_MILLIS);
         assert!(data.notice.is_none());
+    }
+
+    /// The banner of a write that failed has its command: a copy does not close it.
+    #[test]
+    fn a_copy_leaves_the_banner_of_a_write_that_failed() {
+        let banner = ProtectedNotice::Banner(exec_banner(Code::DeleteForbidden, Params::new()));
+        let mut data = ProtectedData {
+            notice: Some(banner.clone()),
+            ..ProtectedData::default()
+        };
+        data.names_copied(2);
+        assert_eq!(data.notice, Some(banner.clone()));
+        assert_eq!(data.shown_toast(), Some(&Toast::NamesCopied { count: 2 }));
+        data.tick(1_000);
+        assert!(data.shown_toast().is_some());
+        data.tick(1_000 + TOAST_MILLIS);
+        assert_eq!(data.shown_toast(), None);
+        assert_eq!(data.notice, Some(banner));
+        // One toast at a time.
+        data.names_copied(2);
+        data.toast(Toast::CopyFailed);
+        assert_eq!(data.shown_toast(), Some(&Toast::CopyFailed));
     }
 
     #[test]
@@ -1903,6 +2058,56 @@ mod tests {
         assert_eq!(banner.command.as_deref(), Some("kubectl exec"));
     }
 
+    /// The network, the session and the search for kubectl come back: the button does too.
+    #[test]
+    fn a_refusal_about_the_moment_is_said_and_stays_on_no_button() {
+        let pod = fixture::exec_pod();
+        let node = ObjectKey::cluster(Kind::Resource(ResourceId::of("", "nodes")), "worker-1");
+        let actions = [
+            ProtectedAction::Delete {
+                object: pod.clone(),
+            },
+            ProtectedAction::Exec {
+                pod: pod.clone(),
+                container: "app".to_string(),
+                shell: ExecShellChoice::Settings,
+                language: "fr".to_string(),
+            },
+            ProtectedAction::Drain {
+                object: node.clone(),
+                language: "fr".to_string(),
+            },
+        ];
+        let frame = crate::source::Source::fixture(crate::fixture::screen_two()).frame();
+        let said = |action: &ProtectedAction, code: Code| {
+            let mut data = ProtectedData::default();
+            data.apply(Event::ActionUnavailable {
+                action: action.clone(),
+                code,
+                params: Params::new(),
+            });
+            let dimmed = match action {
+                ProtectedAction::Exec { .. } => exec_block(&frame, &data, &pod),
+                ProtectedAction::Drain { .. } => drain_block(&frame, &data, &node),
+                _ => delete_block(&frame, &data, &pod),
+            };
+            (data.notice.is_some(), dimmed.map(|(code, _)| code))
+        };
+        for action in &actions {
+            for code in [
+                Code::ProtectedOffline,
+                Code::ProtectedRequestStale,
+                Code::ProtectedIdentityUnconfirmed,
+                Code::ExecKubectlNotFound,
+            ] {
+                assert_eq!(said(action, code), (true, None), "{action:?}: {code}");
+            }
+            // The object itself: it stays.
+            let code = Code::ProtectedInvalidTarget;
+            assert_eq!(said(action, code), (true, Some(code)), "{action:?}");
+        }
+    }
+
     #[test]
     fn navigation_drops_a_refusal_about_another_object() {
         let pod = fixture::exec_pod();
@@ -1912,7 +2117,7 @@ mod tests {
                 action: ProtectedAction::Delete {
                     object: pod.clone(),
                 },
-                code: Code::ProtectedOffline,
+                code: Code::ProtectedInvalidTarget,
                 params: Params::new(),
             }),
             ..ProtectedData::default()
@@ -1925,16 +2130,31 @@ mod tests {
     }
 
     #[test]
-    fn the_chooser_starts_on_the_default_container() {
-        let detail = crate::fixture::pod_detail();
+    fn the_chooser_starts_on_the_container_of_the_files() {
+        let mut detail = crate::fixture::pod_detail();
         let chooser = chooser_for(&detail).expect("a Pod has containers");
         assert_eq!(chooser.containers, ["migrate", "envoy", "app"]);
-        assert_eq!(chooser.selected(), Some("app"));
+        // `app` waits: `envoy` is the one that runs.
+        assert_eq!(chooser.selected(), Some("envoy"));
+        let DetailSummary::Pod(pod) = &mut detail.summary else {
+            panic!("not a Pod");
+        };
+        for container in &mut pod.containers {
+            container.state = kd_api::detail::ContainerStateView::Running;
+        }
+        let of = |detail: &DetailView| {
+            let chooser = chooser_for(detail).expect("a Pod has containers");
+            chooser.selected().map(str::to_string)
+        };
+        assert_eq!(of(&detail).as_deref(), Some("app"), "the first regular one");
+        let named = kd_api::detail::DEFAULT_CONTAINER.to_string();
+        (detail.metadata.annotations).push((named, "envoy".to_string()));
+        assert_eq!(of(&detail).as_deref(), Some("envoy"), "the one it names");
         let mut ui = ProtectedUi {
             chooser: Some(chooser),
             ..ProtectedUi::default()
         };
-        move_chooser(&mut ui, 1);
+        move_chooser(&mut ui, 5);
         assert_eq!(ui.chooser.as_ref().map(|chooser| chooser.cursor), Some(2));
         move_chooser(&mut ui, -5);
         assert_eq!(ui.chooser.as_ref().map(|chooser| chooser.cursor), Some(0));
@@ -2175,24 +2395,60 @@ mod tests {
                 ..
             }) if job == TRIGGERED_JOB
         ));
+        let kinds = crate::fixture::access::kinds();
+        let list_of = |plural: &str| Screen::Kind(ResourceId::of("batch", plural));
         let mut ui = crate::fixture::detail_ui(cron_job(), DetailTab::Overview);
-        let effects = open_triggered_job(&mut ui, &mut data);
+        ui.screen = list_of("cronjobs");
+        let mut beside = ui.clone();
+        let effects = open_triggered_job(&mut ui, &mut data, &kinds);
         assert_eq!(ui.detail.as_ref().map(|detail| &detail.key), Some(&job));
-        assert!(effects.iter().any(|effect| matches!(
-            effect,
-            Effect::Send {
-                command: Command::OpenDetail { key },
-                ..
-            } if key == &job
-        )));
+        // Over the list of the Jobs, whose watch says when it changes (V4).
+        assert_eq!(ui.screen, list_of("jobs"));
+        let sent: Vec<&Command> = (effects.iter())
+            .filter_map(|effect| match effect {
+                Effect::Send { command, .. } => Some(command),
+                _ => None,
+            })
+            .collect();
+        let kind = ResourceId::of("batch", "jobs");
+        assert_eq!(
+            sent,
+            [
+                &Command::CloseDetail,
+                &Command::OpenKind { kind },
+                &Command::OpenDetail { key: job.clone() }
+            ]
+        );
+        let pending = ui.show_pending.as_ref().map(|pending| &pending.key);
+        assert_eq!(pending, Some(&job), "its row is selected");
+        assert_eq!(ui.focus, Region::Detail);
         assert!(data.triggered.is_none(), "taken once");
-        assert!(open_triggered_job(&mut ui, &mut data).is_empty());
+        assert!(open_triggered_job(&mut ui, &mut data, &kinds).is_empty());
+        // ⌘[ goes back to its CronJob, Escape to the list.
+        let mut back = ui.clone();
+        crate::keys::go_back(&mut back);
+        assert_eq!(back.screen, list_of("cronjobs"));
+        assert_eq!(
+            back.detail.as_ref().map(|detail| &detail.key),
+            Some(&cron_job())
+        );
+        crate::keys::close_detail(&mut ui);
+        assert_eq!((ui.screen, ui.detail), (list_of("jobs"), None));
+        // The question of the assistant keeps the keyboard.
+        beside.assistant.focused = true;
+        data.apply(applied());
+        let effects = open_triggered_job(&mut beside, &mut data, &kinds);
+        assert!(beside.detail.is_some_and(|detail| detail.key == job));
+        assert!(
+            !(effects.iter()).any(|effect| matches!(effect, Effect::Focus(_))),
+            "{effects:?}"
+        );
         // The drawer shows another object: nothing moves.
         let mut data = ProtectedData::default();
         data.apply(applied());
         let other = crate::protected::fixture::node();
         let mut ui = crate::fixture::detail_ui(other.clone(), DetailTab::Overview);
-        assert!(open_triggered_job(&mut ui, &mut data).is_empty());
+        assert!(open_triggered_job(&mut ui, &mut data, &kinds).is_empty());
         assert_eq!(ui.detail.as_ref().map(|detail| &detail.key), Some(&other));
         // The YAML of the CronJob is being edited: the editor and its draft stay (only
         // the toast names the Job; the question "Abandonner les modifications ?" is
@@ -2202,7 +2458,7 @@ mod tests {
         let mut ui = crate::fixture::detail_ui(cron_job(), DetailTab::Overview);
         let _ = crate::edit::start(&mut ui, TableId::Resources, cron_job());
         assert!(crate::edit::editor(&ui).is_some());
-        assert!(open_triggered_job(&mut ui, &mut data).is_empty());
+        assert!(open_triggered_job(&mut ui, &mut data, &kinds).is_empty());
         assert_eq!(
             ui.detail.as_ref().map(|detail| &detail.key),
             Some(&cron_job())

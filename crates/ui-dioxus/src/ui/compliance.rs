@@ -15,8 +15,8 @@ use kd_catalog::lists::keys as list_keys;
 use kd_catalog::scans::keys as scan_keys;
 
 use super::actions::Offered;
-use super::scans::{again, fold_class, gaps, tag};
-use super::{View, compliance_orders as orders, icons};
+use super::scans::{fold_class, gaps, tag};
+use super::{View, compliance_orders as orders, icons, read_again};
 use crate::actions::ObjectAction;
 use crate::clipboard;
 use crate::compliance::order;
@@ -274,7 +274,7 @@ fn copy_button(view: &View) -> Element {
             span { class: "kbd", "aria-hidden": "true", "y" }
         }
         if let Some(source) = source {
-            pre { id: MARKDOWN_ID, class: "vh", "aria-hidden": "true", "{source}" }
+            pre { id: MARKDOWN_ID, class: "copy-source selectable", "aria-hidden": "true", "{source}" }
         }
     }
 }
@@ -292,15 +292,9 @@ fn markdown(view: &View, ui: &UiState) -> Option<String> {
 /// Copies the page in Markdown, then says so.
 pub fn copy(view: &View) {
     let text = markdown(view, &view.state.peek());
-    if text.is_none() {
-        return;
+    if let Some(text) = text {
+        super::banner::copy_text(view, MARKDOWN_ID, &text, note_copy);
     }
-    if clipboard::COPIES_IN_WEBVIEW {
-        super::banner::copy_element_text(MARKDOWN_ID);
-    } else if !text.is_some_and(|text| clipboard::copy_text(&text)) {
-        return;
-    }
-    note_copy(view);
 }
 
 /// The page is in the clipboard: its button says so.
@@ -321,27 +315,25 @@ fn read_at(view: &View) -> Element {
     let report = report(view);
     let whole = report.is_some_and(|report| report.reading_whole);
     let reading = whole || report.is_none_or(|report| report.reading);
+    let nothing_read = report.is_some_and(|report| report.nothing_read);
     let text = match report.map(|report| (report.read_at, report.reports_read)) {
         Some((Some(_), progress)) if whole && progress.total > 0 => {
             let values = [progress.read, progress.total].map(|n| catalog.count(u64::from(n)));
             let values = [("read", &*values[0]), ("total", &*values[1])];
             catalog.text_with(scan_keys::READING_WHOLE, &values)
         }
-        Some((Some(at), _)) if !reading => {
-            let time = catalog.date_time(at, view.frame.now);
-            catalog.text_with(kd_catalog::rights::keys::READ_AT, &[("time", &time)])
-        }
+        Some((Some(at), _)) if !reading => super::read_at(view, at, nothing_read),
         _ if reading => catalog.text(keys::READING),
         _ => String::new(),
     };
     let label = catalog.text(keys::REFRESH);
-    let title = catalog.text_with(list_keys::VIEW_TITLE, &[("view", &label), ("key", "r")]);
-    let click_view = view.clone();
-    let click = move || click_view.update(|_| crate::compliance::refresh());
+    let again = read_again(view, "scn-again", 15, &label, reading, |view| {
+        view.update(|_| crate::compliance::refresh());
+    });
     rsx! {
         div { class: "scn-read",
             span { role: "status", "{text}" }
-            {again(&label, &title, reading, click)}
+            {again}
         }
     }
 }
@@ -427,7 +419,7 @@ fn draw_line(view: &View, index: usize, line: &Line, current: Option<&str>) -> E
             let count = view.catalog().count(count);
             rsx! {
                 h2 { key: "section-{index}", class: "scn-sec",
-                    "{title}"
+                    "{title} "
                     span { class: "c", "{count}" }
                 }
             }
@@ -502,7 +494,8 @@ fn look_class(look: Look) -> &'static str {
         Look::Block => "rul-mode block",
         Look::Warn => "rul-mode warn",
         Look::Off => "rul-mode off",
-        Look::Observe | Look::Plain => "rul-mode",
+        Look::Observe => "rul-mode",
+        Look::Plain => "rul-mode bare",
     }
 }
 
@@ -560,6 +553,7 @@ fn draw_rule(view: &View, row: &PolicyRow, current: Option<&str>) -> Element {
             {mode(&row.mode)}
             span { class: "scn-name", title: "{title}",
                 b { "{row.name}" }
+                " "
                 span { class: "t", "{row.title}" }
             }
             span { class: if row.why { "scn-who rul-why" } else { "scn-who" }, title: "{row.who}", "{row.who}" }
@@ -632,6 +626,7 @@ fn debtor_cells(row: &DebtorRow) -> Element {
     rsx! {
         span { class: "scn-name", title: "{row.kind} {row.name}",
             b { "{row.name}" }
+            " "
             span { class: "t", "{row.kind}" }
         }
         span { class: "rul-broken", title: "{title}", {breaks} }
@@ -644,7 +639,9 @@ fn check_cells(row: &CheckRow) -> Element {
     rsx! {
         span { class: "scn-name", title: "{title}",
             b { "{row.name}" }
+            " "
             {tag(row.tag.as_ref())}
+            " "
             span { class: "t", "{row.title}" }
         }
         span { class: "scn-who", title: "{row.who}", "{row.who}" }
@@ -684,7 +681,7 @@ fn draw_fold(view: &View, fold: &Fold, current: Option<&str>) -> Element {
                 span { class: "scn-chev", {icons::chevron_right(13)} }
                 span { class: "scn-title",
                     b {
-                        "{fold.title}"
+                        "{fold.title} "
                         i { class: "c", "{count}" }
                     }
                     span { "{fold.text}" }
@@ -834,7 +831,7 @@ fn objects_table(
                 td { class: "q", title: "{object.namespace}", "{object.namespace}" }
                 td { class: "says",
                     {tag(object.unchecked.then_some(&unchecked))}
-                    "{object.says}"
+                    " {object.says}"
                 }
                 if acts {
                     td { class: "act", {except.clone()} }
@@ -1000,6 +997,9 @@ fn draw_card(view: &View, rule: &PolicyRule, card: &Card, labels: Element) -> El
     let one = !super::detail::two_columns(view);
     rsx! {
         p { class: "rul-lede", role: "status", "{card.lede}" }
+        for (index , line) in card.skipped.iter().enumerate() {
+            p { key: "{index}", class: "rul-says selectable", "{line}" }
+        }
         if !card.says.is_empty() {
             p { class: "rul-says selectable", "{card.says}" }
         }
@@ -1061,17 +1061,26 @@ fn draw_exceptions(view: &View, rule: &PolicyRule, exceptions: &[ExceptionRow]) 
         };
     }
     let remove = catalog.text(keys::EXC_REMOVE);
+    let offline = super::offline_reason(view);
+    let dimmed = offline.is_some();
     let no_reason = catalog.text(keys::EXC_NO_REASON);
     let rows = exceptions.iter().enumerate().map(|(index, own)| {
         let button = own.remove.as_ref().map(|removal| {
             let click_view = view.clone();
             let (rule, removal): (ObjectKey, Removal) = (rule.key.clone(), removal.clone());
             let label = remove.clone();
+            let title = offline.clone();
             rsx! {
                 button {
                     class: "rul-lnk",
                     r#type: "button",
-                    onclick: move |_| orders::remove(&click_view, &rule, &removal),
+                    title,
+                    "aria-disabled": if dimmed { "true" },
+                    onclick: move |_| {
+                        if !dimmed {
+                            orders::remove(&click_view, &rule, &removal);
+                        }
+                    },
                     "{label}"
                 }
             }

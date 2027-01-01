@@ -6,8 +6,8 @@ mod common;
 mod engine_support;
 
 use kd_api::changes::{Change, ChangeList, ChangeQuery, ChangeWhat};
-use kd_api::{Command, CommandMessage, Event, Kind, ObjectKey, UnixMillis};
-use kd_core::engine::{Engine, EngineConfig, UiHandles};
+use kd_api::{Code, Command, CommandMessage, Event, Kind, ObjectKey, Scope, UnixMillis};
+use kd_core::engine::{Engine, EngineConfig, UiHandles, WarningList};
 use kd_core::model::{Delta, DeltaOp};
 use serde_json::{Value, json};
 
@@ -388,4 +388,108 @@ fn a_namespace_that_is_not_watched_any_more_deleted_nothing() {
     engine.tick(start + SECOND);
     let page = engine.change_page(&ChangeQuery::default(), start + SECOND);
     assert_eq!(told(&page), []);
+}
+
+/// The Pods are listed before the Events: a container that ended with its Node reads as one that
+/// crashed until the Event of the kubelet is there. What does loop is found where it began.
+#[test]
+fn a_node_that_restarted_is_no_crash_loop_while_its_events_are_read() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let path = directory.path().join("partition.sqlite");
+    let all = Scope {
+        kind: Kind::Event,
+        namespace: None,
+    };
+    // Its last run ended in error `ago` seconds before the start.
+    let ran = |name: &str, number: u64, node: &str, ago: i64| {
+        let mut pod = pod(name, number, "a1", -9_000);
+        let meta = pod["metadata"].as_object_mut().expect("an object");
+        meta.remove("ownerReferences");
+        pod["spec"]["nodeName"] = json!(node);
+        pod["status"]["containerStatuses"] = json!([{"name": "api", "ready": true,
+            "restartCount": 3, "state": {"running": {"startedAt": time_at(30 - ago)}},
+            "lastState": {"terminated": {"exitCode": 255, "reason": "Error",
+                "finishedAt": time_at(-ago)}}}]);
+        pod
+    };
+    let rebooted = json!({"apiVersion": "v1", "kind": "Event", "type": "Warning",
+        "metadata": {"name": "worker-1.1", "namespace": "default", "uid": uid(70),
+            "resourceVersion": "9", "creationTimestamp": time_at(-90)},
+        "involvedObject": {"kind": "Node", "name": "worker-1"},
+        "reason": "Rebooted", "firstTimestamp": time_at(-90), "lastTimestamp": time_at(-90)});
+    // What the page of the problems and the one of the changes say.
+    let looping = |engine: &Engine, now: UnixMillis| {
+        let open = engine.issue_list().open.iter();
+        let open: Vec<String> = open.map(|issue| issue.cause.key.name.clone()).collect();
+        let page = engine.change_page(&ChangeQuery::default(), now);
+        let failing = |change: &&Change| matches!(change.what, ChangeWhat::Failing { .. });
+        let failing = page.changes().filter(failing);
+        let failing: Vec<(String, UnixMillis)> = failing
+            .map(|change| (change.object.name.clone(), change.at))
+            .collect();
+        (open, failing)
+    };
+    let start = session_start();
+    let quiet = (Vec::new(), Vec::new());
+    // The first launch, then one with the cache that it left.
+    for launch in 0..2 {
+        let now = start + launch * MINUTE;
+        let (mut engine, _handles) = engine(&path, now);
+        engine.note_watched(&all);
+        let web = ran("web", 1, "worker-1", 120);
+        let api = ran("api", 2, "worker-2", 120);
+        let pods = if launch == 0 {
+            vec![web]
+        } else {
+            vec![web, api]
+        };
+        list(&mut engine, Kind::Pod, pods, now);
+        engine.tick(now + SECOND);
+        assert_eq!(looping(&engine, now), quiet, "{launch}: no Event yet");
+        list(&mut engine, Kind::Event, Vec::new(), now);
+        engine.tick(now + 7 * SECOND);
+        assert_eq!(looping(&engine, now), quiet, "{launch}: the first list");
+        let event = Some(rebooted.clone());
+        give(&mut engine, Kind::Event, DeltaOp::Applied, event, now);
+        engine.note_warnings(WarningList::Read, now);
+        engine.tick(now + 8 * SECOND);
+        let told = if launch == 0 {
+            quiet.clone()
+        } else {
+            let name = "api".to_string();
+            (vec![name.clone()], vec![(name, start - 120 * SECOND)])
+        };
+        assert_eq!(looping(&engine, now), told, "{launch}: both lists");
+        engine.publish(now + 9 * SECOND);
+    }
+
+    // A cluster that is near answers before the first tick.
+    let (mut near, _handles) = engine(&directory.path().join("near.sqlite"), start);
+    near.note_watched(&all);
+    let api = ran("api", 2, "worker-2", 120);
+    list(&mut near, Kind::Pod, vec![api], start);
+    list(&mut near, Kind::Event, Vec::new(), start);
+    near.note_warnings(WarningList::Read, start);
+    near.tick(start + SECOND);
+    let name = "api".to_string();
+    let told = (vec![name.clone()], vec![(name, start - 120 * SECOND)]);
+    assert_eq!(looping(&near, start), told, "between two ticks");
+
+    // Refused, no Event will come: it is said at once, as it is without that right.
+    let (mut engine, _handles) = engine(&directory.path().join("refused.sqlite"), start);
+    engine.note_watched(&all);
+    let web = ran("web", 1, "worker-1", 120);
+    list(&mut engine, Kind::Pod, vec![web], start);
+    let refused = Delta {
+        seq: 0,
+        at_ms: start,
+        kind: Kind::Event,
+        namespace: None,
+        op: DeltaOp::WatchError,
+        object: None,
+        error: Some(Code::RbacForbidden),
+    };
+    engine.apply_delta(&refused, start);
+    engine.tick(start + SECOND);
+    assert_eq!(looping(&engine, start).0, ["web"]);
 }

@@ -33,8 +33,8 @@ use kd_shell::Host;
 use kd_shell::testkit::{Scenario, start_live_in_process};
 use kd_ui_dioxus::fixture::detail_ui;
 use kd_ui_dioxus::protected::{
-    ConfirmButton, ProtectedData, ProtectedNotice, exec_request, open_pending_exec, press_action,
-    press_terminal, reconcile_popup,
+    ConfirmButton, ProtectedData, ProtectedNotice, Toast, exec_request, open_pending_exec,
+    press_action, press_terminal, reconcile_popup,
 };
 use kd_ui_dioxus::secret_values::{ValuesState, show, state_of};
 use kd_ui_dioxus::shell_panel::take_list;
@@ -68,28 +68,34 @@ fn fold_until(host: &Host, data: &mut HostData, done: impl Fn(&HostData) -> bool
     done(data)
 }
 
+/// Why the host refused what was asked last, as its toast says it.
+fn refusal(data: &HostData) -> Option<Code> {
+    match &data.protected.notice {
+        Some(ProtectedNotice::Toast {
+            toast: Toast::Reason { code, .. },
+            ..
+        }) => Some(*code),
+        _ => None,
+    }
+}
+
 /// Sends `request` until the host answers with its confirmation: right after the
 /// connection, the host may still say the identity or the environment is not known
 /// (`protected.identity_unconfirmed`), and the action is asked again.
 fn ask_until_confirmation(host: &Host, data: &mut HostData, request: &Command) {
     let deadline = Instant::now() + STEP;
     loop {
-        data.protected.unavailable = None;
+        data.protected.notice = None;
         send(host, request.clone());
         let answered = fold_until(host, data, |data| {
-            data.protected.confirmation.is_some() || data.protected.unavailable.is_some()
+            data.protected.confirmation.is_some() || refusal(data).is_some()
         });
         assert!(answered, "the host answers the request");
         if data.protected.confirmation.is_some() {
             return;
         }
-        let code = data
-            .protected
-            .unavailable
-            .as_ref()
-            .map(|refusal| refusal.code);
         assert_eq!(
-            code,
+            refusal(data),
             Some(Code::ProtectedIdentityUnconfirmed),
             "only a not yet confirmed identity delays the popup"
         );
@@ -321,9 +327,8 @@ fn a_403_on_show_values_shows_the_can_i_command() {
         )),
         "{command}"
     );
-    // The Overview draws the values part from the detail of the core: it may arrive
-    // after the refusal (the read was sent without waiting for it), and first as "not
-    // found" while the core has not listed the Secrets of the namespace yet.
+    // The Overview draws the values part from the detail, which may arrive after the refusal:
+    // the read was sent without waiting for it.
     let detail = fold_until(host, &mut data, |data| {
         data.detail.as_ref().is_some_and(|detail| {
             detail.key == secret && detail.presence == DetailPresence::Present
@@ -343,37 +348,48 @@ fn a_403_on_show_values_shows_the_can_i_command() {
 
     // The YAML tab: its full GET is refused too, and every other GET of it would be
     // (RBAC refuses `get secrets` whatever the `Accept`). The tab shows the metadata the
-    // host holds, with the note, after that one GET.
+    // host holds, with the note, after one GET.
     let gets = secret_gets(&live.cluster, &secret);
-    send(
-        host,
-        Command::RequestYaml {
-            key: secret.clone(),
-        },
-    );
-    assert!(fold_until(host, &mut data, |data| data.yaml.is_some()));
-    let Some(YamlAnswer::Ready {
-        text,
-        metadata_only,
-        ..
-    }) = data.yaml.as_deref()
-    else {
-        panic!("the metadata of the Secret: {:?}", data.yaml);
+    let mut asked = 0;
+    let deadline = Instant::now() + STEP;
+    // The metadata comes with the list of the Secrets of the namespace, which the open detail
+    // asks for: before it the text has the name only.
+    let text = loop {
+        data.yaml = None;
+        send(
+            host,
+            Command::RequestYaml {
+                key: secret.clone(),
+            },
+        );
+        asked += 1;
+        assert!(fold_until(host, &mut data, |data| data.yaml.is_some()));
+        let Some(YamlAnswer::Ready {
+            text,
+            metadata_only: true,
+            ..
+        }) = data.yaml.as_deref()
+        else {
+            panic!("the metadata of the Secret: {:?}", data.yaml);
+        };
+        if text.as_str().contains("uid: ") || Instant::now() > deadline {
+            break text.as_str().to_string();
+        }
     };
-    assert!(metadata_only);
     assert!(
-        text.as_str()
-            .starts_with("apiVersion: v1\nkind: Secret\nmetadata:\n"),
-        "{}",
-        text.as_str()
+        text.starts_with("apiVersion: v1\nkind: Secret\nmetadata:\n"),
+        "{text}"
     );
     assert!(
-        text.as_str().contains("uid: "),
-        "the metadata the engine holds: {}",
-        text.as_str()
+        text.contains("uid: "),
+        "the metadata the engine holds: {text}"
     );
-    assert!(!text.as_str().contains("\ndata:"), "{}", text.as_str());
-    assert_eq!(secret_gets(&live.cluster, &secret), gets + 1, "one GET");
+    assert!(!text.contains("\ndata:"), "{text}");
+    assert_eq!(
+        secret_gets(&live.cluster, &secret),
+        gets + asked,
+        "one GET for each question"
+    );
     let mut yaml_ui = detail_ui(secret.clone(), DetailTab::Yaml);
     if let Some(detail) = yaml_ui.detail.as_mut() {
         detail.yaml_requested = true;
@@ -425,16 +441,13 @@ fn exec_goes_through_the_chooser_and_the_confirmation_to_the_launcher() {
     let mut data = HostData::default();
     open_detail(&host, &mut data, &pod);
 
-    // `s` in the detail: the chooser opens on the default container.
+    // `s` in the detail: the chooser opens on the container of the files.
     let mut ui = detail_ui(pod.clone(), DetailTab::Overview);
     ui.protected.exec_pending = Some(pod.clone());
     open_pending_exec(&mut ui, data.detail.as_deref());
     let chooser = ui.protected.chooser.clone().expect("the chooser");
-    let default = match data.detail.as_ref().map(|detail| &detail.summary) {
-        Some(kd_api::detail::DetailSummary::Pod(summary)) => summary.default_container.clone(),
-        _ => None,
-    };
-    assert_eq!(chooser.selected().map(str::to_string), default);
+    let first = (data.detail.as_deref()).and_then(kd_ui_dioxus::pod_files::first_container);
+    assert_eq!(chooser.selected().map(str::to_string), first);
     let html = render(&host, &data, ui.clone());
     assert!(html.contains("class=\"dialog exec-chooser on-slab\""));
 
@@ -638,11 +651,11 @@ fn an_edit_sends_one_dry_run_on_check_then_one_patch_on_appliquer() {
     assert!(matches!(review, Command::ReviewEdit { .. }));
     let deadline = Instant::now() + STEP;
     loop {
-        data.protected.unavailable = None;
+        data.protected.notice = None;
         send(host, review.clone());
         let answered = fold_until(host, &mut data, |data| {
             data.protected.confirmation.is_some()
-                || data.protected.unavailable.is_some()
+                || refusal(data).is_some()
                 || data.protected.edit_answer.is_some()
         });
         assert!(answered, "the host answers the check");

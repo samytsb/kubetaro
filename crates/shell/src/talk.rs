@@ -86,6 +86,8 @@ struct Kept {
     /// When its oldest part was read.
     at: UnixMillis,
     facts: TalkFacts,
+    /// The network cut a part of it.
+    cut: bool,
 }
 
 /// The question of the page and what answers it.
@@ -103,12 +105,16 @@ pub(crate) struct TalkHost {
     readings: u8,
     /// The number of the reading in flight.
     reading: Option<u64>,
+    /// The network cut a part of what is being read.
+    cut: bool,
     /// How the Pods were read at the last tick.
     pods: BTreeMap<Option<String>, ChainRead>,
     /// The page must be told again.
     changed: bool,
     outbox: Option<Box<TalkReport>>,
 }
+
+crate::host::forgets!(TalkHost);
 
 impl TalkHost {
     /// Nothing asked.
@@ -151,6 +157,9 @@ impl TalkHost {
                 self.outbox = None;
                 self.changed = false;
                 self.due = false;
+                self.cut = false;
+                // It answers nothing: the page reads again when it opens.
+                self.kept.take_if(|kept| kept.cut);
                 self.reading.take().map(|_| TalkTask::Cancel)
             }
             _ => None,
@@ -169,6 +178,20 @@ impl TalkHost {
             .as_ref()
             // The clock may go back.
             .is_none_or(|kept| now < kept.at || now - kept.at >= FRESH_MS)
+    }
+
+    /// Whether the question has its answer, that a new reading would replace.
+    pub(crate) fn holds(&self, sees: Sees<'_>) -> bool {
+        let query = self.query.as_ref().filter(|_| self.next.is_some());
+        query.is_some_and(|query| self.covers(query, sees))
+    }
+
+    /// Whether what was read answers `query`.
+    fn covers(&self, query: &TalkQuery, sees: Sees<'_>) -> bool {
+        self.kept.as_ref().is_some_and(|kept| {
+            let wanted = kept.facts.missing(Wanted::of(query, sees.state));
+            wanted.is_empty() && kept.facts.missing_pods(query, sees.state).is_empty()
+        })
     }
 
     /// The reading to start now, when one is due and the host is `connected`. Then works out
@@ -191,7 +214,9 @@ impl TalkHost {
             None
         };
         if std::mem::take(&mut self.changed) {
-            self.outbox = Some(Box::new(self.report(query, sees)));
+            // What was read stays, with its time, until it can be read again.
+            let waits = task.is_none() && self.reading.is_none() && self.holds(sees);
+            self.outbox = Some(Box::new(self.report(query, sees, waits)));
         }
         task
     }
@@ -225,8 +250,20 @@ impl TalkHost {
             });
         }
         self.due = false;
+        let cut = std::mem::take(&mut self.cut);
         if let Some(facts) = self.next.take() {
-            self.kept = Some(Kept { at: now, facts });
+            self.kept = Some(Kept {
+                at: now,
+                facts,
+                cut,
+            });
+        } else if let Some(kept) = &mut self.kept {
+            kept.cut |= cut;
+        }
+        if cut && !misses {
+            // It says why, then is read again.
+            self.next = Some(TalkFacts::default());
+            self.go_on();
         }
         None
     }
@@ -251,17 +288,44 @@ impl TalkHost {
         }
     }
 
+    /// Takes a reading that the network cut: it says nothing of the cluster. What was read
+    /// before stays, and the page is to be read again. Returns whether it was waited for.
+    pub(crate) fn cut(&mut self, input: TalkInput, sees: Sees<'_>) -> bool {
+        if self.reading != Some(input.id) {
+            return false;
+        }
+        let query = self.query.as_ref();
+        if query.is_some_and(|query| self.covers(query, sees)) {
+            self.start_over();
+        } else {
+            self.apply(input);
+            self.cut = true;
+        }
+        true
+    }
+
     /// The session ended: a reading in flight never answers. The next one reads again.
     pub(crate) fn session_ended(&mut self) {
-        if self.reading.take().is_some() {
-            self.go_on();
+        if self.reading.is_some() || self.next.is_some() {
+            self.start_over();
         }
     }
 
-    fn report(&self, query: TalkQuery, sees: Sees<'_>) -> TalkReport {
+    /// Reads again from the start: what was read of an answer not whole yet is of another time.
+    fn start_over(&mut self) {
+        self.reading = None;
+        if self.next.is_some() {
+            self.next = Some(TalkFacts::default());
+            self.cut = false;
+        }
+        self.go_on();
+    }
+
+    fn report(&self, query: TalkQuery, sees: Sees<'_>, waits: bool) -> TalkReport {
         let mut report = TalkReport {
-            reading: self.due,
+            reading: self.due && !waits,
             read_at: None,
+            nothing_read: false,
             choices: choices(sees.state),
             answer: None,
             gaps: Vec::new(),
@@ -274,15 +338,7 @@ impl TalkHost {
             return report;
         };
         // While a reading runs, only what answers this very question is shown.
-        let covers = kept
-            .facts
-            .missing(Wanted::of(&report.query, sees.state))
-            .is_empty()
-            && kept
-                .facts
-                .missing_pods(&report.query, sees.state)
-                .is_empty();
-        if self.due && !covers {
+        if self.due && !self.covers(&report.query, sees) {
             return report;
         }
         let answered = answer(&report.query, &kept.facts, sees.state);
@@ -291,6 +347,7 @@ impl TalkHost {
             .ends()
             .any(|end| matches!(end, TalkEnd::Object { .. }));
         report.read_at = (report.query.is_whole() && reads).then_some(kept.at);
+        report.nothing_read = kept.facts.nothing_read();
         report.answer = answered.answer;
         report.gaps = answered.gaps;
         report.kinds_unknown = answered.kinds_unknown;

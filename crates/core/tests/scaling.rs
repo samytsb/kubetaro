@@ -102,6 +102,11 @@ fn list(items: &[Value]) -> FakeResponse {
     ok(&json!({"metadata": {}, "items": items}))
 }
 
+/// The first page of a list: the cluster holds more.
+fn first_of(items: &[Value]) -> FakeResponse {
+    ok(&json!({"metadata": {"continue": "more"}, "items": items}))
+}
+
 fn refused() -> FakeResponse {
     FakeResponse::kube_status(403, "Forbidden", "no")
 }
@@ -476,6 +481,9 @@ async fn a_workload_at_zero_turns_its_autoscaler_off() {
     let scaling = road_of(both(&hpa, &web), &hpa_key(), &plain(), &state(&[])).await;
     assert_eq!(cause(&scaling), &BlockKind::TurnedOff);
     assert_eq!(scaling.blocks[0].gravity, BlockGravity::Choice);
+    // No Pod is missing, and none has a Node.
+    assert_eq!(scaling.step(Step::Create), Some(StepState::Passed));
+    assert_eq!(scaling.step(Step::Room), Some(StepState::NotReached));
 }
 
 #[tokio::test]
@@ -738,6 +746,17 @@ async fn a_quota_refuses_the_pods_of_a_workload_nothing_drives() {
     assert_eq!(lines[0].limited, "4");
     let steps: Vec<Step> = scaling.road.iter().map(|step| step.step).collect();
     assert_eq!(steps, [Step::Create, Step::Room]);
+    // No Node was looked for: the Pod that is missing does not exist.
+    assert_eq!(scaling.step(Step::Room), Some(StepState::NotReached));
+
+    let none = over(
+        web,
+        &json!({"/status/replicas": 0, "/status/readyReplicas": 0}),
+    );
+    let routes = vec![(WEB, ok(&none)), (HPAS, list(&[]))];
+    let scaling = road_of(routes, &web_key(), &plain(), &state(&[])).await;
+    assert_eq!(scaling.step(Step::Create), Some(StepState::Blocks));
+    assert_eq!(scaling.step(Step::Room), Some(StepState::NotReached));
 }
 
 #[tokio::test]
@@ -756,6 +775,153 @@ async fn a_paused_deployment_leaves_it_to_its_replica_set_to_say() {
     assert!(matches!(cause(&scaling), BlockKind::CreationRefused { .. }));
     // A paused Deployment still scales: it is said, and is no block.
     assert!(scaling.target.expect("the workload").paused);
+}
+
+/// A Deployment scales the ReplicaSets it has while it is paused, and makes none: without the
+/// annotation of a first one, it never had a Pod. A Rollout can number its first version while it
+/// is paused: it has a stable one only once a version started.
+#[tokio::test]
+async fn a_workload_created_in_pause_has_no_pod_before_it_is_resumed() {
+    let sets = "/apis/apps/v1/namespaces/shop/replicasets";
+    let rollouts = with(vec![kind(
+        "argoproj.io",
+        "v1alpha1",
+        "rollouts",
+        "Rollout",
+        true,
+    )]);
+    let none = json!({"/spec/paused": true, "/status/replicas": 0, "/status/readyReplicas": 0});
+    let other = json!({"metadata": {"name": "other", "ownerReferences": [{"uid": "o-1"}]}});
+    let numbered = |name: &str| json!({"/metadata/annotations": {name: "1"}});
+    for (start, path, created, started) in [
+        (
+            web_key(),
+            WEB,
+            json!({}),
+            numbered("deployment.kubernetes.io/revision"),
+        ),
+        (
+            key("argoproj.io", "rollouts", "web"),
+            "/apis/argoproj.io/v1alpha1/namespaces/shop/rollouts/web",
+            numbered("rollout.argoproj.io/revision"),
+            json!({"/status/stableRS": "5d9c7b8f6"}),
+        ),
+    ] {
+        let routes = |object: &Value| {
+            let cut = first_of(std::slice::from_ref(&other));
+            vec![(path, ok(object)), (HPAS, list(&[])), (sets, cut)]
+        };
+        let never = routes(&over(short(&none), &created));
+        let scaling = road_of(never, &start, &rollouts, &state(&[])).await;
+        assert_eq!(cause(&scaling), &BlockKind::PausedFromStart, "{path}");
+        assert_eq!(scaling.verdict, Verdict::Blocked);
+        assert_eq!(scaling.blocks[0].gravity, BlockGravity::Choice);
+        assert!(scaling.blocks[0].certain);
+        assert_eq!(scaling.step(Step::Create), Some(StepState::Blocks));
+        assert_eq!(scaling.step(Step::Room), Some(StepState::NotReached));
+        assert_eq!(cut_lists(&scaling), [], "what would tell it is known");
+
+        // One that had a first version: its ReplicaSets say why it has no Pod.
+        let started = over(short(&none), &started);
+        let scaling = road_of(routes(&started), &start, &rollouts, &state(&[])).await;
+        assert_eq!(scaling.blocks, [], "{path}");
+        assert_eq!(cut_lists(&scaling), [("ReplicaSets", 1)], "{path}");
+    }
+}
+
+/// The lists that were cut, and how much of them was read.
+fn cut_lists(scaling: &Scaling) -> Vec<(&str, u32)> {
+    (scaling.cut.iter())
+        .map(|list| (list.kinds.as_str(), list.read))
+        .collect()
+}
+
+/// The ReplicaSet that is refused can be in the part that was not read.
+#[tokio::test]
+async fn a_list_that_was_cut_does_not_say_that_nothing_blocks() {
+    let web = short(&json!({"/spec/paused": true}));
+    let routes = |autoscalers: FakeResponse, sets: FakeResponse| {
+        vec![
+            (WEB, ok(&web)),
+            (HPAS, autoscalers),
+            ("/apis/apps/v1/namespaces/shop/replicasets", sets),
+        ]
+    };
+    let other = json!({"metadata": {"name": "other", "ownerReferences": [{"uid": "o-1"}]}});
+    let cut = routes(list(&[]), first_of(std::slice::from_ref(&other)));
+    let scaling = road_of(cut, &web_key(), &plain(), &three_pods()).await;
+    assert_eq!(scaling.verdict, Verdict::NotKnown);
+    assert_eq!(scaling.blocks, []);
+    assert_eq!(cut_lists(&scaling), [("ReplicaSets", 1)]);
+    // The whole list was read: nothing to follow.
+    let server = server(routes(list(&[]), list(&[other])));
+    assert_eq!(
+        maybe(&server, &web_key(), &plain(), &three_pods()).await,
+        None
+    );
+    // The autoscaler was found among the first ones: nothing misses.
+    let full = json!({"/status/conditions": [
+        condition("ReplicaFailure", "True", "FailedCreate", QUOTA)]});
+    let found = vec![
+        (WEB, ok(&short(&full))),
+        (HPAS, first_of(&[hpa(&json!({}))])),
+    ];
+    let scaling = road_of(found, &web_key(), &plain(), &three_pods()).await;
+    assert!(matches!(cause(&scaling), BlockKind::CreationRefused { .. }));
+    assert_eq!(scaling.cut, []);
+}
+
+/// Why the Pods are not created is in the ReplicaSets, or in the Events of a StatefulSet: an
+/// account that may not read them is told so.
+#[tokio::test]
+async fn a_workload_that_lacks_pods_says_that_what_would_tell_why_is_refused() {
+    let sets = "/apis/apps/v1/namespaces/shop/replicasets";
+    let paused = json!({"/spec/paused": true});
+    let rollout = "/apis/argoproj.io/v1alpha1/namespaces/shop/rollouts/web";
+    let kinds = with(vec![kind(
+        "argoproj.io",
+        "v1alpha1",
+        "rollouts",
+        "Rollout",
+        true,
+    )]);
+    let database = database(&json!({"/status/replicas": 1}));
+    for (start, path, object, of, resource) in [
+        (web_key(), WEB, short(&paused), sets, "replicasets.apps"),
+        (
+            key("argoproj.io", "rollouts", "web"),
+            rollout,
+            short(&json!({})),
+            sets,
+            "replicasets.apps",
+        ),
+        (
+            key("apps", "statefulsets", "db"),
+            "/apis/apps/v1/namespaces/shop/statefulsets/db",
+            database,
+            EVENTS,
+            "events",
+        ),
+    ] {
+        let routes = |object: &Value| vec![(path, ok(object)), (HPAS, list(&[])), (of, refused())];
+        let scaling = road_of(routes(&object), &start, &kinds, &state(&[])).await;
+        assert_eq!(scaling.verdict, Verdict::NotKnown, "{path}");
+        assert_eq!(scaling.blocks, [], "{path}");
+        let [
+            ChainRead::Forbidden {
+                verb,
+                resource: read,
+            },
+        ] = scaling.unread.as_slice()
+        else {
+            panic!("{path}: {:?}", scaling.unread);
+        };
+        assert_eq!((verb.as_str(), read.as_str()), ("list", resource));
+        // None is missing: nothing to follow, whatever may be read.
+        let whole = over(object, &json!({"/spec/replicas": 1, "/status/replicas": 1}));
+        let server = server(routes(&whole));
+        assert_eq!(maybe(&server, &start, &kinds, &state(&[])).await, None);
+    }
 }
 
 fn database(rest: &Value) -> Value {
@@ -819,6 +985,27 @@ async fn a_stateful_set_says_a_refusal_in_an_event_alone() {
         scaling.blocks[0].said.as_ref().expect("the Event").source,
         "Event"
     );
+}
+
+/// The Events of the workload and those of the Pod that waits are two lists of one name.
+#[tokio::test]
+async fn two_lists_cut_at_the_same_place_have_one_line() {
+    let waiting = over(
+        waits("db-0", NO_CPU),
+        &json!({"/metadata/ownerReferences": [{"apiVersion": "apps/v1", "kind": "StatefulSet",
+            "name": "db", "uid": uid("db"), "controller": true}]}),
+    );
+    let routes = vec![
+        (
+            "/apis/apps/v1/namespaces/shop/statefulsets/db",
+            ok(&database(&json!({}))),
+        ),
+        (HPAS, list(&[])),
+        (EVENTS, first_of(&[json!({"reason": "Pulled"})])),
+    ];
+    let start = key("apps", "statefulsets", "db");
+    let scaling = road_of(routes, &start, &plain(), &state(&[waiting])).await;
+    assert_eq!(cut_lists(&scaling), [("Events", 1)]);
 }
 
 // ---- no room on the Nodes ----
@@ -974,6 +1161,46 @@ async fn karpenter_says_its_limits_and_the_claim_that_is_stuck() {
     assert_eq!(claim.as_ref().expect("the claim").name, "default-x2k4p");
     assert_eq!(*step, NodeStep::Register);
     assert_eq!(said.as_ref().expect("its condition").reason, "NodeNotFound");
+}
+
+#[tokio::test]
+async fn what_adds_nodes_is_not_judged_on_the_first_part_of_a_list() {
+    let full = json!({"metadata": {"name": "default"}, "spec": {"limits": {"cpu": "100"}},
+        "status": {"resources": {"cpu": "100"}}});
+    let pools = vec![
+        (EVENTS, list(&[])),
+        (POOLS, first_of(&[full])),
+        (CLAIMS, list(&[])),
+    ];
+    let scaling = no_room(&with_karpenter(), pools).await;
+    assert_eq!(answer(&scaling), &NewNodes::Unread);
+    assert_eq!(cut_lists(&scaling), [("NodePools", 1)]);
+
+    // The claim Karpenter names matters, and no other one.
+    let claim = |name: &str| {
+        vec![
+            (
+                EVENTS,
+                list(&[event("karpenter", "Nominated", "nodeclaim/default-x2k4p")]),
+            ),
+            (POOLS, list(&[])),
+            (CLAIMS, first_of(&[json!({"metadata": {"name": name}})])),
+        ]
+    };
+    let scaling = no_room(&with_karpenter(), claim("other")).await;
+    assert_eq!(cut_lists(&scaling), [("NodeClaims", 1)]);
+    let scaling = no_room(&with_karpenter(), claim("default-x2k4p")).await;
+    assert_eq!(scaling.cut, []);
+
+    let status = ok(&json!({"kind": "ConfigMap", "data": {"status": "nodeGroups: []\n"}}));
+    for more in [vec![], vec![(STATUS, status)]] {
+        let other = event("default-scheduler", "FailedScheduling", NO_CPU);
+        let mut routes = vec![(EVENTS, first_of(&[other]))];
+        routes.extend(more);
+        let scaling = no_room(&plain(), routes).await;
+        assert_eq!(answer(&scaling), &NewNodes::Unread);
+        assert_eq!(cut_lists(&scaling), [("Events", 1)]);
+    }
 }
 
 #[tokio::test]
@@ -1144,6 +1371,9 @@ async fn a_trigger_that_is_alone_is_the_one_that_fails() {
     );
     assert!(scaling.blocks[0].certain);
     assert_eq!(scaling.blocks.len(), 1, "the metric fails because of it");
+    for step in [Step::Metric, Step::Count, Step::Bounds, Step::Pace] {
+        assert_eq!(scaling.step(step), Some(StepState::NotReached), "{step:?}");
+    }
     let keda = scaling.keda.as_ref().expect("KEDA");
     assert_eq!(keda.triggers[0].failures, None, "nobody counted them");
 
@@ -1151,6 +1381,35 @@ async fn a_trigger_that_is_alone_is_the_one_that_fails() {
     let several = scaled(&json!({"/status/conditions": conditions}));
     let scaling = keda_road(&several, Some(&hpa), &web(&json!({}))).await;
     assert_eq!(cause(&scaling), &BlockKind::KedaNotReady);
+}
+
+/// A queue that cannot be reached at all: KEDA says that its check failed, as for an object it
+/// cannot use, and only its Event tells the two apart.
+#[tokio::test]
+async fn a_trigger_that_cannot_be_reached_is_the_one_that_fails() {
+    let unreachable = |triggers: Value| {
+        scaled(
+            &json!({"/spec/triggers": triggers, "/status": {"conditions": [
+            condition("Ready", "False", "ScaledObjectCheckFailed", "no such host")]}}),
+        )
+    };
+    let rabbit = json!({"type": "rabbitmq", "metadata": {}});
+    let read = async |object: Value, events: &[Value]| {
+        let routes = vec![
+            (SCALED_WEB, ok(&object)),
+            (WEB, ok(&web(&json!({})))),
+            (EVENTS, list(events)),
+        ];
+        let start = key("keda.sh", "scaledobjects", "web");
+        let scaling = road_of(routes, &start, &with_keda(), &three_pods()).await;
+        cause(&scaling).clone()
+    };
+    let alone = unreachable(json!([rabbit]));
+    let fails = BlockKind::TriggersFail { indexes: vec![0] };
+    assert_eq!(read(alone.clone(), &[keda_event()]).await, fails);
+    assert_eq!(read(alone, &[]).await, BlockKind::KedaNotReady);
+    let two = unreachable(json!([rabbit, rabbit]));
+    assert_eq!(read(two, &[keda_event()]).await, BlockKind::KedaNotReady);
 }
 
 #[tokio::test]
@@ -1203,6 +1462,33 @@ async fn a_fallback_and_an_object_that_is_not_ready_are_said() {
     let scaling = keda_road(&broken, None, &web(&json!({}))).await;
     assert_eq!(cause(&scaling), &BlockKind::KedaNotReady);
     assert_eq!(scaling.autoscaler, None);
+    assert_eq!(whole_road(&scaling), without_a_scaler());
+
+    let paused = scaled(&json!({"/metadata/annotations": {
+        "autoscaling.keda.sh/paused": "true"}}));
+    let scaling = keda_road(&paused, None, &web(&json!({}))).await;
+    let replicas = None;
+    assert_eq!(cause(&scaling), &BlockKind::KedaPaused { replicas });
+    assert_eq!(whole_road(&scaling), without_a_scaler());
+}
+
+fn whole_road(scaling: &Scaling) -> Vec<(Step, StepState)> {
+    let steps = scaling.road.iter();
+    steps.map(|step| (step.step, step.state)).collect()
+}
+
+/// The road when KEDA has no autoscaler: the workload is there, and nothing counts for it.
+fn without_a_scaler() -> Vec<(Step, StepState)> {
+    vec![
+        (Step::Keda, StepState::Blocks),
+        (Step::Target, StepState::Passed),
+        (Step::Metric, StepState::NotReached),
+        (Step::Count, StepState::NotReached),
+        (Step::Bounds, StepState::NotReached),
+        (Step::Pace, StepState::NotReached),
+        (Step::Create, StepState::Passed),
+        (Step::Room, StepState::Passed),
+    ]
 }
 
 #[tokio::test]
@@ -1220,6 +1506,8 @@ async fn a_scaled_object_with_nothing_to_do_is_idle() {
     assert_eq!(scaling.verdict, Verdict::Idle);
     assert_eq!(scaling.blocks, []);
     assert_eq!(scaling.step(Step::Metric), Some(StepState::NotReached));
+    assert_eq!(scaling.step(Step::Create), Some(StepState::Passed));
+    assert_eq!(scaling.step(Step::Room), Some(StepState::NotReached));
 }
 
 #[tokio::test]
@@ -1236,9 +1524,76 @@ async fn a_scaled_job_says_what_keda_says_of_it() {
     let scaling = road_of(routes, &start, &with_keda(), &state(&[])).await;
     assert_eq!(cause(&scaling), &BlockKind::KedaNotReady);
     assert_eq!(scaling.road.len(), 1);
+
+    // KEDA can leave its condition after the annotation of the pause is gone.
+    let job = |annotations: Value| {
+        json!({
+            "metadata": {"name": "ship", "namespace": "shop", "uid": "sj-1",
+                "annotations": annotations},
+            "spec": {"triggers": [{"type": "kafka", "metadata": {}}]},
+            "status": {"conditions": [
+                condition("Ready", "False", "TriggerError", "no topic"),
+                condition("Paused", "True", "ScaledJobPaused", "ScaledJob is paused")]},
+        })
+    };
+    let paused = KedaPause::Whole { replicas: None };
+    let of = |name: &str, value: &str| json!({ format!("autoscaling.keda.sh/{name}"): value });
+    for (annotations, block, pause) in [
+        (
+            json!({}),
+            BlockKind::TriggersFail { indexes: vec![0] },
+            None,
+        ),
+        (
+            of("paused", "true"),
+            BlockKind::KedaPaused { replicas: None },
+            Some(paused),
+        ),
+        (
+            of("paused-replicas", "none"),
+            BlockKind::KedaPaused { replicas: None },
+            Some(paused),
+        ),
+    ] {
+        let routes = vec![(path, ok(&job(annotations))), (EVENTS, list(&[]))];
+        let scaling = road_of(routes, &start, &with_keda(), &state(&[])).await;
+        assert_eq!(cause(&scaling), &block);
+        assert_eq!(scaling.keda.expect("KEDA").paused, pause);
+    }
 }
 
 // ---- what cannot be known ----
+
+/// An autoscaler of KEDA that was not read may be there and count: only one that is not there
+/// leaves its steps without anything that goes through them.
+#[tokio::test]
+async fn the_steps_of_an_autoscaler_of_keda_that_is_not_read_are_unknown() {
+    let object = scaled(&json!({}));
+    let web = web(&json!({}));
+    let keda = key("keda.sh", "scaledobjects", "web");
+    let cases = [
+        (&keda, KEDA_HPA, refused(), StepState::Unknown),
+        (&web_key(), HPAS, refused(), StepState::Unknown),
+        (&web_key(), HPAS, first_of(&[]), StepState::Unknown),
+        (&web_key(), HPAS, list(&[]), StepState::NotReached),
+    ];
+    for (start, path, answer, expected) in cases {
+        let routes = vec![
+            (SCALED_WEB, ok(&object)),
+            (SCALED, list(std::slice::from_ref(&object))),
+            (WEB, ok(&web)),
+            (EVENTS, list(&[])),
+            (path, answer),
+        ];
+        let scaling = road_of(routes, start, &with_keda(), &three_pods()).await;
+        assert_eq!(scaling.autoscaler, None);
+        assert_eq!(scaling.step(Step::Target), Some(StepState::Passed));
+        for step in [Step::Metric, Step::Count, Step::Bounds, Step::Pace] {
+            let state = scaling.step(step);
+            assert_eq!(state, Some(expected), "{} {step:?}", start.name);
+        }
+    }
+}
 
 #[tokio::test]
 async fn a_start_that_is_gone_or_refused_is_said() {
@@ -1288,4 +1643,24 @@ async fn an_old_list_of_pods_proves_nothing() {
     ];
     let scaling = road_of(routes, &web_key(), &plain(), &old).await;
     assert!(!scaling.blocks[0].certain);
+}
+
+#[tokio::test]
+async fn the_cause_stays_the_same_when_the_list_of_pods_gets_old() {
+    let paused = scaled(&json!({"/metadata/annotations": {
+        "autoscaling.keda.sh/paused-replicas": "2"}}));
+    let pods = [pod("web-7d9f-a", &json!({})), waits("web-7d9f-b", NO_CPU)];
+    for freshness in [Freshness::Live, Freshness::PossiblyStale { last_proof: 1 }] {
+        let routes = vec![
+            (WEB, ok(&web(&json!({})))),
+            (HPAS, list(&[])),
+            (SCALED, list(std::slice::from_ref(&paused))),
+        ];
+        let is_live = freshness.is_live();
+        let state = state_with(&pods, freshness);
+        let scaling = road_of(routes, &web_key(), &with_keda(), &state).await;
+        assert_eq!(cause(&scaling), &BlockKind::NoRoom { pods: 1 });
+        assert_eq!(scaling.blocks[0].certain, is_live);
+        assert_eq!(scaling.blocks[1].gravity, BlockGravity::Choice);
+    }
 }

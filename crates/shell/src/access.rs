@@ -71,6 +71,8 @@ struct Kept {
     at: UnixMillis,
     reading: Reading,
     accounts: Vec<Account>,
+    /// The network cut it.
+    cut: bool,
 }
 
 /// The questions of the page and what answers them.
@@ -91,6 +93,8 @@ pub(crate) struct AccessHost {
     changed: bool,
     outbox: Option<Box<AccessReport>>,
 }
+
+crate::host::forgets!(AccessHost);
 
 impl AccessHost {
     /// Nothing asked.
@@ -122,6 +126,8 @@ impl AccessHost {
                 self.outbox = None;
                 self.changed = false;
                 self.due = false;
+                // It answers nothing: the page reads again when it opens.
+                self.kept.take_if(|kept| kept.cut);
                 self.reading.take().map(|_| {
                     // Stopped before it read them.
                     self.asked.clear();
@@ -166,6 +172,11 @@ impl AccessHost {
         wanted
     }
 
+    /// Whether the page has an answer, that a reading would replace.
+    pub(crate) fn holds(&self) -> bool {
+        self.kept.is_some()
+    }
+
     /// The reading to start now, when one is due and the host is `connected`. Then works
     /// out what the page must be told.
     pub(crate) fn tick(&mut self, connected: bool, sees: Sees<'_>) -> Option<AccessTask> {
@@ -204,7 +215,9 @@ impl AccessHost {
             }
         });
         if std::mem::take(&mut self.changed) {
-            self.outbox = self.report(sees).map(Box::new);
+            // What was read stays, with its time, until it can be read again.
+            let waits = !connected && self.holds();
+            self.outbox = self.report(sees, waits).map(Box::new);
         }
         task
     }
@@ -220,7 +233,29 @@ impl AccessHost {
             at: now,
             accounts: input.reading.rbac.accounts(),
             reading: input.reading,
+            cut: false,
         });
+    }
+
+    /// Takes a reading that the network cut: it says nothing of the cluster. What was read
+    /// before stays, and the page is to be read again. Returns whether it was waited for.
+    pub(crate) fn cut(&mut self, input: AccessInput, now: UnixMillis) -> bool {
+        if self.reading != Some(input.id) {
+            return false;
+        }
+        if self.kept.is_some() {
+            self.reading = None;
+            self.changed = true;
+            // They were not read.
+            self.asked.clear();
+        } else {
+            self.apply(input, now);
+            if let Some(kept) = &mut self.kept {
+                kept.cut = true;
+            }
+        }
+        self.due = true;
+        true
     }
 
     /// The session ended: a reading in flight never answers. The next one reads again.
@@ -231,10 +266,10 @@ impl AccessHost {
         }
     }
 
-    fn report(&self, sees: Sees<'_>) -> Option<AccessReport> {
+    fn report(&self, sees: Sees<'_>, waits: bool) -> Option<AccessReport> {
         let query = self.query.clone()?;
         let mut report = AccessReport {
-            reading: self.due || self.reading.is_some(),
+            reading: (self.due && !waits) || self.reading.is_some(),
             read_at: None,
             gaps: Vec::new(),
             answer: None,

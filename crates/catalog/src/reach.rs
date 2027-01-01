@@ -153,7 +153,7 @@ pub mod keys {
     pub const WITHOUT_ADDRESS: &str = "reach.without_address";
     /// "Ready": the state of a ready Pod.
     pub const READY: &str = "reach.ready";
-    /// "{ready}/{pods} Pods ready": the state of a Service: its ready Pods.
+    /// "{count}/{pods} Pods ready" (counted): the state of a Service: its ready Pods.
     pub const PODS_READY: &str = "reach.pods_ready";
     /// "{count} replicas" (counted): counted: the replicas a workload asks for.
     pub const REPLICAS: &str = "reach.replicas";
@@ -230,8 +230,7 @@ pub mod keys {
     /// "Also attached to {names}: not a Gateway, not followed": the parents of the HTTPRoute
     /// that are not a Gateway.
     pub const OTHER_PARENTS: &str = "reach.other_parents";
-    /// "{step}: not checked, {verb} is refused on {resource}. To check the right: {command}":
-    /// a step the cluster refused.
+    /// "Not checked: {verb} is refused on {resource}.": a step the cluster refused.
     pub const FORBIDDEN: &str = "reach.forbidden";
     /// "{step}: could not be read ({code}), another try in a moment": a step that could not
     /// be read.
@@ -253,9 +252,6 @@ pub mod keys {
     pub const REDIRECT: &str = "reach.redirect";
     /// "no backend": a rule that sends nowhere.
     pub const WITHOUT_BACKEND: &str = "reach.without_backend";
-    /// "Open Gateway": the button that opens the Gateway that is the cause (its kind has a
-    /// gender in some languages).
-    pub const OPEN_GATEWAY: &str = "reach.open_gateway";
 }
 
 /// Every key of this file.
@@ -362,5 +358,4 @@ pub const ALL_KEYS: &[&str] = &[
     keys::OTHER_BACKEND,
     keys::REDIRECT,
     keys::WITHOUT_BACKEND,
-    keys::OPEN_GATEWAY,
 ];

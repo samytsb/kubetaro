@@ -1,6 +1,7 @@
 //! What the writes that read before they write have in common: one `GET` of an object, one
-//! request that changes it, and the `write.*` codes of their answers. [`crate::operate`]
-//! and [`crate::rollout`] build the requests; nothing here knows what they mean.
+//! request that changes it, and the `read.*` and `write.*` codes of their answers.
+//! [`crate::operate`] and [`crate::rollout`] build the requests; nothing here knows what they
+//! mean.
 //!
 //! - **No retry**: each request leaves once, within [`REQUEST_DEADLINE`]. The transport's
 //!   own single resend after a 401 credential refresh is unchanged: the server refused
@@ -10,7 +11,8 @@
 //!   `write.forbidden`, 404 `write.not_found`, 409 `write.conflict`, 400 and 422
 //!   `write.invalid` with the causes, except when a cause names `metadata.uid` (the uid
 //!   shown is no longer the object's): `write.conflict`. 401 (after the refresh) is the
-//!   re-login code, any other status `write.failed` with `param::STATUS`.
+//!   re-login code, any other status `write.failed` with `param::STATUS`. A read that is
+//!   refused is `read.forbidden`, one that fails `read.failed`: no change was refused.
 //! - **No answer to a change** (a transport timeout, the connection lost once made, the
 //!   deadline) is `write.no_answer`: it may have been applied. A read that has no answer
 //!   changed nothing, and keeps the code of the transport.
@@ -49,7 +51,7 @@ pub(crate) const JSON_PATCH_MEDIA_TYPE: &str = "application/json-patch+json";
 pub enum WriteStep {
     /// The read of the object: nothing was changed.
     Read,
-    /// The list of the objects it controls (a rollback: its ReplicaSets): nothing was
+    /// The list of the objects it controls (its ReplicaSets, its AnalysisRuns): nothing was
     /// changed.
     List,
     /// The request that changes it.
@@ -116,7 +118,7 @@ impl WriteObject {
 /// Why a request was refused, or why its answer is unknown.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refused {
-    /// The code (`write.*`, a transport code, the re-login code of a 401).
+    /// The code (`read.*`, `write.*`, a transport code, the re-login code of a 401).
     pub code: Code,
     /// Its parameters: the kind, the namespace and the name of the object, the message
     /// and the status of the server.
@@ -139,6 +141,16 @@ impl Refused {
             causes: Vec::new(),
             step,
         }
+    }
+
+    /// The same, about the list of the `kind` that the object controls ("ReplicaSets"): the
+    /// object itself was read.
+    pub(crate) fn of_the_list(mut self, kind: &str) -> Self {
+        self.step = WriteStep::List;
+        self.params
+            .insert(param::KIND.to_string(), kind.to_string());
+        self.params.remove(param::NAME);
+        self
     }
 }
 
@@ -226,7 +238,7 @@ async fn read_as(
             .collect_limited(limit)
             .await
             .map_err(|error| refused(error.code()))?;
-        serde_json::from_slice::<Value>(&body).map_err(|_| refused(Code::WriteFailed))
+        serde_json::from_slice::<Value>(&body).map_err(|_| refused(Code::ReadFailed))
     };
     match tokio::time::timeout(REQUEST_DEADLINE, read).await {
         Ok(answer) => answer,
@@ -272,7 +284,7 @@ pub(crate) async fn send_change(
             Err(error) if error.may_have_reached_server() => {
                 return Err(refused(Code::WriteNoAnswer));
             }
-            Err(error) => return Err(refused(error.code())),
+            Err(error) => return Err(refused(error.code_of_change(Code::WriteFailed))),
         };
         let status = response.status();
         if status.is_success() {
@@ -299,7 +311,11 @@ pub(crate) fn refusal(
     body: &[u8],
     step: WriteStep,
 ) -> Refused {
-    let mut refused = Refused::of(object, Code::WriteFailed, step);
+    let (forbidden, failed) = match step {
+        WriteStep::Read | WriteStep::List => (Code::ReadForbidden, Code::ReadFailed),
+        WriteStep::Write => (Code::WriteForbidden, Code::WriteFailed),
+    };
+    let mut refused = Refused::of(object, failed, step);
     refused.status = Some(status.as_u16());
     let mut causes = Vec::new();
     if let Some(answer) = status_answer(body, false) {
@@ -309,7 +325,7 @@ pub(crate) fn refusal(
         causes = answer.causes;
     }
     refused.code = match refusal_status(status, body) {
-        StatusCode::FORBIDDEN => Code::WriteForbidden,
+        StatusCode::FORBIDDEN => forbidden,
         StatusCode::NOT_FOUND => Code::WriteNotFound,
         StatusCode::CONFLICT => Code::WriteConflict,
         // The uid sent is not the object's: it was replaced since the popup showed it.
@@ -320,13 +336,15 @@ pub(crate) fn refusal(
         {
             Code::WriteConflict
         }
-        StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY => Code::WriteInvalid,
-        StatusCode::UNAUTHORIZED => code_for_status(status).unwrap_or(Code::WriteFailed),
+        StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY if step == WriteStep::Write => {
+            Code::WriteInvalid
+        }
+        StatusCode::UNAUTHORIZED => code_for_status(status).unwrap_or(failed),
         _ => {
             refused
                 .params
                 .insert(param::STATUS.to_string(), status.as_u16().to_string());
-            Code::WriteFailed
+            failed
         }
     };
     if refused.code == Code::WriteInvalid {

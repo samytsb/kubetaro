@@ -86,7 +86,7 @@ pub mod field_keys {
     pub const POD_MANAGEMENT: &str = "kinds.field.pod_management";
     /// "Modèles de volumes".
     pub const CLAIM_TEMPLATES: &str = "kinds.field.claim_templates";
-    /// "Sélecteur de nœuds".
+    /// "Sélecteur de Nodes".
     pub const NODE_SELECTOR: &str = "kinds.field.node_selector";
     /// "Complétions".
     pub const COMPLETIONS: &str = "kinds.field.completions";
@@ -100,9 +100,9 @@ pub mod field_keys {
     pub const ACTIVE: &str = "kinds.field.active";
     /// "Limite d'essais".
     pub const BACKOFF_LIMIT: &str = "kinds.field.backoff_limit";
-    /// "Démarré le".
+    /// "Démarré".
     pub const STARTED_AT: &str = "kinds.field.started_at";
-    /// "Terminé le".
+    /// "Terminé".
     pub const COMPLETED_AT: &str = "kinds.field.completed_at";
     /// "Durée".
     pub const DURATION: &str = "kinds.field.duration";
@@ -194,7 +194,11 @@ impl KindEnricher for WorkloadKinds {
                 row.integer("Desired"),
                 row.integer("Available").or_else(|| row.integer("Ready")),
             ),
-            "replicasets" => availability(row.integer("Desired"), row.integer("Ready")),
+            // An old revision is at zero by design: it is not listed before the ones that work.
+            "replicasets" => match row.integer("Desired") {
+                Some(0) => Severity::Healthy,
+                desired => availability(desired, row.integer("Ready")),
+            },
             "jobs" => job_severity(row.text("Status"), row.text("Completions")),
             "cronjobs" => match row.text("Suspend") {
                 Some(suspend) if suspend.eq_ignore_ascii_case("true") => Severity::Warning,

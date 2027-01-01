@@ -567,6 +567,168 @@ fn minutes_without_a_live_pod_watch_are_not_covered() {
     assert_eq!(covered(start + 5 * MINUTE), MINUTE);
 }
 
+/// The app is opened as a minute begins: it holds no count until something is read, then the
+/// whole of it does.
+#[test]
+fn a_minute_counts_nothing_before_the_first_list() {
+    let start = session_start();
+    let (mut engine, handles) = memory_engine(1_024);
+    subscribe(&mut engine, OverviewRange::Hour);
+    engine.tick(start + 100);
+    let series = last_series(&handles).expect("the first series");
+    let covered = series.buckets.iter().map(|bucket| bucket.covered);
+    assert_eq!(covered.sum::<i64>(), 0, "nothing was read yet");
+    list_pods(&mut engine, start + 5_000, 1);
+    for second in 5..=60 {
+        engine.tick(start + second * 1_000);
+    }
+    let minutes = &engine.overview_sampler().history().minutes;
+    assert!(minutes.contains_key(&start), "{minutes:?}");
+}
+
+/// The network goes and stays away: the minute it went in loses its count once it is too long to
+/// be kept, and a minute that opens later never has one. The page is told at once, not at the next
+/// minute.
+#[test]
+fn a_minute_without_its_sources_has_no_count_on_the_page() {
+    let start = session_start();
+    let (mut engine, handles) = memory_engine(1_024);
+    subscribe(&mut engine, OverviewRange::Hour);
+    list_pods(&mut engine, start + 100, 1);
+    let mut seen = Vec::new();
+    for second in 1..=200 {
+        let at = start + second * 1_000;
+        match second {
+            ..80 => tick_live(&mut engine, at),
+            80 => {
+                engine.apply_delta(&delta(5, at, DeltaOp::WatchError, None), at);
+                engine.tick(at);
+            }
+            _ => engine.tick(at),
+        }
+        if let Some(series) = last_series(&handles) {
+            let open = series.buckets.last().expect("a minute is open");
+            seen.push((second, open.start - start, open.covered));
+        }
+    }
+    let expected = [
+        (1, 0, MINUTE),
+        (60, MINUTE, MINUTE),
+        // 15 s after the last tick that found the sources live.
+        (94, MINUTE, 0),
+        (120, 2 * MINUTE, 0),
+        (180, 3 * MINUTE, 0),
+    ];
+    assert_eq!(seen, expected, "second, minute, time counted");
+    assert_eq!(recorded(&engine), [start]);
+}
+
+/// A minute that opens while a list is read again has its count as soon as the list is there.
+#[test]
+fn a_minute_that_opens_during_a_short_hole_is_counted_once_it_is_over() {
+    let start = session_start();
+    let (mut engine, handles) = memory_engine(1_024);
+    subscribe(&mut engine, OverviewRange::Hour);
+    list_pods(&mut engine, start + 100, 1);
+    for second in 1..59 {
+        tick_live(&mut engine, start + second * 1_000);
+    }
+    let lost = start + 59_000;
+    engine.apply_delta(&delta(5, lost, DeltaOp::WatchError, None), lost);
+    engine.tick(lost);
+    let covered = |handles: &UiHandles| {
+        let series = last_series(handles).expect("the page is told");
+        series.buckets.last().expect("a minute is open").covered
+    };
+    engine.tick(start + MINUTE);
+    assert_eq!(covered(&handles), 0, "nobody counts yet");
+    list_pods(&mut engine, start + MINUTE + 2_000, 1);
+    engine.tick(start + MINUTE + 2_000);
+    assert_eq!(covered(&handles), MINUTE);
+    for second in 3..=60 {
+        tick_live(&mut engine, start + MINUTE + second * 1_000);
+    }
+    assert_eq!(recorded(&engine), [start, start + MINUTE]);
+}
+
+/// The server ends a watch in the normal course of things (410): its list is read again at once.
+#[test]
+fn a_watch_that_is_read_again_at_once_leaves_no_hole_and_loses_no_count() {
+    let start = session_start();
+    let (mut engine, _handles) = memory_engine(1_024);
+    let events = |count: u32, at: UnixMillis| {
+        let event = warning("db.1", 10, "Pod", count, 5);
+        [
+            event_delta(1, at, DeltaOp::InitStarted, None),
+            event_delta(2, at, DeltaOp::InitApplied, Some(event)),
+            event_delta(3, at, DeltaOp::InitDone, None),
+        ]
+    };
+    let secrets = |refreshed: i64, at: UnixMillis| {
+        let object = database_secret(refreshed, "True", -7_200);
+        [
+            es_delta(1, at, DeltaOp::InitStarted, None),
+            es_delta(2, at, DeltaOp::InitApplied, Some(object)),
+            es_delta(3, at, DeltaOp::InitDone, None),
+        ]
+    };
+    // The three lists at `seconds`, then the ticks of the host until `until`.
+    let list = |engine: &mut Engine, seconds: i64, count: u32| {
+        let at = start + seconds * 1_000;
+        list_pods(engine, at, count);
+        for item in events(count, at).iter().chain(&secrets(seconds - 1, at)) {
+            engine.apply_delta(item, at);
+        }
+    };
+    let run = |engine: &mut Engine, from: i64, until: i64| {
+        for step in from * 10..until * 10 {
+            engine.tick(start + step * 100);
+        }
+    };
+    let lose = |engine: &mut Engine, seconds: i64| {
+        let at = start + seconds * 1_000;
+        let error = Some(Code::WatchRelist);
+        for lost in [
+            delta(9, at, DeltaOp::WatchError, None),
+            event_delta(9, at, DeltaOp::WatchError, None),
+            es_delta(9, at, DeltaOp::WatchError, None),
+        ] {
+            engine.apply_delta(&Delta { error, ..lost }, at);
+        }
+    };
+    list(&mut engine, 0, 1);
+    run(&mut engine, 0, 90);
+    // Two seconds in the middle of a minute, then two around the end of one.
+    for (lost, back, count, until) in [(90, 92, 3, 179), (179, 181, 4, 250)] {
+        lose(&mut engine, lost);
+        run(&mut engine, lost, back);
+        list(&mut engine, back, count);
+        run(&mut engine, back, until);
+    }
+    // Twenty seconds are a real part of a minute: what happened in them is not known.
+    lose(&mut engine, 250);
+    run(&mut engine, 250, 270);
+    list(&mut engine, 270, 9);
+    run(&mut engine, 270, 301);
+    let minutes = &engine.overview_sampler().history().minutes;
+    let counted = |minute: i64| {
+        minutes.get(&(start + minute * MINUTE)).map(|sample| {
+            let pods = sample.pods.map(|pods| pods.running);
+            (
+                sample.restarts,
+                sample.warnings,
+                sample.syncs_succeeded,
+                pods,
+            )
+        })
+    };
+    assert_eq!(counted(0), Some((0, 1, 0, Some(1))), "a first list");
+    assert_eq!(counted(1), Some((2, 2, 1, Some(1))), "counted once");
+    assert_eq!(counted(2), Some((0, 0, 0, Some(1))), "lost at its end");
+    assert_eq!(counted(3), Some((1, 1, 1, Some(1))), "when it is read");
+    assert_eq!(counted(4), None, "a hole");
+}
+
 #[test]
 fn a_clock_jump_and_back_within_the_grace_period_loses_no_row() {
     let directory = tempfile::tempdir().expect("temporary directory");
@@ -728,6 +890,50 @@ fn scope(kind: Kind, namespace: &str) -> Scope {
         kind,
         namespace: Some(namespace.to_string()),
     }
+}
+
+/// What is open in a namespace that the app stops following is not resolved: nobody can tell.
+#[test]
+fn the_problems_of_a_namespace_dropped_from_the_plan_are_not_resolved() {
+    let failing = |namespace: &str, name: &str, number| {
+        let mut pod = pod_in(namespace, name, number, 7);
+        pod["status"]["containerStatuses"][0]["ready"] = json!(false);
+        pod["status"]["containerStatuses"][0]["state"] =
+            json!({"waiting": {"reason": "CrashLoopBackOff", "message": "back-off"}});
+        pod
+    };
+    let start = session_start();
+    let (mut engine, _handles) = memory_engine(1_024);
+    for (namespace, pod) in [
+        ("payments", failing("payments", "api-0", 1)),
+        ("web", failing("web", "front-0", 2)),
+    ] {
+        list_in(&mut engine, Kind::Pod, namespace, start, &[pod]);
+    }
+    let mut now = start;
+    let mut run = |engine: &mut Engine, seconds: i64| {
+        for _ in 0..seconds / 5 {
+            now += 5_000;
+            engine.tick(now);
+        }
+        now
+    };
+    // Long enough for two recomputes: a problem seen once never resolves.
+    let at = run(&mut engine, 180);
+    assert!(engine.issues_revision() >= 2);
+    assert_eq!(engine.issue_list().open.len(), 2);
+    engine.unwatch(&scope(Kind::Pod, "web"), true, at);
+    let at = run(&mut engine, 180);
+    assert_eq!(engine.issue_list().open.len(), 1, "it is not shown either");
+    assert_eq!(engine.issue_list().resolved, []);
+
+    // The Pod of a namespace that is followed really goes: its problem is resolved.
+    list_in(&mut engine, Kind::Pod, "payments", at, &[]);
+    run(&mut engine, 180);
+    let resolved: Vec<&str> = (engine.issue_list().resolved.iter())
+        .map(|resolved| resolved.issue.cause.key.name.as_str())
+        .collect();
+    assert_eq!(resolved, ["api-0"]);
 }
 
 #[test]

@@ -332,6 +332,30 @@ fn what_was_read_everywhere_answers_for_a_namespace_unless_a_part_is_missing() {
     only_rules(&bench.tick());
 }
 
+/// The model of a rule was just created: the kind of the rule comes with the next reading of
+/// what the cluster serves.
+#[test]
+fn a_kind_of_rules_that_comes_later_is_read_at_once() {
+    let mut bench = Bench::new(served(false));
+    bench.ask(&[]);
+    assert!(bench.tick().is_empty());
+    let _ = bench.told();
+    let serve = |bench: &mut Bench, kyverno: bool, at: UnixMillis| {
+        let mut list = served(kyverno);
+        list.discovered_at = Some(at);
+        bench.kinds.apply(crate::kinds::KindInput::Kinds(list));
+    };
+    // The same kinds, read again.
+    serve(&mut bench, false, NOW + 1);
+    assert!(bench.tick().is_empty());
+    let _ = bench.told();
+
+    serve(&mut bench, true, NOW + 2);
+    both(&bench.tick(), &[]);
+    assert!(bench.told().is_some_and(|page| page.reading));
+    assert!(bench.tick().is_empty(), "once");
+}
+
 #[test]
 fn a_page_opened_again_reads_only_what_is_old() {
     let mut bench = Bench::new(served(true));
@@ -372,6 +396,37 @@ fn a_change_made_in_the_app_reads_the_rules_again_and_not_the_reports() {
 }
 
 #[test]
+fn offline_the_page_keeps_what_was_read_with_its_time() {
+    let mut bench = Bench::new(served(true));
+    bench.ask(&[]);
+    assert!(!bench.host.holds(), "asking replaces nothing");
+    let (rules, _) = both(&bench.tick(), &[]);
+    // The network goes before the reports are read.
+    bench.give_rules(rules, Vec::new());
+    bench.host.session_ended();
+    bench.connected = false;
+    assert_eq!(bench.tick(), []);
+    assert!(bench.page().reading, "the reports are still to be read");
+    bench.connected = true;
+    let tasks = bench.tick();
+    let [ComplianceTask::Reports { id, .. }] = tasks.as_slice() else {
+        panic!("{tasks:?}");
+    };
+    bench.give_reports(*id, lists(1, 1));
+    bench.read_all();
+    bench.page();
+
+    bench.send(&Command::RefreshCompliance);
+    assert!(bench.host.holds());
+    bench.connected = false;
+    assert_eq!(bench.tick(), []);
+    let page = bench.page();
+    assert_eq!((page.reading, page.read_at), (false, Some(NOW)));
+    bench.connected = true;
+    both(&bench.tick(), &[]);
+}
+
+#[test]
 fn closing_the_page_or_losing_the_session_leaves_nothing_behind() {
     let mut bench = Bench::new(served(true));
     bench.ask(&[]);
@@ -396,4 +451,105 @@ fn closing_the_page_or_losing_the_session_leaves_nothing_behind() {
     };
     assert_eq!(bench.host.handle(&stale, true, NOW), None);
     assert!(!bench.host.is_open());
+}
+
+/// Both sides, read without a network.
+fn lost(rules: u64, reports: u64) -> [ComplianceInput; 2] {
+    let gap = || ComplianceGap {
+        why: GapWhy::Failed,
+        ..gap_of_a_list()
+    };
+    [
+        ComplianceInput::Rules {
+            id: rules,
+            found: Box::default(),
+            gaps: vec![gap()],
+        },
+        ComplianceInput::Reports {
+            id: reports,
+            lists: Box::default(),
+            gaps: vec![gap()],
+        },
+    ]
+}
+
+#[test]
+fn a_reading_that_the_network_cuts_leaves_the_page_as_it_was() {
+    let mut bench = Bench::new(served(true));
+    bench.opened(&[], lists(1, 1));
+    bench.read_all();
+    bench.tick();
+    let before = bench.page();
+    bench.send(&Command::RefreshCompliance);
+    let (rules, reports) = both(&bench.tick(), &[]);
+    for input in lost(rules, reports) {
+        assert!(bench.host.cut(input, NOW + 60_000));
+    }
+    assert!(bench.host.holds());
+    bench.connected = false;
+    assert_eq!(bench.tick(), []);
+    let kept = bench.page();
+    assert_eq!((kept.read_at, kept.reading), (Some(NOW), false));
+    assert_eq!((&kept.gaps, &kept.rules), (&before.gaps, &before.rules));
+    bench.connected = true;
+    both(&bench.tick(), &[]);
+
+    // A first reading says why, and is read again; so does the page opened again soon.
+    let mut bench = Bench::new(served(true));
+    bench.ask(&[]);
+    for _ in 0..2 {
+        bench.connected = true;
+        let (rules, reports) = both(&bench.tick(), &[]);
+        for input in lost(rules, reports) {
+            assert!(bench.host.cut(input, NOW));
+        }
+        assert!(bench.host.holds(), "or it would be read again and again");
+        bench.connected = false;
+        assert_eq!(bench.tick(), []);
+        let said = bench.page();
+        assert_eq!((said.gaps.len(), said.reading), (2, false));
+        assert!(said.nothing_read, "the page was only tried");
+    }
+    bench.send(&Command::LeaveCompliance);
+    bench.ask(&[]);
+    bench.connected = true;
+    let (rules, reports) = both(&bench.tick(), &[]);
+    // The reports are read, and there is none: the rules alone are missing.
+    let [without_rules, _] = lost(rules, reports);
+    bench.host.apply(without_rules, NOW);
+    bench.give_reports(
+        reports,
+        Box::new(Lists {
+            answered: true,
+            ..Lists::default()
+        }),
+    );
+    bench.tick();
+    let said = bench.page();
+    assert_eq!((said.gaps.len(), said.nothing_read), (1, false));
+}
+
+#[test]
+fn whole_reports_that_the_network_cuts_are_read_again() {
+    let mut bench = Bench::new(served(true));
+    bench.opened(&[], lists(2, 0));
+    let tasks = bench.tick();
+    let [ComplianceTask::Wholes { id, reports }] = tasks.as_slice() else {
+        panic!("{tasks:?}");
+    };
+    let answer = ComplianceInput::Wholes {
+        id: *id,
+        reports: vec![
+            (reports[0].clone(), Ok(RuleReport::default())),
+            (reports[1].clone(), Err(GapWhy::Failed)),
+        ],
+    };
+    assert!(bench.host.cut(answer, NOW));
+    assert!(bench.host.holds(), "or they would be read again and again");
+    bench.connected = false;
+    assert_eq!(bench.tick(), []);
+    assert!(!bench.page().reading_whole);
+    bench.connected = true;
+    let (count, again) = bench.read_all();
+    assert_eq!((count, again), (1, vec![reports[1].name.clone()]));
 }

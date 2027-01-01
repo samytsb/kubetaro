@@ -145,6 +145,17 @@ pub struct Scaling {
     pub down: Option<DownNote>,
     /// The steps that could not be read.
     pub unread: Vec<ChainRead>,
+    /// The lists read in part, where what was looked for was not in that part.
+    pub cut: Vec<CutList>,
+}
+
+/// A list the cluster holds more of than the app reads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CutList {
+    /// What it lists, as Kubernetes writes it ("ReplicaSets").
+    pub kinds: String,
+    /// How many were read, the first ones by name.
+    pub read: u32,
 }
 
 impl Scaling {
@@ -176,7 +187,7 @@ pub enum Verdict {
     Growing,
     /// KEDA sees nothing to do: the workload stays at its lowest.
     Idle,
-    /// A step could not be read, and no other one explains it.
+    /// A step could not be read, or a list was read in part, and nothing else explains it.
     NotKnown,
     /// Every step was read, and none explains it.
     Unexplained,
@@ -254,6 +265,18 @@ pub struct ScalingBlock {
     pub certain: bool,
     /// What the cluster says of it, word for word, without anything that looks like a secret.
     pub said: Option<Said>,
+}
+
+impl ScalingBlock {
+    /// Whether it is proven, or was when the list of Pods was last read: what comes from that
+    /// list alone is a lead only because the list is old, and is as bad as it was (rule A8).
+    pub fn was_proven(&self) -> bool {
+        let of_the_list = matches!(
+            self.what,
+            BlockKind::NoRoom { .. } | BlockKind::WaitsForPod { .. }
+        );
+        self.certain || of_the_list
+    }
 }
 
 /// What blocks.
@@ -339,6 +362,8 @@ pub enum BlockKind {
         /// Why.
         refusal: Refusal,
     },
+    /// The workload was created with `spec.paused`: it gets its first Pod once it is resumed.
+    PausedFromStart,
     /// A StatefulSet creates its Pods one after another, and this one is not ready.
     WaitsForPod {
         /// The Pod.
@@ -580,7 +605,8 @@ pub struct TargetHop {
     pub created: u32,
     /// Those that are ready.
     pub ready: u32,
-    /// `spec.paused`: a paused Deployment still scales, so this is only said.
+    /// `spec.paused`: a Deployment that has a version still scales while it is paused, so this
+    /// is only said ([`BlockKind::PausedFromStart`] otherwise).
     pub paused: bool,
 }
 

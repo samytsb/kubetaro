@@ -30,9 +30,11 @@
 //!    scale, a restart, a cordon, a suspend or a trigger, the real kind, the uid, the
 //!    replicas now, the name of the Job a trigger creates and the notes in
 //!    [`ConfirmationRequest::write`]), or [`crate::Event::ActionUnavailable`] with the
-//!    reason to show on the disabled action: `protected.identity_unconfirmed`,
-//!    `protected.offline`, `protected.invalid_target`, `exec.kubectl_not_found` (with
-//!    the command to copy), `delete.uid_unknown`, `protected.uid_unknown`.
+//!    reason: `protected.invalid_target` and `exec.invalid_argument`, about the object,
+//!    stay on the disabled action; the others are said once
+//!    (`protected.identity_unconfirmed`, `protected.offline`, `protected.request_stale`,
+//!    `exec.kubectl_not_found` with the command to copy, `delete.uid_unknown`,
+//!    `protected.uid_unknown`).
 //! 3. The user confirms in the popup with its action button ("Supprimer", "Ouvrir le
 //!    shell", "Appliquer", "Mettre à l'échelle", "Redémarrer", "Cordonner",
 //!    "Décordonner", "Suspendre", "Reprendre", "Déclencher", "Drainer"; "Annuler" has

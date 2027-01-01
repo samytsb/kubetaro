@@ -92,7 +92,7 @@ pub mod keys {
     pub const AUTO: &str = "application.auto";
     /// What that means for a rollback, and what to do.
     pub const AUTO_WHY: &str = "application.auto_why";
-    /// What the history holds (`{count}`), and what it does not.
+    /// What the history holds (counted), and what it does not.
     pub const KEPT: &str = "application.kept";
     /// The history is empty.
     pub const NO_VERSIONS: &str = "application.no_versions";

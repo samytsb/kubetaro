@@ -11,11 +11,11 @@
 .rsz-link { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-decoration: underline 1px color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 4px; cursor: pointer; }
 .rsz-link:hover { color: var(--text); }
 .rsz-again {
-  width: 28px; height: 28px; margin-left: -4px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0;
+  width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0;
   border-radius: var(--r-radius-control); background: transparent; color: var(--text-2); cursor: pointer;
 }
-.rsz-again:hover:not(:disabled) { background: var(--hover-wash); color: var(--text); }
-.rsz-again:disabled { opacity: 0.45; cursor: default; }
+.rsz-again:hover:not([aria-disabled="true"]) { background: var(--hover-wash); color: var(--text); }
+.rsz-again[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 
 /* ---------- The answer ---------- */
 .rsz-top { padding: 12px 18px 0; }
@@ -39,22 +39,23 @@
 .rsz-head > span, .rsz-sec > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .rsz-sec { height: 32px; margin: 10px 0 0; padding: 0 18px 7px; align-items: end; font-size: 12px; font-stretch: 89%; color: var(--text-3); white-space: nowrap; }
 .rsz-sec h2 { grid-column: 1 / -2; margin: 0; font-size: 12.5px; font-weight: 560; font-stretch: 95%; color: var(--text); }
-.rsz-sec h2 .c { margin-left: 8px; font-weight: 440; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.rsz-sec h2 .c { margin-left: 6px; font-weight: 440; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .rsz-row, .rsz-fold {
   position: relative; height: 34px; margin: 0 6px; padding: 0 12px; border-radius: var(--r-radius-row);
   font-size: 12.5px; font-stretch: 89%; color: var(--text-2); white-space: nowrap; cursor: pointer;
 }
 .rsz-row { font-variant-numeric: tabular-nums; }
-.rsz-row::after { content: ""; position: absolute; left: 39px; right: 12px; bottom: 0; height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.rsz-row::after { position: absolute; left: 39px; right: 12px; top: calc(-1 * var(--border)); height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.rsz-row + .rsz-row::after { content: ""; }
 .rsz-row:hover, .rsz-fold:hover { background: var(--hover-wash); }
 .rsz-row.on, .rsz-fold.on { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
-.rsz-row.on::after, .rsz-row.open::after, .rsz-row:has(+ .rsz-row.on)::after, .rsz-row:not(:has(+ .rsz-row))::after { display: none; }
+.rsz-row.on::after, .rsz-row.on + .rsz-row::after { display: none; }
 .rsz-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .rsz-row > .rsz-chev, .rsz-fold > .rsz-chev { flex: none; display: flex; overflow: visible; color: var(--text-3); }
 .rsz-row.open > .rsz-chev, .rsz-fold.open > .rsz-chev { transform: rotate(90deg); }
 .rsz-name b { font-weight: 540; color: var(--text); }
-.rsz-name .k { margin-left: 8px; color: var(--text-3); }
-.rsz-tag { display: inline-block; margin-left: 8px; padding: 0 5px; border-radius: var(--r-radius-tag); box-shadow: inset 0 0 0 1px var(--line); font-size: 11.5px; font-weight: 440; line-height: 17px; color: var(--text-2); }
+.rsz-name .k { margin-left: 5px; color: var(--text-3); }
+.rsz-tag { display: inline-block; margin-left: 5px; padding: 0 5px; border-radius: var(--r-radius-tag); box-shadow: inset 0 0 0 1px var(--line); font-size: 11.5px; font-weight: 440; line-height: 17px; color: var(--text-2); }
 .rsz-row .rsz-ns { color: var(--text-3); }
 .rsz-num { text-align: right; }
 /* The numbers keep their place from row to row; a long unit takes from the bar. */
@@ -88,7 +89,7 @@
 .rsz-t thead th:first-child { padding-left: 0; text-align: left; }
 .rsz-t tbody th { max-width: 190px; padding: 5px 0 0; vertical-align: top; text-align: left; font-weight: 540; color: var(--text); }
 .rsz-t tbody th > span:first-child { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
-.rsz-t tbody th > .rsz-tag { margin: 0 0 0 8px; }
+.rsz-t tbody th > .rsz-tag { margin: 0 0 0 5px; }
 .rsz-t .k { text-align: left; color: var(--text-3); }
 .rsz-t tbody + tbody { border-top: 1px solid var(--r-slab-line-soft); }
 .rsz-t .now { font-weight: 600; color: var(--text); }

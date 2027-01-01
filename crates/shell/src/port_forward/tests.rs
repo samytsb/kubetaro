@@ -264,6 +264,33 @@ fn a_rollout_is_seen_in_the_watched_pods() {
     assert!(run.tick_with(since + 4_000, &after).is_empty());
 }
 
+/// The Pods are looked at again at once after the clock was set back.
+#[test]
+fn a_clock_set_back_does_not_hold_the_look_at_the_pods() {
+    let mut run = Run::active();
+    let before = pods(&[("api-a", 1, true)]);
+    for at in [T0 + 16, T0 + 5_000] {
+        assert!(run.tick_with(at, &before).is_empty());
+    }
+    assert_eq!(
+        run.tick_with(T0 - 3_600_000, &pods(&[("api-b", 2, true)])),
+        run.drop_for(Code::PortForwardPodGone)
+    );
+}
+
+/// The pauses of an outage go back with the clock.
+#[test]
+fn a_clock_set_back_does_not_hold_the_next_run() {
+    let mut run = Run::active();
+    let _ = run.tick(T0 + 60_000);
+    run.fails(1, Code::PortForwardLostConnection, T0 + 60_000);
+    assert!(run.tick(T0 + 60_000).is_empty());
+    let back = T0 - 3_600_000;
+    assert!(run.tick(back).is_empty());
+    assert!(run.tick(back + 999).is_empty());
+    assert_eq!(run.tick(back + 1_000), run.start(2));
+}
+
 /// Nothing runs for another context or identity than the confirmed ones, nor while the
 /// app is not connected; that time does not count.
 #[test]
@@ -497,4 +524,7 @@ fn the_watched_pods_say_that_a_pod_of_the_list_is_gone() {
     assert_eq!(saved(&run.host), ["api-0 gone"]);
     let _ = run.tick_with(T0 + 2_000, &pods(&[("api-0", 2, true)]));
     assert_eq!(saved(&run.host), ["api-0"]);
+    // The clock was set back.
+    let _ = run.tick_with(T0 - 3_600_000, &pods(&[("api-1", 1, true)]));
+    assert_eq!(saved(&run.host), ["api-0 gone"]);
 }

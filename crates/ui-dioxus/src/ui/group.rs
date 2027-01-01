@@ -13,16 +13,17 @@ use kd_api::codes::param;
 use kd_api::group::{
     GroupAction, GroupConfirmation, GroupEnd, GroupNote, GroupReason, GroupReport,
 };
+use kd_api::helm::is_release;
 use kd_api::protected::MAX_REPLICAS;
 use kd_api::view::TableId;
 use kd_api::{Kind, ObjectKey};
-use kd_catalog::group::{effect_key, end_key, keys, title_key, unanswered_key};
+use kd_catalog::group::{effect_key, end_key, is_refusal, keys, title_key, unanswered_key};
 use kd_catalog::operate::keys as operated;
-use kd_catalog::{Catalog, keys as words};
+use kd_catalog::{Catalog, PluralForm, keys as words};
 
 use super::protected::{
-    cancel, focus_on_mount, leave, popup_blurred, popup_focused, press, reason_text,
-    remember_popup_button, replicas_field, submit_scale,
+    DIMMED_REASON_ID, cancel, dimmed_action, dimmed_reason, focus_on_mount, leave, popup_blurred,
+    popup_focused, press, reason_text, remember_popup_button, replicas_field, submit_scale,
 };
 use super::row_menu::nav_table;
 use super::{View, icons};
@@ -31,6 +32,7 @@ use crate::clipboard;
 use crate::group::{GroupScale, GroupStep, can_stop, kind_of, kind_word, progress, stopping};
 use crate::keys::{Effect, FocusTarget};
 use crate::protected::{ConfirmButton, action_guarded};
+use crate::shortcuts::Stroke;
 use crate::text::display_safe;
 
 /// The id of the hidden text "Copier les noms" copies where the webview copies.
@@ -50,8 +52,13 @@ fn plural(count: usize) -> u64 {
 
 /// The Kubernetes word for `count` objects of `kind`.
 fn word(view: &View, kind: Kind, count: usize) -> String {
+    let catalog = view.catalog();
+    let one = catalog.locale().plural_form(plural(count)) == PluralForm::One;
+    if is_release(kind) && !one {
+        return catalog.text(kd_catalog::compare::keys::RELEASES);
+    }
     let name = super::kinds::kind_name(view, kind);
-    kind_word(view.catalog(), &view.frame.kinds, &name, count)
+    kind_word(catalog, &view.frame.kinds, &name, count)
 }
 
 /// "5 Pods sélectionnés".
@@ -61,13 +68,13 @@ pub(super) fn count_text(view: &View, kind: Kind, count: usize) -> String {
         .text_count(keys::BAR_COUNT, plural(count), &[("kind", &word)])
 }
 
-/// "Copier les noms": the names, one per line (never a value).
-pub(super) fn copy_names(names: &str) {
-    if clipboard::COPIES_IN_WEBVIEW {
-        super::banner::copy_element_text(NAMES_ELEMENT_ID);
-    } else {
-        let _ = clipboard::copy_text(names);
-    }
+/// "Copier les noms": the names, one per line (never a value), then how many.
+pub(super) fn copy_names(view: &View, names: &str) {
+    let count = names.lines().count();
+    super::banner::copy_text(view, NAMES_ELEMENT_ID, names, move |view| {
+        let mut data = view.host_data;
+        data.with_mut(|data| data.protected.names_copied(count));
+    });
 }
 
 /// The words of an action on the checked rows: the ones of one object, but "Copier les
@@ -166,7 +173,7 @@ pub(super) fn selection_bar(view: &View, table: TableId) -> Element {
                     span { class: "kbd", "esc" }
                 }
                 if let Some(names) = names {
-                    pre { id: NAMES_ELEMENT_ID, class: "vh", "aria-hidden": "true", "{names}" }
+                    pre { id: NAMES_ELEMENT_ID, class: "copy-source selectable", "aria-hidden": "true", "{names}" }
                 }
             }
         }
@@ -214,7 +221,7 @@ fn bar_button(
             {icon}
             span { class: "t", "{text}" }
             if action == ObjectAction::Delete {
-                span { class: "kbd", "⌘⌫" }
+                span { class: "kbd", {view.cap(Stroke::CommandBackspace)} }
             }
             if let Some(reason) = reason {
                 span { id: "{reason_id}", class: "vh", "{reason}" }
@@ -252,7 +259,6 @@ pub(super) fn scale_dialog(view: &View, dialog: &GroupScale) -> Element {
         }
     });
     let cancel_view = view.clone();
-    let submit_view = view.clone();
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
@@ -275,13 +281,7 @@ pub(super) fn scale_dialog(view: &View, dialog: &GroupScale) -> Element {
                     onclick: move |_| cancel(&cancel_view),
                     "{cancel_label}"
                 }
-                button {
-                    class: "btn primary",
-                    r#type: "button",
-                    disabled: !ready,
-                    onclick: move |_| submit_scale(&submit_view),
-                    "{continue_label}"
-                }
+                {super::next_step(view, &continue_label, ready, false, submit_scale)}
             }
         }
     }
@@ -407,6 +407,7 @@ fn ask_buttons(
     // "Arrêter" keeps the focus when there is nothing left to stop: it is dimmed, never
     // `disabled`.
     let dimmed = sending && !can_stop(&view.ui.protected, data);
+    let off = if sending { None } else { dimmed_action(view) };
     let note = sending.then(|| catalog.text(keys::STOP_NOTE));
     let running = sending.then(|| running(view));
     let step_name = if sending { "sending" } else { "asking" };
@@ -425,7 +426,7 @@ fn ask_buttons(
                 "aria-describedby": if sending { Some(STOP_NOTE_ID) } else { None },
                 onmounted: move |event| {
                     remember_popup_button(handles, ConfirmButton::Cancel, event.data());
-                    focus_on_mount(&event);
+                    focus_on_mount(handles, &event);
                 },
                 onfocus: move |_| popup_focused(state, ConfirmButton::Cancel),
                 onblur: move |_| popup_blurred(state, ConfirmButton::Cancel),
@@ -439,6 +440,9 @@ fn ask_buttons(
                 class: "{action_class}",
                 r#type: "button",
                 disabled: sending,
+                title: off.clone(),
+                "aria-disabled": off.is_some().then_some("true"),
+                "aria-describedby": off.is_some().then_some(DIMMED_REASON_ID),
                 onmounted: move |event| {
                     remember_popup_button(handles, ConfirmButton::Action, event.data());
                 },
@@ -447,6 +451,7 @@ fn ask_buttons(
                 onclick: move |_| press(&press_view),
                 "{submit}"
             }
+            {dimmed_reason(off.as_deref())}
         }
     }
 }
@@ -607,6 +612,7 @@ fn recap(view: &View, confirmation: &GroupConfirmation, places: bool) -> Element
                             span { key: "{index}",
                                 code { "{name}" }
                                 if let Some(count) = count {
+                                    " "
                                     span { class: "n", "{count}" }
                                 }
                             }
@@ -792,9 +798,10 @@ fn skipped(view: &View, reasons: &[GroupReason]) -> Element {
     rsx! {
         div { class: "write-notes group-skipped", role: "note",
             for (index , line , shown , every) in lines {
-                p { key: "{index}", title: "{every}",
-                    "{line} "
-                    code { "{shown}" }
+                // On the names: a title on the line would be its name for a screen reader.
+                p { key: "{index}",
+                    "{line} · "
+                    code { title: "{every}", "{shown}" }
                 }
             }
         }
@@ -979,7 +986,7 @@ fn result_dialog(view: &View, confirmation: &GroupConfirmation, report: &GroupRe
                         r#type: "button",
                         onmounted: move |event| {
                             remember_popup_button(handles, ConfirmButton::Cancel, event.data());
-                            focus_on_mount(&event);
+                            focus_on_mount(handles, &event);
                         },
                         onfocus: move |_| popup_focused(state, ConfirmButton::Cancel),
                         onblur: move |_| popup_blurred(state, ConfirmButton::Cancel),
@@ -995,7 +1002,7 @@ fn result_dialog(view: &View, confirmation: &GroupConfirmation, report: &GroupRe
     }
 }
 
-/// The objects refused for one reason, or left without an answer (never said "refused"):
+/// The objects refused for one reason, or that failed, or left without an answer:
 /// their names, what the cluster said, what to do, the command of a 403.
 fn refusal(view: &View, index: usize, reason: &GroupReason) -> Element {
     let catalog = view.catalog();
@@ -1006,7 +1013,12 @@ fn refusal(view: &View, index: usize, reason: &GroupReason) -> Element {
         Some(key) => catalog.text_count(key, count, &[]),
         None => {
             let why = why(view, reason);
-            catalog.text_count(keys::RESULT_REFUSED, count, &[("reason", &why)])
+            let key = if is_refusal(reason.code, &reason.params) {
+                keys::RESULT_REFUSED
+            } else {
+                keys::RESULT_FAILED
+            };
+            catalog.text_count(key, count, &[("reason", &why)])
         }
     };
     let command = reason
@@ -1018,7 +1030,7 @@ fn refusal(view: &View, index: usize, reason: &GroupReason) -> Element {
         None
     } else {
         catalog
-            .action(reason.code, &reason.params, view.frame.now)
+            .action_once(reason.code, &reason.params, view.frame.now)
             .map(|next| display_safe(&next).into_owned())
     };
     let said = reason.params.get(param::MESSAGE).map(|message| {

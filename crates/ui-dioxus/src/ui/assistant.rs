@@ -533,19 +533,13 @@ fn code_block(view: &View, key: MessageKey, index: usize, text: String) -> Eleme
 /// elsewhere the webview copies the element by its id, the text never goes into a
 /// script), then "Copié dans le presse-papiers".
 fn copy_code(view: &View, id: &str, text: &str) {
-    let copied = if crate::clipboard::COPIES_IN_WEBVIEW {
-        super::banner::copy_element_text(id);
-        true
-    } else {
-        crate::clipboard::copy_text(text)
-    };
-    if copied {
-        let id = id.to_string();
+    let shown = id.to_string();
+    super::banner::copy_text(view, id, text, move |view| {
         view.update(move |ui| {
-            ui.assistant.copied = Some(id);
+            ui.assistant.copied = Some(shown);
             Vec::new()
         });
-    }
+    });
 }
 
 /// What a read says ("Lu : …").
@@ -593,14 +587,14 @@ fn tool_text(view: &View, read: &ToolRead) -> String {
             container,
             lines,
             previous,
-        } => catalog.text_with(
+        } => catalog.text_count(
             if *previous {
                 keys::ASSISTANT_TOOL_LOGS_PREVIOUS
             } else {
                 keys::ASSISTANT_TOOL_LOGS
             },
+            u64::from(*lines),
             &[
-                ("count", &catalog.count(u64::from(*lines))),
                 ("name", &object_label(Some(namespace), pod)),
                 ("container", &display_safe(container)),
             ],

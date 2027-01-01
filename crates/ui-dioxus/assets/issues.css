@@ -42,10 +42,11 @@
   align-items: center; column-gap: 14px; margin: 0 6px; padding: 0 12px; border-radius: var(--r-radius-row); cursor: pointer;
   font-size: 12.5px; line-height: 19px; font-stretch: 91%; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-.irow::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.irow::after { position: absolute; left: 12px; right: 12px; top: calc(-1 * var(--border)); height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.irow + .irow::after { content: ""; }
 .irow:hover { background: var(--hover-wash); }
 .irow.on { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
-.irow.on::after, .irow:has(+ .irow.on)::after, .irow:has(+ .igh)::after { display: none; }
+.irow.on::after, .irow.on + .irow::after { display: none; }
 /* Two lines: the title, then what causes it, both already cut in their middle when they are
    too long (Rust, which also drops the area when it does not fit). */
 .irow > .sev { justify-self: center; align-self: start; margin-top: 14px; }
@@ -150,6 +151,7 @@
   padding: 0 10px; border: 0; border-radius: var(--r-radius-control);
   background: var(--r-slab-wash); font-family: var(--ui); font-size: 12.5px; color: var(--text-2); cursor: pointer;
 }
+.trace + .full-why { margin-top: var(--space-4); }
 .full-why:hover { background: var(--r-slab-wash-2); color: var(--text); }
 .full-why .kbd { margin-left: auto; }
 .full-why.reading { background: none; padding: 0; cursor: default; color: var(--text-3); }

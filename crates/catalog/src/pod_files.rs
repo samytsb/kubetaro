@@ -83,6 +83,10 @@ pub mod keys {
     pub const END_UNREACHABLE: &str = "pod_files.end.unreachable";
     /// "The cluster refused the command".
     pub const END_REFUSED: &str = "pod_files.end.refused";
+    /// "The command could not start".
+    pub const END_FAILED: &str = "pod_files.end.failed";
+    /// "The cluster could not run the command (HTTP {status})".
+    pub const END_FAILED_STATUS: &str = "pod_files.end.failed_status";
     /// "Nothing is there, or the account of the container cannot see it".
     pub const END_NOT_FOUND: &str = "pod_files.end.not_found";
     /// "This path is a file, not a folder".
@@ -204,6 +208,8 @@ pub const ALL_KEYS: &[&str] = &[
     keys::END_KILLED,
     keys::END_UNREACHABLE,
     keys::END_REFUSED,
+    keys::END_FAILED,
+    keys::END_FAILED_STATUS,
     keys::END_NOT_FOUND,
     keys::END_NOT_A_FOLDER,
     keys::END_NOT_A_FILE,

@@ -11,7 +11,7 @@ use kd_core::decode_pod::decode_pod;
 use kd_core::discovery::{DiscoveredResource, build_kind_list};
 use kd_core::engine::EngineChannels;
 use kd_core::kinds::builtin_kinds;
-use kd_core::model::Interner;
+use kd_core::model::{FirstList, Interner};
 use kd_core::scans::{ImageHead, ReportKind};
 use serde_json::json;
 
@@ -275,6 +275,19 @@ fn nothing_is_read_before_the_page_opens_nor_without_the_tools() {
 }
 
 #[test]
+fn a_tool_installed_while_the_app_runs_is_read_at_once() {
+    let mut bench = Bench::new(served(false), 2);
+    bench.send(&ask(&[]));
+    assert_eq!(bench.tick(), []);
+    let mut later = served(true);
+    later.discovered_at = Some(NOW + 1);
+    bench.kinds.apply(crate::kinds::KindInput::Kinds(later));
+    lists_of(&bench.tick(), &[]);
+    assert!(bench.page().tools.images);
+    assert_eq!(bench.tick(), [], "once");
+}
+
+#[test]
 fn a_cluster_that_does_not_say_what_it_serves_is_not_one_without_the_tools() {
     let not_yet = KindList {
         kinds: builtin_kinds(),
@@ -312,6 +325,25 @@ fn the_lists_wait_for_the_session_and_for_the_pods() {
     bench.pods_are(Freshness::Forbidden { at: NOW });
     lists_of(&bench.tick(), &[]);
     assert_eq!(bench.tick(), [], "once");
+}
+
+/// The first list of the Pods failed: the page does not wait for it, and is made again when it
+/// comes.
+#[test]
+fn the_lists_do_not_wait_for_pods_that_failed() {
+    let mut bench = Bench::new(served(true), 2);
+    bench.holds_pods = false;
+    bench.pods_are(Freshness::Untracked);
+    let everywhere = Scope {
+        kind: Kind::Pod,
+        namespace: None,
+    };
+    let awaited = &mut bench.state.awaited;
+    awaited.insert(everywhere.clone(), FirstList::Reading);
+    bench.send(&ask(&[]));
+    assert_eq!(bench.tick(), [], "they are being read");
+    bench.state.awaited.insert(everywhere, FirstList::Failed);
+    lists_of(&bench.tick(), &[]);
 }
 
 #[test]
@@ -397,14 +429,20 @@ fn a_list_that_was_refused_is_asked_again_for_the_namespaces_picked() {
         command: None,
         user: None,
     };
+    // Another list was read, and is empty.
     let answer = |id: u64, gaps: Vec<ScanGap>| ScansInput::Lists {
         id,
-        lists: Box::default(),
+        lists: Box::new(Lists {
+            answered: true,
+            ..Lists::default()
+        }),
         gaps,
     };
     bench.host.apply(answer(id, vec![gap.clone()]), NOW);
     bench.tick();
-    assert_eq!(bench.page().gaps, [gap]);
+    let page = bench.page();
+    assert_eq!(page.gaps, [gap]);
+    assert!(!page.nothing_read);
 
     bench.send(&ask(&["shop"]));
     let id = lists_of(&bench.tick(), &["shop"]);
@@ -565,6 +603,53 @@ fn the_tab_reads_its_workload_alone_and_again_when_asked() {
 }
 
 #[test]
+fn offline_the_page_and_the_tab_keep_what_was_read_with_its_time() {
+    let mut bench = Bench::new(served(true), 2);
+    bench.listed(2);
+    bench.read_all();
+    let images = bench.page().images;
+    bench.connected = false;
+    // Read again, then opened again when it is old.
+    for command in [Command::RefreshScans, ask(&[])] {
+        if command != Command::RefreshScans {
+            bench.send(&Command::LeaveScans);
+        }
+        let later = NOW + 24 * 3_600_000;
+        assert_eq!(bench.host.handle(&command, false, later), None);
+        assert!(bench.host.holds());
+        assert_eq!(bench.tick_at(later), []);
+        let page = bench.page();
+        assert_eq!((page.reading, page.read_at), (false, Some(NOW)));
+        assert_eq!(page.images.len(), images.len());
+        assert!(!page.images.is_empty());
+    }
+    bench.connected = true;
+    lists_of(&bench.tick(), &[]);
+    assert!(bench.page().reading);
+    bench.send(&Command::LeaveScans);
+
+    let key = ObjectKey::namespaced(Kind::Pod, "shop", "db-0-0");
+    let mut read = WorkloadScans::new(key.clone());
+    read.read_at = Some(NOW);
+    bench.send(&Command::AskWorkloadScans { key: Some(key) });
+    assert!(!bench.host.holds());
+    let tasks = bench.tick();
+    let [ScansTask::Workload { id, .. }] = tasks.as_slice() else {
+        panic!("{tasks:?}");
+    };
+    let scans = Box::new(read);
+    bench
+        .host
+        .apply(ScansInput::Workload { id: *id, scans }, NOW);
+    bench.send(&Command::RefreshWorkloadScans);
+    assert!(bench.host.holds());
+    bench.connected = false;
+    assert_eq!(bench.tick(), []);
+    let tab = bench.told().1.expect("told");
+    assert_eq!((tab.reading, tab.read_at), (false, Some(NOW)));
+}
+
+#[test]
 fn a_tab_of_a_cluster_without_the_tools_asks_nothing() {
     let mut bench = Bench::new(served(false), 2);
     bench.send(&Command::AskWorkloadScans {
@@ -573,4 +658,154 @@ fn a_tab_of_a_cluster_without_the_tools_asks_nothing() {
     assert_eq!(bench.tick(), []);
     let told = bench.told().1.expect("told");
     assert!(!told.reading && !told.tools.any());
+}
+
+fn gap_of(why: GapWhy) -> ScanGap {
+    ScanGap {
+        read: ScanRead::Images,
+        why,
+        namespace: None,
+        command: None,
+        user: None,
+    }
+}
+
+#[test]
+fn lists_that_the_network_cuts_leave_the_page_as_it_was() {
+    let mut bench = Bench::new(served(true), 2);
+    bench.listed(2);
+    bench.read_all();
+    bench.told();
+    bench.send(&Command::RefreshScans);
+    let lost = |id| ScansInput::Lists {
+        id,
+        lists: Box::default(),
+        gaps: vec![gap_of(GapWhy::Failed)],
+    };
+    let later = NOW + 60_000;
+    let id = lists_of(&bench.tick(), &[]);
+    assert!(bench.host.cut(lost(id), later));
+    assert!(bench.host.holds());
+    bench.connected = false;
+    assert_eq!(bench.tick(), []);
+    let kept = bench.page();
+    assert_eq!((kept.read_at, kept.reading), (Some(NOW), false));
+    assert_eq!((kept.images.len(), kept.gaps.len()), (2, 0));
+    assert!(!kept.nothing_read);
+    bench.connected = true;
+    lists_of(&bench.tick(), &[]);
+
+    // A first reading says why, and is read again; so does the page opened again soon.
+    let mut bench = Bench::new(served(true), 2);
+    bench.send(&ask(&[]));
+    let id = lists_of(&bench.tick(), &[]);
+    assert!(bench.host.cut(lost(id), NOW));
+    assert!(bench.host.holds());
+    bench.connected = false;
+    assert_eq!(bench.tick(), []);
+    let said = bench.page();
+    assert_eq!((said.gaps.len(), said.reading), (1, false));
+    assert!(said.nothing_read, "the page was only tried");
+    bench.connected = true;
+    let id = lists_of(&bench.tick(), &[]);
+    assert!(bench.host.cut(lost(id), NOW));
+    bench.send(&Command::LeaveScans);
+    bench.send(&ask(&[]));
+    lists_of(&bench.tick(), &[]);
+}
+
+#[test]
+fn lists_that_the_network_cut_are_no_answer_for_the_namespaces_picked_back() {
+    let mut bench = Bench::new(served(true), 2);
+    bench.send(&ask(&["shop"]));
+    let id = lists_of(&bench.tick(), &["shop"]);
+    let lost = ScansInput::Lists {
+        id,
+        lists: Box::default(),
+        gaps: vec![gap_of(GapWhy::Failed)],
+    };
+    assert!(bench.host.cut(lost, NOW));
+    bench.send(&ask(&["web"]));
+    lists_of(&bench.tick(), &["web"]);
+    bench.send(&ask(&["shop"]));
+    lists_of(&bench.tick(), &["shop"]);
+}
+
+#[test]
+fn whole_reports_that_the_network_cuts_are_read_again() {
+    let mut bench = Bench::new(served(true), 2);
+    bench.listed(2);
+    let tasks = bench.tick();
+    let [ScansTask::Wholes { id, reports }] = tasks.as_slice() else {
+        panic!("{tasks:?}");
+    };
+    let read = |at: &ReportRef, whole: Whole| (at.clone(), whole);
+    let answer = ScansInput::Wholes {
+        id: *id,
+        reports: vec![
+            read(&reports[0], Ok(Default::default())),
+            read(&reports[1], Err(GapWhy::Unreachable)),
+        ],
+    };
+    assert!(bench.host.cut(answer, NOW));
+    assert!(bench.host.holds(), "or they would be read again and again");
+    bench.connected = false;
+    assert_eq!(bench.tick(), []);
+    assert!(!bench.page().reading_whole);
+    bench.connected = true;
+    let (count, again) = bench.read_all();
+    assert_eq!((count, again.as_slice()), (1, &reports[1..]));
+}
+
+#[test]
+fn a_tab_that_the_network_cuts_keeps_what_was_read() {
+    let mut bench = Bench::new(served(true), 1);
+    let key = ObjectKey::namespaced(Kind::Pod, "shop", "db-0-0");
+    let ask = Command::AskWorkloadScans {
+        key: Some(key.clone()),
+    };
+    bench.send(&ask);
+    let reads = |tasks: Vec<ScansTask>| match tasks.as_slice() {
+        [ScansTask::Workload { id, .. }] => *id,
+        other => panic!("{other:?}"),
+    };
+    let scans = |at: Option<UnixMillis>, gaps: Vec<ScanGap>| {
+        Box::new(WorkloadScans {
+            read_at: at,
+            gaps,
+            ..WorkloadScans::new(key.clone())
+        })
+    };
+    let lost = || scans(Some(NOW + 1), vec![gap_of(GapWhy::Failed)]);
+    let id = reads(bench.tick());
+    let first = lost();
+    assert!(
+        bench
+            .host
+            .cut(ScansInput::Workload { id, scans: first }, NOW)
+    );
+    assert!(bench.host.holds());
+    bench.connected = false;
+    assert_eq!(bench.tick(), []);
+    let said = bench.told().1.expect("the tab is told");
+    assert_eq!((said.gaps.len(), said.reading), (1, false));
+    bench.connected = true;
+    let id = reads(bench.tick());
+    let whole = scans(Some(NOW), Vec::new());
+    bench
+        .host
+        .apply(ScansInput::Workload { id, scans: whole }, NOW);
+    bench.send(&Command::RefreshWorkloadScans);
+    let id = reads(bench.tick());
+    let again = lost();
+    assert!(
+        bench
+            .host
+            .cut(ScansInput::Workload { id, scans: again }, NOW)
+    );
+    bench.connected = false;
+    assert_eq!(bench.tick(), []);
+    let kept = bench.told().1.expect("the tab is told");
+    assert_eq!((kept.read_at, kept.gaps.len()), (Some(NOW), 0));
+    assert!(!kept.reading);
 }

@@ -246,7 +246,7 @@ pub mod keys {
     pub const LIMIT_HOST: &str = "upgrade.limit.host";
     /// "The removals come from the documentation of Kubernetes, up to {known}.".
     pub const LIMIT_TABLE: &str = "upgrade.limit.table";
-    /// "The counter is the one of a single API server, since it started.".
+    /// "The calls to the deprecated APIs are counted by a single API server, since it started.".
     pub const LIMIT_COUNTER: &str = "upgrade.limit.counter";
 
     // ---- the Markdown copy ----

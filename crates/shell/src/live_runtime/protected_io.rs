@@ -918,7 +918,7 @@ fn trigger_answer(
             causes,
             step,
         } => {
-            if code == Code::TriggerForbidden {
+            if matches!(code, Code::ReadForbidden | Code::TriggerForbidden) {
                 let (verb, plural) = match step {
                     TriggerStep::Read => ("get", "cronjobs"),
                     TriggerStep::Create => ("create", "jobs"),

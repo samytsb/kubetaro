@@ -139,6 +139,8 @@ pub(crate) struct UsageHistoryHost {
     outbox: VecDeque<Event>,
 }
 
+crate::host::forgets!(UsageHistoryHost);
+
 impl UsageHistoryHost {
     /// No chart shows.
     pub(crate) fn new() -> Self {
@@ -280,6 +282,12 @@ impl UsageHistoryHost {
                 params: Params::new(),
             });
         }
+    }
+
+    /// Whether curves are on screen, that a read would replace.
+    pub(crate) fn holds(&self) -> bool {
+        let shown = self.shown.as_ref();
+        shown.is_some_and(|shown| matches!(shown.state, HistoryState::Read { .. }))
     }
 
     /// The read to start now, when one is due and the host is `connected`.

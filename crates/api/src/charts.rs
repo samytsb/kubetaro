@@ -70,7 +70,7 @@ pub struct EsoSegments {
 ///   transition of `Ready` (the Warning Events are never counted: their `count` and
 ///   `series` merge occurrences);
 /// - [`EsoHistory::covered_ms`] says how long the app observed each hour: 0 is a period
-///   when the app was closed (drawn hatched, "app fermée").
+///   when nothing was counted (drawn hatched, "rien de compté").
 ///
 /// The core sends it with [`crate::Event::EsoHistoryUpdated`] once per minute when it
 /// changed. Times and counts only: no name but the keys of the rows.

@@ -12,11 +12,11 @@ use std::sync::Arc;
 use dioxus::prelude::*;
 use kd_api::connection::IdentityStatus;
 use kd_api::fleet::{FleetSnapshot, NodeSource, NodesUnread, PodCoverage, PodTrouble};
-use kd_api::issues::{Issue, IssueReason};
-use kd_api::overview::{OverviewBucket, Reading};
-use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind};
-use kd_api::{Kind, OverviewRange};
-use kd_catalog::Catalog;
+use kd_api::issues::{Issue, IssueList, IssueReason, IssueSource};
+use kd_api::overview::{NodeCounts, OverviewBucket, OverviewSummary, PodCounts, Reading};
+use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind, argo, cert_manager};
+use kd_api::{Code, Freshness, Kind, OverviewRange};
+use kd_catalog::{Catalog, Locale};
 use kd_tokens::room::Light;
 use kd_ui_dioxus::fixture::{self, fleet};
 use kd_ui_dioxus::frame::SidebarFold;
@@ -74,6 +74,7 @@ fn page_of(fleet: FleetSnapshot, issues: Vec<Issue>, range: OverviewRange) -> Fi
                 KindCategory::Storage,
             ),
         ],
+        discovered_at: Some(fixture::NOW),
         ..KindList::default()
     });
     fixture
@@ -443,6 +444,165 @@ fn the_problems_have_the_numbers_of_the_chart() {
     );
 }
 
+/// A long name gives way in its middle: what is wrong with the object and the end of its name
+/// stay in sight.
+#[test]
+fn a_problem_with_a_long_name_says_what_is_wrong() {
+    let row = |name: &str, window: WindowSize| {
+        let reason = IssueReason::ContainerFailed;
+        let mut issue = fleet::issue(reason, "Pod", "kd-win-rollouts", name);
+        issue.cause.state = Some("Error".to_string());
+        let fixture = page_of(fleet::snapshot(40), vec![issue], OverviewRange::Day);
+        let mut ui = overview_ui();
+        ui.window = window;
+        let html = render("long-problem", fixture, ui);
+        let row = between(&html, "id=\"stop-problems\"", "</section>");
+        between(row, "<li ", "</li>").to_string()
+    };
+    let wrong = format!(" est en échec{NBSP}: Error");
+    let long = "d783ec0c-d27c-45f4-803a-47d5fd158acf.answers.1";
+    let (mut titles, mut objects) = (Vec::new(), Vec::new());
+    for window in [
+        WIDE,
+        overview_ui().window,
+        WindowSize {
+            width: 1280.0,
+            height: 800.0,
+        },
+        SMALL,
+    ] {
+        let row = row(long, window);
+        let title = between(&row, "class=\"pb-t\">", "<");
+        assert!(title.ends_with(&format!("wers.1{wrong}")), "{title}");
+        let object = between(&row, "class=\"pb-o\">", "<");
+        assert!(object.ends_with("wers.1"), "{object}");
+        // The whole of both for the pointer and a screen reader.
+        let say = format!("1. {long}{wrong}, kd-win-rollouts/{long}, depuis ");
+        for name in ["title", "aria-label"] {
+            assert!(row.contains(&format!("{name}=\"{say}")), "{row}");
+        }
+        titles.push(title.contains('…'));
+        objects.push(object.contains('…'));
+    }
+    assert!(titles[1..].iter().all(|cut| *cut), "{titles:?}");
+    assert!(objects[1..].iter().all(|cut| *cut), "{objects:?}");
+
+    let row = row("api-0", overview_ui().window);
+    assert!(
+        row.contains(&format!("class=\"pb-t\">api-0{wrong}<")),
+        "{row}"
+    );
+    assert!(
+        row.contains("class=\"pb-o\">kd-win-rollouts/api-0<"),
+        "{row}"
+    );
+}
+
+/// The state is whole: the name gives way first, then the words before the state.
+#[test]
+fn what_is_wrong_is_never_cut_in_the_title_of_a_problem() {
+    let end = format!("{NBSP}: CreateContainerConfigError");
+    for (name, kept) in [
+        ("api-s2", "api-s2"),
+        ("payments-api-7c9d8f6b5d-x2k4z", "-x2k4z"),
+    ] {
+        for (width, height) in [(1440.0, 900.0), (1280.0, 800.0), (1100.0, 700.0)] {
+            let mut issue = fleet::issue(IssueReason::CannotStart, "Pod", "kd-it-app", name);
+            issue.cause.state = Some("CreateContainerConfigError".to_string());
+            let fixture = page_of(fleet::snapshot(40), vec![issue], OverviewRange::Day);
+            let mut ui = overview_ui();
+            ui.window = WindowSize { width, height };
+            let html = render("cannot-start", fixture, ui);
+            let list = between(&html, "id=\"stop-problems\"", "</section>");
+            let title = between(list, "class=\"pb-t\">", "<");
+            assert!(title.ends_with(&end), "{width}: {title}");
+            assert!(title.contains(kept), "{width}: {title}");
+            let say = format!("1. {name} ne peut pas démarrer{end}, kd-it-app/{name}");
+            for whole in ["title", "aria-label"] {
+                assert!(list.contains(&format!("{whole}=\"{say}")), "{list}");
+            }
+        }
+    }
+}
+
+/// The line of the object keeps its `/`, and what tells two names apart.
+#[test]
+fn two_objects_of_a_namespace_are_told_apart_in_the_small_window() {
+    let day = 24 * 60 * MINUTE;
+    let issues = ["crash-loop-back-off", "init-crash-loop-back-off"].map(|name| {
+        let reason = IssueReason::CrashLoopBackOff;
+        let mut issue = fleet::issue(reason, "Pod", "kd-it-golden", name);
+        issue.since = Some(fixture::NOW - 3 * day);
+        issue
+    });
+    let fixture = page_of(fleet::snapshot(40), issues.to_vec(), OverviewRange::Day);
+    let mut ui = overview_ui();
+    ui.window = SMALL;
+    let html = render("two-objects", fixture, ui);
+    let list = between(&html, "id=\"stop-problems\"", "</section>");
+    let objects: Vec<&str> = list
+        .split("class=\"pb-o\">")
+        .skip(1)
+        .map(|rest| &rest[..rest.find('<').expect("its end")])
+        .collect();
+    assert_eq!(objects.len(), 2);
+    assert_ne!(objects[0], objects[1]);
+    for object in objects {
+        let cut = object.starts_with("kd-it-golden/") && object.contains('…');
+        assert!(cut, "{object}");
+    }
+}
+
+/// The first list of the Pods failed for another reason than a missing right: nothing is being
+/// read any more, no right is to be checked, and nothing says how the cluster is.
+#[test]
+fn pods_that_failed_are_said_not_awaited() {
+    let page = |name: &str, pods: &Freshness, unanswered: Vec<IssueSource>| {
+        let mut fleet = fleet::unread(40);
+        // The whole list was refused, and the one of a namespace failed; or there is one list.
+        fleet.coverage = match pods {
+            Freshness::Forbidden { .. } => PodCoverage::Namespaces(0),
+            _ => PodCoverage::All,
+        };
+        let mut fixture = page_of(fleet, Vec::new(), OverviewRange::Day);
+        let summary = fixture.data.overview_summary.as_mut().expect("a summary");
+        summary.pods.freshness = pods.clone();
+        let list = fixture.data.issues.as_mut().expect("the issues");
+        list.pods = pods.clone();
+        list.unreadable.clear();
+        list.failed = vec![IssueSource::Pods];
+        list.unanswered = unanswered;
+        text_of(&render(name, fixture, overview_ui()))
+    };
+    let refused = Freshness::Forbidden { at: fixture::NOW };
+    for (name, pods) in [("all", Freshness::Untracked), ("namespace", refused)] {
+        // Another namespace has not answered yet.
+        let waits = page(
+            &format!("pods-{name}-one-failed"),
+            &pods,
+            vec![IssueSource::Pods],
+        );
+        assert!(waits.contains("Lecture du cluster…"), "{name}: {waits}");
+        assert!(!waits.contains("kubectl"), "{name}: {waits}");
+        let text = page(&format!("pods-{name}-failed"), &pods, Vec::new());
+        for said in [
+            "Les Pods n'ont pas pu être lus",
+            &format!("Le cluster n'a pas donné ses Pods{NBSP}: son état n'est pas connu."),
+        ] {
+            assert!(text.contains(said), "{name}, {said}: {text}");
+        }
+        for wrong in [
+            "Tout va bien",
+            "0 problème",
+            "0 Pod",
+            "Lecture du cluster",
+            "kubectl",
+        ] {
+            assert!(!text.contains(wrong), "{name}, {wrong}: {text}");
+        }
+    }
+}
+
 /// An account that may list no Pod: the page says what could not be read, with its check. It
 /// never says that all is well, and it counts nothing.
 #[test]
@@ -513,6 +673,28 @@ fn a_long_title_stays_beside_the_picture() {
     }
 }
 
+/// A title on two lines is several texts, and WebKit drops the space where a line ends: a screen
+/// reader has the sentence of the tooltip apart (O1).
+#[test]
+fn a_screen_reader_has_the_whole_title() {
+    let (fleet, mut issues) = fleet::with_issues(40);
+    issues.truncate(1);
+    for (name, object) in [
+        ("title-long", "customer-notification-dispatcher-credentials"),
+        ("title-hyphen", "payments-api"),
+    ] {
+        let mut issues = issues.clone();
+        let reason = IssueReason::ImagePull;
+        issues.insert(0, fleet::issue(reason, "Deployment", "ns-billing", object));
+        let fixture = page_of(fleet.clone(), issues, OverviewRange::Day);
+        let html = render(name, fixture, overview_ui());
+        let title = between(&html, "<h2 ", "</h2>");
+        let tip = between(title, " title=\"", "\"");
+        assert!(tip.contains(object), "{tip}");
+        assert_eq!(between(title, "aria-label=\"", "\""), tip);
+    }
+}
+
 /// The light says nothing of the cluster (O7): by night the page is the same, but for the
 /// name of the light and its button.
 #[test]
@@ -560,6 +742,19 @@ fn the_keyboard_mark_is_drawn_and_the_charts_follow_it() {
     assert!(html.contains("class=\"hero cur\"") && html.contains("hero-btn f-control first on\""));
     let ink = ".over-page .hero.cur, .over-page .hero-btn.on { outline-color: var(--r-ink); }";
     assert!(APP_CSS.contains(ink), "a ring one can see by day");
+}
+
+/// Behind a dialog the mark of the keyboard is not drawn: the keys are for the dialog.
+#[test]
+fn the_keyboard_mark_is_not_drawn_behind_a_dialog() {
+    let mut ui = overview_ui();
+    ui.focus = Region::Table;
+    ui.overview.cursor = Some(Stop::Namespaces);
+    let mark = "class=\"deck-names cur\"";
+    assert!(render("mark-alone", broken(40), ui.clone()).contains(mark));
+    ui.shortcuts_open = true;
+    let html = render("mark-behind", broken(40), ui);
+    assert!(html.contains("class=\"deck-names\"") && !html.contains(mark));
 }
 
 /// Each mark reaches every chart that knows the thing.
@@ -636,6 +831,18 @@ fn the_room_of_a_node_that_takes_no_pod_is_not_free() {
     let closed = format!("{} sur des Nodes indisponibles", places(false));
     assert!(free.contains(&closed), "{closed} in {free}");
     assert_eq!(count(free, "class=\"closed\""), 3);
+
+    // A Pod that ended in failure is still on its Node, and leaves its place.
+    let (mut ended, issues) = fleet::with_issues(6);
+    let mut nodes = ended.seats.iter_mut().flatten().map(Arc::make_mut);
+    let node = nodes
+        .find(|node| node.ready == Some(true) && !node.cordoned)
+        .expect("an open Node");
+    node.requested.as_mut().expect("read").pods -= 1;
+    let ended = page_of(ended, issues, OverviewRange::Day);
+    let html = render("small-room-ended", ended, overview_ui());
+    let free = text_of(between(&html, "id=\"stop-free\"", "</section>"));
+    assert!(free.contains(&format!("{} libres", places(true) + 1)));
 
     let seat = (0..snapshot.seats.len())
         .find(|seat| {
@@ -760,6 +967,52 @@ fn a_calm_cluster_says_so_and_shows_what_runs() {
     }
 }
 
+/// O1: what waits now did not end. The two sentences never deny each other.
+#[test]
+fn a_pod_that_waits_is_not_denied_by_the_list_of_what_ended() {
+    let mut waits = fleet::calm(40);
+    waits.counts.pending = 1;
+    let mut fixture = page_of(waits, Vec::new(), OverviewRange::Hour);
+    let series = fixture.data.overview_series.as_mut().expect("a history");
+    let last = series.buckets.len() - 1;
+    for bucket in &mut series.buckets[..last] {
+        bucket.pods = Some(PodCounts {
+            running: 100,
+            ..PodCounts::default()
+        });
+    }
+    let html = render("calm-waits", fixture, overview_ui());
+    assert!(text_of(&html).contains("et 1 en attente"));
+    let list = text_of(between(&html, "id=\"stop-problems\"", "</section>"));
+    assert!(
+        list.contains(
+            "Aucun échec ni aucune attente terminés n'ont été comptés sur cette période."
+        ),
+        "{list}"
+    );
+}
+
+/// A problem that ended in its first minute did not last "0 min".
+#[test]
+fn an_ended_problem_shorter_than_a_minute_says_so() {
+    let mut fixture = page_of(fleet::calm(40), Vec::new(), OverviewRange::Hour);
+    let series = fixture.data.overview_series.as_deref_mut();
+    let series = series.expect("the history");
+    series.bucket_ms = 20_000;
+    for (index, bucket) in series.buckets.iter_mut().enumerate() {
+        if let Some(pods) = bucket.pods.as_mut() {
+            (pods.pending, pods.crash_loop_back_off) = (0, 0);
+            (pods.image_pull_back_off, pods.failed) = (0, u32::from(index == 30));
+        }
+    }
+    let mut ui = overview_ui();
+    ui.overview.range = OverviewRange::Hour;
+    let html = render("ended-at-once", fixture, ui);
+    let list = between(&html, "<ol class=\"ended\">", "</ol>");
+    assert_eq!(count(list, "<li "), 1, "{list}");
+    assert!(list.contains("<b>moins d&#39;une minute</b>"), "{list}");
+}
+
 /// An issue without a start has its rank and its words, but no place on the time axis: no
 /// fibre is drawn to a moment nobody knows.
 #[test]
@@ -774,6 +1027,47 @@ fn an_issue_without_a_start_has_no_fibre() {
     );
     assert!(html.contains("class=\"hero-title"));
     assert!(!html.contains("class=\"fibre") && !html.contains("class=\"lead-disc"));
+}
+
+/// The history is read each minute: a problem found since stands at its end, with its number and
+/// its line, also when it is the only one.
+#[test]
+fn an_issue_newer_than_the_history_has_its_number_and_its_line() {
+    let (fleet, mut issues) = fleet::with_issues(40);
+    issues.truncate(1);
+    let mut fixture = page_of(fleet, issues, OverviewRange::Day);
+    let read = fixture.data.overview_series.as_ref().expect("a history").at;
+    let list = fixture.data.issues.as_mut().expect("the issues");
+    list.open[0].since = Some(read + 20_000);
+    let html = render("newer-than-the-history", fixture, overview_ui());
+    assert!(html.contains("class=\"lead-disc first\""));
+    assert!(html.contains("class=\"fibre\""));
+}
+
+/// How long is in words from the first second, as it is a minute and a month later.
+#[test]
+fn the_age_of_a_problem_is_in_words() {
+    const DAY: i64 = 86_400;
+    for (seconds, age) in [
+        (20, "1 min"),
+        (90, "1 min"),
+        (180, "3 min"),
+        // The days too, as the periods of the page.
+        (DAY, "1 j"),
+        (42 * DAY + 3_600, "42 j"),
+    ] {
+        let (fleet, mut issues) = fleet::with_issues(6);
+        issues.truncate(1);
+        issues[0].since = Some(fixture::NOW - seconds * 1_000);
+        let html = render(
+            "first-minute",
+            page_of(fleet, issues, OverviewRange::Day),
+            overview_ui(),
+        );
+        let since = text_of(between(&html, "class=\"hero-since", "</p>"));
+        let since = since.replace(NBSP, " ");
+        assert!(since.ends_with(&format!(", {age}")), "{seconds} s: {since}");
+    }
 }
 
 /// `T` shows the numbers of a chart, with the two states the curves leave out.
@@ -916,6 +1210,268 @@ fn the_page_says_when_the_history_fills() {
     assert!(html.contains("class=\"lead-number") && html.contains("class=\"lead-note"));
 }
 
+/// The place of the legend of the lead chart, its left edge and its top.
+fn legend_at(html: &str) -> (f64, f64) {
+    let style = between(html, "class=\"lead-legend\" style=\"", "\"");
+    let of = |name: &str| {
+        let value = style.split_once(name).expect("a length").1;
+        let value = value.split_once("px").expect("in pixels").0;
+        value.parse::<f64>().expect("a number")
+    };
+    (of("left:"), of("top:"))
+}
+
+/// The attribute `name` of the element that starts `part`, a number.
+fn number(part: &str, name: &str) -> f64 {
+    let value = between(part, &format!(" {name}=\""), "\"");
+    value.parse().expect("a number")
+}
+
+#[test]
+fn no_number_of_the_scale_stands_beside_the_legend() {
+    for nodes in [6, 40, 500] {
+        // Only the last hour was counted: the curves leave no place at the right.
+        let mut fixture = broken(nodes);
+        let series = fixture.data.overview_series.as_mut().expect("a history");
+        let last = series.buckets.len() - 1;
+        for bucket in &mut series.buckets[..last] {
+            *bucket = OverviewBucket {
+                start: bucket.start,
+                ..OverviewBucket::default()
+            };
+        }
+        series.collecting_since = Some(series.buckets[last].start);
+        let mut ui = overview_ui();
+        ui.window = SMALL;
+        let html = render(&format!("scale-{nodes}"), fixture, ui);
+        let numbers = scale_apart(&nodes.to_string(), &html);
+        assert!(!numbers.is_empty(), "{nodes}: the lines have a number");
+    }
+}
+
+/// The numbers of the scale, each at its right end and its height: none is near the legend. What
+/// stands at its height, or just under it, is far from its end.
+fn scale_apart(name: &str, html: &str) -> Vec<f64> {
+    let (left, legend) = legend_at(html);
+    let lead = between(html, "class=\"lead-svg", "</svg>");
+    // In French its three values take less than 400 px here.
+    let end = left + 400.0;
+    let ticks = lead.split("<text class=\"tick halo\"").skip(1).map(|tick| {
+        let (x, y) = (number(tick, "x"), number(tick, "y"));
+        // A line of the legend is 20 px high, a figure 8.
+        let level = y > legend && y - 8.0 < legend + 35.0;
+        assert!(
+            !level || x > end + 40.0,
+            "{name}: {x}, {y} by a legend at {legend}"
+        );
+        x
+    });
+    ticks.collect()
+}
+
+/// The wide window, where the line of the scale may be right under the legend.
+const WIDE: WindowSize = WindowSize {
+    width: 1920.0,
+    height: 930.0,
+};
+
+/// A day of which only the last `hours` had Pods that fail, 25 and `pending` more. Before them
+/// all was well, or the app was closed.
+fn unwell_for(hours: usize, pending: u32, closed: bool) -> Fixture {
+    let unwell = PodCounts {
+        running: 40 - pending,
+        pending,
+        crash_loop_back_off: 3,
+        image_pull_back_off: 4,
+        failed: 18,
+        ..PodCounts::default()
+    };
+    let well = PodCounts {
+        running: 65,
+        ..PodCounts::default()
+    };
+    let (mut fleet, issues) = fleet::with_issues(6);
+    fleet.counts = unwell;
+    let mut fixture = page_of(fleet, issues, OverviewRange::Day);
+    let series = fixture.data.overview_series.as_mut().expect("a history");
+    let first = series.buckets.len() - hours;
+    for (index, bucket) in series.buckets.iter_mut().enumerate() {
+        let pods = if index >= first { unwell } else { well };
+        let pods = (index >= first || !closed).then_some(pods);
+        *bucket = OverviewBucket {
+            start: bucket.start,
+            covered: pods.map_or(0, |_| 60 * MINUTE),
+            pods,
+            ..OverviewBucket::default()
+        };
+    }
+    let since = if closed { first } else { 0 };
+    series.collecting_since = Some(series.buckets[since].start);
+    fixture
+}
+
+/// Hollow is waiting: the line of a Pod that waits ends in a ring, the one of a Pod that fails in
+/// a disc.
+#[test]
+fn the_line_of_a_pod_that_waits_ends_in_a_ring() {
+    let mut fixture = unwell_for(3, 2, false);
+    let series = fixture.data.overview_series.as_mut().expect("a history");
+    for pods in series
+        .buckets
+        .iter_mut()
+        .filter_map(|bucket| bucket.pods.as_mut())
+    {
+        *pods = PodCounts {
+            running: pods.running,
+            pending: pods.pending,
+            ..PodCounts::default()
+        };
+    }
+    let html = render("two-wait", fixture, overview_ui());
+    let band = between(&html, "class=\"band k-pending", "</g>");
+    assert_eq!(count(band, "<circle class=\"end\""), 2, "{band}");
+    let ring = between(APP_CSS, ".lead-svg .band.k-pending circle.end {", "}");
+    assert!(ring.contains("fill: none;") && ring.contains("stroke: var(--c);"));
+}
+
+/// With 27 to 32 Pods there is one line, at 20: no other can say the scale. It is at the height
+/// of the legend, right under it or lower.
+#[test]
+fn the_only_line_of_the_scale_keeps_its_number() {
+    let usual = overview_ui().window;
+    let mut near = 0;
+    for (name, window) in [("usual", usual), ("small", SMALL), ("wide", WIDE)] {
+        for pending in [2, 3, 5, 7] {
+            for closed in [true, false] {
+                let mut ui = overview_ui();
+                ui.window = window;
+                let name = format!("scale-one-{name}-{pending}-{closed}");
+                let html = render(&name, unwell_for(1, pending, closed), ui);
+                let lead = between(&html, "class=\"lead-svg", "</svg>");
+                assert_eq!(count(lead, "class=\"grid\""), 1, "{name}: one line");
+                assert_eq!(scale_apart(&name, &html).len(), 1, "{name}");
+                let (_, legend) = legend_at(&html);
+                let line = between(lead, "class=\"grid\" d=\"M", "H");
+                let line = line.split_once(' ').expect("a point").1;
+                let line: f64 = line.parse().expect("a height");
+                near += usize::from((legend + 36.0..legend + 46.0).contains(&line));
+            }
+        }
+    }
+    assert!(near > 0, "a line is right under the legend");
+}
+
+/// The failures began long ago: what is before them is under the legend, where a number would
+/// be one more of its values.
+#[test]
+fn no_number_of_the_scale_stands_under_the_legend() {
+    for hours in 9..24 {
+        for pending in 0..8 {
+            let mut ui = overview_ui();
+            ui.window = WIDE;
+            let name = format!("scale-long-{hours}-{pending}");
+            scale_apart(&name, &render(&name, unwell_for(hours, pending, false), ui));
+        }
+    }
+}
+
+/// The line of the main cause goes over the whole height, often just before the threads rise.
+#[test]
+fn no_number_of_the_scale_is_struck_by_the_line_of_the_cause() {
+    for minutes in (0..180).step_by(10) {
+        let mut fixture = unwell_for(1, 2, false);
+        let series = fixture.data.overview_series.as_ref().expect("a history");
+        let rise = series.buckets.last().expect("an hour").start;
+        let issues = fixture.data.issues.as_mut().expect("the problems");
+        issues.open[0].since = Some(rise - minutes * MINUTE);
+        let name = format!("scale-cause-{minutes}");
+        let html = render(&name, fixture, overview_ui());
+        let lead = between(&html, "class=\"lead-svg", "</svg>");
+        let cause = between(lead, "class=\"fibre\" d=\"M", " ");
+        let cause: f64 = cause.parse().expect("a place");
+        let ends = scale_apart(&name, &html);
+        assert_eq!(ends.len(), 1, "{name}");
+        // Its two figures take 14 px.
+        let clear = cause < ends[0] - 15.0 || cause > ends[0] + 1.0;
+        assert!(
+            clear,
+            "{name}: a number ends at {}, the line is at {cause}",
+            ends[0]
+        );
+    }
+}
+
+/// The lanes have one ground: a line over the whole period, whatever was counted of it.
+#[test]
+fn every_lane_has_its_axis() {
+    let html = render("lanes", broken(40), overview_ui());
+    let lead = between(&html, "class=\"lead-svg", "</svg>");
+    let axis = |lane: &str| between(lane, "class=\"base\" d=\"M", "\"").to_string();
+    let lanes: Vec<&str> = lead.split("<g class=\"lane").skip(1).collect();
+    assert!(lanes.len() > 2, "{}", lanes.len());
+    let ends = |lane: &&str| {
+        let axis = axis(lane);
+        let (x0, rest) = axis.split_once(' ').expect("a start");
+        let (_, x1) = rest.split_once('H').expect("an end");
+        (x0.to_string(), x1.to_string())
+    };
+    let nodes = lanes.iter().find(|lane| lane.starts_with(" level"));
+    assert_eq!(ends(nodes.expect("the lane of the Nodes")), ends(&lanes[0]));
+}
+
+#[test]
+fn the_hatching_of_a_closed_app_is_not_under_the_words() {
+    // The first `closed` hours of the day, then two in the evening.
+    let page = |fixture: Fixture, name: &str, window: WindowSize, closed: usize| {
+        let mut fixture = fixture;
+        let series = fixture.data.overview_series.as_mut().expect("a history");
+        let count = series.buckets.len();
+        let counted = series.buckets[count - 2];
+        for (index, bucket) in series.buckets.iter_mut().enumerate() {
+            let start = bucket.start;
+            let shut = index < closed || (count - 5..count - 3).contains(&index);
+            *bucket = if shut {
+                OverviewBucket::default()
+            } else {
+                counted
+            };
+            bucket.start = start;
+        }
+        series.collecting_since = Some(series.buckets[0].start - MINUTE);
+        let mut ui = overview_ui();
+        ui.window = window;
+        let html = render(name, fixture, ui);
+        let holes: Vec<f64> = html
+            .split("<rect fill=\"url(#lead-hatch)\"")
+            .skip(1)
+            .map(|rect| number(rect, "y"))
+            .collect();
+        assert_eq!(holes.len(), 2, "{name}");
+        (html, holes)
+    };
+    let usual = overview_ui().window;
+    for (name, window) in [("closed", usual), ("closed-small", SMALL)] {
+        let (html, holes) = page(broken(40), name, window, 12);
+        let (_, legend) = legend_at(&html);
+        assert!(holes[0] >= legend + 20.0, "{name}: {holes:?}, {legend}");
+        assert!(holes[1] < legend, "{name}: the other one is whole");
+        // Its own words are on the hatching, not on the legend.
+        let words = between(&html, "class=\"lead-hole f-micro\" style=\"", "\"");
+        let top = words.split_once("top:").expect("a top").1;
+        let top: f64 = top
+            .split_once("px")
+            .expect("in pixels")
+            .0
+            .parse()
+            .expect("a number");
+        assert!(top >= holes[0], "{name}: {top}, {holes:?}");
+    }
+    // Over what runs there is no legend: only the number and its sentence stay clear.
+    let calm = page_of(fleet::calm(40), Vec::new(), OverviewRange::Day);
+    let (_, holes) = page(calm, "closed-calm", usual, 12);
+    assert!(holes[0] >= 60.0 && holes[1] < 20.0, "{holes:?}");
+}
+
 #[test]
 fn a_refusal_of_the_nodes_is_said_with_its_check() {
     let mut fixture = page_of(fleet::refused(40), Vec::new(), OverviewRange::Day);
@@ -961,6 +1517,558 @@ fn an_account_that_sees_a_part_is_told_so() {
     );
 }
 
+/// The word agrees with the number wherever the page writes a number of Pods: the sentence, the
+/// cell of a Node, its tooltip, and what a screen reader hears. After the places of a Node it
+/// is theirs.
+#[test]
+fn one_pod_is_not_written_in_the_plural() {
+    let page = |pods: u16, places: Option<u16>, coverage: PodCoverage| {
+        let mut fleet = emptied(fleet::calm(1), 1);
+        fleet.coverage = coverage;
+        fleet.counts = PodCounts {
+            running: u32::from(pods),
+            ..PodCounts::default()
+        };
+        fleet.namespaces[0].total = u32::from(pods);
+        for node in fleet.seats.iter_mut().flatten() {
+            let node = Arc::make_mut(node);
+            (node.pods, node.allocatable.pods) = (pods, places);
+        }
+        page_of(fleet, Vec::new(), OverviewRange::Day)
+    };
+    let heard = |stop: Stop| {
+        let mut ui = overview_ui();
+        ui.focus = Region::Table;
+        ui.overview.cursor = Some(stop);
+        ui.overview.mark = Some(0);
+        ui.marks.point = Mark {
+            seat: Some(0),
+            ..Mark::default()
+        };
+        ui
+    };
+    for (pods, words) in [(1, "1 Pod"), (2, "2 Pods")] {
+        let some = page(pods, None, PodCoverage::Namespaces(1));
+        let html = render(&format!("pods-{pods}"), some, heard(Stop::Cabinets));
+        let cause = text_of(between(&html, "class=\"hero-cause", "</p>"));
+        let sentence = format!("{words} dans 1 namespace visible, aucun en échec.");
+        assert!(cause.ends_with(&sentence), "{cause}");
+        let cell = between(&html, "class=\"node\"", "</g>");
+        assert!(cell.contains(&format!(">{words}<")), "{cell}");
+        let tip = between(&html, "class=\"deck-tip", "</div>");
+        assert!(tip.contains(&format!(">{words}<")), "{tip}");
+        let said = between(&html, "class=\"said\"", "</p>");
+        assert!(
+            said.contains(&format!("{NBSP}: {words}, 0 en échec")),
+            "{said}"
+        );
+        assert!(!html.contains("1 Pods"), "nowhere");
+
+        let all = page(pods, Some(110), PodCoverage::All);
+        let html = render(&format!("pods-all-{pods}"), all, heard(Stop::Namespaces));
+        let cause = text_of(between(&html, "class=\"hero-cause", "</p>"));
+        assert!(
+            cause.ends_with(&format!("{words}, aucun en échec.")),
+            "{cause}"
+        );
+        let cell = between(&html, "class=\"node\"", "</g>");
+        assert!(cell.contains(&format!(">{pods}/110 Pods<")), "{cell}");
+        let said = between(&html, "class=\"said\"", "</p>");
+        assert!(said.ends_with(&format!(", {words}")), "{said}");
+        assert!(!html.contains("1 Pods"), "nowhere");
+    }
+}
+
+/// The text of the lane of the Nodes.
+fn nodes_lane(html: &str) -> String {
+    let lead = between(html, "id=\"stop-lead\"", "id=\"stop-problems\"");
+    let lanes = lead.split("class=\"lead-lane").skip(1);
+    let texts = lanes.map(|lane| text_of(between(lane, ">", "</button>")));
+    texts.last().expect("a lane")
+}
+
+/// What the last period of the open table says of the Nodes.
+fn nodes_cell(html: &str) -> String {
+    let table = between(html, "class=\"deck-table-rows", "</table>");
+    last_cell(table, "Nodes non prêts ou isolés")
+}
+
+/// What the last period of `table` says under `column`.
+fn last_cell(table: &str, column: &str) -> String {
+    let (head, body) = table.split_once("<tbody>").expect("the rows");
+    let place = head
+        .split("</th>")
+        .position(|name| text_of(name).ends_with(column))
+        .expect("the column");
+    // The first cell of a row is a `th`.
+    let row = between(body, "</th>", "</tr>");
+    let cell = row.split("</td>").nth(place - 1).expect("a cell");
+    text_of(cell)
+}
+
+/// The app was just opened again: the period under way has no count of the Nodes yet, and the
+/// lane has the one of now, as the last line and as the table. Without one, and in a past
+/// period that has none, it has its name alone: never a zero nobody counted.
+#[test]
+fn a_period_without_a_count_of_the_nodes_does_not_say_zero() {
+    let page = |nodes: Reading<NodeCounts>| {
+        let mut fixture = page_of(fleet::calm(2), Vec::new(), OverviewRange::Hour);
+        let series = fixture.data.overview_series.as_mut().expect("a history");
+        for bucket in series.buckets.iter_mut().rev().take(2) {
+            *bucket = OverviewBucket {
+                start: bucket.start,
+                ..OverviewBucket::default()
+            };
+        }
+        let past = &mut series.buckets[10];
+        (past.nodes_total, past.nodes_ready) = (None, None);
+        let past = past.start;
+        let summary = fixture.data.overview_summary.as_mut().expect("a summary");
+        summary.kinds.nodes = nodes;
+        (fixture, past)
+    };
+    let ready = |not_ready: u32| Reading::Ready {
+        value: NodeCounts {
+            ready: 2 - not_ready,
+            not_ready,
+            ..NodeCounts::default()
+        },
+        at: fixture::NOW,
+        truncated: false,
+    };
+    let mut ui = overview_ui();
+    ui.overview.range = OverviewRange::Hour;
+    let html = render("nodes-now", page(ready(1)).0, ui.clone());
+    assert_eq!(
+        nodes_lane(&html).trim_start_matches('>'),
+        "1 Node indisponible"
+    );
+    let (waits, past) = page(Reading::Pending);
+    let html = render("nodes-unread", waits, ui.clone());
+    let name = "Nodes non prêts ou isolés";
+    assert_eq!(nodes_lane(&html).trim_start_matches('>'), name);
+    let mut table = ui.clone();
+    table.marks.table = Some(Stop::Lead);
+    let html = render("nodes-now-table", page(ready(1)).0, table.clone());
+    assert_eq!(nodes_cell(&html), "1");
+    let html = render("nodes-unread-table", page(Reading::Pending).0, table);
+    assert_eq!(nodes_cell(&html), "–");
+    ui.marks.pin = Mark {
+        moment: Some(past),
+        ..Mark::default()
+    };
+    let html = render("nodes-past", page(ready(1)).0, ui);
+    assert_eq!(nodes_lane(&html).trim_start_matches('>'), name);
+}
+
+/// The lanes and the last row of the table count nothing while their source did not answer, nor
+/// once it is lost. A minute that was read has a true zero. The Nodes have an answer of their
+/// own: they wait for no other, but nobody reads them on a cluster that is lost.
+#[test]
+fn a_period_that_nobody_counted_has_no_zero() {
+    let lost = Freshness::PossiblyStale {
+        last_proof: fixture::NOW - 5 * MINUTE,
+    };
+    let page = |pods: &Freshness, events: &Freshness, covered: i64| {
+        let mut fixture = page_of(fleet::calm(2), Vec::new(), OverviewRange::Hour);
+        let series = fixture.data.overview_series.as_mut().expect("a history");
+        // The lanes write the period before while the last one holds no minute.
+        for bucket in series.buckets.iter_mut().rev().take(2) {
+            *bucket = OverviewBucket {
+                start: bucket.start,
+                ..OverviewBucket::default()
+            };
+        }
+        series.buckets.last_mut().expect("a period").covered = covered;
+        let summary = fixture.data.overview_summary.as_mut().expect("a summary");
+        summary.pods.freshness = pods.clone();
+        summary.warnings.freshness = events.clone();
+        fixture
+    };
+    let mut ui = overview_ui();
+    ui.overview.range = OverviewRange::Hour;
+    let mut table = ui.clone();
+    table.marks.table = Some(Stop::Lead);
+    let (live, unread) = (Freshness::Live, Freshness::Untracked);
+    let cases = [
+        ("unread", &unread, &unread, 0, false, false, true),
+        ("pods-only", &live, &unread, 0, true, false, true),
+        ("both", &live, &live, 0, true, true, true),
+        ("lost", &lost, &lost, 0, false, false, false),
+        ("lost-later", &lost, &lost, MINUTE, true, true, true),
+    ];
+    for (name, pods, events, covered, restarts, warnings, nodes) in cases {
+        let html = render(name, page(pods, events, covered), ui.clone());
+        let lead = between(&html, "id=\"stop-lead\"", "id=\"stop-problems\"");
+        let text = text_of(lead);
+        assert_eq!(text.contains("0 redémarrage"), restarts, "{name}: {text}");
+        assert_eq!(text.contains("0 Warning Event"), warnings, "{name}: {text}");
+        if !restarts {
+            assert!(text.contains("Redémarrages"), "{name}: {text}");
+        }
+        let said = if nodes {
+            "0 Node indisponible"
+        } else {
+            "Nodes non prêts ou isolés"
+        };
+        assert_eq!(nodes_lane(&html).trim_start_matches('>'), said, "{name}");
+        let html = render(name, page(pods, events, covered), table.clone());
+        let table = between(&html, "class=\"deck-table-rows", "</table>");
+        for (column, counted) in [
+            ("Redémarrages", restarts),
+            ("Warning Events", warnings),
+            ("Nodes non prêts ou isolés", nodes),
+        ] {
+            let cell = last_cell(table, column);
+            assert_eq!(cell, if counted { "0" } else { "–" }, "{name}: {column}");
+        }
+    }
+}
+
+/// "Tout va bien" is said of what was read: not before every source of the problems answered.
+#[test]
+fn all_is_well_once_every_source_of_the_problems_has_answered() {
+    type Change = fn(&mut Fixture);
+    fn own(fixture: &mut Fixture) -> &mut OverviewSummary {
+        fixture.data.overview_summary.as_mut().expect("a summary")
+    }
+    fn list(fixture: &mut Fixture) -> &mut IssueList {
+        fixture.data.issues.as_mut().expect("the issues")
+    }
+    let page = |name: &str, change: Change| {
+        let mut fixture = page_of(fleet::calm(40), Vec::new(), OverviewRange::Day);
+        change(&mut fixture);
+        text_of(&render(name, fixture, overview_ui()))
+    };
+    let calm = ["Tout va bien", "Vérifié à", "0 problème"];
+    // The list names the sources that this cluster does not serve too: nothing waits for them.
+    let not_served: Change = |fixture| {
+        list(fixture).unanswered = vec![IssueSource::Applications, IssueSource::Certificates];
+    };
+    for (name, change) in [("answered", (|_| {}) as Change), ("not-served", not_served)] {
+        let text = page(name, change);
+        for words in calm {
+            assert!(text.contains(words), "{name}, {words}: {text}");
+        }
+    }
+    let waits: [(&str, Change); 6] = [
+        ("waits-deployments", |fixture| {
+            own(fixture).kinds.deployments = Reading::Pending;
+        }),
+        ("waits-claims", |fixture| {
+            own(fixture).kinds.persistent_volume_claims = Reading::Pending;
+        }),
+        // The summary has them, and the list was made before.
+        ("waits-list", |fixture| {
+            list(fixture).unanswered = vec![IssueSource::Deployments];
+        }),
+        ("waits-external-secrets", |fixture| {
+            list(fixture).unanswered = vec![IssueSource::ExternalSecrets];
+        }),
+        // Pods that are listed again, in a namespace picked a moment ago.
+        ("waits-pods", |fixture| {
+            let at = Freshness::PossiblyStale {
+                last_proof: fixture::NOW,
+            };
+            own(fixture).pods.freshness = at.clone();
+            list(fixture).pods = at;
+            list(fixture).unanswered = vec![IssueSource::Pods];
+        }),
+        // Nobody knows yet what the cluster serves.
+        ("waits-discovery", |fixture| {
+            Arc::make_mut(&mut fixture.kinds).discovered_at = None;
+        }),
+    ];
+    for (name, change) in waits {
+        let text = page(name, change);
+        for words in calm {
+            assert!(!text.contains(words), "{name}, {words}: {text}");
+        }
+        assert!(text.contains("Lecture du cluster…"), "{name}: {text}");
+    }
+}
+
+/// With many sources the sentence under the headline is still whole: what was read, then the
+/// sources that fit, how many the others are and why. Where a time over a title of two lines
+/// leaves one line, the count is in the tooltip only.
+#[test]
+fn the_line_of_what_was_not_read_is_never_cut() {
+    let sources = [
+        IssueSource::ExternalSecrets,
+        IssueSource::SecretStores,
+        IssueSource::Deployments,
+        IssueSource::Nodes,
+        IssueSource::PersistentVolumeClaims,
+        IssueSource::Applications,
+        IssueSource::Certificates,
+    ];
+    let small_and_old = |locale| match locale {
+        Locale::Fr => "Impossible de lire les ExternalSecrets et 6 autres\u{a0}: accès refusé",
+        Locale::De => "Nicht lesbar (Zugriff verweigert): ExternalSecrets und 6 weitere",
+        Locale::Es => "No se puede leer los ExternalSecrets y 6 más: acceso denegado",
+        Locale::Pt => "Não é possível ler os ExternalSecrets e mais 6: acesso negado",
+        // Its title is on one line.
+        Locale::En => {
+            "1,426 Pods on 40 Nodes, none failing. \
+             Can't read ExternalSecrets, SecretStores and 5 others: forbidden"
+        }
+    };
+    for (locale, said) in [
+        (
+            Locale::Fr,
+            "1\u{a0}426 Pods sur 40 Nodes, aucun en échec. \
+             Impossible de lire les ExternalSecrets, les SecretStores et 5 autres\u{a0}: accès refusé",
+        ),
+        (
+            Locale::De,
+            "1.426 Pods auf 40 Nodes, keiner fehlerhaft. \
+             Nicht lesbar (Zugriff verweigert): ExternalSecrets, SecretStores und 5 weitere",
+        ),
+        (
+            Locale::Es,
+            "1426 Pods en 40 Nodes, ninguno con errores. \
+             No se puede leer los ExternalSecrets, los SecretStores y 5 más: acceso denegado",
+        ),
+        (
+            Locale::Pt,
+            "1.426 Pods em 40 Nodes, nenhum com falha. \
+             Não é possível ler os ExternalSecrets, os SecretStores e mais 5: acesso negado",
+        ),
+        (Locale::En, small_and_old(Locale::En)),
+    ] {
+        for (window, old) in [("usual", false), ("small", false), ("small", true)] {
+            let mut fixture = page_of(fleet::calm(40), Vec::new(), OverviewRange::Day);
+            let list = fixture.data.issues.as_mut().expect("the issues");
+            list.unreadable = sources.to_vec();
+            if old {
+                let summary = fixture.data.overview_summary.as_mut();
+                summary.expect("a summary").pods.freshness = Freshness::PossiblyStale {
+                    last_proof: fixture::NOW,
+                };
+            }
+            let mut ui = overview_ui();
+            if window == "small" {
+                ui.window = SMALL;
+            }
+            let catalog = Catalog::french_utc().with_locale(locale);
+            let name = format!("seven-{}-{window}-{old}", locale.code());
+            let html = render_in(&name, fixture, ui, catalog);
+            let line = between(&html, "class=\"hero-cause", "</p>");
+            let said = if old { small_and_old(locale) } else { said };
+            let drawn = text_of(line);
+            // What is left of the tag comes before it.
+            assert_eq!(drawn.rsplit('"').next(), Some(said), "{name}");
+            assert!(line.contains("SecretStores"), "the tooltip has them all");
+            assert!(line.contains("40 Nodes"), "and the count");
+        }
+    }
+}
+
+/// A source that was refused, or that failed, may hold problems: the headline says what was not
+/// read, in the words of "Problèmes", and not that all is well.
+#[test]
+fn all_is_not_well_when_a_source_could_not_be_read() {
+    type Change = fn(&mut IssueList, &mut OverviewSummary);
+    let page = |name: &str, change: Change, ui: UiState| {
+        let mut fixture = page_of(fleet::calm(40), Vec::new(), OverviewRange::Day);
+        let list = fixture.data.issues.as_mut().expect("the issues");
+        let summary = fixture.data.overview_summary.as_mut().expect("a summary");
+        change(list, summary);
+        render(name, fixture, ui)
+    };
+    let failed: Change = |list, _| list.failed = vec![IssueSource::Nodes];
+    let refused: Change = |list, _| {
+        list.unreadable = vec![IssueSource::Applications, IssueSource::Deployments];
+        list.failed = vec![IssueSource::Nodes];
+    };
+    let summary: Change = |list, own| {
+        list.failed = vec![IssueSource::Deployments];
+        own.kinds.deployments = Reading::Failed {
+            code: Code::WatchError,
+            at: fixture::NOW,
+        };
+        own.warnings.freshness = Freshness::Forbidden { at: fixture::NOW };
+    };
+    let events: Change = |_, own| {
+        own.warnings.freshness = Freshness::Untracked;
+        own.warnings.failed = true;
+    };
+    let apps = "les Applications Argo CD, les Deployments";
+    let cases = [
+        ("failed", failed, "Impossible de lire les Nodes".to_string()),
+        (
+            "events-failed",
+            events,
+            "Impossible de lire les Events".to_string(),
+        ),
+        (
+            "refused",
+            refused,
+            format!("Impossible de lire {apps}{NBSP}: accès refusé · et 1 autre"),
+        ),
+        (
+            "events",
+            summary,
+            format!(
+                "Impossible de lire les Events{NBSP}: accès refusé · \
+                 Impossible de lire les Deployments"
+            ),
+        ),
+    ];
+    for (name, change, missing) in cases {
+        for small in [false, true] {
+            let mut ui = overview_ui();
+            if small {
+                ui.window = SMALL;
+            }
+            let html = page(name, change, ui);
+            let text = text_of(&html);
+            for wrong in [
+                "Tout va bien",
+                "Vérifié à",
+                "0 problème",
+                "Lecture du cluster",
+            ] {
+                assert!(!text.contains(wrong), "{name}, {wrong}: {text}");
+            }
+            assert!(!html.contains("class=\"hero calm"), "{name}: not in green");
+            let title = between(&html, "<h2 ", ">");
+            let said = "Rien ne requiert votre attention dans ce qui a pu être lu";
+            assert!(title.contains(&format!("title=\"{said}\"")), "{title}");
+            // What was read comes first.
+            let cause = text_of(between(&html, "class=\"hero-cause", "</p>"));
+            let both = format!("sur 40 Nodes, aucun en échec. {missing}");
+            assert!(cause.ends_with(&both), "{name}: {cause}");
+            if name == "refused" {
+                let whole = format!(
+                    "sur 40 Nodes, aucun en échec. Impossible de lire {apps}{NBSP}: accès refusé · \
+                     Impossible de lire les Nodes\""
+                );
+                assert!(html.contains(&whole), "the tooltip has them all");
+            }
+            assert!(text.contains("Voir les Pods"), "{name}: {text}");
+        }
+    }
+}
+
+/// An account that reads the Pods of one namespace has their number, then what it may not read,
+/// in every language. Where a list of Pods is missing too, their number would be a wrong one.
+#[test]
+fn an_account_that_reads_a_part_has_the_count_of_its_pods() {
+    let page = |failed: Vec<IssueSource>| {
+        let mut fleet = emptied(fleet::calm(1), 1);
+        fleet.coverage = PodCoverage::Namespaces(1);
+        fleet.counts = PodCounts {
+            running: 1,
+            ..PodCounts::default()
+        };
+        let mut fixture = page_of(fleet, Vec::new(), OverviewRange::Day);
+        let list = fixture.data.issues.as_mut().expect("the issues");
+        list.unreadable = vec![
+            IssueSource::ExternalSecrets,
+            IssueSource::SecretStores,
+            IssueSource::Deployments,
+            IssueSource::Nodes,
+        ];
+        list.failed = failed;
+        fixture
+    };
+    let french = Catalog::french_utc();
+    let cause = |name: &str, fixture: Fixture, locale: kd_catalog::Locale| {
+        let catalog = french.clone().with_locale(locale);
+        let html = render_in(name, fixture, overview_ui(), catalog);
+        let cause = text_of(between(&html, "class=\"hero-cause", "</p>"));
+        // What is left of the tag comes before it.
+        cause.rsplit('"').next().unwrap_or_default().to_string()
+    };
+    use kd_catalog::Locale;
+    for (locale, seen, missing) in [
+        (
+            Locale::Fr,
+            "1 Pod dans 1 namespace visible, aucun en échec.",
+            "Impossible de lire les ExternalSecrets, les SecretStores et 2 autres",
+        ),
+        (
+            Locale::En,
+            "1 Pod in 1 visible namespace, none failing.",
+            "Can't read ExternalSecrets, SecretStores and 2 others",
+        ),
+        (
+            Locale::Es,
+            "1 Pod en 1 namespace visible, ninguno con errores.",
+            "No se puede leer los ExternalSecrets, los SecretStores y 2 más",
+        ),
+        (
+            Locale::De,
+            "1 Pod in 1 sichtbaren Namespace, keiner fehlerhaft.",
+            "Nicht lesbar (Zugriff verweigert): ExternalSecrets, SecretStores und 2 weitere",
+        ),
+        (
+            Locale::Pt,
+            "1 Pod em 1 namespace visível, nenhum com falha.",
+            "Não é possível ler os ExternalSecrets, os SecretStores e mais 2",
+        ),
+    ] {
+        let said = cause(&format!("part-{locale}"), page(Vec::new()), locale);
+        assert!(said.starts_with(&format!("{seen} {missing}")), "{said}");
+        let failed = vec![IssueSource::Pods];
+        let said = cause(&format!("part-pods-{locale}"), page(failed), locale);
+        assert!(!said.contains("1 Pod"), "{said}");
+        let begin = missing.split(',').next().unwrap_or_default();
+        assert!(said.starts_with(begin), "{said}");
+    }
+}
+
+/// The problems are read from the Applications and the Certificates too, where the cluster
+/// serves them. Elsewhere, or in a version that the app does not read, they never answer.
+#[test]
+fn all_is_well_once_the_add_ons_of_the_cluster_have_answered() {
+    type Change = fn(&mut OverviewSummary);
+    let page = |name: &str, change: Change, serve: &[(ResourceId, &str)]| {
+        let mut fixture = page_of(fleet::calm(40), Vec::new(), OverviewRange::Day);
+        change(fixture.data.overview_summary.as_mut().expect("a summary"));
+        fixture::serve_add_ons(&mut fixture);
+        let kinds = Arc::make_mut(&mut fixture.kinds);
+        kinds.kinds.retain_mut(|kind| {
+            let served = serve.iter().find(|(id, _)| *id == kind.id);
+            if let Some((_, version)) = served {
+                kind.version = version.to_string();
+            }
+            served.is_some() || !["argoproj.io", "cert-manager.io"].contains(&kind.group.as_str())
+        });
+        text_of(&render(name, fixture, overview_ui()))
+    };
+    let applications: Change = |own| own.kinds.applications = Reading::Pending;
+    let certificates: Change = |own| own.kinds.certificates = Reading::Pending;
+    let calm = ["Tout va bien", "Vérifié à", "0 problème"];
+    for (name, change, id, read) in [
+        (
+            "applications",
+            applications,
+            argo::applications(),
+            "v1alpha1",
+        ),
+        (
+            "certificates",
+            certificates,
+            cert_manager::certificates(),
+            "v1",
+        ),
+    ] {
+        let text = page(&format!("waits-{name}"), change, &[(id, read)]);
+        for words in calm {
+            assert!(!text.contains(words), "{name}, {words}: {text}");
+        }
+        assert!(text.contains("Lecture du cluster…"), "{name}: {text}");
+        for serve in [&[][..], &[(id, "v1beta1")]] {
+            let text = page(&format!("without-{name}"), change, serve);
+            for words in calm {
+                assert!(text.contains(words), "{name}, {words}: {text}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_refused_reading_quotes_the_context_of_its_check() {
     let mut fixture = broken(40);
@@ -981,6 +2089,61 @@ fn a_refused_reading_quotes_the_context_of_its_check() {
 }
 
 #[test]
+fn a_failed_reading_names_what_was_not_read() {
+    let mut fixture = broken(40);
+    if let Some(summary) = fixture.data.overview_summary.as_mut() {
+        summary.kinds.services = Reading::Failed {
+            code: Code::WatchError,
+            at: fixture::NOW - MINUTE,
+        };
+    }
+    let html = render("services-failed", fixture, overview_ui());
+    let line = between(&html, "id=\"stop-last\"", "</section>");
+    assert_eq!(
+        count(line, ">Lecture impossible (Services), nouvel essai…<"),
+        1,
+        "{line}"
+    );
+    // The reason is one hover away.
+    let why = "Lecture impossible (La surveillance des objets services a échoué), nouvel essai…";
+    assert!(line.contains(&format!("title=\"{why}\"")), "{line}");
+
+    // The Nodes have their own sentence, over the ones seen by their Pods.
+    let mut seen = fleet::calm(40);
+    seen.source = NodeSource::SeenByPods {
+        why: NodesUnread::Failed(Code::WatchError),
+    };
+    let page = page_of(seen, Vec::new(), OverviewRange::Day);
+    let text = text_of(&render("nodes-failed", page, overview_ui()));
+    let said = "Nodes non lus (La surveillance des objets nodes a échoué).";
+    assert!(text.contains(said), "{text}");
+}
+
+/// An account that may not list the Events: no count of them, which would be a zero nobody
+/// read. What was counted before the refusal stays.
+#[test]
+fn refused_events_are_not_counted() {
+    let page = |warnings: u32| {
+        let mut fixture = broken(40);
+        let at = fixture::NOW - MINUTE;
+        let summary = fixture.data.overview_summary.as_mut().expect("a summary");
+        summary.warnings.freshness = Freshness::Forbidden { at };
+        summary.warnings.latest.clear();
+        let series = fixture.data.overview_series.as_mut().expect("a history");
+        for bucket in &mut series.buckets {
+            bucket.warnings = 0;
+        }
+        series.buckets.last_mut().expect("a period").warnings = warnings;
+        fixture
+    };
+    let text = text_of(&render("events-refused", page(0), overview_ui()));
+    assert!(!text.contains("Warning Event"), "{text}");
+    assert!(text.contains("redémarrage"), "the other lines stay: {text}");
+    let text = text_of(&render("events-partly", page(3), overview_ui()));
+    assert!(text.contains("3 Warning Events"), "{text}");
+}
+
+#[test]
 fn an_offline_start_shows_the_cache_and_old_readings() {
     let offline = page_of(fleet::offline(40), Vec::new(), OverviewRange::Day);
     let html = render("offline", offline, overview_ui());
@@ -996,14 +2159,18 @@ fn an_offline_start_shows_the_cache_and_old_readings() {
     calm.source = NodeSource::SeenByPods {
         why: NodesUnread::Offline,
     };
-    let html = render(
-        "offline-calm",
-        page_of(calm, Vec::new(), OverviewRange::Day),
-        overview_ui(),
-    );
-    assert!(html.contains(">Tout va bien<"));
-    assert!(html.contains("class=\"hero-kept\">cache 07:12<"));
-    assert!(!html.contains("Vérifié à"), "{}", text_of(&html));
+    // Nothing is being read: what was not read before does not come.
+    for (name, unread) in [("offline-calm", false), ("offline-unread", true)] {
+        let mut fixture = page_of(calm.clone(), Vec::new(), OverviewRange::Day);
+        if unread {
+            let summary = fixture.data.overview_summary.as_mut().expect("a summary");
+            summary.kinds.deployments = Reading::Pending;
+        }
+        let html = render(name, fixture, overview_ui());
+        assert!(html.contains(">Tout va bien<"), "{name}");
+        assert!(html.contains("class=\"hero-kept\">cache 07:12<"));
+        assert!(!html.contains("Vérifié à"), "{}", text_of(&html));
+    }
 }
 
 #[test]
@@ -1050,5 +2217,29 @@ fn each_range_has_its_curves() {
         let html = render(name, page_of(fleet, issues, range), ui);
         assert!(html.contains("class=\"threads"), "{name}");
         assert!(html.contains("aria-checked=\"true\""), "{name}");
+    }
+}
+
+/// Two sentences have the width of the headline and not the one of a cause alone. The one of
+/// 123 Pods, in Portuguese, has one line of it and would lose its last letters in the other.
+/// Only a long one moves the title up, for its second line.
+#[test]
+fn what_was_read_then_what_was_not_has_the_whole_width() {
+    let catalog = Catalog::french_utc().with_locale(kd_catalog::Locale::Pt);
+    for (running, long) in [(1, false), (123, false), (123_456, true)] {
+        let mut fleet = emptied(fleet::calm(1), 1);
+        fleet.counts = PodCounts {
+            running,
+            ..PodCounts::default()
+        };
+        let mut fixture = page_of(fleet, Vec::new(), OverviewRange::Day);
+        let list = fixture.data.issues.as_mut().expect("the issues");
+        list.failed = vec![IssueSource::PersistentVolumeClaims];
+        let name = format!("part-{running}");
+        let html = render_in(&name, fixture, overview_ui(), catalog.clone());
+        let hero = between(&html, "class=\"hero ", "\"");
+        let words: Vec<&str> = hero.split(' ').collect();
+        assert!(words.contains(&"partly"), "{running}: {hero}");
+        assert_eq!(words.contains(&"long"), long, "{running}: {hero}");
     }
 }

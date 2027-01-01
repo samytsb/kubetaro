@@ -14,12 +14,16 @@ use std::path::Path;
 
 use dioxus::prelude::*;
 
-use kd_api::detail::{DetailSummary, DetailTab, DetailView};
-use kd_api::pod_files::{
-    CopyKind, FileEntry, FileKind, Folder, FolderState, FolderView, LinkTo, MAX_COPY_BYTES,
-    SendProblem, child_path, clean_path, is_kernel_folder, last_name, parent_path,
+use kd_api::Kind;
+use kd_api::detail::{
+    ContainerRole, ContainerStateView, ContainerView, DEFAULT_CONTAINER, DetailSummary, DetailTab,
+    DetailView,
 };
-use kd_api::{Kind, ObjectKey};
+use kd_api::pod_files::{
+    CopyKind, FileEntry, FileKind, FilesEnd, Folder, FolderState, FolderView, LinkTo,
+    MAX_COPY_BYTES, SendProblem, child_path, clean_path, is_kernel_folder, last_name, parent_path,
+};
+use kd_api::pod_shell::ShellEnd;
 use kd_catalog::Catalog;
 use kd_catalog::pod_files::keys;
 use kd_shell::pod_files::PodFiles;
@@ -420,12 +424,21 @@ fn go_to_typed(ui: &mut UiState) -> Vec<Effect> {
     }
 }
 
+/// Whether the Pod of the detail left the cluster: nothing can be copied from it.
+fn gone(ui: &UiState) -> bool {
+    ui.detail.as_ref().is_some_and(|detail| detail.gone)
+}
+
 /// Copies the row `index` to this computer, if it can be.
 pub fn get_row(ui: &mut UiState, index: usize) {
+    let gone = gone(ui);
     let Some(files) = files(ui) else {
         return;
     };
     files.cursor = index;
+    if gone {
+        return;
+    }
     let allowed = files.folder().and_then(|folder| {
         let entry = folder.entries.get(index)?;
         copy_kind(&files.path, folder, entry).ok()?;
@@ -438,6 +451,9 @@ pub fn get_row(ui: &mut UiState, index: usize) {
 
 /// Copies the folder on screen to this computer, if it can be.
 pub fn get_folder(ui: &mut UiState) {
+    if gone(ui) {
+        return;
+    }
     let Some(files) = files(ui) else {
         return;
     };
@@ -514,8 +530,7 @@ pub fn key(ui: &mut UiState, input: &KeyInput) -> KeyOutcome {
         return KeyOutcome::handled(Vec::new());
     }
     if input.is_char("r") {
-        read_again(ui);
-        return KeyOutcome::handled(Vec::new());
+        return KeyOutcome::handled(vec![Effect::ReadFolder]);
     }
     let cursor = files.cursor;
     if input.is(&KeyName::Enter) {
@@ -543,16 +558,16 @@ pub fn key(ui: &mut UiState, input: &KeyInput) -> KeyOutcome {
     KeyOutcome::handled(move_to(files, to))
 }
 
+/// The Files tab shows the rows of a folder: ⌘S is for the one of the keyboard.
+pub fn shows_folder(ui: &mut UiState) -> bool {
+    files(ui).is_some_and(|files| files.folder().is_some())
+}
+
 /// ⌘S: copies the row of the keyboard to this computer.
-pub fn get_current(ui: &mut UiState) -> bool {
-    let Some(cursor) = files(ui)
-        .filter(|files| files.folder().is_some())
-        .map(|files| files.cursor)
-    else {
-        return false;
-    };
-    get_row(ui, cursor);
-    true
+pub fn get_current(ui: &mut UiState) {
+    if let Some(cursor) = files(ui).map(|files| files.cursor) {
+        get_row(ui, cursor);
+    }
 }
 
 /// The copy that runs, for a question that would stop it. `None` when none runs.
@@ -563,16 +578,44 @@ pub fn closing_note(catalog: &Catalog, source: &Source) -> Option<String> {
         .then(|| catalog.text(keys::CLOSES_COPY))
 }
 
-/// The container the tab starts with: the one the Pod names, else its first.
-fn first_container(detail: Option<&DetailView>, key: &ObjectKey) -> Option<String> {
-    let detail = detail.filter(|detail| detail.key == *key)?;
-    let DetailSummary::Pod(pod) = &detail.summary else {
-        return None;
-    };
-    pod.default_container.clone().or_else(|| {
-        pod.containers
-            .first()
-            .map(|container| container.name.clone())
+/// The containers of a Pod.
+fn containers(detail: &DetailView) -> &[ContainerView] {
+    match &detail.summary {
+        DetailSummary::Pod(pod) => &pod.containers,
+        _ => &[],
+    }
+}
+
+/// The container the tab and the chooser of a shell start with: the one `kubectl exec` picks
+/// (the one that an annotation of the Pod names, else its first), or, when that one does not
+/// run, the first that does, a sidecar after the others. The logs start with another one, the
+/// first that is not ready.
+pub fn first_container(detail: &DetailView) -> Option<String> {
+    let all = containers(detail);
+    let runs = |container: &&ContainerView| container.state == ContainerStateView::Running;
+    let of = |role: ContainerRole| all.iter().filter(move |container| container.role == role);
+    let named = (detail.metadata.annotations.iter())
+        .find(|(key, _)| key == DEFAULT_CONTAINER)
+        .and_then(|(_, name)| all.iter().find(|container| container.name == *name));
+    let picked = named
+        .or_else(|| of(ContainerRole::Regular).next())
+        .or(all.first())?;
+    let first = Some(picked)
+        .filter(runs)
+        .or_else(|| of(ContainerRole::Regular).find(runs))
+        .or_else(|| of(ContainerRole::Sidecar).find(runs))
+        .unwrap_or(picked);
+    Some(first.name.clone())
+}
+
+/// Whether the detail says that nothing runs in `container`: the cluster would only refuse.
+fn does_not_run(detail: &DetailView, container: &str) -> bool {
+    containers(detail).iter().any(|view| {
+        view.name == container
+            && matches!(
+                view.state,
+                ContainerStateView::Waiting { .. } | ContainerStateView::Terminated { .. }
+            )
     })
 }
 
@@ -613,8 +656,9 @@ fn follow(
     let Some(shown) = ui.detail.as_mut() else {
         return;
     };
+    let detail = detail.filter(|detail| detail.key == shown.key);
     if shown.files.container.is_none() {
-        shown.files.container = first_container(detail, &shown.key);
+        shown.files.container = detail.and_then(first_container);
     }
     let Some(container) = shown.files.container.clone() else {
         return;
@@ -625,6 +669,19 @@ fn follow(
     });
     if !held || std::mem::take(&mut files.again) {
         files.again = false;
+        if detail.is_some_and(|detail| does_not_run(detail, &container)) {
+            if host.folder().is_some() {
+                host.forget();
+            }
+            // Asked for once it runs.
+            files.take(Some(FolderView {
+                pod: shown.key.clone(),
+                container,
+                path: files.path.clone(),
+                state: FolderState::Failed(FilesEnd::Cluster(ShellEnd::NotRunning)),
+            }));
+            return;
+        }
         host.open(&shown.key, &container, &files.path);
     }
     files.take(host.folder());

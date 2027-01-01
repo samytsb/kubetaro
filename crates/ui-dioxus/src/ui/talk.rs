@@ -14,7 +14,7 @@ use kd_catalog::lists::keys as list_keys;
 use kd_catalog::rights::keys as rights_keys;
 use kd_catalog::talk::keys;
 
-use super::{View, icons};
+use super::{View, icons, read_again, with_key};
 use crate::keys::KeyInput;
 use crate::state::Region;
 use crate::talk::words::{
@@ -37,8 +37,9 @@ fn report(view: &View) -> Option<&TalkReport> {
 /// The rules for the keyboard, while the page has the focus.
 pub fn stops(view: &View) -> Vec<crate::talk::Stop> {
     let ui = view.state.peek();
+    let context = view.frame.context_name();
     crate::talk::shown(view.data.talk.as_deref(), &ui.talk)
-        .and_then(|report| crate::talk::page(view.catalog(), report, &ui.talk))
+        .and_then(|report| crate::talk::page(view.catalog(), report, &ui.talk, context))
         .map(|page| crate::talk::stops(&page))
         .unwrap_or_default()
 }
@@ -163,8 +164,9 @@ pub fn screen(view: &View) -> Element {
         "center tlk on-slab"
     };
     let query = view.ui.talk.query();
-    let page =
-        report(view).and_then(|report| crate::talk::page(view.catalog(), report, &view.ui.talk));
+    let context = view.frame.context_name();
+    let page = report(view)
+        .and_then(|report| crate::talk::page(view.catalog(), report, &view.ui.talk, context));
     let about = page.is_some().then(|| format!("{query:?}"));
     let content = match (&page, &about) {
         (Some(page), Some(about)) => answer(view, page, about),
@@ -284,7 +286,7 @@ fn end_token(view: &View, field: Field, word: &str) -> Element {
 fn swap_button(view: &View) -> Element {
     let catalog = view.catalog();
     let label = catalog.text(keys::SWAP);
-    let title = catalog.text_with(list_keys::VIEW_TITLE, &[("view", &label), ("key", "x")]);
+    let title = with_key(&label, "x");
     let click_view = view.clone();
     let icon = FrameIcon::Talk.draw(14);
     rsx! {
@@ -314,29 +316,20 @@ fn read_at(view: &View) -> Element {
     let catalog = view.catalog();
     let report = view.data.talk.as_deref();
     let reading = report.is_none_or(|report| report.reading);
-    let text = match report.and_then(|report| report.read_at) {
-        Some(at) if !reading => {
-            catalog.text_with(rights_keys::READ_AT, &[("time", &catalog.time(at))])
-        }
+    let text = match report.and_then(|report| Some((report.read_at?, report.nothing_read))) {
+        Some((at, nothing_read)) if !reading => super::read_at(view, at, nothing_read),
         _ if reading => catalog.text(keys::READING),
         // Nothing had to be read.
         _ => String::new(),
     };
     let label = catalog.text(rights_keys::REFRESH);
-    let title = catalog.text_with(list_keys::VIEW_TITLE, &[("view", &label), ("key", "r")]);
-    let click_view = view.clone();
+    let again = read_again(view, "rgt-again", 14, &label, reading, |view| {
+        view.update(|_| crate::talk::refresh());
+    });
     rsx! {
         div { class: "rgt-read", role: "status",
             "{text}"
-            button {
-                class: "rgt-again",
-                r#type: "button",
-                title: "{title}",
-                "aria-label": "{label}",
-                disabled: reading,
-                onclick: move |_| click_view.update(|_| crate::talk::refresh()),
-                {icons::sync(14)}
-            }
+            {again}
         }
     }
 }
@@ -353,9 +346,7 @@ fn token(
     let open = menu.is_some_and(|menu| menu.field == field);
     let menu = open.then(|| popover(view, &word));
     let title = match key {
-        Some(key) => view
-            .catalog()
-            .text_with(list_keys::VIEW_TITLE, &[("view", &word), ("key", key)]),
+        Some(key) => with_key(&word, key),
         None => word.clone(),
     };
     let click_view = view.clone();
@@ -413,7 +404,8 @@ fn popover(view: &View, label: &str) -> Element {
         .collect();
     let outside_view = view.clone();
     let input_view = view.clone();
-    let mut list_handle = view.handles.namespace_list;
+    let handles = view.handles;
+    let mut list_handle = handles.namespace_list;
     rsx! {
         div {
             class: "menu-catcher",
@@ -437,12 +429,7 @@ fn popover(view: &View, label: &str) -> Element {
                     "aria-controls": MENU_ID,
                     "aria-expanded": "true",
                     "aria-activedescendant": "{active}",
-                    onmounted: move |event| {
-                        let element = event.data();
-                        spawn(async move {
-                            let _ = element.set_focus(true).await;
-                        });
-                    },
+                    onmounted: move |event| super::protected::focus_on_mount(handles, &event),
                     oninput: move |event| {
                         let text = event.value();
                         input_view
@@ -619,7 +606,7 @@ fn draw_notice(index: usize, notice: &Notice) -> Element {
     rsx! {
         div { key: "notice-{index}", class: "tlk-box",
             b { "{notice.title}" }
-            "{notice.text}"
+            " {notice.text}"
         }
     }
 }

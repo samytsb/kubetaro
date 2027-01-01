@@ -6,13 +6,14 @@
 
 use std::time::{Duration, Instant};
 
+use dioxus::prelude::{Code as KeyCode, Key};
 use kd_api::detail::DetailTab;
 use kd_api::rows::{ExternalSecretRow, PodRow};
 use kd_api::view::{ListView, TableId, TableSnapshot};
 use kd_api::{Command, Kind, ObjectKey};
 use kd_ui_dioxus::fixture;
 use kd_ui_dioxus::keys::{
-    Effect, FocusTarget, KeyContext, KeyInput, KeyName, KeyOutcome, NavTable, handle_key,
+    COMMAND, Effect, FocusTarget, KeyContext, KeyInput, KeyName, KeyOutcome, NavTable, handle_key,
 };
 use kd_ui_dioxus::state::{Clock, FOLLOW_DEBOUNCE, Region, Screen, UiState};
 
@@ -152,6 +153,8 @@ fn digits_show_the_saved_views_of_the_list() {
         }]
     );
     assert_eq!(ui.pods.view, ListView::Failing);
+    // The keyboard goes to the rows: no ring is left on the view that was clicked before.
+    assert!(outcome.effects.contains(&Effect::Focus(FocusTarget::Table)));
     press(&mut ui, &view, KeyInput::char("4"));
     assert_eq!(ui.pods.view, ListView::Restarting);
     // The same view again sends nothing; `1` is "All".
@@ -370,10 +373,11 @@ fn command_backspace_and_shift_f_ask_for_the_object_of_the_drawer() {
         shift: true,
         ..KeyInput::char("F")
     };
-    assert_eq!(
-        sent(&press(&mut ui, &view, delete)),
-        vec![kd_ui_dioxus::protected::delete_request(&first)]
-    );
+    let asked = vec![kd_ui_dioxus::protected::delete_request(&first)];
+    assert_eq!(sent(&press(&mut ui, &view, delete)), asked);
+    // Outside macOS the keycap names the other key that deletes.
+    let other = KeyInput::from_dioxus(&Key::Delete, KeyCode::Delete, COMMAND);
+    assert_eq!(sent(&press(&mut ui, &view, other)), asked);
     assert_eq!(
         sent(&press(&mut ui, &view, forward)),
         vec![Command::RequestPortForward {
@@ -430,6 +434,21 @@ fn an_overlay_closed_without_a_focus_move_gives_the_focus_back() {
     let mut effects = Vec::new();
     refocus_after_overlay(&before, &after, &mut effects);
     assert_eq!(effects, vec![Effect::Focus(FocusTarget::Table)]);
+    // The table of a chart of the Overview, and "Revenir au direct" of a pinned moment: their
+    // button goes away with them.
+    let after = UiState {
+        screen: Screen::Overview,
+        ..UiState::default()
+    };
+    let mut table = after.clone();
+    table.marks.table = Some(kd_ui_dioxus::overview::Stop::Lead);
+    let mut moment = after.clone();
+    moment.marks.pin.moment = Some(fixture::NOW);
+    for before in [table, moment] {
+        let mut effects = Vec::new();
+        refocus_after_overlay(&before, &after, &mut effects);
+        assert_eq!(effects, vec![Effect::Focus(FocusTarget::Table)]);
+    }
 }
 
 /// The column chooser belongs to the list: under a detail there is none.

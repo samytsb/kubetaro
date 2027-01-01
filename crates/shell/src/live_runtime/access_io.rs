@@ -14,6 +14,7 @@ use kd_core::access_rights::read;
 use kd_core::identity::CanICheck;
 use tokio::task::AbortHandle;
 
+use super::cut::Line;
 use super::{ClusterSession, EngineInput};
 use crate::access::{AccessInput, AccessTask};
 
@@ -40,7 +41,8 @@ impl AccessTasks {
         };
         let inputs = self.inputs.clone();
         let running = tokio::spawn(async move {
-            let mut reading = read(&*session.transport, &namespaces).await;
+            let line = Line::of(&session);
+            let mut reading = read(&line, &namespaces).await;
             for gap in &mut reading.gaps {
                 if gap.code != Code::AccessForbidden {
                     continue;
@@ -58,7 +60,7 @@ impl AccessTasks {
                 }
             }
             tracing::debug!(missing = reading.gaps.len(), "roles and bindings read");
-            let _ = inputs.send(EngineInput::Access(AccessInput { id, reading }));
+            let _ = inputs.send(line.tells(EngineInput::Access(AccessInput { id, reading })));
         });
         self.read = Some(running.abort_handle());
     }

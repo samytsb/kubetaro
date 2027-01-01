@@ -8,16 +8,19 @@ scenario, with both clusters and four contexts that go wrong each in its way. Wh
 
 import contextlib
 import json
+import os
 import pathlib
 import re
 import shutil
 import subprocess
 import tempfile
 import time
+import urllib.parse
 
 from cluster import BUSYBOX, Cluster
-from rights import GUARD, close_app, dialog, no_popup, second_app, starts, token
-from window import clipboard, flat, says
+from rights import starts, token
+from second import Relay, second_app
+from window import clipboard, flat, put_clipboard, says
 
 LEFT, RIGHT = "kd-win-clusters-a", "kd-win-clusters-b"
 ONE, TWO = "kind-kd-it", "kind-kd-it-two"
@@ -94,11 +97,6 @@ def an_object(name, kind):
     return re.compile(rf"^{re.escape(name)} ?{kind}")
 
 
-def everything(node):
-    """All that a line says, its problems and its buttons too."""
-    return flat(" ".join(text for part in node.all() for text in (part.name, part.tip) if text))
-
-
 def from_palette(window, page):
     window.key("ctrl+k")
     window.type(page)
@@ -133,7 +131,7 @@ def unfold(window, line, sign):
 
 
 def group(window, name, shown):
-    """Shows or hides a group of differences: "Replicas 1" is pressed while it shows."""
+    """Shows or hides a group of differences: "Réplicas 1" is pressed while it shows."""
     def is_shown():
         button = window.wait_for(f"no group {name!r}", lambda: window.find(name, role="toggle button", whole=False))
         return "pressed" in button.states
@@ -193,9 +191,11 @@ def compare_here(window, cluster):
             assert window.find(an_object("settings", "ConfigMap"), role="list item") is None, "settings stays"
             # The sentence at the top still counts everything (S4).
             window.see("2 objets diffèrent")
+            put_clipboard("")
             window.key("y")
             window.see("Copié dans le presse-papiers")
             assert "Laissé hors de cette copie : Configuration." in flat(clipboard()), clipboard()
+            window.shot("a group that is hidden")
         finally:
             # The choice is kept in the settings.
             group(window, "Configuration", shown=True)
@@ -204,6 +204,7 @@ def compare_here(window, cluster):
 
     with window.step("copy the page in Markdown, without the values it does not show"):
         sides(window, LEFT, RIGHT)
+        put_clipboard("")
         window.click("Copier en Markdown", role="push button")
         window.wait_for("the copy does not have every object", lambda: all(
             text in flat(clipboard()) for text in ("# Comparer", f"{LEFT} ({ONE}) à côté de {RIGHT} ({ONE})",
@@ -215,7 +216,7 @@ def compare_here(window, cluster):
         sides(window, LEFT, RIGHT)
         unfold(window, an_object("api", "Deployment"), f"Ouvrir dans {RIGHT}")
         window.click(f"Ouvrir dans {RIGHT}", role="push button")
-        window.wait_for("the page of api does not open", lambda: window.find("api", role="heading"))
+        window.wait_for("the page of api does not open", lambda: window.object() == "api")
         window.see(RIGHT)
         window.gone("Une différence n'est pas une erreur")
         window.key("ctrl+bracketleft")
@@ -243,7 +244,7 @@ def compare_here(window, cluster):
 # --- the kubeconfig of the scenario -------------------------------------------------------------------
 
 
-def held(path, name):
+def cluster_and_user(path, name):
     """The cluster and the user of a kubeconfig. They hold keys: they are never printed."""
     text = Cluster(str(path), name).kubectl("config", "view", "--raw", "--minify", "-o", "json")
     found = json.loads(text)
@@ -264,14 +265,17 @@ def write_config(path, contexts):
 
 def write_all(folder, private, marker):
     """Two clusters that answer; no server; a login that is too old; the authority of another
-    cluster; a plugin, which writes a line in `marker` each time it runs."""
-    first, admin = held(private / "kd-it.kubeconfig", ONE)
-    second, other_admin = held(private / "kd-it-two.kubeconfig", TWO)
-    behind_plugin, plugin = held(private / "kd-it-exec.kubeconfig", ONE)
+    cluster; a plugin, which writes a line in `marker` each time it runs. Gives the network of the first
+    cluster, for its own context."""
+    first, admin = cluster_and_user(private / "kd-it.kubeconfig", ONE)
+    second, other_admin = cluster_and_user(private / "kd-it-two.kubeconfig", TWO)
+    behind_plugin, plugin = cluster_and_user(private / "kd-it-exec.kubeconfig", ONE)
     plugin["exec"]["env"].append({"name": "KD_IT_EXEC_MARKER", "value": str(marker)})
     authority = second["certificate-authority-data"]
+    server = urllib.parse.urlsplit(first["server"])
+    relay = Relay(server.hostname, server.port)
     write_config(folder / "all.kubeconfig", {
-        ONE: (first, admin, "default"),
+        ONE: ({**first, "server": f"https://127.0.0.1:{relay.port}"}, admin, "default"),
         TWO: (second, other_admin, "default"),
         NOWHERE: ({**first, "server": "https://127.0.0.1:1"}, admin, "default"),
         OLD_LOGIN: (first, {"token": "kd-it-witness-old-token"}, "default"),
@@ -283,6 +287,7 @@ def write_all(folder, private, marker):
     })
     (folder / "broken.kubeconfig").write_text("contexts: [this is, not\n")
     (folder / "empty.kubeconfig").write_text("apiVersion: v1\nkind: Config\n")
+    return relay
 
 
 def fake_dialog(folder):
@@ -317,9 +322,7 @@ def forget(window, name):
     file = window.wait_for(f"no line for the file {name}", lambda: next(
         (node for node in window.nodes() if node.id.startswith("picker-file-") and name in node.name), None))
     assert "Oublier" in file.name, file
-    left, top, width, height = file.box
-    file.box = (left + width - 60, top, 60, height)
-    window.click(file)
+    window.click(file, side="right")
 
 
 def open_now(window):
@@ -361,11 +364,11 @@ def contexts_list(many, folder, marker):
         many.click("Ouvrir un fichier kubeconfig…", role="push button", whole=False)
 
     with many.step("open another kubeconfig: one that cannot be read, one without a context, one already there"):
-        for name, says in [("broken.kubeconfig", "est illisible"),
-                           ("empty.kubeconfig", "ne contient aucun contexte"),
-                           ("all.kubeconfig", "sont déjà listés")]:
+        for name, why in [("broken.kubeconfig", "est illisible"),
+                          ("empty.kubeconfig", "ne contient aucun contexte"),
+                          ("all.kubeconfig", "sont déjà listés")]:
             pick_file(name)
-            many.see(f"{folder / name}", says)
+            many.see(f"{folder / name}", why)
         assert "Fichiers kubeconfig ouverts dans l'app" not in many.said(), "a refused file is kept"
         assert len(listed(many)) == len(CONTEXTS), listed(many)
 
@@ -405,7 +408,7 @@ def contexts_list(many, folder, marker):
         many.go("Pods")
         # The Pods of this cluster, and none of the first one.
         many.wait_for("no Pod of the second cluster", lambda: any(
-            row and row[0].startswith("broken-") for row in many.rows()), timeout=60)
+            row[0].startswith("broken-") for row in many.rows()), timeout=60)
         assert not any("kd-it-app" in row for row in many.rows()), many.rows()
 
     with many.step("go back to the first cluster from the button at the top of the sidebar"):
@@ -430,10 +433,10 @@ def line(window, name):
 def line_says(window, name, *texts, timeout=60):
     for text in texts:
         window.wait_for(f"the line of {name} does not say {text!r}",
-                        lambda text=text: says(everything(line(window, name)), text), timeout)
+                        lambda text=text: says(line(window, name).said(), text), timeout)
 
 
-def press(window, name, *labels):
+def press_on_line(window, name, *labels):
     """The button of the line of a cluster: the first of `labels` that is there."""
     def look():
         buttons = [node for node in line(window, name).all() if node.role == "push button"]
@@ -455,11 +458,8 @@ def all_clusters(window):
 
 
 def approval(window):
-    """The question of a plugin, once it answers to the mouse."""
-    shown = window.wait_for("the app does not ask before it runs the plugin", lambda: dialog(window, APPROVAL), 60)
-    window.see("exec-plugin.sh va s'exécuter pour se connecter à reader")
-    time.sleep(GUARD)
-    return shown
+    """The question that comes before a plugin runs."""
+    return window.popup(APPROVAL, "exec-plugin.sh va s'exécuter pour se connecter à reader", timeout=60)
 
 
 def runs(marker):
@@ -503,7 +503,7 @@ def every_cluster(many, two, marker):
 
     with many.step("read one cluster: its problems show, and the others are not read"):
         all_clusters(many)
-        press(many, TWO, "Lire")
+        press_on_line(many, TWO, "Lire")
         line_says(many, TWO, "Lu à ", "1 critique", BROKEN, LEFT, "1 Node")
         line_says(many, NOWHERE, "Pas encore lu", timeout=5)
         assert open_now(many) == ONE, "reading a cluster opens it"
@@ -513,8 +513,8 @@ def every_cluster(many, two, marker):
         many.click("Tout lire", role="push button", whole=False)
         shown = approval(many)
         many.shot("a plugin asks before it runs")
-        many.click("Passer ce cluster", role="push button", within=shown)
-        no_popup(many, APPROVAL)
+        many.press("Passer ce cluster", within=shown)
+        many.closed(APPROVAL)
         line_says(many, TWO, "Lu à ", BROKEN)
         assert runs(marker) == 0, "the plugin ran, and nobody approved it"
 
@@ -532,12 +532,12 @@ def every_cluster(many, two, marker):
 
     with many.step("approve the plugin: an account that may not list everything is read in part"):
         all_clusters(many)
-        press(many, READER, "Réessayer", "Lire")
+        press_on_line(many, READER, "Réessayer", "Lire")
         shown = approval(many)
         # A plugin never runs on a key: Return does nothing here (L4).
         many.key("Return")
-        assert dialog(many, APPROVAL) and runs(marker) == 0, "Return answers the question"
-        many.click("Approuver et se connecter", role="push button", within=shown)
+        assert many.dialog(APPROVAL) and runs(marker) == 0, "Return answers the question"
+        many.press("Approuver et se connecter", within=shown)
         line_says(many, READER, "Lu à moitié.", "n'a pas le droit de lister", "Nodes non lus", "kd-it-app seulement")
         assert runs(marker) > 0, "the cluster is read, and its plugin did not run"
         many.see("a été lu à moitié")
@@ -545,11 +545,12 @@ def every_cluster(many, two, marker):
     with many.step("a cluster that does not answer any more: its last reading stays, then try again"):
         all_clusters(many)
         with silent(two):
-            press(many, TWO, "Relire", "Réessayer", "Lire")
+            press_on_line(many, TWO, "Relire", "Réessayer", "Lire")
             line_says(many, TWO, "Essayé à ", "Dernière lecture à ", "1 critique", timeout=150)
             # The rest of the page still answers.
             line_says(many, ONE, "En direct", timeout=5)
-        press(many, TWO, "Réessayer")
+            many.shot("a cluster that does not answer any more")
+        press_on_line(many, TWO, "Réessayer")
         line_says(many, TWO, "Lu à ", BROKEN, timeout=90)
 
     with many.step("open a problem of the other cluster: it opens on this problem"):
@@ -569,7 +570,7 @@ def every_cluster(many, two, marker):
         all_clusters(many)
         line_says(many, TWO, "ouvert", "En direct", timeout=30)
         line_says(many, READER, "Lu à moitié.", timeout=5)
-        assert not says(everything(line(many, ONE)), "ouvert"), line(many, ONE)
+        assert not says(line(many, ONE).said(), "ouvert"), line(many, ONE)
 
     with many.step("take a cluster off the page"):
         all_clusters(many)
@@ -583,12 +584,19 @@ def every_cluster(many, two, marker):
 # --- compare two clusters -----------------------------------------------------------------------------------
 
 
-def compare_clusters(many):
+def compare_clusters(many, two, relay):
+    answer = "1 objet diffère et 1 n'existe que d'un côté. 4 sont pareils."
+    question = f"Lire {TWO} une fois ?"
+
     def ask_two():
         """Compare, `kd-win-clusters-a` at the left, and the question about the other cluster."""
         switch_to(many, ONE)
         if many.heading() != COMPARE:
             from_palette(many, COMPARE)
+        if many.find(question, role="heading"):
+            # The field of its namespace has the keys: the ones that choose a side would be typed in it.
+            many.key("Escape")
+            many.gone(question)
         if many.find(re.compile(rf"^Côté gauche, .*{LEFT}"), role="combo box") is None:
             choose_side(many, "1", LEFT, LEFT)
         if many.find(starts(f"Côté droit, {TWO}"), role="combo box"):
@@ -596,7 +604,15 @@ def compare_clusters(many):
             choose_side(many, "2", RIGHT, RIGHT)
             token(many, f"Côté droit, {RIGHT}")
         choose_side(many, "2", TWO, TWO)
-        many.see(f"Lire {TWO} une fois ?")
+        many.see(question)
+
+    def read_two():
+        """What the other cluster answered is on the page, and it is not being read again."""
+        read = re.compile(rf"^Côté droit, {TWO}, {LEFT} · lu à ")
+        if many.find(read, role="combo box") is None or answer not in many.said():
+            ask_two()
+            many.click("Lire et comparer", role="push button", whole=False)
+            many.see(answer, timeout=60)
 
     with many.step("compare with another cluster: the page asks before it reads it"):
         ask_two()
@@ -605,13 +621,13 @@ def compare_clusters(many):
         namespace = many.find("Namespace", role="entry")
         assert namespace and namespace.value == LEFT, f"the page does not propose {LEFT}: {namespace}"
         many.key("Escape")
-        many.gone(f"Lire {TWO} une fois ?")
+        many.gone(question)
         many.see(f"Avec quoi comparer {LEFT} ?")
 
     with many.step("read the other cluster once, and compare"):
         ask_two()
         many.click("Lire et comparer", role="push button", whole=False)
-        many.see("1 objet diffère et 1 n'existe que d'un côté. 4 sont pareils.", timeout=60)
+        many.see(answer, timeout=60)
         many.wait_for("the page does not say that the connection is closed", lambda: many.find(
             re.compile(rf"^Côté droit, {TWO}, {LEFT} · lu à .*, connexion fermée"), role="combo box"))
         token(many, f"Côté gauche, {ONE}, {LEFT} · le cluster ouvert")
@@ -621,23 +637,74 @@ def compare_clusters(many):
         alone = many.find(an_object("broken", "Deployment"), role="list item")
         assert alone and re.search(r"absent.*présent", alone.name), alone
 
+    with many.step("stop the reading of the other cluster: the last answer stays, and the page has the keys"):
+        read_two()
+        with silent(two):
+            many.key("r")
+            many.wait_for("it does not read", lambda: many.find("Annuler", role="push button"), timeout=30)
+            many.shot("the other cluster is being read")
+            many.press("Annuler")
+            many.wait_for("it still reads", lambda: many.find("Annuler", role="push button") is None)
+            many.see(answer)
+            # Down to the last line, which has what is the same on both sides, then unfold it.
+            door_line = re.compile(r"^Secrets .*\bdoor\b")
+            assert many.find(door_line, role="list item") is None, "the last line is unfolded already"
+            many.key(*["j"] * 8, "Return")
+            many.wait_for("the keys do nothing", lambda: many.find(door_line, role="list item"))
+            many.shot("a reading that was stopped")
+            many.key("Return")
+            many.wait_for("the line does not fold", lambda: many.find(door_line, role="list item") is None)
+
     with many.step("choose the cluster that was read once more: the page asks for its namespace again"):
-        if many.find(re.compile(rf"^Côté droit, {TWO}, .* · lu à "), role="combo box") is None:
-            ask_two()
-            many.click("Lire et comparer", role="push button", whole=False)
-            many.see("connexion fermée", timeout=60)
+        read_two()
         choose_side(many, "2", TWO, TWO)
         # Another of its namespaces is one more "Lire et comparer" (S7).
-        many.see(f"Lire {TWO} une fois ?")
+        many.see(question)
         assert many.find("Namespace", role="entry"), "the page does not let its namespace be changed"
         many.key("Escape")
+        many.gone(question)
 
     with many.step("a namespace that the other cluster does not have"):
         ask_two()
         many.fill("Namespace", "kd-win-not-there", role="entry")
         many.key("Return")
         many.see(f"{TWO} n'a pas de namespace kd-win-not-there.", timeout=60)
+        many.wait_for("the name to correct does not have the keyboard",
+                      lambda: (at := many.focused()) and at.name == "Namespace")
         assert many.find(an_object("api", "Deployment"), role="list item") is None, "something is compared"
+
+    away = f"{ONE} n'est pas connecté : rien n'a été lu. Réessayez quand il le sera."
+
+    def foot_says(text, timeout):
+        many.wait_for(f"the foot does not say {text!r}", lambda: text in many.said(sidebar=True), timeout=timeout)
+
+    def refused():
+        """The other cluster was asked for while the open one has no network."""
+        if many.heading() == COMPARE and away in many.said():
+            return
+        relay.open()
+        foot_says("Connecté", 90)
+        read_two()
+        relay.cut()
+        foot_says("Hors ligne", 90)
+        many.see(answer)
+        choose_side(many, "2", TWO, TWO)
+        many.see(question)
+        many.click("Lire et comparer", role="push button", whole=False)
+        many.see(away)
+
+    with many.step("without the network of the open cluster the other one is not read, and the page says why (S7)"):
+        refused()
+        # The sentence stays until the network is back, over what was compared.
+        time.sleep(3)
+        many.see(away, answer)
+
+    with many.step("the network is back: the sentence goes, and only a click reads the other cluster (S7)"):
+        refused()
+        relay.open()
+        foot_says("Connecté", 90)
+        many.gone(away, timeout=60)
+        many.see(answer)
 
 
 def play(window, cluster):
@@ -657,18 +724,17 @@ def play(window, cluster):
 
     folder = pathlib.Path(tempfile.mkdtemp(prefix="kd-win-clusters-"))
     marker = folder / "plugin-runs"
-    many = None
+    relay = None
     try:
-        with window.step("open the app on a kubeconfig with six contexts"):
-            write_all(folder, private, marker)
-            many = second_app(window, "clusters", "--kubeconfig", str(folder / "all.kubeconfig"),
-                              programs=fake_dialog(folder))
-        if many:
+        relay = write_all(folder, private, marker)
+        path = f"{fake_dialog(folder)}:{os.environ['PATH']}"
+        with second_app(window, "clusters", "open the app on a kubeconfig with six contexts",
+                        folder / "all.kubeconfig", says="Non connecté", more={"PATH": path}) as many:
             contexts_list(many, folder, marker)
             every_cluster(many, two, marker)
-            compare_clusters(many)
+            compare_clusters(many, two, relay)
     finally:
-        if many:
-            close_app(many, window)
+        if relay:
+            relay.cut()
         # It holds the keys of the two clusters.
         shutil.rmtree(folder, ignore_errors=True)

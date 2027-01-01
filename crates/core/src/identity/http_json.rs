@@ -84,7 +84,7 @@ async fn send_and_read(
     }
     if !status.is_success() {
         return Err(IdentityError::Status {
-            code: code_for_status(status).unwrap_or(Code::WatchError),
+            code: code_for_status(status).unwrap_or(Code::ReadFailed),
             http_status: status.as_u16(),
         });
     }

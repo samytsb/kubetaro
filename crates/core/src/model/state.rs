@@ -1,9 +1,9 @@
 //! The in-memory state of one context: compact objects per kind, plus freshness and
 //! undecoded records per (kind, namespace).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use kd_api::{Freshness, Kind, ObjectKey, Scope};
+use kd_api::{Freshness, Kind, ObjectKey, Scope, UnixMillis};
 
 use super::eso::{ExternalSecret, SecretStore};
 use super::event::{EVENTS_PER_OBJECT, EventCompact};
@@ -40,6 +40,23 @@ pub struct State {
     pub freshness: BTreeMap<Scope, Freshness>,
     /// Undecoded objects per source scope.
     pub undecoded: BTreeMap<Scope, Vec<Undecoded>>,
+    /// The kinds the cluster does not serve, as its discovery said: it has no object of them.
+    /// One that is not here is served, or nobody knows yet.
+    pub unserved: BTreeSet<Kind>,
+    /// The scopes that the host started to watch and that were neither listed nor refused yet.
+    /// The Events of the whole cluster have two lists: they are here until the second one, of
+    /// the Warning Events, was read.
+    pub awaited: BTreeMap<Scope, FirstList>,
+}
+
+/// Where the first list of a watch is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FirstList {
+    /// It has not answered yet.
+    Reading,
+    /// It failed for another reason than a missing right, and is asked for again: nothing was
+    /// ever read of its scope, so nothing of it is old either.
+    Failed,
 }
 
 impl State {
@@ -177,6 +194,43 @@ impl State {
             .unwrap_or(Freshness::Untracked)
     }
 
+    /// Whether the Events of `namespace` cannot be read (403): that none is held says nothing.
+    pub fn events_refused(&self, namespace: Option<&str>) -> bool {
+        matches!(
+            self.freshness_for(Kind::Event, namespace),
+            Freshness::Forbidden { .. }
+        )
+    }
+
+    /// Whether the Events of the whole cluster are still to come for the first time: a list of
+    /// them was not read yet, and none was refused nor failed. That none is held says nothing.
+    pub fn awaits_events(&self) -> bool {
+        self.first_events() == Some(FirstList::Reading)
+    }
+
+    /// Whether the Events of the whole cluster could not be read, for another reason than a
+    /// missing right ([`State::events_refused`]). That none is held says nothing.
+    pub fn events_failed(&self) -> bool {
+        self.first_events() == Some(FirstList::Failed)
+    }
+
+    fn first_events(&self) -> Option<FirstList> {
+        self.first_list(Kind::Event, None)
+    }
+
+    /// Where the first list of `kind` in `namespace` is, else the one of the whole cluster;
+    /// `None` when neither is awaited.
+    pub fn first_list(&self, kind: Kind, namespace: Option<&str>) -> Option<FirstList> {
+        let of = |namespace: Option<&str>| {
+            let scope = Scope {
+                kind,
+                namespace: namespace.map(str::to_string),
+            };
+            self.awaited.get(&scope).copied()
+        };
+        of(namespace).or_else(|| of(None))
+    }
+
     /// Records an undecoded object in its scope.
     pub fn record_undecoded(&mut self, undecoded: Undecoded) {
         self.undecoded
@@ -209,8 +263,27 @@ impl State {
             .values()
             .filter(|event| event.involved_key().as_ref() == Some(key))
             .collect();
-        events.sort_by_key(|event| std::cmp::Reverse(event.sort_time()));
+        events.sort_by(|first, second| first.newest_first(second));
         events.truncate(EVENTS_PER_OBJECT);
         events
+    }
+
+    /// When the kubelet found last that the machine of the Node `name` had started again, as far
+    /// as the Events held tell.
+    pub(crate) fn node_rebooted_at(&self, name: &str) -> Option<UnixMillis> {
+        // An Event is named after its object, and is in `default` when that one has no namespace.
+        let first = ObjectKey::namespaced(Kind::Event, "default", &format!("{name}."));
+        self.events
+            .range(&first..)
+            .take_while(|(key, _)| {
+                key.namespace == first.namespace && key.name.starts_with(&first.name)
+            })
+            .filter(|(_, event)| {
+                event.involved.kind.as_str() == "Node"
+                    && event.involved.name.as_str() == name
+                    && event.reason.as_deref() == Some("Rebooted")
+            })
+            .filter_map(|(_, event)| event.first_at)
+            .max()
     }
 }

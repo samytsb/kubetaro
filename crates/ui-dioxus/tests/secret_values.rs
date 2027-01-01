@@ -15,6 +15,7 @@
 
 use std::sync::Arc;
 
+use dioxus::core::{Mutation, ScopeId};
 use dioxus::prelude::*;
 use kd_api::detail::{DetailTab, KeyList};
 use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind};
@@ -182,8 +183,37 @@ fn the_show_button_sends_one_command_and_says_it_reads() {
     sent(&mut fixture.data.secret_values, &secret);
     let html = render(fixture, ui);
     let tag = button_tag(&html, ">Lecture des valeurs…</button>");
-    assert!(tag.contains("disabled"), "{tag}");
+    assert!(tag.contains("aria-disabled=\"true\""), "{tag}");
+    assert!(!tag.contains(" disabled"), "{tag}");
     assert!(!html.contains(">Afficher les valeurs</button>"));
+}
+
+/// The button that was pressed has the focus: another one in its place would leave it to the
+/// page, where no key works.
+#[test]
+fn the_button_pressed_stays_the_same_while_the_values_are_read() {
+    let secret = secret_key();
+    let mut dom = VirtualDom::new(App).with_root_context(AppContext {
+        source: Source::fixture(secret_fixture()),
+        catalog: catalog(),
+        preferences: None,
+        initial: secret_ui(),
+        downloads: None,
+    });
+    dom.rebuild_in_place();
+    let mut data: Signal<HostData> = dom.in_scope(ScopeId::APP, consume_context);
+    dom.in_scope(ScopeId::APP, || {
+        data.with_mut(|data| sent(&mut data.secret_values, &secret));
+    });
+    dom.mark_dirty(ScopeId::APP);
+    let edits = dom.render_immediate_to_vec().edits;
+    assert!(dioxus_ssr::render(&dom).contains(">Lecture des valeurs…</button>"));
+    assert!(
+        !edits
+            .iter()
+            .any(|edit| matches!(edit, Mutation::ReplaceWith { .. } | Mutation::Remove { .. })),
+        "{edits:?}"
+    );
 }
 
 #[test]
@@ -227,6 +257,19 @@ fn a_403_shows_the_can_i_command_inline() {
     assert!(html.contains("<span class=\"chip-mono\">password</span>"));
     assert!(html.contains(">Afficher les valeurs</button>"));
     assert!(!html.contains("kd-secret-value-"));
+}
+
+#[test]
+fn values_that_the_network_cut_do_not_come_by_themselves() {
+    let cut = ValuesState::Failed {
+        code: Code::WatchUnreachable,
+        params: Params::new(),
+    };
+    let html = render(values_fixture(cut), secret_ui());
+    assert!(html.contains(">Serveur injoignable<"), "{html}");
+    assert!(html.contains("watch.unreachable"));
+    assert!(!html.contains("Nouvelle tentative"));
+    assert!(html.contains(">Afficher les valeurs</button>"));
 }
 
 #[test]
@@ -332,6 +375,14 @@ fn the_generic_secret_detail_has_the_values() {
     let html = render(fixture, secret_ui());
     assert_eq!(html.matches(FAKE_VALUE).count(), 1);
     assert!(html.contains("<span class=\"chip-mono\">password</span>"));
+
+    // The kinds of the cluster are not known yet: the refusal shows all the same.
+    let mut fixture = live_fixture(resource_detail(secret_key(), Vec::new(), None));
+    fixture.data.secret_values = forbidden_fixture().data.secret_values;
+    let html = render(fixture, secret_ui());
+    assert!(html.contains("values-failed\" role=\"alert\""), "{html}");
+    assert!(html.contains(CAN_I_COMMAND));
+    assert_eq!(html.matches(">Afficher les valeurs</button>").count(), 1);
 }
 
 #[test]

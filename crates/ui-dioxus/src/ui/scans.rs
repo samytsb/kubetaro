@@ -6,10 +6,9 @@
 use dioxus::html::geometry::PixelsVector2D;
 use dioxus::prelude::*;
 use kd_api::scans::ScansReport;
-use kd_catalog::lists::keys as list_keys;
 use kd_catalog::scans::keys;
 
-use super::{View, icons};
+use super::{View, icons, read_again, with_key};
 use crate::clipboard;
 use crate::keys::Effect;
 use crate::scans::{
@@ -186,7 +185,7 @@ fn floors(view: &View) -> Element {
 fn fixable(view: &View) -> Element {
     let catalog = view.catalog();
     let text = catalog.text(keys::FIXABLE);
-    let title = catalog.text_with(list_keys::VIEW_TITLE, &[("view", &text), ("key", "f")]);
+    let title = with_key(&text, "f");
     let on = view.ui.scans.fixable;
     let click_view = view.clone();
     rsx! {
@@ -230,7 +229,7 @@ fn copy_button(view: &View) -> Element {
             span { class: "kbd", "aria-hidden": "true", "y" }
         }
         if let Some(source) = source {
-            pre { id: MARKDOWN_ID, class: "vh", "aria-hidden": "true", "{source}" }
+            pre { id: MARKDOWN_ID, class: "copy-source selectable", "aria-hidden": "true", "{source}" }
         }
     }
 }
@@ -248,15 +247,9 @@ fn markdown(view: &View, ui: &UiState) -> Option<String> {
 /// Copies the page in Markdown, then says so.
 pub fn copy(view: &View) {
     let text = markdown(view, &view.state.peek());
-    if text.is_none() {
-        return;
+    if let Some(text) = text {
+        super::banner::copy_text(view, MARKDOWN_ID, &text, note_copy);
     }
-    if clipboard::COPIES_IN_WEBVIEW {
-        super::banner::copy_element_text(MARKDOWN_ID);
-    } else if !text.is_some_and(|text| clipboard::copy_text(&text)) {
-        return;
-    }
-    note_copy(view);
 }
 
 /// The page is in the clipboard: its button says so.
@@ -271,53 +264,32 @@ fn reading(view: &View) -> String {
     format!("{read:?}")
 }
 
-/// "Lu à 14:06" and the button that reads the reports again.
+/// "Lu à 14:06" ([`super::read_at`]) and the button that reads the reports again.
 fn read_at(view: &View) -> Element {
     let catalog = view.catalog();
     let report = report(view);
     let whole = report.is_some_and(|report| report.reading_whole);
     let reading = whole || report.is_none_or(|report| report.reading);
     let progress = report.map(|report| report.images_read);
+    let nothing_read = report.is_some_and(|report| report.nothing_read);
     let text = match (report.and_then(|report| report.read_at), progress) {
         (Some(_), Some(progress)) if whole && progress.total > 0 => {
             let values = [progress.read, progress.total].map(|n| catalog.count(u64::from(n)));
             let values = [("read", &*values[0]), ("total", &*values[1])];
             catalog.text_with(keys::READING_WHOLE, &values)
         }
-        (Some(at), _) if !reading => {
-            let time = catalog.date_time(at, view.frame.now);
-            catalog.text_with(kd_catalog::rights::keys::READ_AT, &[("time", &time)])
-        }
+        (Some(at), _) if !reading => super::read_at(view, at, nothing_read),
         _ if reading => catalog.text(keys::READING),
         _ => String::new(),
     };
     let label = catalog.text(keys::REFRESH);
-    let title = catalog.text_with(list_keys::VIEW_TITLE, &[("view", &label), ("key", "r")]);
-    let click_view = view.clone();
+    let again = read_again(view, "scn-again", 15, &label, reading, |view| {
+        view.update(|_| crate::scans::refresh());
+    });
     rsx! {
         div { class: "scn-read",
             span { role: "status", "{text}" }
-            {again(&label, &title, reading, move || click_view.update(|_| crate::scans::refresh()))}
-        }
-    }
-}
-
-/// The button that reads again.
-pub(super) fn again(
-    label: &str,
-    title: &str,
-    reading: bool,
-    click: impl Fn() + 'static,
-) -> Element {
-    rsx! {
-        button {
-            class: "scn-again",
-            r#type: "button",
-            title: "{title}",
-            "aria-label": "{label}",
-            disabled: reading,
-            onclick: move |_| click(),
-            {icons::sync(15)}
+            {again}
         }
     }
 }
@@ -444,7 +416,7 @@ fn draw_line(view: &View, index: usize, line: &Line, current: Option<&str>) -> E
             let count = view.catalog().count(count);
             rsx! {
                 h2 { key: "section-{index}", class: "scn-sec",
-                    "{title}"
+                    "{title} "
                     span { class: "c", "{count}" }
                 }
             }
@@ -568,6 +540,7 @@ fn image_cells(view: &View, row: &ImageRow) -> Element {
         span { class: "scn-who", title: "{row.runs}",
             "{row.runs}"
             if let Some(more) = &row.runs_more {
+                " "
                 span { class: "scn-rest", "{more}" }
             }
         }
@@ -577,6 +550,7 @@ fn image_cells(view: &View, row: &ImageRow) -> Element {
         span { class: "scn-age",
             "{row.age}"
             if let Some((tag, title)) = old {
+                " "
                 span { class: "scn-tag", title: "{title}", "{tag}" }
             }
         }
@@ -622,7 +596,7 @@ fn draw_fold(view: &View, fold: &Fold, current: Option<&str>) -> Element {
                 span { class: "scn-chev", {icons::chevron_right(13)} }
                 span { class: "scn-title",
                     b {
-                        "{fold.title}"
+                        "{fold.title} "
                         i { class: "c", "{count}" }
                     }
                     span { "{fold.text}" }
@@ -768,8 +742,9 @@ fn draw_packages(index: usize, packages: &Packages) -> Element {
 
 /// A workload that runs the image.
 fn draw_run(view: &View, run: &ObjectRow) -> Element {
+    let current = view.ui.scans.selected.as_deref() == Some(&*run.id);
     rsx! {
-        p { key: "{run.id}", title: "{run.kind} {run.namespace}/{run.name}",
+        p { key: "{run.id}", class: current.then_some("on"), title: "{run.kind} {run.namespace}/{run.name}",
             {object_name(view, run)}
             span { "{run.namespace}" }
         }

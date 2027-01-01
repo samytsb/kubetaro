@@ -7,10 +7,10 @@ use kd_api::freshness::Freshness;
 use kd_api::reach::{Backing, BreakGravity, BreakKind, Reach, ingresses, services};
 use kd_api::resources::cert_manager::ChainRead;
 use kd_api::rows::Severity;
-use kd_api::{Kind, ObjectKey, Scope};
+use kd_api::{Code, Kind, ObjectKey, Scope};
 use kd_core::decode_pod::decode_pod;
 use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
-use kd_core::model::{Interner, State};
+use kd_core::model::{FirstList, Interner, State};
 use kd_core::reach::{
     GatewayVersions, ReachFacts, ReadOutcome, Refusals, WorkloadFacts, explain, needs_workloads,
     pods_mark, read_workloads,
@@ -326,6 +326,14 @@ async fn an_object_that_is_gone_or_refused_says_so() {
             resource: "services".to_string(),
         })
     );
+    let down = FakeResponse::kube_status(500, "InternalError", "etcd is gone");
+    let server = cluster(vec![(SERVICE, down)]);
+    assert_eq!(
+        read(&server, &start, &refusals).await,
+        ReadOutcome::Unread(ChainRead::Failed {
+            code: Code::ReadFailed,
+        })
+    );
 }
 
 // --------------------------------------------------------------- the Ingress
@@ -575,6 +583,31 @@ async fn one_port_of_several_does_not_stop_every_request() {
     // The Ingress asks for the other port: it is not on the way.
     let reach = from_ingress(vec![(SERVICE, object())], &pods).await;
     assert!(reach.breaks.is_empty(), "{:?}", reach.breaks);
+}
+
+#[tokio::test]
+async fn a_break_of_an_old_list_of_pods_keeps_its_place() {
+    let ports = json!([
+        {"name": "http", "port": 80, "targetPort": "web"},
+        {"name": "grpc", "port": 81, "targetPort": 9000},
+        {"name": "metrics", "port": 9090, "targetPort": "prom"},
+    ]);
+    let server = cluster(vec![(SERVICE, changed(service(), "/spec/ports", ports))]);
+    let read = async |freshness: Freshness| {
+        let state = state_with(&[web_pod("web-1", true)], freshness);
+        way(&server, &key(services(), "web"), &state).await
+    };
+    let live = read(Freshness::Live).await;
+    let old = read(Freshness::PossiblyStale { last_proof: 1 }).await;
+    let kinds = |reach: &Reach| -> Vec<BreakKind> {
+        let breaks = reach.breaks.iter();
+        breaks.map(|found| found.what.clone()).collect()
+    };
+    assert_eq!(kinds(&live).len(), 2);
+    assert_eq!(kinds(&old), kinds(&live));
+    let sure = |reach: &Reach| [first(reach).2, reach.breaks[1].certain];
+    assert_eq!((sure(&live), sure(&old)), ([true, false], [false, false]));
+    assert!(live.fails() && old.fails());
 }
 
 #[tokio::test]
@@ -834,7 +867,7 @@ async fn a_list_of_pods_that_is_not_live_proves_nothing_alone() {
     let reach = way(&server, &start, &old(&[web_pod("web-1", false)])).await;
     let expected = (&BreakKind::NoPodReady, BreakGravity::Critical, false);
     assert_eq!(first(&reach), expected);
-    assert!(!reach.fails());
+    assert!(reach.fails(), "as bad as when the list was read");
     let reach = way(&cluster(vec![no_address()]), &start, &old(&[])).await;
     let expected = (&BreakKind::NoPodSelected, BreakGravity::Critical, true);
     assert_eq!(first(&reach), expected);
@@ -869,4 +902,41 @@ async fn the_mark_changes_with_the_pods_of_the_service_only() {
     assert_eq!(before, mark(&[ready.clone(), other]));
     assert_ne!(before, mark(&[web_pod("web-1", false)]));
     assert_ne!(before, mark(&[ready, web_pod("web-2", true)]));
+}
+
+/// A list of Pods that failed from the start proves nothing, and is not one the app leaves out.
+#[tokio::test]
+async fn pods_that_could_not_be_listed_are_said_unread() {
+    let everywhere = Scope {
+        kind: Kind::Pod,
+        namespace: None,
+    };
+    let own = Scope {
+        kind: Kind::Pod,
+        namespace: Some("shop".to_string()),
+    };
+    let server = cluster(Vec::new());
+    let web = key(services(), "web");
+    let facts = facts(&server, &web).await;
+    let mut state = state_with(&[], Freshness::Untracked);
+    state.awaited.insert(everywhere.clone(), FirstList::Reading);
+    let reading = way(&server, &web, &state).await;
+    assert_eq!(reading.services[0].pods.read, ChainRead::Loading);
+    let mark = pods_mark(&facts, &state);
+
+    let unread = ChainRead::Failed {
+        code: Code::ReadFailed,
+    };
+    state.awaited.insert(everywhere.clone(), FirstList::Failed);
+    let failed = way(&server, &web, &state).await;
+    assert_eq!(failed.services[0].pods.read, unread);
+    assert!(failed.breaks.is_empty(), "{:?}", failed.breaks);
+    assert_ne!(pods_mark(&facts, &state), mark, "the page says it");
+
+    // The whole list was refused, and the one of the namespace failed.
+    let mut state = state_with(&[], Freshness::Forbidden { at: 1 });
+    state.set_freshness(own.clone(), Freshness::Untracked);
+    state.awaited.insert(own, FirstList::Failed);
+    let failed = way(&server, &web, &state).await;
+    assert_eq!(failed.services[0].pods.read, unread);
 }

@@ -1,7 +1,7 @@
 //! core/v1 Events.
 //!
 //! Kept: `involvedObject` (kind, namespace, name, uid), `type`, `reason`, `message`
-//! (sanitized by [`RawMessage::sanitized`]), the count and the times. Old Events use
+//! (sanitized by [`RawMessage::sanitized`]), the count, the times and the version. Old Events use
 //! `count`, `firstTimestamp` and `lastTimestamp`; Events written through
 //! `events.k8s.io/v1` use `eventTime` and `series`. Both are read.
 
@@ -138,6 +138,8 @@ fn convert_event(wire: WireEvent, interner: &mut Interner) -> Result<EventCompac
     let first_at = first_time(&wire)?;
     let last_at = last_time(&wire)?;
     let count = event_count(wire.count, wire.series.as_ref());
+    let version =
+        (wire.metadata.resource_version.as_deref()).and_then(|version| version.parse::<u64>().ok());
     let meta = wire.metadata.into_meta(interner)?;
     let involved = convert_involved(&wire.involved_object, interner);
     let event_type = convert_event_type(wire.event_type.as_deref(), interner);
@@ -153,6 +155,7 @@ fn convert_event(wire: WireEvent, interner: &mut Interner) -> Result<EventCompac
         count,
         first_at,
         last_at,
+        version,
     })
 }
 

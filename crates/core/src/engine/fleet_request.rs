@@ -14,7 +14,7 @@ use kd_api::fleet::{FleetCell, PodCoverage};
 use kd_api::{Freshness, Kind, UnixMillis};
 
 use super::Engine;
-use crate::overview::{FleetTracker, PodList};
+use crate::overview::{FleetTracker, PodList, RoomsKnown};
 
 /// The tracker and the cell it is published into.
 #[derive(Debug)]
@@ -23,6 +23,8 @@ pub(crate) struct Fleet {
     cell: FleetCell,
     /// The scopes of the Pods changed: what the engine sees must be told again.
     pub(crate) coverage_changed: bool,
+    /// What the usage of the Nodes was last added up with.
+    rooms_known: RoomsKnown,
 }
 
 impl Fleet {
@@ -32,6 +34,7 @@ impl Fleet {
             tracker: FleetTracker::default(),
             cell,
             coverage_changed: true,
+            rooms_known: RoomsKnown::default(),
         }
     }
 }
@@ -43,6 +46,13 @@ impl Engine {
             let (coverage, list) = self.pods_seen();
             self.fleet.tracker.coverage(coverage, list);
         }
+        // What a Node offers and is asked for, and the new size of a Pod, do not wait for the
+        // next reading of metrics-server. What is lost does: it is often back at once.
+        let rooms_known = self.fleet.tracker.rooms_known();
+        if rooms_known > self.fleet.rooms_known || self.usage.resized {
+            self.recount_usage();
+        }
+        self.fleet.rooms_known = rooms_known;
         let counts = self.overview.sampler.pods().counts();
         let wanted = self.fleet.cell.is_wanted();
         if let Some(snapshot) = self.fleet.tracker.tick(now, wanted, counts) {

@@ -53,7 +53,7 @@ pub mod keys {
     pub const COL_COUNT: &str = "compliance.col.count";
     /// "Exceptions".
     pub const COL_EXCEPTIONS: &str = "compliance.col.exceptions";
-    /// "Workload".
+    /// "Object": a workload most often, or what no workload made.
     pub const COL_WORKLOAD: &str = "compliance.col.workload";
     /// "The rules it breaks".
     pub const COL_BREAKS: &str = "compliance.col.breaks";
@@ -102,11 +102,13 @@ pub mod keys {
     pub const LEDE_RESPECTED: &str = "compliance.lede.respected";
     /// "Nobody can say yet who breaks the rules".
     pub const LEDE_UNKNOWN: &str = "compliance.lede.unknown";
+    /// "No report speaks of {namespace}": every one is read (counted, the namespaces picked).
+    pub const LEDE_NO_REPORT: &str = "compliance.lede.no_report";
     /// "No rule here yet".
     pub const LEDE_NONE: &str = "compliance.lede.none";
     /// "The rules could not be read".
     pub const LEDE_UNREADABLE: &str = "compliance.lede.unreadable";
-    /// "{count} workloads break at least one rule" (counted).
+    /// "{count} objects break at least one rule" (counted): a rule can be about a ConfigMap.
     pub const LEDE_WHO: &str = "compliance.lede.who";
     /// "{what}, in {count} namespaces" (counted).
     pub const IN_NAMESPACES: &str = "compliance.lede.in_namespaces";
@@ -125,9 +127,9 @@ pub mod keys {
     /// "Kyverno {version} no longer applies {count} rules of kyverno.io: they do nothing until
     /// they are written again in policies.kyverno.io." (counted).
     pub const FACT_NOT_APPLIED: &str = "compliance.fact.not_applied";
-    /// "What blocks comes first.".
+    /// "For each object, what blocks comes first.".
     pub const FACT_ORDER: &str = "compliance.fact.order";
-    /// "Gatekeeper lists 20 violations for each rule at most: workloads can be missing.".
+    /// "Gatekeeper lists only a part of the violations of each rule: objects can be missing.".
     pub const FACT_CUT: &str = "compliance.fact.cut";
     /// "being read…".
     pub const UNKNOWN_READING: &str = "compliance.unknown.reading";
@@ -145,6 +147,8 @@ pub mod keys {
     pub const UNKNOWN_NOT_CHECKED: &str = "compliance.unknown.not_checked";
     /// "no report speaks of it".
     pub const UNKNOWN_NO_REPORT: &str = "compliance.unknown.no_report";
+    /// "the reports only speak of objects left out".
+    pub const UNKNOWN_SKIPPED: &str = "compliance.unknown.skipped";
     /// "some reports are not read yet".
     pub const UNKNOWN_NOT_ALL_READ: &str = "compliance.unknown.not_all_read";
     /// "none listed here, and the list is cut".
@@ -155,13 +159,13 @@ pub mod keys {
     pub const UNKNOWN_UNREAD: &str = "compliance.unknown.unread";
     /// "No rule here has this mode.".
     pub const NO_RULE_LEFT: &str = "compliance.no_rule_left";
-    /// "Gatekeeper counts violations, not objects, and lists 20 for each rule at most.".
+    /// "Gatekeeper counts violations, not objects.".
     pub const LIMIT_COUNTS: &str = "compliance.limit.counts";
     /// "The ValidatingAdmissionPolicies of Kubernetes are not shown.".
     pub const LIMIT_NATIVE: &str = "compliance.limit.native";
     /// "{count} more rules are not shown: pick a namespace." (counted).
     pub const LIMIT_ROWS: &str = "compliance.limit.rows";
-    /// "{count} more workloads are not shown: pick a namespace." (counted).
+    /// "{count} more objects are not shown: pick a namespace." (counted).
     pub const LIMIT_DEBTORS: &str = "compliance.limit.debtors";
     /// "This page shows the rules of Kyverno and Gatekeeper, and who breaks them".
     pub const EMPTY: &str = "compliance.empty.title";
@@ -185,6 +189,13 @@ pub mod keys {
     pub const RULE_VIOLATIONS: &str = "compliance.rule.violations";
     /// "Everything it checked respects it.".
     pub const RULE_RESPECTED: &str = "compliance.rule.respected";
+    /// "In the reports read, {count} objects were not checked: its engine left them out."
+    /// (counted).
+    pub const RULE_SKIPPED: &str = "compliance.rule.skipped";
+    /// The same with what left them out: "the exception {name} left them out." (counted).
+    pub const RULE_SKIPPED_EXCEPT: &str = "compliance.rule.skipped_except";
+    /// The same: "the exception {name} left them out, though its end has passed." (counted).
+    pub const RULE_SKIPPED_ENDED: &str = "compliance.rule.skipped_ended";
     /// "Nobody knows who breaks it: {why}.".
     pub const RULE_UNKNOWN: &str = "compliance.rule.unknown";
     /// "It blocks: what does not respect it is refused.".
@@ -222,6 +233,8 @@ pub mod keys {
     pub const TARGET_NAMESPACES: &str = "compliance.rule.target.namespaces";
     /// "all".
     pub const TARGET_ALL: &str = "compliance.rule.target.all";
+    /// "picked by their labels".
+    pub const TARGET_LABELS: &str = "compliance.rule.target.labels";
     /// "all but {names}".
     pub const TARGET_BUT: &str = "compliance.rule.target.but";
     /// "{only}, but not {names}".
@@ -489,6 +502,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::FEW_OTHER,
     keys::LEDE_RESPECTED,
     keys::LEDE_UNKNOWN,
+    keys::LEDE_NO_REPORT,
     keys::LEDE_NONE,
     keys::LEDE_UNREADABLE,
     keys::LEDE_WHO,
@@ -510,6 +524,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::UNKNOWN_NEVER_AUDITED,
     keys::UNKNOWN_NOT_CHECKED,
     keys::UNKNOWN_NO_REPORT,
+    keys::UNKNOWN_SKIPPED,
     keys::UNKNOWN_NOT_ALL_READ,
     keys::UNKNOWN_LIST_CUT,
     keys::UNKNOWN_NO_REPORTS,
@@ -530,6 +545,9 @@ pub const ALL_KEYS: &[&str] = &[
     keys::RULE_OBJECTS,
     keys::RULE_VIOLATIONS,
     keys::RULE_RESPECTED,
+    keys::RULE_SKIPPED,
+    keys::RULE_SKIPPED_EXCEPT,
+    keys::RULE_SKIPPED_ENDED,
     keys::RULE_UNKNOWN,
     keys::NOW_BLOCK,
     keys::NOW_PART,
@@ -548,6 +566,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::TARGET_KINDS,
     keys::TARGET_NAMESPACES,
     keys::TARGET_ALL,
+    keys::TARGET_LABELS,
     keys::TARGET_BUT,
     keys::TARGET_ONLY_BUT,
     keys::TARGET_NARROWED,

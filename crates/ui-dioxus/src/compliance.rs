@@ -25,14 +25,14 @@ use kd_api::compliance::{
 };
 use kd_api::detail::DetailTab;
 use kd_api::resources::{KindList, ResourceId};
-use kd_api::scans::{RuleObject, RuleOutcome, RuleScan, RuleSource};
+use kd_api::scans::{RuleObject, RuleOutcome, RuleScan, RuleSource, ScanTools};
 use kd_api::view::TableId;
 use kd_api::{Command, Kind, ObjectKey, UnixMillis};
 use kd_catalog::Catalog;
 use kd_catalog::compliance::keys;
 use kd_catalog::scans::keys as scan_keys;
 
-use crate::keys::{Effect, KeyContext, KeyInput, KeyName, KeyOutcome};
+use crate::keys::{Effect, FocusTarget, KeyContext, KeyInput, KeyName, KeyOutcome};
 use crate::scans::{GapText, Num, ObjectRow, Words, safe, tool};
 use crate::state::{Screen, UiState};
 
@@ -143,7 +143,14 @@ impl Unfolded {
                 let namespace = namespace.as_deref().unwrap_or_default();
                 format!("rul-who-{namespace}/{kind}/{name}")
             }
-            Unfolded::Check(source, name) => format!("rul-check-{}-{name}", tool(source)),
+            Unfolded::Check(source, name) => {
+                // Not the name of the tool: Kyverno has one for its two families.
+                let source = match source {
+                    RuleSource::Trivy => "Trivy",
+                    RuleSource::Policy(engine) => engine,
+                };
+                format!("rul-check-{source}-{name}")
+            }
         }
     }
 }
@@ -410,7 +417,8 @@ impl Shown {
     }
 }
 
-/// The number of a tab. `None`: a zero there would only say that nothing was read.
+/// The number of a tab, and of the sentence over it. `None`: a zero there would only say that
+/// nothing was read.
 pub fn tab_count(report: &ComplianceReport, tab: ComplianceTab) -> Option<u32> {
     let (count, read) = match tab {
         ComplianceTab::Rules => (report.rules_total, ComplianceRead::Rules),
@@ -583,6 +591,7 @@ impl<'a> Reader<'a> {
             PolicyUnknown::NeverAudited => keys::UNKNOWN_NEVER_AUDITED,
             PolicyUnknown::NotChecked => keys::UNKNOWN_NOT_CHECKED,
             PolicyUnknown::NoReport => keys::UNKNOWN_NO_REPORT,
+            PolicyUnknown::Skipped => keys::UNKNOWN_SKIPPED,
             PolicyUnknown::NotAllRead => keys::UNKNOWN_NOT_ALL_READ,
             PolicyUnknown::ListCut => keys::UNKNOWN_LIST_CUT,
             PolicyUnknown::NoReports => keys::UNKNOWN_NO_REPORTS,
@@ -658,11 +667,47 @@ impl<'a> Reader<'a> {
                 .words
                 .counted(keys::LEDE_RESPECTED, amount(respected), &[]);
         }
-        self.text(match report.rules.is_empty() {
-            true if unread => keys::LEDE_UNREADABLE,
-            true => keys::LEDE_NONE,
-            false => keys::LEDE_UNKNOWN,
-        })
+        match report.rules.is_empty() {
+            true if unread => self.text(keys::LEDE_UNREADABLE),
+            true => self.text(keys::LEDE_NONE),
+            false => self.unknown_lede(),
+        }
+    }
+
+    /// The answer when nobody is known to break a rule, nor to respect one.
+    fn unknown_lede(&self) -> String {
+        match &*self.report.namespaces {
+            [first, ..] if self.is_silent() => {
+                let count = amount(self.report.namespaces.len());
+                let first = safe(first);
+                self.words
+                    .counted(keys::LEDE_NO_REPORT, count, &[("namespace", &first)])
+            }
+            _ => self.text(keys::LEDE_UNKNOWN),
+        }
+    }
+
+    /// Every report is read, and none speaks of the namespaces picked: no answer is to come.
+    fn is_silent(&self) -> bool {
+        let report = self.report;
+        let rules = report.rules.iter();
+        let findings: Vec<PolicyFinding> = rules
+            .filter(|rule| checks(rule) && applies(rule))
+            .map(|rule| rule.finding)
+            .collect();
+        let no_report = PolicyFinding::Unknown(PolicyUnknown::NoReport);
+        // The audit of Gatekeeper has its time, and writes no report.
+        let is_silent = |finding: &PolicyFinding| {
+            *finding == no_report
+                || matches!(
+                    finding,
+                    PolicyFinding::Unknown(PolicyUnknown::NoBackground)
+                        | PolicyFinding::Respected { at: Some(_) }
+                )
+        };
+        !report.namespaces.is_empty()
+            && findings.contains(&no_report)
+            && findings.iter().all(is_silent)
     }
 
     /// The answer where only checks are read.
@@ -720,9 +765,10 @@ impl<'a> Reader<'a> {
     fn rules_facts(&self) -> Vec<String> {
         let report = self.report;
         let mut facts = Vec::new();
-        if report.tools.manages() {
+        if report.tools.manages()
+            && let Some(count) = tab_count(report, ComplianceTab::Rules)
+        {
             let tools = self.joined(&self.tools());
-            let count = report.rules_total;
             facts.push(
                 self.words
                     .counted(keys::FACT_RULES, count, &[("tools", &tools)]),
@@ -775,7 +821,7 @@ impl<'a> Reader<'a> {
                 facts.push(self.words.counted(scan_keys::RULES_LOST, lost.count, &[]));
                 facts.push(self.words.why(lost.why, None));
             }
-            None if read.total > 0 && read.left() == 0 => {
+            None if read.left() == 0 && (read.total > 0 || self.is_silent()) => {
                 facts.push(self.text(keys::FACT_ALL_READ));
             }
             None => {}
@@ -949,16 +995,28 @@ impl<'a> Reader<'a> {
             .counted(scan_keys::MORE_OBJECTS, amount(count), &[])
     }
 
+    /// What the rows of a rule leave out: the objects over their limit, or what the audit did
+    /// not list.
+    pub(crate) fn without_a_row(&self, rule: &PolicyRule) -> Option<String> {
+        let objects = match rule.finding {
+            PolicyFinding::Violations { cut: true, .. } => return Some(self.text(keys::FACT_CUT)),
+            PolicyFinding::Violations { objects, .. } => objects,
+            finding => finding.count(),
+        };
+        let more = (objects as usize).saturating_sub(rule.objects.len());
+        (more > 0).then(|| self.more_objects(more))
+    }
+
     // ------------------------------------------------------------ who breaks them
 
     fn who_lede(&self) -> String {
         let report = self.report;
         if report.debtors_total == 0 {
-            return self.text(if report.rules.iter().any(is_unknown) {
-                keys::LEDE_UNKNOWN
+            return if report.rules.iter().any(is_unknown) {
+                self.unknown_lede()
             } else {
-                keys::LEDE_WHO_NONE
-            });
+                self.text(keys::LEDE_WHO_NONE)
+            };
         }
         let what = self
             .words
@@ -978,7 +1036,10 @@ impl<'a> Reader<'a> {
     }
 
     fn who_facts(&self) -> Vec<String> {
-        let mut facts = vec![self.text(keys::FACT_ORDER)];
+        let mut facts = Vec::new();
+        if self.report.debtors_total > 0 {
+            facts.push(self.text(keys::FACT_ORDER));
+        }
         if self.report.debtors_cut {
             facts.push(self.text(keys::FACT_CUT));
         }
@@ -1301,13 +1362,14 @@ pub fn open_rule(ui: &mut UiState, id: &str, key: ObjectKey) -> Vec<Effect> {
     crate::drawer::open_object(ui, None, key, DetailTab::Overview)
 }
 
-/// Opens an object the row `id` names: a workload on what the rules say of it. ⌘[ comes back.
+/// Opens an object the row `id` names: a workload on what the rules say of it, where a tool
+/// writes it. ⌘[ comes back.
 pub fn open_object(ui: &mut UiState, id: &str, key: ObjectKey, kinds: &KindList) -> Vec<Effect> {
     if ui.detail.is_none() {
         ui.compliance.selected = Some(id.to_string());
     }
     let list = crate::palette::list_screen(&key, kinds);
-    let tab = if DetailTab::has_scans(key.kind) {
+    let tab = if DetailTab::has_scans(key.kind) && ScanTools::of(kinds).any() {
         DetailTab::Scans
     } else {
         DetailTab::Overview
@@ -1383,9 +1445,11 @@ pub fn refresh() -> Vec<Effect> {
     send(Command::RefreshCompliance)
 }
 
-/// Reads the next whole reports.
+/// Reads the next whole reports. The page gets the focus: the button goes away once none is left.
 pub fn read_more() -> Vec<Effect> {
-    send(Command::ReadMoreCompliance)
+    let mut effects = send(Command::ReadMoreCompliance);
+    effects.push(Effect::Focus(FocusTarget::Table));
+    effects
 }
 
 /// The tab of a digit key, by the character it produces or by its place (AZERTY).
@@ -1407,7 +1471,7 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
     }
     if let Some(tab) = tab_key(input) {
         set_tab(ui, tab);
-        return KeyOutcome::handled(Vec::new());
+        return KeyOutcome::handled(crate::keys::focus_after_pick(ui));
     }
     if input.is_char("r") {
         return KeyOutcome::handled(refresh());

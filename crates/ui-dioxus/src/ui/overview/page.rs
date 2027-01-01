@@ -7,11 +7,12 @@
 use std::rc::Rc;
 
 use dioxus::prelude::*;
+use kd_api::codes::param;
 use kd_api::fleet::{
     FLEET_MAX_NODES, FleetNode, FleetPlan, FleetSnapshot, NodeSource, NodesUnread, PodCoverage,
     PodTrouble, Seat,
 };
-use kd_api::issues::Issue;
+use kd_api::issues::{Issue, IssueList, IssueSource};
 use kd_api::overview::{
     OverviewBucket, OverviewRange, OverviewSeries, OverviewSummary, PodCounts, Reading,
 };
@@ -77,19 +78,6 @@ impl Lane {
             Lane::Nodes => keys::LANE_NODES,
         }
     }
-
-    /// Its count in one period, in words: "1 440 redémarrages". The syncs say what failed
-    /// when something did.
-    pub fn says(self, catalog: &Catalog, bucket: &OverviewBucket) -> (u32, String) {
-        let (count, key) = match self {
-            Lane::Restarts => (bucket.restarts, keys::RESTARTS),
-            Lane::Warnings => (bucket.warnings, keys::WARNINGS),
-            Lane::Syncs if bucket.syncs_failed > 0 => (bucket.syncs_failed, keys::FAILED_SYNCS),
-            Lane::Syncs => (bucket.syncs_succeeded, keys::SYNCS),
-            Lane::Nodes => (unavailable(bucket).unwrap_or(0), keys::UNAVAILABLE_NODES),
-        };
-        (count, catalog.text_count(key, u64::from(count), &[]))
-    }
 }
 
 /// The Nodes of a period that are not ready or cordoned.
@@ -108,11 +96,15 @@ pub(crate) enum Story<'a> {
     Issue(&'a Issue),
     /// So many Pods fail, and no issue names them yet.
     Failing(u32),
-    /// The account may list no Pod: nothing says how the cluster is. `nodes`: nor a Node.
+    /// No Pod could be read: nothing says how the cluster is.
     Unread {
-        /// The Nodes were refused too.
+        /// The Nodes could not be read either.
         nodes: bool,
+        /// The account may list no Pod; else their list failed.
+        refused: bool,
     },
+    /// Nothing is wrong in what was read, and a source of the problems was not.
+    Partly,
     /// All is well.
     Calm,
 }
@@ -202,7 +194,7 @@ impl Free {
                     u64::from(offer.memory_mib?),
                     asked.memory_mib,
                 ),
-                (&mut sum.pods, u64::from(offer.pods?), u32::from(node.pods)),
+                (&mut sum.pods, u64::from(offer.pods?), u32::from(asked.pods)),
             ] {
                 let taken = u64::from(taken);
                 amounts.offered += offered;
@@ -234,7 +226,8 @@ pub(crate) struct Page<'a> {
     pub fleet: Option<&'a FleetSnapshot>,
     /// The open issues, in their order.
     pub issues: &'a [Issue],
-    /// Every list of Pods was refused: the page counts none, not even zero.
+    /// Every list of Pods was refused, or could not be read: the page counts none, not even
+    /// zero.
     pub unread: bool,
     /// The Pods by status at this second.
     pub now: Option<PodCounts>,
@@ -260,7 +253,11 @@ impl<'a> Page<'a> {
         let deck = Deck::of(view.ui.window, crate::frame::sidebar_width(&view.ui));
         let summary = view.data.overview_summary.as_deref();
         let fleet = Some(view.frame.fleet.as_ref()).filter(|fleet| fleet.epoch != 0);
+        let list = view.data.issues.as_deref();
         let unread = match fleet {
+            _ if list.is_some_and(IssueList::pods_failed) => true,
+            // A namespace has not answered yet.
+            _ if list.is_some_and(|list| list.unanswered.contains(&IssueSource::Pods)) => false,
             Some(fleet) => fleet.coverage == PodCoverage::Namespaces(0),
             // An account that reads some namespaces has the refusal of the whole list too.
             None => summary.is_some_and(|summary| {
@@ -274,11 +271,7 @@ impl<'a> Page<'a> {
             .overview_series
             .as_deref()
             .filter(|series| !unread && !series.buckets.is_empty());
-        let issues = view
-            .data
-            .issues
-            .as_deref()
-            .map_or(&[][..], |list| &list.open);
+        let issues = list.map_or(&[][..], |list| &list.open);
         let untracked = |summary: &&OverviewSummary| summary.pods.freshness == Freshness::Untracked;
         let now = match fleet {
             _ if unread => None,
@@ -299,11 +292,8 @@ impl<'a> Page<'a> {
                 .buckets
                 .first()
                 .map_or(series.at, |first| first.start);
-            let inside = |issue: &Issue| {
-                issue
-                    .since
-                    .is_some_and(|since| since > from && since <= series.at)
-            };
+            let inside =
+                |issue: &Issue| issue.since.is_some_and(|since| lead::on_chart(from, since));
             issues.iter().take(NUMBERED).any(inside)
         });
         let mut mark = view.ui.marks.shown();
@@ -389,18 +379,19 @@ impl<'a> Page<'a> {
         (self.issues.len() + list.map_or(0, |list| list.more_open as usize)) as u64
     }
 
-    /// The account may not list the Nodes.
-    fn nodes_refused(&self) -> bool {
+    /// The account may not list the Nodes, or their reading failed.
+    fn nodes_unread(&self) -> bool {
         match self.fleet {
             Some(fleet) => matches!(
                 fleet.source,
                 NodeSource::SeenByPods {
-                    why: NodesUnread::Forbidden
+                    why: NodesUnread::Forbidden | NodesUnread::Failed(_)
                 }
             ),
-            None => self
-                .summary
-                .is_some_and(|summary| matches!(summary.kinds.nodes, Reading::Forbidden { .. })),
+            None => self.summary.is_some_and(|summary| {
+                let nodes = &summary.kinds.nodes;
+                matches!(nodes, Reading::Forbidden { .. } | Reading::Failed { .. })
+            }),
         }
     }
 
@@ -414,16 +405,82 @@ impl<'a> Page<'a> {
         }
         if self.unread {
             return Story::Unread {
-                nodes: self.nodes_refused(),
+                nodes: self.nodes_unread(),
+                refused: !(self.view.data.issues.as_deref()).is_some_and(IssueList::pods_failed),
             };
         }
         match self.now {
             Some(now) if now.failing() > 0 => Story::Failing(now.failing()),
-            // The list of the issues comes with the Pods: until then nothing says that all
-            // is well.
-            Some(_) if self.view.data.issues.is_some() => Story::Calm,
-            _ => Story::Waiting,
+            Some(_) if !self.answered() => Story::Waiting,
+            Some(_) if self.unread_sources().is_empty() => Story::Calm,
+            Some(_) => Story::Partly,
+            None => Story::Waiting,
         }
+    }
+
+    /// Every source of the problems has answered: until then nothing says that all is well.
+    pub fn answered(&self) -> bool {
+        let issues = self.view.data.issues.as_deref();
+        crate::issues::answered(issues, self.summary, &self.view.frame.kinds)
+    }
+
+    /// Whether `lane` was counted in `bucket`. The period under way may hold no whole minute
+    /// yet: it counts from the time its source is read.
+    pub fn is_counted(&self, lane: Lane, bucket: &OverviewBucket) -> bool {
+        if bucket.covered > 0 {
+            return true;
+        }
+        let read = |freshness: &Freshness| freshness.is_live();
+        let answers = |summary: &OverviewSummary| match lane {
+            Lane::Restarts => {
+                let pods = &summary.pods.freshness;
+                // The account reads some namespaces: the whole list is refused.
+                read(pods) || matches!(pods, Freshness::Forbidden { .. })
+            }
+            Lane::Warnings => read(&summary.warnings.freshness),
+            Lane::Syncs => read(&summary.external_secrets.freshness),
+            // Their own count says whether they were read. They are read by turns, and keep the
+            // last answer: the watch of the Pods says whether the cluster still gives one.
+            Lane::Nodes => summary.pods.freshness.dated_at().is_none(),
+        };
+        self.is_under_way(bucket) && self.summary.is_some_and(answers)
+    }
+
+    /// The sources of the problems that were refused or that failed.
+    pub fn unread_sources(&self) -> Vec<crate::issues::Unread> {
+        crate::issues::unread(self.view.data.issues.as_deref(), self.summary)
+    }
+
+    /// What `lane` counts in `bucket`, in words: "1 440 redémarrages". The syncs say what failed
+    /// when something did. `None`: nothing was counted there.
+    pub fn lane_says(&self, lane: Lane, bucket: &OverviewBucket) -> Option<(u32, String)> {
+        if !self.is_counted(lane, bucket) {
+            return None;
+        }
+        let (count, key) = match lane {
+            Lane::Restarts => (bucket.restarts, keys::RESTARTS),
+            Lane::Warnings => (bucket.warnings, keys::WARNINGS),
+            Lane::Syncs if bucket.syncs_failed > 0 => (bucket.syncs_failed, keys::FAILED_SYNCS),
+            Lane::Syncs => (bucket.syncs_succeeded, keys::SYNCS),
+            Lane::Nodes => (self.unavailable_nodes(bucket)?, keys::UNAVAILABLE_NODES),
+        };
+        let text = self.catalog().text_count(key, u64::from(count), &[]);
+        Some((count, text))
+    }
+
+    /// [`unavailable`]; the period under way may have no count yet: its end is now.
+    pub fn unavailable_nodes(&self, bucket: &OverviewBucket) -> Option<u32> {
+        let now = || {
+            let nodes = self.summary?.kinds.nodes.value()?;
+            self.is_under_way(bucket)
+                .then(|| nodes.total() - nodes.ready)
+        };
+        unavailable(bucket).or_else(now)
+    }
+
+    fn is_under_way(&self, bucket: &OverviewBucket) -> bool {
+        let last = self.series.and_then(|series| series.buckets.last());
+        last.is_some_and(|last| last.start == bucket.start)
     }
 
     /// Every Node is drawn as a cell.
@@ -526,8 +583,9 @@ impl<'a> Page<'a> {
                     say(missing, text, self.check("nodes"));
                 }
                 NodesUnread::Failed(code) => {
+                    let nodes = (param::KIND.to_string(), "nodes".to_string());
                     let now = self.view.frame.now;
-                    let reason = catalog.label(*code, &kd_api::Params::new(), now);
+                    let reason = catalog.label(*code, &kd_api::Params::from([nodes]), now);
                     let text = catalog.text_with(keys::NODES_FAILED, &[("reason", &reason)]);
                     say(missing, text, None);
                 }
@@ -589,10 +647,12 @@ impl<'a> Page<'a> {
 
     // -------------------------------------------------------------- the keyboard
 
-    /// The stop has the mark of the keyboard.
+    /// The stop has the mark of the keyboard. Behind a dialog, the keys are for the dialog.
     pub fn at_stop(&self, stop: Stop) -> bool {
         let ui = &self.view.ui;
-        ui.focus == Region::Table && ui.overview.cursor == Some(stop)
+        ui.focus == Region::Table
+            && ui.overview.cursor == Some(stop)
+            && super::super::behind_inert(self.view).is_none()
     }
 
     /// The index the mark of the keyboard has in `stop`.
@@ -639,10 +699,16 @@ impl<'a> LastLine<'a> {
     }
 }
 
-/// The lanes of `series` that say something: that of the syncs goes away in a cluster
-/// without an ExternalSecret, that of the Nodes while they were never read.
+/// The lanes of `series` that say something: that of the warnings goes away when the Events
+/// are refused and none was ever counted, that of the syncs in a cluster without an
+/// ExternalSecret, that of the Nodes while they were never read.
 fn lanes(summary: Option<&OverviewSummary>, series: &OverviewSeries) -> Vec<Lane> {
-    let mut lanes = vec![Lane::Restarts, Lane::Warnings];
+    let mut lanes = vec![Lane::Restarts];
+    let refused = summary
+        .is_some_and(|summary| matches!(summary.warnings.freshness, Freshness::Forbidden { .. }));
+    if !refused || series.buckets.iter().any(|bucket| bucket.warnings > 0) {
+        lanes.push(Lane::Warnings);
+    }
     let synced = |bucket: &OverviewBucket| bucket.syncs_succeeded + bucket.syncs_failed > 0;
     if summary.is_none_or(|summary| summary.external_secrets.total > 0)
         || series.buckets.iter().any(synced)
@@ -792,13 +858,17 @@ pub(crate) fn counted(text: &str, number: &str) -> Element {
     }
 }
 
-/// How long an issue has lasted, in words: "2 h 43 min". The short form of the lists stays for
-/// the first minute and for days. Empty without a start.
+/// How long an issue has lasted, in words: "1 min" from its first second, "2 h 43 min", "42 j".
+/// Empty without a start.
 pub(crate) fn lasted(page: &Page<'_>, issue: &Issue) -> String {
-    let now = page.view.frame.now;
-    match issue.since.map(|since| now - since) {
-        Some(lasted @ MINUTE..DAY) => minutes_text(page.view, lasted / MINUTE),
-        _ => crate::issues::age(issue, now),
+    match issue.since.map(|since| page.view.frame.now - since) {
+        Some(lasted) if lasted < DAY => minutes_text(page.view, (lasted / MINUTE).max(1)),
+        Some(lasted) => {
+            let days = page.catalog().count((lasted / DAY).unsigned_abs());
+            page.catalog()
+                .text_with(ov::DURATION_DAYS, &[("count", &days)])
+        }
+        None => String::new(),
     }
 }
 
@@ -848,9 +918,23 @@ pub(crate) fn zone_name(page: &Page<'_>, zone: u16) -> String {
     }
 }
 
-/// The word for the Pods, as the sidebar has it.
+/// The word for the Pods, as the sidebar has it: a name, for a column or a bar.
 pub(crate) fn pods_word(catalog: &Catalog) -> String {
     catalog.text(ui_keys::NAV_PODS)
+}
+
+/// "1 Pod", "16 Pods", or "16/110 Pods" among `places`: the word agrees with the number it
+/// follows.
+pub(crate) fn pods_text(catalog: &Catalog, pods: u32, places: Option<u16>) -> String {
+    let count = |count: u32| catalog.text_count(ui_keys::TABLE_POD_COUNT, u64::from(count), &[]);
+    match places {
+        Some(places) => format!(
+            "{}/{}",
+            catalog.count(u64::from(pods)),
+            count(places.into())
+        ),
+        None => count(pods),
+    }
 }
 
 /// Whether the axis of `series` counts in days.

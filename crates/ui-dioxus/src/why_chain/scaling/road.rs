@@ -233,10 +233,13 @@ impl Road<'_> {
         let block = (self.scaling.blocks.iter()).find(|block| block.step == step);
         let mark = match state {
             StepState::Passed => Mark::Passed,
-            StepState::Blocks => match block.map(tone_of) {
-                Some(Tone::Critical) => Mark::Broken,
-                _ => Mark::Held,
-            },
+            StepState::Blocks => {
+                if block.is_some_and(|block| is_failure(self.scaling, block)) {
+                    Mark::Broken
+                } else {
+                    Mark::Held
+                }
+            }
             StepState::Waits => Mark::Waits,
             StepState::Unknown => Mark::Unknown,
             StepState::NotReached => Mark::NotReached,
@@ -368,7 +371,10 @@ impl Road<'_> {
             Some(Stops::TurnedOff) => words_of(words::TARGET_OFF).into(),
             _ if !hop.exists => return None,
             _ => counted(words::TARGET_READ, hop.wanted)
-                .with("ready", self.number(hop.ready))
+                .with(
+                    "ready",
+                    counted(words::TARGET_READY, hop.ready).text(self.catalog),
+                )
                 .into(),
         };
         let is_own = hop.key.as_ref() == Some(&self.scaling.start);
@@ -487,9 +493,8 @@ impl Road<'_> {
 
     fn bounds(&self, block: Option<&ScalingBlock>) -> Option<Told> {
         let hop = self.scaling.autoscaler.as_ref()?;
-        let between = words_of(words::BOUNDS_BETWEEN)
-            .with("minimum", self.number(hop.minimum))
-            .with("maximum", self.number(hop.maximum));
+        let between =
+            counted(words::BOUNDS_BETWEEN, hop.maximum).with("minimum", self.number(hop.minimum));
         if let Some(Stops::AtMaximum { maximum, .. }) = block.map(|block| &block.what) {
             let said = words_of(words::BOUNDS_MAXIMUM).with("maximum", self.number(*maximum));
             return Some(Told {
@@ -574,14 +579,10 @@ impl Road<'_> {
 
     fn create(&self, block: Option<&ScalingBlock>) -> Option<Told> {
         let hop = self.scaling.target.as_ref()?;
-        let missing = || {
-            counted(
-                words::CREATE_REFUSED,
-                hop.wanted.saturating_sub(hop.created),
-            )
-            .with("wanted", self.number(hop.wanted))
-        };
-        let by = |what: &str| words_of(words::CREATE_BY).code("what", what);
+        let count = hop.wanted.saturating_sub(hop.created);
+        let missing =
+            || counted(words::CREATE_REFUSED, count).with("wanted", self.number(hop.wanted));
+        let by = |what: &str| counted(words::CREATE_BY, count).code("what", what);
         let detail = match block.map(|block| &block.what) {
             Some(Stops::UpdateRefused) => {
                 return Some(words_of(words::CREATE_NUMBER).into());
@@ -593,6 +594,7 @@ impl Road<'_> {
                     ..said.into()
                 });
             }
+            Some(Stops::PausedFromStart) => words_of(words::NODE_NEVER_STARTED),
             Some(Stops::CreationRefused { refusal }) => match refusal {
                 Refusal::Quota { quota, .. } => by(&format!("ResourceQuota {quota}")),
                 Refusal::QuotaNeeds { fields, .. } => {
@@ -611,7 +613,7 @@ impl Road<'_> {
                 Refusal::ServiceAccount { name } => words_of(why_keys::LABEL_VALUE)
                     .code("label", &format!("ServiceAccount {name}"))
                     .with("value", self.catalog.text(reach_keys::MISSING)),
-                Refusal::Other => words_of(words::CREATE_CLUSTER),
+                Refusal::Other => counted(words::CREATE_CLUSTER, count),
             },
             _ if !hop.exists => return None,
             _ => {
@@ -842,10 +844,9 @@ fn rooms(
     }
     node.rows
         .extend((reasons.iter()).map(|reason| group_reason_row(catalog, reason)));
-    let full = matches!(room.new_nodes, NewNodes::Full { .. });
     let groups = room.groups.iter();
     node.rows
-        .extend(groups.map(|group| group_row(catalog, group, full)));
+        .extend(groups.map(|group| group_row(catalog, group)));
     if alone || (node.rows.is_empty() && node.raw.is_none()) {
         node.lead = Some(lead);
     }
@@ -943,15 +944,13 @@ fn reason_text(catalog: &Catalog, reason: &NodeReason) -> Vec<TextSegment> {
 }
 
 /// A NodePool, or a group of the cluster-autoscaler: its size, or the limit it reached.
-fn group_row(catalog: &Catalog, group: &NodeGroup, all_full: bool) -> SideRow {
+fn group_row(catalog: &Catalog, group: &NodeGroup) -> SideRow {
     let label = if group.key.is_some() {
         "NodePool".to_string()
     } else {
         catalog.text(words::GROUP)
     };
-    let tone = if group.full && all_full {
-        Tone::Critical
-    } else if group.full {
+    let tone = if group.full {
         Tone::Warning
     } else {
         Tone::Neutral
@@ -962,12 +961,9 @@ fn group_row(catalog: &Catalog, group: &NodeGroup, all_full: bool) -> SideRow {
         group.limits.iter().collect()
     };
     let state = if limits.is_empty() {
-        let nodes = group.nodes.map(|nodes| catalog.count(u64::from(nodes)));
-        let maximum = (group.maximum).map(|maximum| catalog.count(u64::from(maximum)));
-        nodes.zip(maximum).map(|(nodes, maximum)| {
-            words_of(words::GROUP_NODES)
-                .with("nodes", nodes)
-                .with("maximum", maximum)
+        group.nodes.zip(group.maximum).map(|(nodes, maximum)| {
+            counted(words::GROUP_NODES, nodes)
+                .with("maximum", catalog.count(u64::from(maximum)))
                 .text(catalog)
         })
     } else {

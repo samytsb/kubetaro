@@ -5,7 +5,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kd_api::resources::{
-    CellValue, ColumnType, KindList, KindMode, KindStatus, KindViewCell, ResourceId,
+    CellValue, ColumnDef, ColumnType, KindList, KindMode, KindStatus, KindViewCell, ResourceId,
+    ResourceKind,
 };
 use kd_api::rows::Severity;
 use kd_api::search::SearchQuery;
@@ -98,6 +99,85 @@ fn a_table_page_gives_columns_rows_and_sanitized_metadata() {
     assert!(!debug.contains("kubectl"), "{debug}");
     // Terminal escapes of a cell are removed.
     assert_eq!(rows[1].cells[4], CellValue::Text("api[31m".to_string()));
+}
+
+/// The server gives "Created At" and a date to a kind without columns of its own (Roles,
+/// ClusterRoles): the list shows an age, and says so, as the lists beside it.
+#[test]
+fn a_creation_date_is_an_age_and_is_named_so() {
+    const ROLES_TABLE: &str = r#"{
+      "kind": "Table", "apiVersion": "meta.k8s.io/v1", "metadata": {"resourceVersion": "9"},
+      "columnDefinitions": [
+        {"name": "Name", "type": "string", "format": "name", "priority": 0},
+        {"name": "Created At", "type": "date", "priority": 0}
+      ],
+      "rows": [
+        {"cells": ["reader", "2026-11-10T10:00:00Z"],
+         "object": {"metadata": {"name": "reader", "namespace": "shop",
+           "creationTimestamp": "2026-11-10T10:00:00Z"}}}
+      ]
+    }"#;
+    let roles = resource_kind(
+        &KindRef::namespaced("rbac.authorization.k8s.io", "v1", "roles", "Role"),
+        kd_api::resources::KindCategory::Access,
+    );
+    let page = parse_table(ROLES_TABLE.as_bytes()).expect("a table");
+    let mut converter = TableConverter::new(roles);
+    let source = page.columns.clone().expect("columns");
+    assert!(converter.set_columns(source.clone()));
+    assert!(!converter.set_columns(source), "the same columns");
+    let names: Vec<&str> = converter
+        .columns()
+        .iter()
+        .map(|column| column.name.as_str())
+        .collect();
+    assert_eq!(names, ["Name", "Age"]);
+    let row = &converter.rows(&page)[0];
+    assert_eq!(
+        row.created_at.map(CellValue::Date),
+        Some(row.cells[1].clone())
+    );
+}
+
+/// The date of a CRD is its creation, beside its other columns; the "Created At" of a custom
+/// kind can be another date.
+#[test]
+fn a_crd_has_an_age_and_a_custom_kind_keeps_its_column() {
+    let kind = |group: &'static str, plural: &'static str, name: &'static str| {
+        resource_kind(
+            &KindRef::cluster(group, "v1", plural, name),
+            kd_api::resources::KindCategory::Cluster,
+        )
+    };
+    let names = |kind: ResourceKind, columns: &[&str]| -> Vec<String> {
+        let mut converter = TableConverter::new(kind);
+        let source = columns.iter().map(|name| ColumnDef {
+            name: name.to_string(),
+            column_type: ColumnType::String,
+            format: String::new(),
+            priority: 0,
+        });
+        converter.set_columns(source.collect());
+        let columns = converter.columns().iter();
+        columns.map(|column| column.name.clone()).collect()
+    };
+    let crds = kind(
+        "apiextensions.k8s.io",
+        "customresourcedefinitions",
+        "CustomResourceDefinition",
+    );
+    assert_eq!(
+        names(crds, &["Name", "Scope", "Versions", "Created At"]),
+        ["Name", "Scope", "Versions", "Age"]
+    );
+    let backups = kind("example.com", "backups", "Backup");
+    let columns = ["Name", "State", "Created At"];
+    assert_eq!(names(backups.clone(), &columns), columns);
+    // Some CRDs write it in capitals.
+    assert_eq!(
+        names(backups, &["Name", "AGE", "Status", "Ready"]),
+        ["Name", "Age", "Status", "Ready"]
+    );
 }
 
 #[test]
@@ -278,6 +358,8 @@ fn another_namespace_of_the_same_kind_keeps_the_saved_view() {
         kd_api::view::ListView::Unavailable,
         "the namespace token keeps the view"
     );
+    // What the other namespaces hold is not known: the page has to know it.
+    assert_eq!(cell.load().scope, NamespaceFilter::one("shop"));
     let services = resource_kind(
         &KindRef::namespaced("", "v1", "services", "Service"),
         kd_api::resources::KindCategory::Network,
@@ -316,6 +398,7 @@ fn the_namespace_picked_filters_in_memory_and_stays_across_kinds() {
     assert!(browser.scope().is_all(), "still listed in every namespace");
     browser.publish(&cell, 1_000, true);
     let view = cell.load();
+    assert!(view.scope.is_all());
     assert_eq!(view.namespace, web);
     assert_eq!(view.table.namespace, web);
     assert_eq!(view.table.unfiltered_count, 2);
@@ -480,6 +563,10 @@ fn rows_key(converter: &TableConverter, page: &TablePage, index: usize) -> kd_ap
     converter.key_of(&page.rows[index].meta)
 }
 
+fn pod_in(namespace: &str) -> kd_api::ObjectKey {
+    kd_api::ObjectKey::namespaced(Kind::Pod, namespace, "web")
+}
+
 /// The Events of any kind read as those of a Pod: the newest first, and what looks like a
 /// token taken out of their message.
 #[tokio::test]
@@ -501,7 +588,8 @@ async fn events_are_read_newest_first_without_their_tokens() {
             ]}"#,
         ),
     );
-    let events = fetch_events(&server, "u-web", Some("shop")).await;
+    let events = fetch_events(&server, &pod_in("shop"), "u-web").await;
+    let events = events.expect("the events");
     assert_eq!(events.len(), 2);
     assert_eq!(events[0].reason.as_deref(), Some("BackOff"));
     assert_eq!(events[0].count, 4);
@@ -510,6 +598,79 @@ async fn events_are_read_newest_first_without_their_tokens() {
         Some("denied for Bearer [redacted]")
     );
     assert_eq!(events[1].message.as_deref(), Some("ok"));
+
+    server.on(
+        RouteMatch::get("/api/v1/namespaces/web/events"),
+        FakeResponse::kube_status(403, "Forbidden", "events is forbidden"),
+    );
+    assert_eq!(
+        fetch_events(&server, &pod_in("web"), "u-web").await,
+        Err((Code::RbacForbidden, Some(403)))
+    );
+}
+
+/// An `EventList` of the Events numbered `numbers`, one second apart, in the order of their
+/// names; `next` gives the page after it.
+fn event_page(numbers: std::ops::Range<u32>, next: &str) -> FakeResponse {
+    let items: Vec<serde_json::Value> = numbers
+        .map(|number| {
+            serde_json::json!({
+                "metadata": {"name": format!("web.{number:03}"), "namespace": "shop"},
+                "type": "Normal", "reason": format!("Step{number}"), "count": 1,
+                "lastTimestamp": format!("2026-11-10T10:{:02}:{:02}Z", number / 60, number % 60),
+            })
+        })
+        .collect();
+    let page = serde_json::json!({"kind": "EventList", "apiVersion": "v1",
+        "metadata": {"continue": next}, "items": items});
+    FakeResponse::json(200, &page.to_string())
+}
+
+/// The tab has every Event of the object, and so has its count: the pages come in the order of
+/// the names, the newest one can be in the last.
+#[tokio::test]
+async fn every_page_of_the_events_is_read() {
+    let events = "/api/v1/namespaces/shop/events";
+    let server = FakeApiServer::new();
+    server.always(
+        RouteMatch::get(events).query("continue", "next+page"),
+        event_page(25..30, ""),
+    );
+    server.always(RouteMatch::get(events), event_page(0..25, "next+page"));
+    let read = fetch_events(&server, &pod_in("shop"), "u-web").await;
+    let read = read.expect("the events");
+    let reasons: Vec<&str> = (read.iter())
+        .filter_map(|event| event.reason.as_deref())
+        .collect();
+    let newest_first: Vec<String> = (0..30)
+        .rev()
+        .map(|number| format!("Step{number}"))
+        .collect();
+    assert_eq!(reasons, newest_first);
+    let asked = server.requests_to(events);
+    assert_eq!(asked.len(), 2);
+    assert!(asked.iter().all(|request| {
+        request.query_value("fieldSelector").as_deref() == Some("involvedObject.uid=u-web")
+    }));
+}
+
+/// A read cut in its middle says why, beside the Events it has.
+#[tokio::test]
+async fn a_page_of_the_events_that_fails_is_told() {
+    let events = "/api/v1/namespaces/shop/events";
+    let server = FakeApiServer::new();
+    server.always(
+        RouteMatch::get(events).query("continue", "next"),
+        FakeResponse::kube_status(500, "InternalError", "etcd is gone"),
+    );
+    server.always(RouteMatch::get(events), event_page(0..3, "next"));
+    let read = read_events(&server, "u-web", Some("shop")).await;
+    assert_eq!(
+        (read.events.len(), read.failed),
+        (3, Some(Code::ReadFailed))
+    );
+    let held = fetch_events(&server, &pod_in("shop"), "u-web").await;
+    assert_eq!(held.expect("those read").len(), 3);
 }
 
 /// The message of a condition, and the one of an Event opened from the list of the Events.
@@ -561,6 +722,201 @@ fn the_messages_of_a_detail_lose_their_tokens() {
     }
 }
 
+fn argo_kind(plural: &'static str, name: &'static str) -> kd_api::ResourceKind {
+    resource_kind(
+        &KindRef::namespaced("argoproj.io", "v1alpha1", plural, name),
+        kd_api::resources::KindCategory::Custom,
+    )
+}
+
+/// The summary of `object`, a `kind` named `shop/web`, while the app holds `rows`.
+fn summary_with(
+    kind: &kd_api::ResourceKind,
+    object: &serde_json::Value,
+    rows: &[kd_api::resources::GenericRow],
+) -> kd_api::resources::ResourceSummary {
+    let service = KindRef::namespaced("", "v1", "services", "Service");
+    let kinds = KindList {
+        kinds: vec![
+            deployments(),
+            resource_kind(&service, kd_api::resources::KindCategory::Network),
+            argo_kind("applications", "Application"),
+            argo_kind("applicationsets", "ApplicationSet"),
+            argo_kind("rollouts", "Rollout"),
+        ],
+        ..KindList::default()
+    };
+    let state = State::default();
+    let context = RelationContext {
+        state: &state,
+        pods: &PodIndex::from_state(&state),
+        kinds: &kinds,
+        rows,
+    };
+    let view = resource_detail_view(
+        kind,
+        &kd_api::ObjectKey::namespaced(kind.kind, "shop", "web"),
+        ObjectState::Found(object),
+        Vec::new(),
+        &context,
+        0,
+    );
+    let kd_api::detail::DetailSummary::Resource(summary) = view.summary else {
+        panic!("a summary");
+    };
+    summary
+}
+
+#[test]
+fn the_conditions_of_an_application_set_lose_the_secrets_of_their_addresses() {
+    let set = serde_json::json!({
+        "metadata": {"name": "web", "namespace": "shop"},
+        "status": {"conditions": [{"type": "ParametersGenerated", "status": "False",
+            "message": "Get \"https://bot:witness@git.example.com/envs.git?x=1\": 401"}]},
+    });
+    let summary = summary_with(&argo_kind("applicationsets", "ApplicationSet"), &set, &[]);
+    assert_eq!(
+        summary.conditions[0].message.as_deref(),
+        Some("Get \"https://git.example.com/envs.git?…\": 401")
+    );
+}
+
+/// `True` is the bad state of some: the tab draws the message of those.
+#[test]
+fn a_condition_that_is_true_keeps_its_message() {
+    let object = serde_json::json!({
+        "metadata": {"name": "web", "namespace": "shop"},
+        "status": {"conditions": [{"type": "ReplicaFailure", "status": "True",
+            "message": "denied for Bearer kd-witness-token"}]},
+    });
+    let summary = summary_with(&deployments(), &object, &[]);
+    assert_eq!(
+        summary.conditions[0].message.as_deref(),
+        Some("denied for Bearer [redacted]")
+    );
+}
+
+/// The Applications the app holds tell an Argo CD that lists none.
+#[test]
+fn an_application_set_without_a_list_is_read_with_the_applications_the_app_holds() {
+    let kind = argo_kind("applicationsets", "ApplicationSet");
+    let set = serde_json::json!({
+        "metadata": {"name": "web", "namespace": "shop", "uid": "u-set"},
+        "status": {"conditions": [{"type": "ResourcesUpToDate", "status": "True"}]},
+    });
+    let page = r#"{
+      "kind": "Table", "apiVersion": "meta.k8s.io/v1", "metadata": {"resourceVersion": "7"},
+      "columnDefinitions": [{"name": "Name", "type": "string", "format": "name", "priority": 0}],
+      "rows": [{"cells": ["web-prod"], "object": {"kind": "Application", "metadata": {
+        "name": "web-prod", "namespace": "shop", "ownerReferences": [{"kind": "ApplicationSet",
+          "name": "web", "uid": "u-set", "controller": true}]}}}]
+    }"#;
+    let page = parse_table(page.as_bytes()).expect("table");
+    let mut converter = TableConverter::new(argo_kind("applications", "Application"));
+    converter.set_columns(page.columns.clone().expect("columns"));
+    let rows = converter.rows(&page);
+    let listed = |rows: &[kd_api::resources::GenericRow]| {
+        let summary = summary_with(&kind, &set, rows);
+        summary.application_set.expect("a set").listed
+    };
+    assert!(listed(&[]));
+    assert!(!listed(&rows));
+}
+
+/// What the spec of a Rollout names: the workload it takes its Pods from and its Services.
+#[test]
+fn a_rollout_is_related_to_its_workload_and_to_its_services() {
+    let related = |spec: serde_json::Value| -> Vec<(String, String, bool)> {
+        let rollout = serde_json::json!({
+            "metadata": {"name": "web", "namespace": "shop"}, "spec": spec});
+        summary_with(&argo_kind("rollouts", "Rollout"), &rollout, &[])
+            .relations
+            .into_iter()
+            .map(|object| {
+                assert_eq!(object.namespace.as_deref(), Some("shop"));
+                (object.kind_name, object.name, object.key.is_some())
+            })
+            .collect()
+    };
+    let service = |name: &str| ("Service".to_string(), name.to_string(), true);
+    assert_eq!(
+        related(serde_json::json!({
+            "workloadRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "source"},
+            "strategy": {"canary": {"stableService": "web", "canaryService": "web-canary"}},
+        })),
+        [
+            ("Deployment".to_string(), "source".to_string(), true),
+            service("web"),
+            service("web-canary"),
+        ]
+    );
+    assert_eq!(
+        related(serde_json::json!({"strategy": {"blueGreen": {
+            "activeService": "web", "previewService": "web-preview"}}})),
+        [service("web"), service("web-preview")]
+    );
+    assert_eq!(
+        related(serde_json::json!({"strategy": {"blueGreen": {
+            "activeService": "web", "previewService": "web"}}})),
+        [service("web")]
+    );
+    assert_eq!(
+        related(serde_json::json!({"strategy": {"canary": {"steps": [{"setWeight": 20}]}}})),
+        []
+    );
+    // Two Services that take turns at being the stable one.
+    assert_eq!(
+        related(serde_json::json!({"strategy": {"canary": {"pingPong": {
+            "pingService": "web-ping", "pongService": "web-pong"}}}})),
+        [service("web-ping"), service("web-pong")]
+    );
+}
+
+/// The list says what the detail says: without a token, nor the password of an address.
+#[test]
+fn the_messages_of_a_list_lose_their_tokens() {
+    let raw = "Bearer kd-witness-token refused by https://bot:witness@example.com/x?token=witness";
+    for (kind, column) in [
+        (KindRef::namespaced("", "v1", "events", "Event"), "Message"),
+        (crate::kinds::cert_manager::KINDS[0], "Status"),
+        // The message of `Ready` for Flux, and what a kind the app does not know prints.
+        (
+            KindRef::namespaced(
+                "kustomize.toolkit.fluxcd.io",
+                "v1",
+                "kustomizations",
+                "Kustomization",
+            ),
+            "Status",
+        ),
+        (
+            KindRef::namespaced("example.com", "v1", "widgets", "Widget"),
+            "Last error",
+        ),
+    ] {
+        let kind = resource_kind(&kind, kd_api::resources::KindCategory::Custom);
+        let table = serde_json::json!({
+            "kind": "Table", "apiVersion": "meta.k8s.io/v1",
+            "columnDefinitions": [
+                {"name": "Name", "type": "string", "format": "name", "priority": 0},
+                {"name": column, "type": "string", "priority": 0}],
+            "rows": [{"cells": ["web", raw], "object": {"metadata": {
+                "name": "web", "namespace": "shop"}}}],
+        });
+        let page = parse_table(table.to_string().as_bytes()).expect("table");
+        let mut converter = TableConverter::new(kind);
+        converter.set_columns(page.columns.clone().expect("columns"));
+        let rows = converter.rows(&page);
+        assert_eq!(
+            rows[0].cell_named(converter.columns(), column),
+            Some(&CellValue::Text(
+                "Bearer [redacted] refused by https://example.com/x?…".to_string()
+            )),
+            "{column}"
+        );
+    }
+}
+
 /// The names of RBAC hold `:` and capitals: they are read as they are. A name that would make
 /// the request another one is not sent.
 #[tokio::test]
@@ -609,10 +965,10 @@ async fn an_object_whose_name_holds_a_colon_is_read() {
         "é",
         &long,
     ] {
-        assert_eq!(
-            fetch_object(&server, &roles, &key(name)).await,
-            ObjectOutcome::Failed(Code::WatchError),
-            "{name}"
+        let outcome = fetch_object(&server, &roles, &key(name)).await;
+        assert!(
+            matches!(outcome, ObjectOutcome::Failed(Code::ReadFailed, _)),
+            "{name}: {outcome:?}"
         );
     }
     assert_eq!(server.requests().len(), sent, "nothing else is sent");
@@ -1059,6 +1415,34 @@ async fn a_server_that_closes_each_watch_at_once_is_asked_less_and_less() {
     assert_eq!(next_status(&mut feeds).await, None);
     let sent = watches(&server);
     assert!((3..=8).contains(&sent), "{sent} watches in a minute");
+}
+
+/// The first list after a 410 is asked at once, the next ones wait.
+#[tokio::test(start_paused = true)]
+async fn a_server_that_answers_gone_to_each_watch_is_listed_less_and_less() {
+    let gone = [
+        FakeResponse::kube_status(410, "Expired", "too old resource version"),
+        FakeResponse::watch().event("ERROR", r#"{"kind":"Status","code":410}"#),
+    ];
+    for answer in gone {
+        let server = FakeApiServer::new();
+        let watch = RouteMatch::get(DEPLOYMENTS).query("watch", "true");
+        for _ in 0..40 {
+            server.on(watch.clone(), answer.clone());
+        }
+        server.always(watch, FakeResponse::watch().then_hang());
+        let started = Instant::now();
+        let (mut feeds, _refresh) = follow_deployments(&server);
+        let mut lists = Vec::new();
+        while started.elapsed() < Duration::from_secs(60) && lists.len() < 41 {
+            let feed = tokio::time::timeout(Duration::from_secs(60), feeds.recv());
+            if let Ok(Some(KindFeed::ListStarted)) = feed.await {
+                lists.push(started.elapsed());
+            }
+        }
+        assert!((3..=12).contains(&lists.len()), "{lists:?}");
+        assert!(lists[1] < Duration::from_millis(100), "{lists:?}");
+    }
 }
 
 #[tokio::test(start_paused = true)]

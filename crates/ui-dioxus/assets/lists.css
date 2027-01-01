@@ -23,6 +23,7 @@
 /* ---------- A list page: no padding, the table runs edge to edge ---------- */
 .center.list { padding: 0; }
 .center.list > .fresh { margin: var(--space-3) var(--content-pad) 0; }
+.center.list > .access { margin-top: var(--space-3); }
 .center.list > .fresh + .access { margin-top: var(--space-2); }
 .center.list > .access, .center.list > .kind-banner { margin-left: var(--content-pad); margin-right: var(--content-pad); }
 
@@ -94,7 +95,6 @@
   position: relative; z-index: 1; display: flex; align-items: center; width: 24px; justify-content: center; padding: 0; border: 0;
   background: transparent; color: var(--text-2); cursor: pointer;
 }
-.tok .tok-open:has(+ .x.clear) > .x { display: none; }
 .tok .x.clear:hover { color: var(--text); background: var(--r-slab-wash-2); }
 /* The filter field: as wide as its placeholder (a hidden sizer in the same cell of a
    grid), the "/" keycap at its end; in a narrow row it gives up width and its text ends with
@@ -166,9 +166,9 @@
    those of the current row. */
 .row.checked { background: var(--r-row-checked); }
 .row.checked:hover, .row.sel.checked { background: var(--r-row-checked-2); }
-/* Checked rows that follow each other are one block. */
+/* Checked rows that follow each other are one block; `joined` has another one under it. */
 .row.checked:not(.sel) + .row.checked:not(.sel) { border-top-left-radius: 0; border-top-right-radius: 0; }
-.row.checked:not(.sel):has(+ .row.checked:not(.sel)) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.row.checked.joined { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 /* Tertiary text is never drawn on a tinted row. */
 .row.checked .st.done { color: var(--text-2); }
 

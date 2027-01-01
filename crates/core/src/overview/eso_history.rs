@@ -453,11 +453,12 @@ mod tests {
     fn coverage_counts_the_observed_minutes() {
         let mut sampler = Sampler::new(NOW - 3 * MINUTE_MS);
         let gauges = super::super::Gauges::default();
-        sampler.note_sources(true);
-        for minute in 1..=3 {
-            sampler.watch_clock(NOW - 3 * MINUTE_MS + minute * MINUTE_MS);
-            sampler.tick(NOW - 3 * MINUTE_MS + minute * MINUTE_MS, &gauges);
-            sampler.note_sources(true);
+        for minute in 0..=3 {
+            let at = NOW - 3 * MINUTE_MS + minute * MINUTE_MS;
+            sampler.watch_clock(at);
+            sampler.note_sources(true, at);
+            sampler.tick(at, &gauges);
+            sampler.note_sources(true, at);
         }
         let history = EsoHistoryIndex::new().build(&State::new(), &sampler, NOW);
         assert!(history.rows.is_empty());

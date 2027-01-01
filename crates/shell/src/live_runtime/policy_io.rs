@@ -141,7 +141,7 @@ fn refusal(
     session: &ClusterSession,
 ) -> (Code, Params) {
     let mut params = refused.params;
-    if refused.code == Code::WriteForbidden {
+    if matches!(refused.code, Code::ReadForbidden | Code::WriteForbidden) {
         let created = shown
             .and_then(|facts| facts.creates.as_ref())
             .filter(|_| refused.step == WriteStep::Write);

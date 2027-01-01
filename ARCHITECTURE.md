@@ -171,7 +171,7 @@ pod_logs/     log request (tailLines, sinceTime, timestamps), line reader with a
 discovery/    API discovery (aggregated, then legacy) of the kinds a cluster serves, and
               the sidebar section of each kind
 kinds/        the per-kind hooks of the generic browser, one file per sidebar group,
-              plus Argo CD and cert-manager
+              plus Argo CD, cert-manager and the stores of External Secrets
 resources/    the generic browser: `Table` lists, watches and details of any kind, the
               406 fallback, the sanitizer of a full object
 helm/         the Helm releases, read from the Secrets Helm keeps: the list and the
@@ -357,8 +357,8 @@ scheduler (`kd_core::overview::probe`): `Table` pages for Nodes, Deployments,
 PersistentVolumeClaims, Services and Endpoints; a metadata list with `limit=1` and
 `remainingItemCount` for Ingresses, ConfigMaps, ServiceAccounts and the RBAC kinds;
 `Table` pages for Argo CD Applications and cert-manager Certificates when discovery
-finds their CRD (Certificates with the full objects, of which only the metadata and
-`status.notAfter` / `status.renewalTime` are read, as in the generic table). The Nodes
+finds their CRD (Certificates with the full objects, of which only the metadata,
+`status.notAfter`, `status.renewalTime` and `status.revision` are read). The Nodes
 page asks for the full objects from time to time ([`docs/network.md`](docs/network.md)),
 to read the zone, the creation time and `status.allocatable` of each: the cabinets and
 the free room of the Overview are drawn from them. Besides

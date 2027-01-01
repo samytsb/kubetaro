@@ -121,7 +121,7 @@ fn answer(inputs: &Sender<EngineInput>, id: u64, result: SecretValuesResult) {
 
 /// The `kubectl auth can-i get secrets --namespace=<ns> --context=<ctx>` command and
 /// the user of a refused read.
-fn add_can_i(params: &mut Params, namespace: &str, session: &ClusterSession) {
+pub(super) fn add_can_i(params: &mut Params, namespace: &str, session: &ClusterSession) {
     let check = CanICheck {
         verb: "get".to_string(),
         resource: "secrets".to_string(),

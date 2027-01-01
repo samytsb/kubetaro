@@ -46,12 +46,13 @@ use std::collections::BTreeSet;
 
 use kd_api::application::ApplicationDepth;
 use kd_api::chain::{Certainty, ChainDocument, ChainNode, ChainOutcome, NodeRole, TrackSeverity};
+use kd_api::overview::certificate_fails;
 use kd_api::resources::SummaryField;
 use kd_api::resources::argo::fields as argo_fields;
 use kd_api::resources::cert_manager::{ChainRead, IssuanceChain, fields as cert_fields};
 use kd_api::rows::Severity;
 use kd_api::{Kind, ObjectKey, UnixMillis};
-use kd_catalog::format::human_duration;
+use kd_catalog::format::{chosen_duration, human_duration};
 use kd_catalog::kinds::argo::keys as argo_keys;
 use kd_catalog::kinds::cert_manager::keys as cert_keys;
 use kd_catalog::why::keys as why_keys;
@@ -62,10 +63,10 @@ use kd_catalog::{
 
 use crate::cert_manager::Expiry;
 use crate::chain::{
-    ChainFocus, ChainItem, conclusion_key, is_absent, kind_label, main_items, main_track, node,
-    node_tags, node_tone, other_tracks, qualified_name, start_node,
+    ChainFocus, ChainItem, conclusion_key, is_absent, is_missing, kind_label, main_items,
+    main_track, node, node_tags, node_tone, other_tracks, qualified_name, start_node,
 };
-use crate::text::display_safe;
+use crate::text::{display_safe, with_context};
 
 mod deletion;
 mod reach;
@@ -145,35 +146,17 @@ pub enum Place {
     Start,
 }
 
-/// The icon of a node (its kind).
+/// The icon of a node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeIcon {
-    /// A Pod.
-    Pod,
-    /// An ExternalSecret.
-    ExternalSecret,
-    /// A Secret.
-    Secret,
-    /// A SecretStore or a ClusterSecretStore.
-    Store,
-    /// A ConfigMap.
-    ConfigMap,
-    /// An Argo CD Application.
-    Application,
+    /// An object: the icon its kind has in the sidebar.
+    Kind,
     /// The last sync of an Application.
     Sync,
     /// A condition of an Application (`InvalidSpecError`).
     Condition,
-    /// A Certificate or a CertificateRequest.
-    Certificate,
-    /// An ACME Order or Challenge.
-    Acme,
     /// A finalizer.
     Finalizer,
-    /// What scales a workload: an autoscaler, an object of KEDA.
-    Scaler,
-    /// Anything else (an owner, a resource of an Application).
-    Other,
 }
 
 /// The tag of a node, next to its kind.
@@ -351,6 +334,8 @@ pub struct WhyNote {
     pub text: String,
     /// The cluster values in it: the copy puts them in code ([`cluster_copy`]).
     pub cluster: Vec<String>,
+    /// The command that checks the right a refused step misses, to copy.
+    pub command: Option<String>,
     /// The Service whose page "Who can talk to whom" the end of the line opens (rule W4).
     pub service: Option<ObjectKey>,
 }
@@ -361,6 +346,7 @@ impl WhyNote {
         WhyNote {
             text,
             cluster: Vec::new(),
+            command: None,
             service: None,
         }
     }
@@ -568,9 +554,10 @@ pub fn node_objects(chain: &WhyChain) -> Vec<(ChainFocus, ObjectKey)> {
         .nodes()
         .filter_map(|node| {
             let object = if chain.nodes_open {
-                // The start of an adapter has no object to open: Enter there is the button.
+                // The start of an adapter and a cause that does not exist have no object to
+                // open: Enter there is the button.
                 let open = || chain.open.as_ref().map(|open| open.target.clone());
-                (node.object.clone()).or_else(|| (node.place == Place::Start).then(open)?)
+                (node.object.clone()).or_else(|| (node.place != Place::Link).then(open)?)
             } else {
                 chain.open.as_ref().map(|open| open.target.clone())
             };
@@ -787,22 +774,14 @@ fn since_text(catalog: &Catalog, at: UnixMillis, now: UnixMillis) -> String {
     catalog.text_with(why_keys::SINCE, &[("time", &catalog.date_time(at, now))])
 }
 
-/// The icon of a kind of the core.
-fn icon_of(kind: Kind) -> NodeIcon {
-    match kind {
-        Kind::Pod => NodeIcon::Pod,
-        Kind::ExternalSecret => NodeIcon::ExternalSecret,
-        Kind::Secret => NodeIcon::Secret,
-        Kind::SecretStore | Kind::ClusterSecretStore => NodeIcon::Store,
-        Kind::ConfigMap => NodeIcon::ConfigMap,
-        _ => NodeIcon::Other,
-    }
-}
-
-/// The root-cause tag.
-fn root_tag(catalog: &Catalog) -> WhyTag {
+/// The root-cause tag of a step of `tone`: red only when something fails.
+fn root_tag(catalog: &Catalog, tone: Tone) -> WhyTag {
     WhyTag {
-        class: "root",
+        class: if tone == Tone::Critical {
+            "root"
+        } else {
+            "root warn"
+        },
         text: catalog.text(keys::CHAIN_ROOT_CAUSE),
     }
 }
@@ -824,6 +803,12 @@ pub struct DocumentView<'a> {
     pub expanded: &'a BTreeSet<u32>,
     /// "Autres pistes (n)" is unfolded.
     pub others_open: bool,
+    /// The start stands for the object that is said to be the cause (the Pod of a Deployment,
+    /// in the pane of the Issues screen): it is not tagged as one.
+    pub stands_in: bool,
+    /// The headline of the chain is drawn over it: the cause does not say it again. The pane
+    /// of a problem has the title of the problem there instead.
+    pub headed: bool,
 }
 
 /// The chain the core computed ([`ChainDocument`]). `context` is the context in use (the
@@ -905,10 +890,10 @@ pub fn document_chain(
             &[("time", &catalog.date_time(at, now))],
         )
     });
-    let open = OpenAction {
+    let open = (!cause.is_some_and(is_missing)).then(|| OpenAction {
         label: safe(&catalog.open_button(cause)),
         target: cause.map_or_else(|| document.start.clone(), |cause| cause.object.clone()),
-    };
+    });
     WhyChain {
         start: document.start.clone(),
         header,
@@ -922,11 +907,11 @@ pub fn document_chain(
         aside: None,
         notes: Vec::new(),
         facts: None,
-        open: Some(open),
+        open,
         reveal_key: conclusion_key(document),
         json: true,
         nodes_open: true,
-        copy: catalog.chain_copy(document, context, now),
+        copy: catalog.chain_copy(document, view.stands_in, context, now),
     }
 }
 
@@ -947,10 +932,10 @@ fn document_node(
     } else {
         Place::Link
     };
-    let tags = node_tags(document, found)
+    let tags = node_tags(document, found, view.stands_in)
         .into_iter()
         .map(|tag| match tag {
-            NodeTag::RootCause => root_tag(catalog),
+            NodeTag::RootCause => root_tag(catalog, node_tone(document, found)),
             NodeTag::ProbableLead if place == Place::Cause || found.role == NodeRole::Cause => {
                 WhyTag {
                     class: "prob",
@@ -975,7 +960,9 @@ fn document_node(
         };
         let sentence = safe(&catalog.node_sentence(&own, now));
         let headline = safe(&catalog.cause_sentence(document, found, now));
-        if sentence == headline || sentence.to_lowercase() == label.to_lowercase() {
+        // A headline may put words of its own before it ("Untracked cause: ").
+        let is_said = view.headed && headline.to_lowercase().ends_with(&sentence.to_lowercase());
+        if is_said || sentence == headline || sentence.to_lowercase() == label.to_lowercase() {
             String::new()
         } else {
             sentence
@@ -990,8 +977,8 @@ fn document_node(
     WhyNode {
         id: found.id,
         kind: safe(kind_label(found)),
-        icon: icon_of(found.object.kind),
-        object: Some(found.object.clone()),
+        icon: NodeIcon::Kind,
+        object: (!is_missing(found)).then(|| found.object.clone()),
         name: safe(&qualified_name(found)),
         sentence,
         state,
@@ -1073,8 +1060,10 @@ fn document_header(
             ..WhyHeader::default()
         };
     };
+    // What was read a while ago is less sure, not less serious.
     let gravity = track.map(|track| match (track.severity, track.certainty) {
         (TrackSeverity::Error, Certainty::Certain) => Gravity::Critical,
+        (TrackSeverity::Error, Certainty::Probable) if track.dated => Gravity::Critical,
         _ => Gravity::Attention,
     });
     // Under the cause: the other nodes of the main track and the hidden siblings of
@@ -1265,7 +1254,14 @@ fn summary_copy(
             })
             .collect()
     };
-    let note_copy = |note: &WhyNote| CopyLine::Note(cluster_copy(&note.text, &note.cluster));
+    let note_copy = |note: &WhyNote| {
+        let mut line = cluster_copy(&note.text, &note.cluster);
+        if let Some(command) = &note.command {
+            line.push_text(" ");
+            line.push_code(command.clone());
+        }
+        CopyLine::Note(line)
+    };
     let mut lines = copy_lines(all_lines);
     // The aside: its title, its line, its steps (numbered after the chain).
     if let Some(aside) = &chain.aside {
@@ -1552,20 +1548,6 @@ pub struct NodeInput<'a> {
     pub reveal: &'a str,
 }
 
-/// The icon of a Kubernetes kind name.
-fn icon_of_name(kind: &str) -> NodeIcon {
-    match kind {
-        "Pod" => NodeIcon::Pod,
-        "ExternalSecret" => NodeIcon::ExternalSecret,
-        "Secret" => NodeIcon::Secret,
-        "SecretStore" | "ClusterSecretStore" => NodeIcon::Store,
-        "ConfigMap" => NodeIcon::ConfigMap,
-        "Application" => NodeIcon::Application,
-        "Certificate" | "CertificateRequest" => NodeIcon::Certificate,
-        _ => NodeIcon::Other,
-    }
-}
-
 /// The one-node "Why?" of an issue: its cause, its state, its raw message in the box of
 /// the cause. Enter (and "Open <kind> ↵") opens the cause; nothing here is asked for.
 pub fn node_chain(catalog: &Catalog, input: NodeInput<'_>, context: Option<&str>) -> WhyChain {
@@ -1602,7 +1584,7 @@ pub fn node_chain(catalog: &Catalog, input: NodeInput<'_>, context: Option<&str>
     let node = WhyNode {
         id: 0,
         kind: safe(input.kind),
-        icon: icon_of_name(input.kind),
+        icon: NodeIcon::Kind,
         object: Some(input.key.clone()),
         name: name.clone(),
         sentence: String::new(),
@@ -1610,11 +1592,11 @@ pub fn node_chain(catalog: &Catalog, input: NodeInput<'_>, context: Option<&str>
         state_parts,
         tone,
         place: Place::Cause,
-        // "Root cause" (a critical tag) only for an object that fails: a watched or a
+        // "Root cause" only for an object that fails or needs attention: a watched or a
         // resolved issue draws its object neutral, with no tag.
         tags: input
             .gravity
-            .map(|_| root_tag(catalog))
+            .map(|_| root_tag(catalog, tone))
             .into_iter()
             .collect(),
         raw,
@@ -1971,12 +1953,17 @@ pub fn argo_chain(
     }) {
         argo_state_sentence(catalog, &app_statuses)
     } else {
-        catalog.text(why_keys::ARGO_APP_UNKNOWN)
+        let known = |status: &str| !matches!(status, "" | "Unknown");
+        catalog.text(match (known(&sync), known(&health)) {
+            (false, true) => why_keys::ARGO_APP_SYNC_UNKNOWN,
+            (true, false) => why_keys::ARGO_APP_HEALTH_UNKNOWN,
+            _ => why_keys::ARGO_APP_UNKNOWN,
+        })
     };
     let mut app = WhyNode {
         id: APP_ID,
         kind: "Application".to_string(),
-        icon: NodeIcon::Application,
+        icon: NodeIcon::Kind,
         object: Some(input.key.clone()),
         name: qualified_app,
         sentence: app_sentence,
@@ -2086,7 +2073,7 @@ pub fn argo_chain(
         }
         Some(Cause::App) => {
             app.place = Place::Cause;
-            app.tags.insert(0, root_tag(catalog));
+            app.tags.insert(0, root_tag(catalog, app.tone));
         }
         None => {}
     }
@@ -2253,7 +2240,7 @@ pub fn argo_chain(
 /// twice.
 fn mark_cause(catalog: &Catalog, node: &mut WhyNode, plain: Option<String>) {
     node.place = Place::Cause;
-    node.tags.insert(0, root_tag(catalog));
+    node.tags.insert(0, root_tag(catalog, node.tone));
     if node.raw.is_some()
         && let Some(plain) = plain
     {
@@ -2322,7 +2309,7 @@ fn argo_resource_node(
             ],
         ),
         kind: safe(&resource.kind),
-        icon: NodeIcon::Other,
+        icon: NodeIcon::Kind,
         object,
         name: safe(&name),
         sentence,
@@ -2503,6 +2490,7 @@ fn argo_condition_note(catalog: &Catalog, node: &WhyNode) -> WhyNote {
     WhyNote {
         text,
         cluster,
+        command: None,
         service: None,
     }
 }
@@ -2540,7 +2528,15 @@ fn argo_facts(catalog: &Catalog, lines: &[SummaryField], now: UnixMillis) -> Opt
         (argo_fields::AUTO_SYNC, false),
     ]
     .into_iter()
-    .filter_map(|(label, mono)| one(label).map(|value| (catalog.text(label), safe(&value), mono)))
+    .filter_map(|(label, mono)| {
+        let value = one(label)?;
+        let value = if label == argo_fields::AUTO_SYNC {
+            crate::argo::auto_sync(catalog, &value)
+        } else {
+            value
+        };
+        Some((catalog.text(label), safe(&value), mono))
+    })
     .collect();
     if let Some(phase) = one(argo_fields::OPERATION) {
         // The Sync node carries the message of a sync that failed or runs; the row
@@ -2640,6 +2636,7 @@ fn unread_node(
     kind: &str,
     read: &ChainRead,
     namespace: &str,
+    context: Option<&str>,
 ) -> Option<WhyNode> {
     let (state, sentence, raw, resource) = match read {
         ChainRead::Listed => return None,
@@ -2664,7 +2661,7 @@ fn unread_node(
                     kd_catalog::kinds::keys::FORBIDDEN,
                     &[("verb", verb.as_str()), ("resource", resource.as_str())],
                 ),
-                Some(command),
+                Some(with_context(command, context)),
                 resource.clone(),
             )
         }
@@ -2689,11 +2686,7 @@ fn unread_node(
     Some(WhyNode {
         id,
         kind: kind.to_string(),
-        icon: if kind == "CertificateRequest" {
-            NodeIcon::Certificate
-        } else {
-            NodeIcon::Acme
-        },
+        icon: NodeIcon::Kind,
         object: None,
         name: if resource.is_empty() {
             "—".to_string()
@@ -2824,10 +2817,10 @@ pub fn cert_chain(
         return WhyState::Shown(Box::new(whole));
     }
     // The Certificate.
-    let ready_tone = match ready.as_str() {
-        "True" => Tone::Good,
-        "False" => Tone::Critical,
-        _ => Tone::Neutral,
+    let ready_tone = if ready == "True" {
+        Tone::Good
+    } else {
+        Tone::Critical
     };
     let expiry_tone = match expiry {
         Expiry::Past | Expiry::Week => Tone::Critical,
@@ -2874,9 +2867,9 @@ pub fn cert_chain(
             head: safe(issuing_reason.as_deref().unwrap_or("Issuing")),
             message: safe(message),
         })
-    } else if ready == "False" {
+    } else if ready != "True" {
         one(cert_fields::READY_MESSAGE).map(|message| WhyRaw {
-            head: safe(ready_line.as_deref().unwrap_or("False")),
+            head: safe(ready_line.as_deref().unwrap_or(&ready)),
             message: safe(&message),
         })
     } else {
@@ -2886,7 +2879,7 @@ pub fn cert_chain(
     let mut certificate = WhyNode {
         id: CERT_ID,
         kind: "Certificate".to_string(),
-        icon: NodeIcon::Certificate,
+        icon: NodeIcon::Kind,
         object: Some(input.key.clone()),
         name: safe(&qualified_key(input.key)),
         sentence: sentence.join(" · "),
@@ -2937,7 +2930,7 @@ pub fn cert_chain(
         WhyNode {
             id: REQUEST_ID,
             kind: "CertificateRequest".to_string(),
-            icon: NodeIcon::Certificate,
+            icon: NodeIcon::Kind,
             object: Some(step.key.clone()),
             name: safe(&qualified_key(&step.key)),
             sentence: parts.join(" · "),
@@ -2969,6 +2962,7 @@ pub fn cert_chain(
             "CertificateRequest",
             &chain.requests_read,
             &namespace,
+            context,
         );
     }
     let order = chain.and_then(|chain| chain.order.as_ref());
@@ -2991,7 +2985,7 @@ pub fn cert_chain(
         WhyNode {
             id: ORDER_ID,
             kind: "Order".to_string(),
-            icon: NodeIcon::Acme,
+            icon: NodeIcon::Kind,
             object: Some(step.key.clone()),
             name: safe(&qualified_key(&step.key)),
             sentence: excerpt.unwrap_or_else(|| catalog.text(why_keys::CERT_ORDER)),
@@ -3019,7 +3013,14 @@ pub fn cert_chain(
         && !request_ready
         && let Some(chain) = chain
     {
-        order_node = unread_node(catalog, ORDER_ID, "Order", &chain.orders_read, &namespace);
+        order_node = unread_node(
+            catalog,
+            ORDER_ID,
+            "Order",
+            &chain.orders_read,
+            &namespace,
+            context,
+        );
     }
     let mut challenge_nodes: Vec<WhyNode> = chain
         .map(|chain| chain.challenges.as_slice())
@@ -3053,7 +3054,7 @@ pub fn cert_chain(
                     ],
                 ),
                 kind: "Challenge".to_string(),
-                icon: NodeIcon::Acme,
+                icon: NodeIcon::Kind,
                 object: Some(step.key.clone()),
                 name: safe(&qualified_key(&step.key)),
                 sentence: excerpt.unwrap_or_else(|| {
@@ -3090,6 +3091,7 @@ pub fn cert_chain(
                 "Challenge",
                 &chain.challenges_read,
                 &namespace,
+                context,
             )
         })
     {
@@ -3261,7 +3263,8 @@ pub fn cert_chain(
     }
     if cause == Some(Cause::Certificate) {
         certificate.place = Place::Cause;
-        certificate.tags.insert(0, root_tag(catalog));
+        let tag = root_tag(catalog, certificate.tone);
+        certificate.tags.insert(0, tag);
     }
     let cert_state = certificate.state.clone().unwrap_or_default();
     blocks.push(Block::Node(BlockKind::Certificate, Box::new(certificate)));
@@ -3308,6 +3311,7 @@ pub fn cert_chain(
             WhyNote {
                 text,
                 cluster,
+                command: None,
                 service: None,
             }
         });
@@ -3382,7 +3386,7 @@ pub fn cert_chain(
             &[("name", &name)],
             &["name"],
         ),
-        _ if ready == "False" => segments(
+        _ if ready != "True" => segments(
             catalog,
             why_keys::CERT_HEADLINE_NOT_READY,
             &[("name", &name)],
@@ -3407,16 +3411,9 @@ pub fn cert_chain(
                 &[("name", &name), ("duration", &human_duration(at - now))],
                 &["name"],
             ),
-            // Never "isn't ready" of a Certificate that is.
-            None if ready == "True" => segments(
-                catalog,
-                why_keys::CERT_HEADLINE_READY,
-                &[("name", &name)],
-                &["name"],
-            ),
             None => segments(
                 catalog,
-                why_keys::CERT_HEADLINE_NOT_READY,
+                why_keys::CERT_HEADLINE_READY,
                 &[("name", &name)],
                 &["name"],
             ),
@@ -3433,8 +3430,13 @@ pub fn cert_chain(
         Some(Cause::Request) => 1,
         _ => 0,
     };
+    // How bad is the Certificate, not the step that holds it, which may only wait (I3).
+    let fails = certificate_fails(Some(&ready), expires.map(|at| at - now));
     let header = WhyHeader {
-        gravity: cause_node.as_ref().and_then(|node| gravity_of(node.tone)),
+        gravity: (cause_node.as_ref()).and_then(|node| match fails {
+            true => Some(Gravity::Critical),
+            false => gravity_of(node.tone),
+        }),
         probable: false,
         since,
         headline,
@@ -3524,9 +3526,10 @@ fn cert_facts(catalog: &Catalog, lines: &[SummaryField]) -> Option<Facts> {
 mod tests {
     use std::collections::BTreeSet;
 
-    use kd_api::Kind;
     use kd_api::application::DeployedResource;
+    use kd_api::codes::param;
     use kd_api::resources::ResourceId;
+    use kd_api::{Code, Freshness, Kind};
     use kd_catalog::{Catalog, Locale};
 
     use super::*;
@@ -3545,6 +3548,8 @@ mod tests {
             DocumentView {
                 expanded,
                 others_open,
+                stands_in: false,
+                headed: true,
             },
             Some("kind-s1"),
             chain.computed_at,
@@ -3620,7 +3625,7 @@ mod tests {
                 renews: Some(fixture::NOW + expires_in - 30 * DAY),
             },
             expanded,
-            None,
+            Some("kind-dev"),
             fixture::NOW,
         ))
     }
@@ -3699,6 +3704,8 @@ mod tests {
                     DocumentView {
                         expanded: &BTreeSet::from([0]),
                         others_open: true,
+                        stands_in: false,
+                        headed: true,
                     },
                     Some("kind-s1"),
                     chain.computed_at,
@@ -3755,6 +3762,119 @@ mod tests {
         assert_eq!(open.nodes().last().unwrap().tags[0].text, "Départ");
     }
 
+    /// What a Pod that is its own cause says: the gravity, its state, its tags, its words.
+    fn own_cause(chain: &ChainDocument) -> (Option<Gravity>, WhyNode, String) {
+        let why = document(chain, &BTreeSet::new(), false);
+        let node = why.cause().expect("the Pod").clone();
+        (why.header.gravity, node, headline(&why))
+    }
+
+    /// The words of the cause of `chain`, under its headline or in the pane of a problem.
+    fn cause_words(chain: &ChainDocument, headed: bool) -> String {
+        let view = DocumentView {
+            expanded: &BTreeSet::new(),
+            others_open: false,
+            stands_in: false,
+            headed,
+        };
+        let why = document_chain(&catalog(), chain, view, None, chain.computed_at);
+        why.cause().expect("the cause").sentence.clone()
+    }
+
+    #[test]
+    fn a_pod_that_fails_says_its_status_and_how_its_container_ended() {
+        let chain = fixture::own_cause_chain(
+            Code::ReasonPodFailing,
+            TrackSeverity::Error,
+            &[
+                ("container", "api"),
+                ("state", "CrashLoopBackOff"),
+                ("reason", "Error"),
+                ("exit_code", "3"),
+                ("status", "Error"),
+            ],
+        );
+        let (gravity, node, said) = own_cause(&chain);
+        assert_eq!(gravity, Some(Gravity::Critical));
+        assert_eq!(tones(&node), [("CrashLoopBackOff", Tone::Critical)]);
+        let stopped = "api s'est arrêté (Error, code 3)";
+        assert!(said.ends_with(stopped), "{said}");
+        // Said once: by the headline, or by the step where the title of the problem is.
+        assert_eq!(cause_words(&chain, true), "");
+        assert!(cause_words(&chain, false).ends_with(stopped));
+        // With a message of the kubelet, the headline only sends to it.
+        let mut sent = chain.clone();
+        sent.nodes[0].params.remove(param::STATUS);
+        sent.nodes[0].raw_message = Some("back-off 5m0s restarting failed container".to_string());
+        assert!(cause_words(&sent, true).ends_with(stopped));
+        // It is the cause and the start, as the head says.
+        let tags = |node: &WhyNode| -> Vec<(&str, String)> {
+            let tags = node.tags.iter();
+            tags.map(|tag| (tag.class, tag.text.clone())).collect()
+        };
+        assert_eq!(
+            tags(&node),
+            [("root", "Cause racine".into()), ("start", "Départ".into())]
+        );
+        // Not the one that stands for its Deployment, which the head names.
+        let stands_in = document_chain(
+            &catalog(),
+            &chain,
+            DocumentView {
+                expanded: &BTreeSet::new(),
+                others_open: false,
+                stands_in: true,
+                headed: false,
+            },
+            None,
+            chain.computed_at,
+        );
+        let node = stands_in.cause().expect("the Pod");
+        assert_eq!(tags(node), [("start", "Départ".into())]);
+        assert!(!stands_in.markdown().contains("Cause racine"));
+    }
+
+    #[test]
+    fn a_pod_that_runs_without_being_ready_needs_attention() {
+        let chain = fixture::own_cause_chain(
+            Code::ReasonPodNotReady,
+            TrackSeverity::Warning,
+            &[("container", "api"), ("status", "Running")],
+        );
+        let (gravity, node, _) = own_cause(&chain);
+        assert_eq!(gravity, Some(Gravity::Attention));
+        assert_eq!(tones(&node), [("Pas Ready", Tone::Warning)]);
+        assert_eq!(node.tags[0].class, "root warn");
+    }
+
+    #[test]
+    fn an_object_that_does_not_exist_is_not_offered() {
+        let mut chain = fixture::absent_secret_chain();
+        let mut why = document(&chain, &BTreeSet::new(), false);
+        let cause = why.cause().expect("the Secret");
+        assert_eq!((cause.kind.as_str(), &cause.object), ("Secret", &None));
+        assert_eq!(why.open, None);
+        assert_eq!(double_click_object(&why, cause.id), None);
+        let opens: Vec<Kind> = (node_objects(&why).iter())
+            .map(|(_, object)| object.kind)
+            .collect();
+        assert_eq!(opens, [Kind::Pod], "Enter opens the start alone");
+        // The pane of a problem has a button of its own: Enter does what it says.
+        why.open = Some(OpenAction {
+            label: "Ouvrir le Pod".to_string(),
+            target: chain.start.clone(),
+        });
+        let opens = node_objects(&why);
+        assert_eq!(opens.len(), 2);
+        assert!(opens.iter().all(|(_, object)| *object == chain.start));
+        // Nothing proves that this one is not there.
+        chain.nodes[0].freshness = Freshness::AbsentUnconfirmed { list_at: None };
+        let why = document(&chain, &BTreeSet::new(), false);
+        let open = why.open.as_ref().expect("a way to look");
+        assert_eq!(open.label, "Ouvrir le Secret");
+        assert!(why.cause().expect("the Secret").object.is_some());
+    }
+
     #[test]
     fn a_cause_without_a_rule_of_its_own_says_the_rule_of_its_track() {
         // A host may give the ExternalSecret that does not map the key no rule of its
@@ -3791,6 +3911,18 @@ mod tests {
         let cause = why.cause().expect("a cause");
         assert_eq!(cause.tags[0].text, "Cause probable");
         assert!(why.header.probable);
+        assert_eq!(why.header.gravity, Some(Gravity::Attention));
+
+        // Less sure because it was read a while ago: as serious as when it was read.
+        chain.tracks[0].dated = true;
+        let why = document(&chain, &BTreeSet::new(), false);
+        assert!(why.header.probable);
+        assert_eq!(why.header.gravity, Some(Gravity::Critical));
+
+        // An old cause that something else already made uncertain does not get worse.
+        chain.tracks[0].dated = false;
+        chain.nodes[0].freshness = Freshness::PossiblyStale { last_proof: 1 };
+        let why = document(&chain, &BTreeSet::new(), false);
         assert_eq!(why.header.gravity, Some(Gravity::Attention));
 
         let healthy = fixture::healthy_external_secret_chain();
@@ -4248,7 +4380,8 @@ mod tests {
         assert_eq!(unread.tone, Tone::Probable);
         assert!(
             unread.raw.as_ref().unwrap().message
-                == "kubectl auth can-i list certificaterequests.cert-manager.io -n web"
+                == "kubectl auth can-i list certificaterequests.cert-manager.io -n web \
+                    --context=kind-dev"
         );
         assert_ne!(why.cause().map(|node| node.id), Some(1), "never the cause");
 
@@ -4404,6 +4537,25 @@ mod tests {
         );
     }
 
+    /// The core writes a code; what Argo CD may do stays as Argo CD calls it.
+    #[test]
+    fn how_an_application_syncs_is_in_the_language_of_the_app() {
+        use kd_api::resources::argo::fields as names;
+        let says = |locale, value: &str| {
+            let catalog = catalog().with_locale(locale);
+            let fields = [field(names::AUTO_SYNC, value)];
+            let facts = argo_facts(&catalog, &fields, fixture::NOW).expect("a fact");
+            facts.rows[0].1.clone()
+        };
+        assert_eq!(says(Locale::Fr, "manual"), "manuelle");
+        assert_eq!(says(Locale::En, "manual"), "manual");
+        assert_eq!(says(Locale::Fr, "automated"), "automatique");
+        assert_eq!(
+            says(Locale::Fr, "automated (prune, selfHeal)"),
+            "automatique (prune, selfHeal)"
+        );
+    }
+
     #[test]
     fn every_condition_of_an_application_is_drawn_and_copied() {
         use kd_api::resources::argo::fields as names;
@@ -4431,6 +4583,15 @@ mod tests {
             "Argo CD ne connaît pas sa synchro ni sa santé"
         );
         assert!(why.markdown().contains(message), "{}", why.markdown());
+        // One of them is known: only the other one is not.
+        for (sync, health, says) in [
+            ("Unknown", "Healthy", "Argo CD ne connaît pas sa synchro"),
+            ("Synced", "Unknown", "Argo CD ne connaît pas sa santé"),
+        ] {
+            let fields = [field(names::SYNC, sync), field(names::HEALTH, health)];
+            let why = argo(&fields, false);
+            assert_eq!(why.nodes().last().expect("the app").sentence, says);
+        }
         // A warning condition on a synced and healthy Application: not quiet, it needs
         // attention.
         let fields = vec![
@@ -4555,6 +4716,41 @@ mod tests {
         assert_eq!(headline(&why), "shop-tls ne peut pas être émis");
     }
 
+    /// "Problèmes" counts it as critical: nothing says that it is ready.
+    #[test]
+    fn a_certificate_whose_ready_is_unknown_or_absent_is_not_ready() {
+        let key = fixture::certificate("shop-tls");
+        let secret = field(cert_fields::SECRET, "shop-tls");
+        let unknown = vec![
+            field(cert_fields::READY, "Unknown (Pending)"),
+            field(cert_fields::READY_MESSAGE, "Waiting for the issuer"),
+            secret.clone(),
+        ];
+        for (fields, expires) in [
+            (unknown.clone(), None),
+            (unknown.clone(), Some(fixture::NOW + 60 * DAY)),
+            (vec![secret], None),
+        ] {
+            let input = CertInput {
+                key: &key,
+                fields: Some(&fields),
+                issuance: None,
+                row_ready: None,
+                expires,
+                renews: None,
+            };
+            let why = shown(cert_chain(&catalog(), input, false, None, fixture::NOW));
+            assert_eq!(why.header.gravity, Some(Gravity::Critical), "{fields:?}");
+            assert_eq!(headline(&why), "shop-tls n'est pas prêt");
+            let cause = why.cause().expect("a cause");
+            assert_eq!(cause.kind, "Certificate");
+            assert_eq!(tones(cause), vec![("Prêt · inconnu", Tone::Critical)]);
+            let said = cause.raw.as_ref().map(|raw| raw.message.as_str());
+            let expected = (fields.len() == unknown.len()).then_some("Waiting for the issuer");
+            assert_eq!(said, expected);
+        }
+    }
+
     #[test]
     fn times_and_sentences_of_the_summaries_are_read() {
         assert_eq!(parse_utc("1970-01-01T00:00:00Z"), Some(0));
@@ -4629,7 +4825,8 @@ mod tests {
                 .message
                 .contains("wrong status code '404'")
         );
-        assert_eq!(why.header.gravity, Some(Gravity::Attention));
+        // The Certificate is not ready: critical, as in "Problèmes" (I3).
+        assert_eq!(why.header.gravity, Some(Gravity::Critical));
         assert_eq!(
             node_kinds(&why),
             vec!["Challenge", "Order", "CertificateRequest", "Certificate"]
@@ -4659,7 +4856,7 @@ mod tests {
         assert!(order.absent);
         assert!(
             why.markdown()
-                .contains("kubectl auth can-i list orders.acme.cert-manager.io -n web")
+                .contains("can-i list orders.acme.cert-manager.io -n web --context=kind-dev")
         );
         // An Order that fails with its reason is the cause; a pending Challenge that
         // says why stays above it.
@@ -4749,6 +4946,66 @@ mod tests {
         assert_eq!(why.cause().unwrap().kind, "Certificate");
         assert_eq!(headline(&why), "shop-tls a expiré il y a 3d");
         assert_eq!(why.header.gravity, Some(Gravity::Critical));
+    }
+
+    /// "Cause racine" has the tone of its step in every chain: red only when something fails.
+    #[test]
+    fn the_tag_of_a_certain_cause_has_the_tone_of_its_step() {
+        use kd_api::resources::argo::fields as names;
+        let tag = |chain: &WhyChain| {
+            let cause = chain.cause().expect("a cause");
+            assert_eq!(cause.tags[0].text, "Cause racine");
+            (cause.tone, cause.tags[0].class)
+        };
+        let (red, amber) = ((Tone::Critical, "root"), (Tone::Warning, "root warn"));
+
+        let mut lead = fixture::s1_external_secret_chain();
+        assert_eq!(tag(&document(&lead, &BTreeSet::new(), false)), red);
+        lead.tracks[0].severity = kd_api::chain::TrackSeverity::Warning;
+        lead.nodes[0].reason = kd_api::Code::ReasonNotManagedByEso;
+        assert_eq!(tag(&document(&lead, &BTreeSet::new(), false)), amber);
+
+        let stuck = pending_issuance();
+        let why = cert(&first_issuance_fields(), Some(&stuck), 60 * DAY, false);
+        assert_eq!(why.cause().expect("a cause").kind, "Challenge");
+        assert_eq!(tag(&why), amber);
+        let why = cert(
+            &fixture::certificate_renewing_fields(),
+            None,
+            21 * DAY,
+            false,
+        );
+        assert_eq!(why.cause().expect("a cause").kind, "Certificate");
+        assert_eq!(tag(&why), amber);
+
+        let app = |sync: &str, health: &str| {
+            let fields = [field(names::SYNC, sync), field(names::HEALTH, health)];
+            tag(&argo(&fields, false))
+        };
+        assert_eq!(app("Synced", "Degraded"), red);
+        assert_eq!(app("OutOfSync", "Healthy"), amber);
+
+        let key = fixture::certificate("shop-tls");
+        let alone = |gravity| {
+            tag(&node_chain(
+                &catalog(),
+                NodeInput {
+                    key: &key,
+                    kind: "Certificate",
+                    state: Some("False"),
+                    message: None,
+                    message_at: None,
+                    gravity: Some(gravity),
+                    headline: "shop-tls",
+                    affected: None,
+                    since: None,
+                    reveal: "issue",
+                },
+                None,
+            ))
+        };
+        assert_eq!(alone(Gravity::Critical), red);
+        assert_eq!(alone(Gravity::Attention), amber);
     }
 
     #[test]

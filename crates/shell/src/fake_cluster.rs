@@ -8,7 +8,7 @@
 //! scenario. Hosts start with `live_runtime::start` and the in-process backend, so the
 //! real auth layer, engine, store and watches run.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -776,6 +776,30 @@ fn s1_cluster(dataset: &Dataset, user: &str) -> FakeApiServer {
                 .query("limit", "500")
                 .query("fieldSelector", selector),
             FakeResponse::json(200, &list_body("EventList", "v1", &items)),
+        );
+    }
+    // Those of one object, as its detail reads them; most have none.
+    let mut of_objects: BTreeMap<(&str, &str), Vec<Value>> = BTreeMap::new();
+    for event in &events {
+        let involved = &event["involvedObject"];
+        if let (Some(namespace), Some(uid)) =
+            (involved["namespace"].as_str(), involved["uid"].as_str())
+        {
+            (of_objects.entry((namespace, uid)).or_default()).push(event.clone());
+        }
+    }
+    for ((namespace, uid), items) in of_objects {
+        server.always(
+            RouteMatch::get(&format!("/api/v1/namespaces/{namespace}/events"))
+                .query("fieldSelector", &format!("involvedObject.uid={uid}")),
+            FakeResponse::json(200, &list_body("EventList", "v1", &items)),
+        );
+    }
+    for namespace in objects.namespaces() {
+        server.always(
+            RouteMatch::get(&format!("/api/v1/namespaces/{namespace}/events"))
+                .query("limit", "500"),
+            FakeResponse::json(200, &list_body("EventList", "v1", &[])),
         );
     }
     serve_metadata(&server, &objects);

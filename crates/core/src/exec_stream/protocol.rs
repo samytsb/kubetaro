@@ -10,6 +10,10 @@ use kd_api::pod_shell::{ShellEnd, TerminalSize};
 use kd_api::text::display_safe;
 use serde::Deserialize;
 
+use crate::delete::status_message;
+use crate::edit::refused_by_a_rule;
+use crate::model::text::clean_message;
+
 /// The versions the app speaks, the newest first.
 pub const SUBPROTOCOLS: &str = "v5.channel.k8s.io, v4.channel.k8s.io";
 
@@ -132,45 +136,79 @@ impl Status {
             Some(code) => return ShellEnd::Exited { code },
             None => {}
         }
-        let status = self
-            .code
-            .and_then(|code| StatusCode::from_u16(code).ok())
-            .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-        refusal(status, self.message)
+        let status = self.code.and_then(|code| StatusCode::from_u16(code).ok());
+        failure(status, self.message.as_deref())
     }
 }
 
-/// What a refusal means: the status of the API server and the text it gave. The container
-/// runtimes only have their words to say what is wrong, so these are read too.
-pub fn refusal(status: StatusCode, message: Option<String>) -> ShellEnd {
-    let message = clean(message.as_deref().unwrap_or_default());
+/// What an answer that opens nothing means. The API server gives a `Status`, or hands on what
+/// the kubelet wrote.
+pub fn not_opened(status: StatusCode, body: &[u8]) -> ShellEnd {
+    failure(Some(status), said(body).as_deref())
+}
+
+/// What the cluster wrote in the body of an error: the message of a `Status`, else a plain
+/// text. A page and any other data are not said: a proxy wrote them.
+pub(crate) fn said(body: &[u8]) -> Option<String> {
+    let plain = || {
+        let text = String::from_utf8_lossy(body);
+        let text = text.trim();
+        (!text.starts_with(['<', '{', '['])).then(|| clean(text))
+    };
+    status_message(body).or_else(plain)
+}
+
+/// What a failure means: the status of the answer, when there is one, and its text. The
+/// container runtimes only have their words to say what is wrong, so these are read too.
+fn failure(status: Option<StatusCode>, message: Option<&str>) -> ShellEnd {
+    let message = clean(message.unwrap_or_default());
+    // The words of a gateway are about itself, and those of an API server that does not reach the
+    // kubelet about the way there: neither speaks of the container.
+    let elsewhere = matches!(
+        status,
+        Some(
+            StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT
+        )
+    ) || message.contains("error dialing backend");
     let says = |words: &[&str]| {
         let lower = message.to_lowercase();
-        words.iter().any(|word| lower.contains(word))
+        !elsewhere && words.iter().any(|word| lower.contains(word))
     };
-    if status == StatusCode::FORBIDDEN {
-        return ShellEnd::Forbidden { message };
+    match status {
+        Some(StatusCode::UNAUTHORIZED) => return ShellEnd::Refused { message },
+        Some(StatusCode::FORBIDDEN) if refused_by_a_rule(&message) => {
+            return ShellEnd::Refused { message };
+        }
+        Some(StatusCode::FORBIDDEN) => return ShellEnd::Forbidden { message },
+        Some(StatusCode::NOT_FOUND) => return ShellEnd::NotRunning,
+        _ => {}
     }
     if says(&["executable file not found", "no such file or directory"]) {
         return ShellEnd::NoProgram;
     }
-    if status == StatusCode::NOT_FOUND
-        || says(&[
-            "container not found",
-            "in a completed pod",
-            "is not running",
-            "container is not created or running",
-            "does not have a host assigned",
-        ])
-    {
+    if says(NOT_RUNNING) {
         return ShellEnd::NotRunning;
     }
-    ShellEnd::Refused { message }
+    ShellEnd::Failed {
+        status: status.map(|status| status.as_u16()),
+        message,
+    }
 }
 
-/// A text of the cluster, safe to show, on one line and not too long.
+/// How the API server, the kubelet and the container runtimes say that nothing runs there.
+const NOT_RUNNING: &[&str] = &[
+    "container not found",
+    "in a completed pod",
+    "is not running",
+    "container is not created or running",
+    // containerd: `container is in CONTAINER_EXITED state`.
+    "container is in container_",
+    "does not have a host assigned",
+];
+
+/// A text of the cluster without its secrets, safe to show, on one line and not too long.
 pub(crate) fn clean(message: &str) -> String {
-    let safe = display_safe(message.trim()).into_owned();
+    let safe = display_safe(&clean_message(message.trim())).into_owned();
     match safe.char_indices().nth(MAX_MESSAGE_CHARS) {
         Some((end, _)) => format!("{}…", &safe[..end]),
         None => safe,
@@ -257,17 +295,28 @@ mod tests {
 
     #[test]
     fn a_refusal_says_what_can_be_done_about_it() {
-        let refused = |status: u16, message: &str| {
-            refusal(
-                StatusCode::from_u16(status).expect("a status"),
-                Some(message.to_string()),
-            )
-        };
+        let refused =
+            |status: u16, message: &str| failure(StatusCode::from_u16(status).ok(), Some(message));
         let forbidden = r#"pods "api-0" is forbidden: User "sam" cannot get resource "pods/exec""#;
         assert_eq!(
             refused(403, forbidden),
             ShellEnd::Forbidden {
                 message: forbidden.to_string()
+            }
+        );
+        // A 403 that names no right: a quota, a policy.
+        let policy =
+            r#"admission webhook "exec.example.com" denied the request: api is not running shells"#;
+        assert_eq!(
+            refused(403, policy),
+            ShellEnd::Refused {
+                message: policy.to_string()
+            }
+        );
+        assert_eq!(
+            failure(Some(StatusCode::FORBIDDEN), None),
+            ShellEnd::Forbidden {
+                message: String::new()
             }
         );
         assert_eq!(
@@ -288,15 +337,24 @@ mod tests {
             ),
             ShellEnd::NotRunning
         );
+        // Only a 401 and a 403 are a refusal.
+        assert_eq!(
+            refused(401, "Unauthorized"),
+            ShellEnd::Refused {
+                message: String::from("Unauthorized")
+            }
+        );
         assert_eq!(
             refused(500, "error dialing backend: No agent available"),
-            ShellEnd::Refused {
+            ShellEnd::Failed {
+                status: Some(500),
                 message: String::from("error dialing backend: No agent available")
             }
         );
         assert_eq!(
-            refusal(StatusCode::BAD_GATEWAY, None),
-            ShellEnd::Refused {
+            failure(Some(StatusCode::BAD_GATEWAY), None),
+            ShellEnd::Failed {
+                status: Some(502),
                 message: String::new()
             }
         );
@@ -304,13 +362,12 @@ mod tests {
 
     #[test]
     fn a_text_of_the_cluster_is_cleaned_and_cut() {
-        let ShellEnd::Refused { message } = refusal(
-            StatusCode::BAD_GATEWAY,
-            Some(format!("bad\u{202e}\u{1b}[31m{}", "x".repeat(400))),
-        ) else {
-            panic!("a refusal");
+        let long = format!("bad\u{202e}\u{1b}[31m{}", "x".repeat(400));
+        let ShellEnd::Failed { message, .. } = failure(Some(StatusCode::BAD_GATEWAY), Some(&long))
+        else {
+            panic!("a failure");
         };
-        assert!(message.starts_with("bad[31m"), "{message}");
+        assert!(message.starts_with("badxxx"), "{message}");
         assert_eq!(message.chars().count(), MAX_MESSAGE_CHARS + 1);
     }
 
@@ -318,7 +375,8 @@ mod tests {
     fn a_last_word_that_is_not_a_status_is_shown_as_it_is() {
         assert_eq!(
             end("the node is gone", true),
-            ShellEnd::Refused {
+            ShellEnd::Failed {
+                status: None,
                 message: String::from("the node is gone")
             }
         );

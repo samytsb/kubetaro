@@ -32,6 +32,7 @@ use kd_api::deletion::{BlockKind, Deletion, DeletionState, Said};
 use kd_api::detail::DetailEventType;
 use kd_api::resources::cert_manager::ChainRead;
 use kd_api::resources::{KindList, ResourceKind};
+use kd_api::time::has_come;
 use kd_api::{Event, EventMessage, Generation, ObjectKey, UnixMillis};
 use kd_core::deletion::{DeletionFacts, ReadOutcome, explain};
 use kd_core::model::event::EventType;
@@ -42,6 +43,7 @@ use serde_json::Value;
 
 use crate::detail::EventSink;
 use crate::kinds::KindHost;
+use crate::reach::was_cut;
 
 /// The least time between the starts of two reads.
 const READ_INTERVAL_MS: UnixMillis = 3_000;
@@ -242,6 +244,8 @@ pub(crate) struct DeletionHost {
     outbox: VecDeque<Event>,
 }
 
+crate::host::forgets!(DeletionHost);
+
 impl DeletionHost {
     /// No detail open.
     pub(crate) fn new() -> Self {
@@ -314,6 +318,11 @@ impl DeletionHost {
         }
     }
 
+    /// Whether what keeps the object is on screen: a read would replace it.
+    pub(crate) fn holds(&self) -> bool {
+        self.open.as_ref().is_some_and(|open| open.shown.is_some())
+    }
+
     /// Looks at the open object, and gives the read to start now, when one is due and the
     /// host is `connected`.
     pub(crate) fn tick(
@@ -324,7 +333,7 @@ impl DeletionHost {
         kinds: &KindHost,
     ) -> Option<DeletionTask> {
         let open = self.open.as_ref()?;
-        let seen = (now >= open.look_at).then(|| see(&open.key, state, kinds));
+        let seen = has_come(open.look_at, now, LOOK_MS).then(|| see(&open.key, state, kinds));
         self.follow(now, connected, state, seen, kinds.kinds())
     }
 
@@ -346,8 +355,12 @@ impl DeletionHost {
             self.say(said);
         }
         let open = self.open.as_mut().filter(|open| {
-            let due = open.dirty || open.again_at.is_some_and(|at| now >= at);
-            connected && open.active && due && open.reading.is_none() && now >= open.not_before
+            let due = open.dirty || open.again_at.is_some_and(|at| has_come(at, now, AGAIN_MS));
+            connected
+                && open.active
+                && due
+                && open.reading.is_none()
+                && has_come(open.not_before, now, READ_INTERVAL_MS)
         })?;
         let kind = open.seen.kind.clone()?;
         self.last_id += 1;
@@ -373,6 +386,13 @@ impl DeletionHost {
             return;
         };
         open.reading = None;
+        if let ReadOutcome::Unread(read) = &outcome
+            && open.shown.is_some()
+            && was_cut(read)
+        {
+            open.again_at = Some(now.saturating_add(AGAIN_MS));
+            return;
+        }
         open.shown = None;
         let said = match outcome {
             ReadOutcome::Read(facts) => {
@@ -486,7 +506,7 @@ fn look(
         open.read_as = open.seen.held.clone();
         return open.drop_read();
     }
-    if now < open.explain_at {
+    if !has_come(open.explain_at, now, EXPLAIN_MS) {
         return None;
     }
     open.explain_at = now.saturating_add(EXPLAIN_MS);
@@ -557,11 +577,11 @@ fn warning(key: &ObjectKey, state: &State, kinds: &KindHost) -> Option<Said> {
             )
         });
     watched.or_else(|| {
+        // The newest first.
         kinds
             .detail_events(key)
             .iter()
-            .filter(|event| event.event_type == DetailEventType::Warning)
-            .max_by_key(|event| event.last_at.or(event.first_at))
+            .find(|event| event.event_type == DetailEventType::Warning)
             .map(|event| {
                 said(
                     event.reason.clone().unwrap_or_default(),

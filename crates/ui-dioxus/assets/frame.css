@@ -111,14 +111,17 @@
   font-size: 12.5px; font-stretch: 91%; color: var(--text-2); text-align: left; white-space: nowrap; cursor: text;
 }
 .search .ph { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The French words fit beside "Ctrl+K" to the pixel: the gap gives them some. */
+.search .kbd { margin-left: -4px; }
 .search:hover:not(:disabled) { background: var(--hover-wash); }
 .search:disabled { opacity: 0.5; cursor: default; }
 /* The ring of the keyboard is drawn outside an entry: the list leaves it its room. */
 .side-nav {
-  flex: 1; min-height: 0; margin: 0 -4px; padding: 0 4px var(--space-2); display: flex; flex-direction: column;
+  flex: 1; min-height: 0; margin: 0 -4px; padding: 0 4px var(--space-3); display: flex; flex-direction: column;
   overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
   /* A list longer than the window fades out over the line of the foot. The list itself does:
-     a ground over it would show on the sheet, which is not opaque. */
+     a ground over it would show on the sheet, which is not opaque. At its end the fade is
+     over the padding, which is as high. */
   mask-image: linear-gradient(to bottom, var(--app) calc(100% - var(--space-3)), transparent);
 }
 .side-nav:focus-visible { outline: none; }
@@ -130,7 +133,8 @@
   font-size: 11.5px; font-weight: 560; font-stretch: 95%; line-height: 16px; color: var(--text-3);
 }
 .nav-title:hover { color: var(--text); }
-.nav-title .nl, .nav .nl { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Cut inside a ligature, a name would lose the end of its ellipsis. */
+.nav-title .nl, .nav .nl { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-ligatures: no-common-ligatures; }
 .nav-title .arrow { flex: none; display: flex; opacity: 0; }
 .nav-title:hover .arrow, .nav-title.folded .arrow, .side.has-focus .nav-title.cursor .arrow { opacity: 1; }
 .nav-title .n { order: 1; margin-left: auto; }
@@ -161,12 +165,16 @@
 .nav-group .own, .nav-group .turn { flex: none; display: flex; }
 .nav-group .turn, .nav-group.folded:hover .own { display: none; }
 .nav-group.folded:hover .turn { display: flex; }
+/* A word under the entries of a section. */
+.nav-note { margin: 0; padding: 3px var(--space-2) 5px 7px; font-size: 11.5px; line-height: 16px; color: var(--text-3); }
 /* The keyboard cursor. */
 .nav-ring {
   position: absolute; z-index: 1; inset: 0; border-radius: inherit; visibility: hidden; pointer-events: none;
   outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 1px;
 }
 .side.has-focus .nav-ring { visibility: visible; }
+/* A title has the space between two sections over it: the ring is around its line. */
+.nav-title > .nav-ring { top: 7px; bottom: 4px; }
 .side .nav:focus-visible, .side .nav-title:focus-visible { outline-offset: 1px; z-index: 1; }
 
 /* ---------- Sidebar foot: the assistant, the connection, the language button, "⋯" ---------- */
@@ -184,9 +192,11 @@
 .conn > .icon { margin: 1.5px 0 0 -2px; }
 .conn-lines { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .conn .state, .conn .identity { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* Alone, the state has the line of the identity too: a status is not cut. */
+/* Alone, the state is in the middle of the row, level with the buttons, and has the line of
+   the identity too: a status is not cut. */
+.app:not(.rail) .conn:has(.state:only-child) { align-self: center; min-height: 0; }
 .conn .state:only-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
-.conn .identity { font-family: inherit; font-size: 11.5px; letter-spacing: normal; color: var(--text-3); }
+.conn .identity { font-size: 11.5px; color: var(--text-3); }
 .conn-act { display: flex; padding: 3px 0 1px; }
 .conn .dot, .live-state .dot, .chip-warn .dot { flex: none; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--good); }
 .conn .dot.offline, .live-state .dot.offline { background: var(--text-3); }
@@ -336,7 +346,7 @@
 /* The list scrolls, so it cuts what leaves it: its box goes over the page as far as a tooltip
    does, and takes no pointer there. */
 .app.rail .side-nav {
-  align-self: flex-start; width: calc(var(--r-size-rail) + var(--space-1) + 364px); margin: 0 0 0 calc(-1 * var(--space-2)); padding: 4px 0 var(--space-2);
+  align-self: flex-start; width: calc(var(--r-size-rail) + var(--space-1) + 364px); margin: 0 0 0 calc(-1 * var(--space-2)); padding: 4px 0 var(--space-3);
   scroll-padding: 4px 0; pointer-events: none;
 }
 .app.rail .nav-section { width: var(--r-size-rail); align-items: center; pointer-events: auto; }
@@ -344,12 +354,13 @@
 .app.rail .nav .nl, .app.rail .rail-line .nl, .app.rail .conn-lines, .app.rail .notice .said {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
 }
-/* The count: a dot in its color, cut out of the air around it. */
+/* The count: a dot in its color, cut out of the air around it. On the ground of a selection it
+   takes the ink of the entry, as the count does in the open sidebar. */
 .rail-dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); box-shadow: 0 0 0 2px var(--r-air); }
 .rail-dot.bad { background: var(--critical-text); }
 .rail-dot.warn { background: var(--warning-text); }
 .nav:hover > .rail-dot { box-shadow: none; }
-.nav.active > .rail-dot { box-shadow: 0 0 0 2px var(--r-solid); }
+.nav.active > .rail-dot { background: var(--r-on-solid); box-shadow: 0 0 0 2px var(--r-solid); }
 /* The title of a section: a line between two. */
 .rail-line { position: relative; flex: none; width: 26px; height: 1px; margin: 6px 0; background: var(--line); }
 .nav-section:first-child > .rail-line:not(.cursor) { display: none; }
@@ -384,9 +395,9 @@
 @media (max-height: 829px) {
   .nav, .app.rail .nav { height: 24px; }
   .nav-title { padding-top: 6px; }
+  .nav-title > .nav-ring { top: 4px; }
   .rail-line { margin: 3px 0; }
   .app.rail .ctx, .app.rail .search { height: 30px; }
   .app.rail .search { margin: 4px 0 2px; }
-  .app.rail .side-nav { padding: 4px 0; }
   .app.rail .foot .notice, .app.rail .conn, .app.rail .conn-cancel, .app.rail .lang-btn, .app.rail .more-btn { height: 24px; }
 }

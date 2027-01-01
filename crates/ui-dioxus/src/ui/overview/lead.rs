@@ -203,8 +203,8 @@ fn chart(page: &Page<'_>) -> Element {
                     }
                 }
             }
-            {holes(page, plot, series, &curves)}
-            {grid(page, plot, &curves, words)}
+            {holes(page, plot, series, &curves, words)}
+            {grid(page, plot, &curves, words, main.as_ref())}
             g { mask,
                 {lanes(page, plot, series)}
                 if !page.starting() {
@@ -259,15 +259,35 @@ fn legend_whole(page: &Page<'_>) -> f64 {
     items.sum::<f64>() - gap
 }
 
-/// The times when the app was closed, hatched over every row, with the Pods that must have
-/// been failing already.
-fn holes(page: &Page<'_>, plot: &Plot, series: &OverviewSeries, curves: &Curves) -> Element {
-    // Over what runs, no curve has its peak there: the hatching has the whole height.
-    let top = match curves {
-        Curves::Threads(_) => plot.lead.y0,
-        Curves::Flow(_) => 8.0,
+/// The times without a count, hatched over every row, with the Pods that must have
+/// been failing already. One that starts under the words of the chart is hatched from their
+/// foot: they stay on a clean ground.
+fn holes(
+    page: &Page<'_>,
+    plot: &Plot,
+    series: &OverviewSeries,
+    curves: &Curves,
+    words: Words,
+) -> Element {
+    let head = head_right(page, plot);
+    // Over what runs, no curve has its peak there: the hatching has the whole height, and there
+    // is no legend under the number and its sentence.
+    let (top, covered) = match curves {
+        Curves::Threads(_) => (
+            plot.lead.y0,
+            Words {
+                right: words.right.max(head),
+                ..words
+            },
+        ),
+        Curves::Flow(_) => (
+            8.0,
+            Words {
+                right: head,
+                foot: plot.legend,
+            },
+        ),
     };
-    let height = plot.base() - top;
     let starts: Vec<UnixMillis> = match (page.fleet, curves) {
         (Some(fleet), Curves::Threads(_)) => fleet
             .unwell
@@ -278,6 +298,12 @@ fn holes(page: &Page<'_>, plot: &Plot, series: &OverviewSeries, curves: &Curves)
     };
     let holes = page.gaps.iter().enumerate().map(|(index, gap)| {
         let (left, right) = (plot.x(gap.from), plot.x(gap.to));
+        let top = if left < covered.right {
+            covered.foot
+        } else {
+            top
+        };
+        let height = plot.base() - top;
         let floor = match curves {
             Curves::Threads(threads) if !starts.is_empty() => {
                 Some(threads.at_least(plot, *gap, &starts))
@@ -299,10 +325,17 @@ fn holes(page: &Page<'_>, plot: &Plot, series: &OverviewSeries, curves: &Curves)
 }
 
 /// The lines of the scale and their numbers. A line starts at the foot of the first hole,
-/// where nothing is written, else after the words. A number that would lie on the threads is left
-/// out: its line is there, and the others say the scale. The flow of a calm cluster has no
+/// where nothing is written, else after the words. Its number stands as far from the legend as
+/// the threads leave it, where it does not read as one of its values, and is left out when it
+/// would lie on them or on the line of the `main` cause. The flow of a calm cluster has no
 /// scale: its sentence says what one line stands for.
-fn grid(page: &Page<'_>, plot: &Plot, curves: &Curves, words: Words) -> Element {
+fn grid(
+    page: &Page<'_>,
+    plot: &Plot,
+    curves: &Curves,
+    words: Words,
+    main: Option<&Main>,
+) -> Element {
     let (x0, x1) = (plot.x0, plot.x1);
     let base = rsx! {
         path { class: "base", d: "M{x0} {plot.lead.y1}H{x1}" }
@@ -328,16 +361,28 @@ fn grid(page: &Page<'_>, plot: &Plot, curves: &Curves, words: Words) -> Element 
         let pods = page.points.iter().filter(near).map(Point::total).max();
         threads.y(f64::from(pods.unwrap_or(0)))
     };
+    // A line whose number is after the first hole starts there.
+    let after_hole = |x: f64| hole.map(|(_, to)| to).filter(|to| *to < x);
+    // A hole has its own words.
+    let in_hole = |x: f64| {
+        (page.gaps.iter()).any(|gap| plot.x(gap.from) < x + 4.0 && plot.x(gap.to) > x - 24.0)
+    };
     let lines = ticks(threads.max, wanted).into_iter().map(|value| {
         let y = threads.y(value);
-        let free = if y > words.foot + 8.0 {
+        let over = y < plot.legend - 4.0;
+        // Right under the legend, a number would still read as one of its values.
+        let beside = !over && y <= words.foot + 18.0;
+        // Where the line may start, then its number.
+        let first = if y > words.foot + 8.0 {
             x0
-        } else if y < plot.legend - 4.0 {
+        } else if over {
             head
         } else {
             words.right.min(x1)
         };
+        let free = if beside { words.right.min(x1) } else { first };
         let text = catalog.count(value as u64);
+        let wide = 7.0 * text.len() as f64;
         // After the hole, else before it: beside the words it would read as one of them.
         let after = hole
             .filter(|(_, to)| x1 - to > 40.0 && *to >= free)
@@ -346,20 +391,30 @@ fn grid(page: &Page<'_>, plot: &Plot, curves: &Curves, words: Words) -> Element 
             .filter(|(from, _)| from - free > 44.0)
             .map(|(from, _)| (from, from - 5.0, "end", 3.5));
         // Without a hole, at the end of the line, as far as can be from the words.
-        let end = hole
-            .is_none()
-            .then_some((free + 8.0, x1 - 2.0, "end", -3.0));
-        let alone = Some((free + 8.0, free + 10.0, "start", -3.0));
+        let end = (hole.is_none() && x1 - free > 44.0)
+            .then_some((first + 8.0, x1 - 2.0, "end", -3.0));
+        let alone = (!beside).then_some((first + 8.0, free + 10.0, "start", -3.0));
         let clear = |&(_, x, anchor, dy): &(f64, f64, &str, f64)| {
-            y + dy < crest(x) - 3.0 && (anchor == "end" || x + 7.0 * text.len() as f64 <= x1)
+            let left = if anchor == "end" { x - wide } else { x };
+            let struck = |main: &Main| main.x > left - 3.0 && main.x < left + wide + 3.0;
+            y + dy < crest(x) - 3.0 && left + wide <= x1 && !main.is_some_and(struck)
         };
-        let places: Vec<_> = [after, before, end, alone].into_iter().flatten().collect();
+        // Else before the last period that rises over the line, 40 px or more from the words.
+        let ahead = (page.points.iter().rev())
+            .map(|point| plot.x(point.start) - 26.0)
+            .take_while(|x| x - free > 40.0 + wide)
+            .map(|x| (after_hole(x).unwrap_or(first + 8.0), x, "end", -3.0))
+            .find(|place| clear(place) && !in_hole(place.1));
+        let places: Vec<_> = [after, before, end, ahead, alone]
+            .into_iter()
+            .flatten()
+            .collect();
         let place = places.iter().copied().find(clear);
-        let (start, x, anchor, dy) = place.unwrap_or(places[0]);
-        let clear = place.is_some();
+        let start = place.or(places.first().copied());
+        let start = start.map_or(first + 8.0, |(start, ..)| start);
         rsx! {
             path { key: "{text}", class: "grid", d: "M{round1(start)} {round1(y)}H{x1}" }
-            if clear {
+            if let Some((_, x, anchor, dy)) = place {
                 text { class: "tick halo", x: "{round1(x)}", y: "{round1(y + dy)}", "text-anchor": anchor, "{text}" }
             }
         }
@@ -513,6 +568,7 @@ fn lanes(page: &Page<'_>, plot: &Plot, series: &OverviewSeries) -> Element {
                 let level = level(plot, *row, series, unavailable);
                 rsx! {
                     g { key: "{key}", class: "lane level",
+                        path { class: "base", d: "M{plot.x0} {round1(row.y1)}H{plot.x1}" }
                         path { class: "calm", d: "{level.line}" }
                         path { class: "ground", d: "{level.ground}" }
                         path { class: "step", d: "{level.steps}" }
@@ -708,6 +764,11 @@ fn head_room(page: &Page<'_>, plot: &Plot) -> f64 {
     legend_width(plot, &page.gaps).min(plot.x1 - plot.x0 - 4.0)
 }
 
+/// Where the number and its sentence end.
+fn head_right(page: &Page<'_>, plot: &Plot) -> f64 {
+    plot.x0 + 2.0 + head_width(page).min(head_room(page, plot))
+}
+
 /// The number, and its sentence.
 fn head(page: &Page<'_>, plot: &Plot, curves: Option<&Curves>) -> Element {
     let catalog = page.catalog();
@@ -846,13 +907,14 @@ fn legend(page: &Page<'_>, plot: &Plot, flows: bool) -> Element {
     }
 }
 
-/// "app fermée" and its hours, over each hole that is wide enough to say it.
+/// "rien de compté" and its hours, over each hole that is wide enough to say it.
 fn hole_words(page: &Page<'_>, plot: &Plot, flows: bool) -> Element {
     let catalog = page.catalog();
-    let closed = catalog.text(keys::APP_CLOSED);
+    let nothing = catalog.text(keys::APP_CLOSED);
     // In the middle of the free height; over what runs, where its line would go on.
+    let covered = words(page, plot, flows);
     let top = if flows {
-        words(page, plot, flows).foot - page.deck.size.pick(10.0, 14.0)
+        covered.foot - page.deck.size.pick(10.0, 14.0)
     } else {
         plot.lead.y0 + plot.lead.height() * 0.394
     };
@@ -869,11 +931,17 @@ fn hole_words(page: &Page<'_>, plot: &Plot, flows: bool) -> Element {
                 ("end", &clock(page, gap.to)),
             ],
         );
+        // Never on the legend, which a small window has at that height.
+        let top = if !flows && left < covered.right {
+            top.max(covered.foot)
+        } else {
+            top
+        };
         let font = page.deck.size.pick(11.0, 12.0);
         let fits = ui_text_width(&hours, font, Weight::Regular) * 0.95 < width + 8.0;
         Some(rsx! {
             p { key: "{index}", class: "lead-hole f-micro", left: "{round1(left)}px", top: "{round1(top)}px", width: "{round1(width)}px",
-                span { "{closed}" }
+                span { "{nothing}" }
                 if fits {
                     span { class: "hours", "{hours}" }
                 }
@@ -916,7 +984,6 @@ fn lane_names(page: &Page<'_>, plot: &Plot, series: &OverviewSeries) -> Element 
     } else {
         period_title(page.view, bucket, series.bucket_ms)
     };
-    let closed = bucket.covered == 0 && !under_way;
     let at = page.marked(Stop::Lead);
     let offset = page.points.len() + PENDING;
     let width = plot.x0 - 10.0;
@@ -929,18 +996,28 @@ fn lane_names(page: &Page<'_>, plot: &Plot, series: &OverviewSeries) -> Element 
         .zip(&plot.lanes)
         .enumerate()
         .map(|(index, (lane, row))| {
-            let (count, text) = lane.says(catalog, bucket);
+            let said = page.lane_says(*lane, bucket);
             let top = row.middle() - height / 2.0;
             let mut class = String::from("lead-lane f-micro");
             if at == Some(offset + index) {
                 class.push_str(" on");
             }
-            // The number is larger than the words. Too long for one line, they are set closer.
-            let number = catalog.count(u64::from(count));
-            let larger = small_width(&number, 14.5) * 1.06 - small_width(&number, font) + 2.0;
-            if small_width(&text, font) + larger > width {
-                class.push_str(" tight");
-            }
+            let words = match said {
+                Some((count, text)) => {
+                    // The number is larger than the words. Too long for one line, they are set
+                    // closer.
+                    let number = catalog.count(u64::from(count));
+                    let larger =
+                        small_width(&number, 14.5) * 1.06 - small_width(&number, font) + 2.0;
+                    if small_width(&text, font) + larger > width {
+                        class.push_str(" tight");
+                    }
+                    counted(&text, &number)
+                }
+                None => rsx! {
+                    {catalog.text(lane.name())}
+                },
+            };
             rsx! {
                 button {
                     key: "{lane.name()}",
@@ -950,11 +1027,7 @@ fn lane_names(page: &Page<'_>, plot: &Plot, series: &OverviewSeries) -> Element 
                     width: "{width}px",
                     height: "{height}px",
                     onclick: opens(page.view, lane.target()),
-                    if closed {
-                        span { {catalog.text(lane.name())} }
-                    } else {
-                        span { {counted(&text, &catalog.count(u64::from(count)))} }
-                    }
+                    span { {words} }
                 }
             }
         });
@@ -1035,7 +1108,7 @@ impl Main {
         let x = causes.iter().find(|cause| cause.index == 0)?.x;
         let since = page.issues.first()?.since?;
         // The number, its sentence and the legend are never crossed.
-        let head = plot.x0 + 2.0 + head_width(page).min(head_room(page, plot));
+        let head = head_right(page, plot);
         if x < head.max(words.right) + 6.0 {
             return Some(Main {
                 x,
@@ -1190,10 +1263,14 @@ pub(super) fn shelf(page: &Page<'_>) -> Option<Shelf> {
             }),
     );
     let bucket = page.period()?;
-    entries.extend(page.lanes.iter().map(|lane| Entry {
-        mark: Mark::default(),
-        target: Some(lane.target()),
-        say: lane.says(catalog, bucket).1,
+    entries.extend(page.lanes.iter().map(|lane| {
+        Entry {
+            mark: Mark::default(),
+            target: Some(lane.target()),
+            say: page
+                .lane_says(*lane, bucket)
+                .map_or_else(|| catalog.text(lane.name()), |(_, text)| text),
+        }
     }));
     Some(Shelf {
         stop: Stop::Lead,
@@ -1236,18 +1313,18 @@ pub(super) fn table(page: &Page<'_>) -> Option<super::table::Table> {
                 }
                 None => row.extend(std::iter::repeat_n("–".to_string(), 7)),
             }
-            let counted = bucket.covered > 0 || index == last;
-            let figure = |value: Option<u32>| {
-                value
-                    .filter(|_| counted)
-                    .map_or_else(|| "–".to_string(), count)
-            };
             for lane in &page.lanes {
+                let counted = page.is_counted(*lane, bucket);
+                let figure = |value: Option<u32>| {
+                    value
+                        .filter(|_| counted)
+                        .map_or_else(|| "–".to_string(), count)
+                };
                 row.push(figure(match lane {
                     Lane::Restarts => Some(bucket.restarts),
                     Lane::Warnings => Some(bucket.warnings),
                     Lane::Syncs => Some(bucket.syncs_succeeded),
-                    Lane::Nodes => unavailable(bucket),
+                    Lane::Nodes => page.unavailable_nodes(bucket),
                 }));
                 if *lane == Lane::Syncs {
                     row.push(figure(Some(bucket.syncs_failed)));

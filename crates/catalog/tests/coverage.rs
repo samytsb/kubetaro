@@ -320,6 +320,7 @@ fn parity_pass_strings_are_listed_and_counted() {
         keys::CHAIN_COPY_CONTEXT,
         keys::ACTION_OPEN_KIND,
         keys::ACTION_OPEN_KIND_ELIDED,
+        keys::ACTION_OPEN_KIND_FEMININE,
         keys::CONTEXT_HEADING,
         keys::HINT_NAVIGATE,
         keys::HINT_OPEN,
@@ -342,18 +343,6 @@ fn parity_pass_strings_are_listed_and_counted() {
                 strings::lookup(locale, key).is_some(),
                 "{locale}: {key} has no text"
             );
-        }
-        // Every key hint label exists.
-        for hint in kd_catalog::PICKER_FOOTER_HINTS
-            .iter()
-            .chain(kd_catalog::PICKER_FILE_FOOTER_HINTS.iter())
-        {
-            assert!(
-                strings::lookup(locale, hint.label).is_some(),
-                "{locale}: {}",
-                hint.label
-            );
-            assert!(!hint.keys.is_empty());
         }
     }
 }
@@ -608,6 +597,43 @@ fn every_detail_key_has_a_well_formed_entry() {
     );
 }
 
+fn params_of(pairs: &[(&str, &str)]) -> Params {
+    pairs
+        .iter()
+        .map(|(name, value)| (name.to_string(), value.to_string()))
+        .collect()
+}
+
+#[test]
+fn an_action_the_app_cannot_send_names_what_can_in_every_language() {
+    let target = params_of(&[("kind", "ClusterRole"), ("name", "team:odd")]);
+    for locale in Locale::ALL {
+        let catalog = Catalog::french_utc().with_locale(locale);
+        let action = catalog.action(Code::ProtectedInvalidTarget, &target, NOW);
+        assert!(
+            action.is_some_and(|action| action.contains("kubectl")),
+            "{locale}"
+        );
+    }
+}
+
+#[test]
+fn a_refused_reading_gives_the_command_the_host_knows_in_every_language() {
+    let command = "kubectl auth can-i get pods --namespace=payments";
+    // A kind without a namespace has words of its own.
+    for kind in ["Pod", "ClusterSecretStore"] {
+        let refused = params_of(&[("kind", kind), ("command", command)]);
+        for locale in Locale::ALL {
+            let catalog = Catalog::french_utc().with_locale(locale);
+            let action = catalog.action(Code::RbacForbidden, &refused, NOW);
+            assert!(
+                action.is_some_and(|action| action.contains(command)),
+                "{locale}, {kind}"
+            );
+        }
+    }
+}
+
 #[test]
 fn log_states_and_errors_read_as_the_plan() {
     use kd_api::detail::LogState;
@@ -645,6 +671,7 @@ fn log_states_and_errors_read_as_the_plan() {
     let cut = LogState::Cut {
         at: Some(NOW - 60_000),
         code: Code::WatchUnreachable,
+        params: params(&[]),
     };
     assert_eq!(catalog.log_state(&cut, "app", NOW), "Flux coupé à 18:30");
     assert_eq!(catalog.text(kd_catalog::keys::LOGS_RESUME), "Reprendre");
@@ -710,7 +737,7 @@ fn log_states_and_errors_read_as_the_plan() {
     );
     assert_eq!(
         catalog.text(kd_catalog::keys::DETAIL_KEYS_UNKNOWN),
-        "clés inconnues"
+        "Noms des clés non lus"
     );
     assert_eq!(
         catalog.message(Code::DetailOffline, &Params::new(), NOW),

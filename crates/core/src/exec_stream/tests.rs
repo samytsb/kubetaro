@@ -275,7 +275,8 @@ async fn a_refusal_of_the_cluster_says_which_one() {
     // A page of a proxy: nothing of it is shown.
     assert_eq!(
         refused(FakeResponse::status(502).chunk("<html>Bad gateway</html>")).await,
-        ShellEnd::Refused {
+        ShellEnd::Failed {
+            status: Some(502),
             message: String::new()
         }
     );
@@ -286,6 +287,69 @@ async fn a_refusal_of_the_cluster_says_which_one() {
         }))
         .await,
         ShellEnd::Unreachable
+    );
+}
+
+/// The API server hands on what the kubelet answers as it is: a plain text, not a `Status`.
+#[tokio::test]
+async fn a_container_that_does_not_run_is_not_a_refusal() {
+    let answered = |status: u16, text: &'static str| async move {
+        let response = FakeResponse::status(status).chunk(text);
+        ExecStream::open(&serving(response), &request())
+            .await
+            .expect_err("no shell")
+    };
+    for (status, text) in [
+        (500, "container not found (\"other\")"),
+        (400, "container not found (\"other\")\n"),
+        (500, "container is not running"),
+        (
+            500,
+            "failed to exec in container: container is in CONTAINER_EXITED state",
+        ),
+    ] {
+        assert_eq!(answered(status, text).await, ShellEnd::NotRunning, "{text}");
+    }
+    // Any other text is said as it is. A page is not, and a gateway speaks of itself.
+    for (status, text, said) in [
+        (
+            500,
+            "error dialing backend: No agent available\n",
+            "error dialing backend: No agent available",
+        ),
+        // The socket of the tunnel to the Nodes, not a program of the image.
+        (
+            500,
+            "error dialing backend: dial unix /run/tunnel.sock: connect: no such file or directory",
+            "error dialing backend: dial unix /run/tunnel.sock: connect: no such file or directory",
+        ),
+        (500, "<html>the backend is not running</html>", ""),
+        (500, "{\"error\":\"witness\"}", ""),
+        (
+            502,
+            "the backend is not running",
+            "the backend is not running",
+        ),
+    ] {
+        let failed = ShellEnd::Failed {
+            status: Some(status),
+            message: said.to_string(),
+        };
+        assert_eq!(answered(status, text).await, failed, "{text}");
+    }
+    // A 401 and a 403 are a refusal, in the words of the kubelet too.
+    assert_eq!(
+        answered(401, "Unauthorized").await,
+        ShellEnd::Refused {
+            message: "Unauthorized".to_string()
+        }
+    );
+    let words = "Forbidden (user=kube-apiserver, verb=create, resource=nodes, subresource=proxy)";
+    assert_eq!(
+        answered(403, words).await,
+        ShellEnd::Forbidden {
+            message: words.to_string()
+        }
     );
 }
 
@@ -300,7 +364,7 @@ async fn a_server_that_never_answers_does_not_keep_the_tab_waiting() {
 }
 
 #[tokio::test]
-async fn an_answer_that_is_not_a_websocket_is_refused() {
+async fn an_answer_that_is_not_a_websocket_opens_nothing() {
     // 101, without the key of the handshake nor a connection.
     let end = ExecStream::open(
         &serving(FakeResponse::status(101).header("sec-websocket-protocol", "v4.channel.k8s.io")),
@@ -310,7 +374,8 @@ async fn an_answer_that_is_not_a_websocket_is_refused() {
     .expect_err("no shell");
     assert_eq!(
         end,
-        ShellEnd::Refused {
+        ShellEnd::Failed {
+            status: None,
             message: String::new()
         }
     );

@@ -18,7 +18,7 @@
 use dioxus::prelude::*;
 use kd_api::codes::param;
 use kd_api::edit::EditCause;
-use kd_api::{Code, ObjectKey, Params, YamlText};
+use kd_api::{Code, ObjectKey, YamlText};
 use kd_catalog::keys;
 
 use super::{View, icons};
@@ -64,9 +64,12 @@ pub fn edit_button(view: &View, key: &ObjectKey, metadata_only: bool) -> Element
             button {
                 class: "btn small",
                 r#type: "button",
-                disabled: disabled,
+                "aria-disabled": if disabled { "true" },
                 "aria-describedby": described,
                 onclick: move |_| {
+                    if disabled {
+                        return;
+                    }
                     let key = target.clone();
                     click_view
                         .update(move |ui| {
@@ -98,7 +101,7 @@ pub fn editor(view: &View, state: &DetailUi, edit: &EditUi, text: &YamlText) -> 
         catalog.text(keys::EDIT_CHECK)
     };
     let reason = block_text(view, &state.key);
-    let disabled = checking || reason.is_some();
+    let dimmed = checking || reason.is_some();
     let described = reason.as_ref().map(|_| EDIT_REASON_ID);
     let title = reason.clone();
     let shown = if edit.base.is_some() {
@@ -125,7 +128,8 @@ pub fn editor(view: &View, state: &DetailUi, edit: &EditUi, text: &YamlText) -> 
     let input_view = view.clone();
     let focus_view = view.clone();
     let blur_view = view.clone();
-    let mut editor_handle = view.handles.editor;
+    let handles = view.handles;
+    let mut editor_handle = handles.editor;
     let state_signal = view.state;
     rsx! {
         div { class: "yaml-bar",
@@ -141,9 +145,12 @@ pub fn editor(view: &View, state: &DetailUi, edit: &EditUi, text: &YamlText) -> 
                     button {
                         class: "btn small primary",
                         r#type: "button",
-                        disabled: disabled,
+                        "aria-disabled": if dimmed { "true" },
                         "aria-describedby": described,
                         onclick: move |_| {
+                            if dimmed {
+                                return;
+                            }
                             let answers = check_view.host_data.peek().protected.answers;
                             check_view.update(move |ui| crate::edit::check(ui, answers))
                         },
@@ -177,9 +184,7 @@ pub fn editor(view: &View, state: &DetailUi, edit: &EditUi, text: &YamlText) -> 
                     // The field takes the focus when it shows, unless the user went
                     // elsewhere while the YAML was read.
                     if state_signal.peek().focus == Region::Detail {
-                        spawn(async move {
-                            let _ = element.set_focus(true).await;
-                        });
+                        super::take_focus(handles, element);
                     }
                 },
                 onfocus: move |_| {
@@ -222,22 +227,25 @@ fn problem_block(view: &View, problem: &EditProblem) -> Element {
         causes,
     } = problem;
     let message = super::protected::reason_text(view, *code, params);
-    // The command of a 403 shows once, in its own line with "Copier la commande": the
-    // action line takes its variant without it.
+    // The command of a 403 shows once, in its own line with "Copier la commande": what to do
+    // is to run it, and the action line would only say so with its first words.
     let command = params
         .get(param::COMMAND)
         .map(|command| display_safe(command).into_owned());
-    let mut action_params: Params = params.clone();
-    action_params.remove(param::COMMAND);
-    let action = catalog
-        .action(*code, &action_params, now)
-        .map(|action| display_safe(&action).into_owned());
+    let action = if command.is_some() {
+        None
+    } else {
+        catalog
+            .action_once(*code, params, now)
+            .map(|action| display_safe(&action).into_owned())
+    };
     let causes: Vec<(usize, Option<String>, String)> = causes
         .iter()
         .enumerate()
         .map(|(index, cause)| cause_line(index, cause))
         .collect();
-    let reload = crate::edit::offers_reload(*code).then(|| catalog.text(keys::EDIT_RELOAD));
+    let reload =
+        crate::edit::offers_reload(*code).then(|| super::reload_button(view, crate::edit::reload));
     let copy_label = catalog.text(keys::ACTION_COPY_COMMAND);
     let copied = command
         .as_deref()
@@ -250,11 +258,11 @@ fn problem_block(view: &View, problem: &EditProblem) -> Element {
     } else {
         ("edit-problem", "alert")
     };
-    let reload_view = view.clone();
     let copy_view = view.clone();
     rsx! {
-        div { id: PROBLEM_ID, class: class, role: role,
-            p { class: "fail-title", "{message}" }
+        div { class: class, role: role,
+            // The id is on the sentence: WebKitGTK reads nothing of an element with that role.
+            p { id: PROBLEM_ID, class: "fail-title", "{message}" }
             if let Some(action) = action {
                 p { "{action}" }
             }
@@ -285,12 +293,7 @@ fn problem_block(view: &View, problem: &EditProblem) -> Element {
                     }
                 }
                 if let Some(reload) = reload {
-                    button {
-                        class: "btn small",
-                        r#type: "button",
-                        onclick: move |_| reload_view.update(crate::edit::reload),
-                        "{reload}"
-                    }
+                    {reload}
                 }
                 if let Some(copied) = copied {
                     span { class: "copied", role: "status", "{copied}" }
@@ -333,6 +336,7 @@ pub fn leave_dialog(view: &View, object: &ObjectKey) -> Element {
     let keep_label = catalog.text(keys::EDIT_LEAVE_KEEP);
     let discard_view = view.clone();
     let keep_view = view.clone();
+    let handles = view.handles;
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
@@ -353,10 +357,7 @@ pub fn leave_dialog(view: &View, object: &ObjectKey) -> Element {
                     class: "btn primary",
                     r#type: "button",
                     onmounted: move |event| {
-                        let element = event.data();
-                        spawn(async move {
-                            let _ = element.set_focus(true).await;
-                        });
+                        super::take_focus(handles, event.data());
                     },
                     onclick: move |_| keep_view.update(crate::edit::keep_editing),
                     "{keep_label}"

@@ -63,10 +63,10 @@ pub enum Top {
 
 // ------------------------------------------------------------------ numbers
 
-/// An amount of memory, in the unit that keeps two or three digits: "812 Mi", "11 Ti".
+/// An amount of memory, in the unit that keeps two or three digits: "812 Mi", "15,6 Gi".
 pub fn memory(catalog: &Catalog, mib: u64) -> String {
     let (value, unit) = in_unit(mib);
-    let text = if value < 10.0 && unit != "Mi" {
+    let text = if value < 100.0 && unit != "Mi" {
         catalog.percent_number(value)
     } else {
         catalog.count(value.round() as u64)
@@ -84,7 +84,7 @@ pub fn in_unit(mib: u64) -> (f64, &'static str) {
 }
 
 /// An amount as a column shows it, under a header that names it: "120m", "1,5", "812 Mi".
-fn short(catalog: &Catalog, resource: Resource, amount: u32) -> String {
+pub(super) fn short(catalog: &Catalog, resource: Resource, amount: u32) -> String {
     match resource {
         Resource::Cpu if amount < 1_000 => format!("{amount}m"),
         Resource::Cpu => cores(catalog, amount),
@@ -1062,7 +1062,7 @@ pub(super) fn times(view: &View, window: Window, axis: Option<&[past::Tick]>) ->
         let left = tick.share * 100.0;
         // The first ones would leave the chart on the left.
         let class = if tick.share < 0.04 {
-            "mark edge"
+            "mark first"
         } else {
             "mark"
         };
@@ -1098,6 +1098,11 @@ mod tests {
         let memory = |amount| short(&catalog, Resource::Memory, amount);
         assert_eq!(memory(5), "5\u{a0}Mi");
         assert_eq!(memory(1_536), "1,5\u{a0}Gi");
+        assert_eq!(memory(15_983), "15,6\u{a0}Gi");
+        assert_eq!(
+            (memory(16_384), memory(128_000)),
+            ("16\u{a0}Gi".into(), "125\u{a0}Gi".into())
+        );
     }
 
     /// The word after the cores agrees with the number that is written.

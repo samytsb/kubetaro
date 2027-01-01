@@ -13,7 +13,7 @@ use kd_api::{Kind, ObjectKey};
 use kd_catalog::lists::keys as list_keys;
 use kd_catalog::rights::keys;
 
-use super::{View, icons};
+use super::{View, icons, read_again, with_key};
 use crate::access::{
     AccessTab, Asked, Choice, Field, Fold, GapText, Icon, Line, Link, Page, Part, Row, Tone,
 };
@@ -295,7 +295,7 @@ fn who_tokens(view: &View) -> Element {
 fn rights_control(view: &View) -> Element {
     let catalog = view.catalog();
     let label = catalog.text(keys::QUESTIONS);
-    let title = catalog.text_with(list_keys::VIEW_TITLE, &[("view", &label), ("key", "n")]);
+    let title = with_key(&label, "n");
     let buttons: Vec<Element> = Asked::ALL
         .into_iter()
         .map(|asked| {
@@ -370,25 +370,18 @@ fn read_at(view: &View) -> Element {
     let catalog = view.catalog();
     let report = view.data.access.as_deref();
     let reading = report.is_none_or(|report| report.reading);
-    let text = match report.and_then(|report| report.read_at) {
-        Some(at) if !reading => catalog.text_with(keys::READ_AT, &[("time", &catalog.time(at))]),
+    let text = match report.and_then(|report| Some((report.read_at?, report.nothing_read()))) {
+        Some((at, nothing_read)) if !reading => super::read_at(view, at, nothing_read),
         _ => catalog.text(keys::READING),
     };
     let label = catalog.text(keys::REFRESH);
-    let title = catalog.text_with(list_keys::VIEW_TITLE, &[("view", &label), ("key", "r")]);
-    let click_view = view.clone();
+    let again = read_again(view, "rgt-again", 14, &label, reading, |view| {
+        view.update(|_| crate::access::refresh());
+    });
     rsx! {
         div { class: "rgt-read", role: "status",
             "{text}"
-            button {
-                class: "rgt-again",
-                r#type: "button",
-                title: "{title}",
-                "aria-label": "{label}",
-                disabled: reading,
-                onclick: move |_| click_view.update(|_| crate::access::refresh()),
-                {icons::sync(14)}
-            }
+            {again}
         }
     }
 }
@@ -410,9 +403,7 @@ fn token(
     let open = menu.is_some();
     let menu = open.then(|| popover(view, &word));
     let title = match key {
-        Some(key) => view
-            .catalog()
-            .text_with(list_keys::VIEW_TITLE, &[("view", &word), ("key", key)]),
+        Some(key) => with_key(&word, key),
         None => word.clone(),
     };
     let click_view = view.clone();
@@ -474,7 +465,8 @@ fn popover(view: &View, label: &str) -> Element {
         .collect();
     let outside_view = view.clone();
     let input_view = view.clone();
-    let mut list_handle = view.handles.namespace_list;
+    let handles = view.handles;
+    let mut list_handle = handles.namespace_list;
     rsx! {
         div {
             class: "menu-catcher",
@@ -498,12 +490,7 @@ fn popover(view: &View, label: &str) -> Element {
                     "aria-controls": MENU_ID,
                     "aria-expanded": "true",
                     "aria-activedescendant": "{active}",
-                    onmounted: move |event| {
-                        let element = event.data();
-                        spawn(async move {
-                            let _ = element.set_focus(true).await;
-                        });
-                    },
+                    onmounted: move |event| super::protected::focus_on_mount(handles, &event),
                     oninput: move |event| {
                         let text = event.value();
                         input_view
@@ -681,6 +668,7 @@ pub(super) fn gaps(view: &View, gaps: &[GapText], prefix: &str) -> Element {
                         p {
                             if index == 0 {
                                 b { "{title}" }
+                                " "
                             }
                             "{text}"
                         }
@@ -1027,15 +1015,15 @@ fn account_of(key: &ObjectKey) -> Option<Account> {
 pub fn rights_link(view: &View, key: &ObjectKey) -> Option<Element> {
     let label = view.catalog().text(keys::OF_OBJECT);
     let icon = FrameIcon::Rights.draw(14);
-    rights_button(
-        view,
-        key,
-        "full-why rgt-its",
+    let words = rsx! {
+        {icon}
+        span { "{label}" }
+    };
+    rights_button(view, key, "full-why rgt-its", words).map(|button| {
         rsx! {
-            {icon}
-            span { "{label}" }
-        },
-    )
+            div { class: "inc-links", {button} }
+        }
+    })
 }
 
 /// The same after the name of a ServiceAccount among the related objects of a detail (the one

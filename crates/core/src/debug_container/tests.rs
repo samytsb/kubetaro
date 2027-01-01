@@ -280,6 +280,13 @@ async fn each_refusal_of_the_write_is_said_for_what_it_is() {
             })
         );
     }
+    let quota = "pods \"api-0\" is forbidden: exceeded quota: small, requested: pods=1";
+    assert_eq!(
+        add_with(status(403, quota, json!({"name": "api-0"}))).await,
+        Err(DebugEnd::Refused {
+            message: String::from(quota)
+        })
+    );
     // The subresource is unknown: the 404 names no object.
     let old = status(
         404,
@@ -301,13 +308,53 @@ async fn each_refusal_of_the_write_is_said_for_what_it_is() {
         json!({"name": "api-0", "causes": [{"field": "metadata.uid", "message": "immutable"}]}),
     );
     assert_eq!(add_with(replaced).await, Err(DebugEnd::PodGone));
-    let other = status(500, "etcd is unhappy", json!({}));
+    let unknown = status(401, "Unauthorized", json!({}));
     assert_eq!(
-        add_with(other).await,
+        add_with(unknown).await,
         Err(DebugEnd::Refused {
-            message: String::from("etcd is unhappy")
+            message: String::from("Unauthorized")
         })
     );
+}
+
+/// Only a 401 and a 403 are a refusal. What the cluster wrote is kept, a page of a proxy is not.
+#[tokio::test]
+async fn an_error_of_the_cluster_is_said_with_its_status() {
+    let failed = |status, message: &str| DebugEnd::Failed {
+        status: Some(status),
+        message: String::from(message),
+    };
+    let invalid = "Pod \"api-0\" is invalid: spec.ephemeralContainers[0].image: Required value";
+    for (answered, expected) in [
+        (
+            status(500, "etcd is unhappy", json!({})),
+            failed(500, "etcd is unhappy"),
+        ),
+        (
+            status(422, invalid, json!({"name": "api-0"})),
+            failed(422, invalid),
+        ),
+        (
+            FakeResponse::json(503, "no endpoints available"),
+            failed(503, "no endpoints available"),
+        ),
+        (
+            FakeResponse::json(502, "<html>Bad Gateway</html>"),
+            failed(502, ""),
+        ),
+    ] {
+        assert_eq!(add_with(answered).await, Err(expected));
+    }
+    // The popup and the wait read the Pod: the cluster answers, it is not out of reach.
+    let unhappy = || status(500, "etcd is unhappy", json!({}));
+    let expected = failed(500, "etcd is unhappy");
+    assert_eq!(read_with(unhappy()).await, Err(expected.clone()));
+    let (end, _) = wait_with(vec![unhappy(), starting(runs())]).await;
+    assert_eq!(end, Ok(()));
+    let server = FakeApiServer::new();
+    server.always(RouteMatch::get(POD), unhappy());
+    assert_eq!(wait(&server, &order()).await, Err(expected));
+    assert_eq!(server.requests_to(POD).len(), LOST_READS);
 }
 
 #[tokio::test]
@@ -368,6 +415,17 @@ async fn an_image_that_cannot_be_downloaded_ends_the_wait_at_once() {
         };
         assert_eq!((end, reads), (Err(expected), 1), "{reason}");
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_the_node_says_shows_no_account_of_an_address() {
+    let says = "Head \"https://bot:kd-witness@images.test/v2/busybox\": forbidden";
+    let (end, _) = wait_with(vec![starting(waits("ErrImagePull", says))]).await;
+    let expected = DebugEnd::Image {
+        image: String::from("busybox:1.36"),
+        message: String::from("Head \"https://images.test/v2/busybox\": forbidden"),
+    };
+    assert_eq!(end, Err(expected));
 }
 
 #[tokio::test(start_paused = true)]

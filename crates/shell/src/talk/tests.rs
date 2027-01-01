@@ -9,6 +9,7 @@ use kd_api::talk::{SideState, TalkAnswer, TalkPass};
 use kd_api::{Kind, Scope};
 use kd_core::engine::EngineChannels;
 use kd_core::kinds::builtin_kinds;
+use kd_core::live::TransportError;
 use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 use kd_core::model::Interner;
 use kd_core::talk::{read, read_pods};
@@ -136,6 +137,13 @@ impl Bench {
         self.host.tick(connected, sees, self.now)
     }
 
+    fn holds(&self) -> bool {
+        self.host.holds(Sees {
+            state: &self.state,
+            kinds: &self.kinds,
+        })
+    }
+
     fn send(&mut self, command: &Command) -> Option<TalkTask> {
         assert_eq!(self.host.handle(command, false, self.now), None);
         self.tick(true)
@@ -158,6 +166,41 @@ impl Bench {
         };
         self.host.apply(TalkInput { id, facts });
         self.tick(true)
+    }
+
+    /// Runs `task` without a network.
+    fn cut(&mut self, task: &TalkTask) {
+        let away = FakeApiServer::new();
+        let none = TransportError::Unreachable {
+            server: "https://cluster.test".to_string(),
+            reason: "no route".to_string(),
+        };
+        for request in [
+            "/apis/networking.k8s.io/v1/namespaces/shop/networkpolicies",
+            "/apis/networking.k8s.io/v1/namespaces/payments/networkpolicies",
+            "/api/v1/namespaces/shop",
+            "/api/v1/namespaces/payments",
+            "/api/v1/namespaces/shop/pods/web",
+            "/api/v1/namespaces/payments/pods/api",
+        ] {
+            away.always(RouteMatch::get(request), FakeResponse::fail(none.clone()));
+        }
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        let (id, facts) = match task {
+            TalkTask::Read { id, wanted, others } => {
+                (*id, runtime.block_on(read(&away, wanted, others)))
+            }
+            TalkTask::ReadPods { id, pods } => (*id, runtime.block_on(read_pods(&away, pods))),
+            TalkTask::Cancel => panic!("nothing to run"),
+        };
+        let sees = Sees {
+            state: &self.state,
+            kinds: &self.kinds,
+        };
+        assert!(self.host.cut(TalkInput { id, facts }, sees));
     }
 
     /// Runs `task` and those after it; how many there were.
@@ -281,6 +324,37 @@ fn refresh_reads_again_and_answers_meanwhile() {
     assert_eq!(bench.send(&Command::RefreshTalk), None);
     assert_eq!(bench.run_all(task), 2);
     assert_eq!(bench.report().expect("a report").read_at, Some(bench.now));
+}
+
+#[test]
+fn offline_an_answer_stays_with_its_time_and_a_new_question_is_asked() {
+    let mut bench = Bench::new();
+    let task = bench.send(&between());
+    bench.run_all(task);
+    bench.report();
+    assert!(!bench.holds(), "nothing is due");
+
+    bench.now += 60_000;
+    assert_eq!(
+        bench.host.handle(&Command::RefreshTalk, false, bench.now),
+        None
+    );
+    assert!(bench.holds());
+    assert_eq!(bench.tick(false), None);
+    let report = bench.report().expect("a report");
+    assert_eq!((report.reading, report.read_at), (false, Some(NOW)));
+    assert_eq!(passes(&report), TalkPass::Nothing);
+
+    let task = bench.tick(true);
+    assert!(bench.report().expect("a report").reading);
+    bench.run_all(task);
+    let report = bench.report().expect("a report");
+    assert_eq!(report.read_at, Some(bench.now));
+
+    // What it needs was never read: asking replaces nothing.
+    let elsewhere = around("web", "front");
+    assert_eq!(bench.host.handle(&elsewhere, false, bench.now), None);
+    assert!(!bench.holds());
 }
 
 #[test]
@@ -433,4 +507,63 @@ fn the_pods_of_another_namespace_change_the_answer_when_they_come() {
         passes(&bench.report().expect("a report")),
         TalkPass::Nothing
     );
+}
+
+#[test]
+fn a_reading_that_the_network_cuts_leaves_the_answer_on_the_page() {
+    let mut bench = Bench::new();
+    let task = bench.send(&between());
+    bench.run_all(task);
+    bench.report();
+    bench.now += 60_000;
+    let task = bench.send(&Command::RefreshTalk);
+    // Whatever part was cut.
+    let task = bench.run(task.expect("a reading"));
+    bench.cut(&task.expect("the Pods"));
+    assert!(bench.holds());
+    assert_eq!(bench.tick(false), None);
+    let kept = bench.report().expect("a report");
+    assert_eq!((kept.read_at, kept.reading), (Some(NOW), false));
+    assert_eq!(passes(&kept), TalkPass::Nothing);
+    // Hours later, the part that was read is as old as the rest.
+    bench.now += 3 * 3_600_000;
+    let task = bench.tick(true);
+    assert!(matches!(task, Some(TalkTask::Read { .. })), "{task:?}");
+    bench.run_all(task);
+    let read = bench.report().expect("a report");
+    assert_eq!((read.read_at, read.reading), (Some(bench.now), false));
+
+    // So it is when the watches say first that the network is away.
+    let task = bench.send(&Command::RefreshTalk);
+    let task = bench.run(task.expect("a reading"));
+    assert!(matches!(task, Some(TalkTask::ReadPods { .. })), "{task:?}");
+    bench.host.session_ended();
+    let task = bench.tick(true);
+    assert!(matches!(task, Some(TalkTask::Read { .. })), "{task:?}");
+}
+
+#[test]
+fn a_first_reading_that_the_network_cuts_says_why_and_is_read_again() {
+    let mut bench = Bench::new();
+    let mut task = bench.send(&between());
+    let mut ran = 0;
+    while let Some(asked) = task {
+        bench.cut(&asked);
+        // Nothing answers the question yet: it goes on until something does.
+        task = (!bench.holds()).then(|| bench.tick(true)).flatten();
+        ran += 1;
+        assert!(ran < 5, "it never ends");
+    }
+    bench.tick(false);
+    let said = bench.report().expect("a report");
+    assert!(!said.reading && !said.gaps.is_empty(), "{said:?}");
+    assert!(said.nothing_read, "the page was only tried");
+    assert!(bench.holds(), "or it would be read again and again");
+    assert_eq!(bench.tick(false), None);
+    let task = bench.tick(true);
+    assert!(task.is_some(), "the network is back");
+    bench.run_all(task);
+    let read = bench.report().expect("a report");
+    assert_eq!((passes(&read), read.gaps.len()), (TalkPass::Nothing, 0));
+    assert!(!read.nothing_read);
 }

@@ -7,32 +7,32 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use kd_api::chain::{
-    CHAIN_SCHEMA_VERSION, Certainty, ChainEdge, ChainNode, ChainOutcome, ChainTrack, Fix,
-    GlobalLabel, NodeId, NodeRole, SiblingGroup, TrackSeverity,
+    CHAIN_SCHEMA_VERSION, ChainEdge, ChainNode, ChainOutcome, ChainTrack, Fix, GlobalLabel, NodeId,
+    NodeRole, SiblingGroup, TrackSeverity,
 };
 use kd_api::{ChainDocument, Code, Freshness, Kind, ObjectKey, Params, Scope, UnixMillis};
 
 use crate::model::State;
 
 use super::draft::{ChainDraft, Finding, FixDraft, NodeDraft};
-use super::lookup::{certainty_of, is_certain, weakest};
+use super::lookup::{Sureness, is_certain, sureness_of};
 
 /// One track before node ids are assigned.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct TrackDraft {
     rule: Code,
     severity: TrackSeverity,
-    certainty: Certainty,
+    sureness: Sureness,
     path: Vec<ObjectKey>,
     fixes: Vec<FixDraft>,
 }
 
-/// The rule shown on one node, with its parameters and certainty.
+/// The rule shown on one node, with its parameters and how sure it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct NodeRule {
     rule: Code,
     params: Params,
-    certainty: Certainty,
+    sureness: Sureness,
 }
 
 /// Builds the document of a draft.
@@ -87,7 +87,13 @@ pub(crate) fn assemble(state: &State, draft: ChainDraft, now: UnixMillis) -> Cha
             counts: group.counts.clone(),
         })
         .collect();
-    let (chain_tracks, fixes) = build_tracks(&tracks, &ids, &nodes);
+    let sureness_at = |object: &ObjectKey| {
+        let node = draft.nodes.get(object);
+        node.map_or(Sureness::Probable, |node| {
+            sureness_of_node(node, node_rules.get(object))
+        })
+    };
+    let (chain_tracks, fixes) = build_tracks(&tracks, &ids, sureness_at);
 
     ChainDocument {
         schema_version: CHAIN_SCHEMA_VERSION,
@@ -127,11 +133,12 @@ fn sorted_ids(keys: &[ObjectKey], ids: &BTreeMap<ObjectKey, NodeId>) -> Vec<Node
 }
 
 /// Errors before warnings, then by rule priority ([`kd_api::codes::RULE_PRIORITY`]),
-/// then by path, so that the order never depends on the order of the input.
+/// then by path, so that the order never depends on the order of the input. The state of the
+/// Pod itself goes with the errors: a warning about one of its Secrets does not explain it.
 fn sorted_findings(mut findings: Vec<Finding>) -> Vec<Finding> {
     findings.sort_by(|first, second| {
-        severity_rank(first.severity)
-            .cmp(&severity_rank(second.severity))
+        finding_rank(first)
+            .cmp(&finding_rank(second))
             .then_with(|| priority(first.rule).cmp(&priority(second.rule)))
             .then_with(|| first.path.cmp(&second.path))
             .then_with(|| first.blamed.cmp(&second.blamed))
@@ -146,9 +153,10 @@ fn sorted_findings(mut findings: Vec<Finding>) -> Vec<Finding> {
     findings
 }
 
-fn severity_rank(severity: TrackSeverity) -> u8 {
-    match severity {
+fn finding_rank(finding: &Finding) -> u8 {
+    match finding.severity {
         TrackSeverity::Error => 0,
+        TrackSeverity::Warning if finding.rule == Code::RuleCauseUntracked => 0,
         TrackSeverity::Warning => 1,
     }
 }
@@ -175,7 +183,7 @@ fn fold_findings(findings: Vec<Finding>) -> (Vec<TrackDraft>, BTreeMap<ObjectKey
                 NodeRule {
                     rule: finding.rule,
                     params: finding.params.clone(),
-                    certainty: finding.certainty,
+                    sureness: finding.sureness,
                 },
             );
         }
@@ -187,7 +195,7 @@ fn fold_findings(findings: Vec<Finding>) -> (Vec<TrackDraft>, BTreeMap<ObjectKey
             _ => tracks.push(TrackDraft {
                 rule: finding.rule,
                 severity: finding.severity,
-                certainty: finding.certainty,
+                sureness: finding.sureness,
                 path: finding.path,
                 fixes: dedup_fixes(finding.fixes),
             }),
@@ -226,6 +234,12 @@ fn group_membership(
     membership
 }
 
+/// How sure `node` is: the weaker of what was read of it and of its rule.
+fn sureness_of_node(node: &NodeDraft, rule: Option<&NodeRule>) -> Sureness {
+    let own = sureness_of(&node.freshness);
+    rule.map_or(own, |rule| own.max(rule.sureness))
+}
+
 fn build_node(
     node: &NodeDraft,
     ids: &BTreeMap<ObjectKey, NodeId>,
@@ -233,21 +247,16 @@ fn build_node(
     rule: Option<&NodeRule>,
     groups_of: &BTreeMap<ObjectKey, u32>,
 ) -> ChainNode {
-    let own_certainty = certainty_of(&node.freshness);
-    let (certainty, rule_code, params) = match rule {
-        Some(rule) => (
-            weakest(own_certainty, rule.certainty),
-            Some(rule.rule),
-            rule.params.clone(),
-        ),
-        None => (own_certainty, None, node.params.clone()),
+    let (rule_code, params) = match rule {
+        Some(rule) => (Some(rule.rule), rule.params.clone()),
+        None => (None, node.params.clone()),
     };
     ChainNode {
         id: ids.get(&node.object).copied().unwrap_or(u32::MAX),
         object: node.object.clone(),
         owner_kind: node.owner_kind.clone(),
         role,
-        certainty,
+        certainty: sureness_of_node(node, rule).certainty(),
         reason: node.reason,
         rule: rule_code,
         params,
@@ -264,7 +273,7 @@ fn build_node(
 fn build_tracks(
     tracks: &[TrackDraft],
     ids: &BTreeMap<ObjectKey, NodeId>,
-    nodes: &[ChainNode],
+    sureness_at: impl Fn(&ObjectKey) -> Sureness,
 ) -> (Vec<ChainTrack>, Vec<Fix>) {
     let mut chain_tracks = Vec::new();
     let mut fixes = Vec::new();
@@ -275,15 +284,14 @@ fn build_tracks(
             .iter()
             .filter_map(|key| ids.get(key).copied())
             .collect();
-        let cause_certainty = path
-            .first()
-            .and_then(|cause| nodes.get(*cause as usize))
-            .map_or(Certainty::Probable, |cause| cause.certainty);
+        let of_its_cause = track.path.first().map_or(Sureness::Probable, &sureness_at);
+        let sureness = track.sureness.max(of_its_cause);
         chain_tracks.push(ChainTrack {
             id,
             rule: track.rule,
             severity: track.severity,
-            certainty: weakest(track.certainty, cause_certainty),
+            certainty: sureness.certainty(),
+            dated: sureness == Sureness::Dated,
             nodes: path,
         });
         for fix in &track.fixes {

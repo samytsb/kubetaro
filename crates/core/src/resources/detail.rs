@@ -14,9 +14,11 @@
 //!   ([`DetailTab::for_deleted`]);
 //! - "YAML": the existing YAML request.
 
+use std::collections::BTreeSet;
+
 use kd_api::detail::{
     ConditionState, ConditionView, DetailEvent, DetailHeader, DetailPresence, DetailStatus,
-    DetailSummary, DetailTab, DetailView, MetadataView, OwnerView, reads_pod_logs,
+    DetailSummary, DetailTab, DetailView, EventsRead, MetadataView, OwnerView, reads_pod_logs,
 };
 use kd_api::protected::is_application;
 use kd_api::resources::{RelatedObject, RelationKind, ResourceKind, ResourceSummary};
@@ -28,8 +30,8 @@ use serde_json::Value;
 use crate::application_set::is_application_set;
 use crate::argo_rollout::is_rollout;
 use crate::kinds::{RelationContext, enricher_for};
-use crate::model::RawMessage;
 use crate::model::meta::is_allowed_annotation;
+use crate::model::text::clean_message;
 use crate::model::time::parse_rfc3339_millis;
 use crate::model::uid::Uid;
 use crate::workload_pods;
@@ -135,7 +137,21 @@ pub fn resource_detail_view(
                 )
             };
             let mut relations = owner_chain(object, key, context);
-            relations.extend(children_of(object, context));
+            // One line per object: the relation of its group says more than "child" (a Node
+            // owns its static Pods, which also run on it).
+            let listed: BTreeSet<&ObjectKey> = extra
+                .iter()
+                .filter_map(|related| related.key.as_ref())
+                .collect();
+            let mut children = children_of(object, context);
+            children.retain(|child| child.key.as_ref().is_none_or(|key| !listed.contains(key)));
+            let made_one = children.iter().any(|child| {
+                child
+                    .key
+                    .as_ref()
+                    .is_some_and(|key| is_application(key.kind))
+            });
+            relations.extend(children);
             relations.extend(extra);
             let summary = ResourceSummary {
                 kind_name: kind.name.clone(),
@@ -163,6 +179,7 @@ pub fn resource_detail_view(
                 application_set: is_application_set(key.kind).then(|| {
                     Box::new(crate::application_set::depth(
                         object,
+                        made_one,
                         &|group, kind, ns, name| context.served_key(group, kind, ns, name),
                     ))
                 }),
@@ -191,6 +208,7 @@ pub fn resource_detail_view(
         metadata,
         summary,
         events,
+        events_read: EventsRead::Done,
         tabs,
         computed_at: now,
     }
@@ -249,8 +267,8 @@ fn metadata_of(object: &Value) -> MetadataView {
     }
 }
 
-/// `status.conditions`: messages only for conditions that are not `True`, sanitized as every
-/// message of the cluster ([`RawMessage`]).
+/// `status.conditions`, each with its message, cleaned ([`clean_message`]): whether `True` is
+/// the bad state is a matter of its type.
 fn conditions_of(object: &Value) -> Vec<ConditionView> {
     let Some(conditions) = object
         .pointer("/status/conditions")
@@ -275,11 +293,7 @@ fn conditions_of(object: &Value) -> Vec<ConditionView> {
             };
             Some(ConditionView {
                 condition_type: safe(condition_type),
-                message: if status == ConditionState::True {
-                    None
-                } else {
-                    text("message").map(|text| RawMessage::sanitized(text).into())
-                },
+                message: text("message").map(clean_message),
                 status,
                 reason: text("reason").map(safe),
                 last_transition_at: time_at(condition, "/lastTransitionTime"),

@@ -350,7 +350,7 @@ pub struct WireProjection {
     pub config_map: Option<WireNamedSource>,
 }
 
-/// The kept part of `status`. `message`, IPs and `qosClass` are skipped.
+/// The kept part of `status`. IPs and `qosClass` are skipped.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct WirePodStatus {
@@ -358,6 +358,8 @@ pub struct WirePodStatus {
     pub phase: Option<String>,
     /// `reason`.
     pub reason: Option<String>,
+    /// `message` (sanitized at conversion).
+    pub message: Option<String>,
     /// `conditions`.
     #[serde(deserialize_with = "null_as_default")]
     pub conditions: Vec<WireCondition>,
@@ -375,7 +377,7 @@ pub struct WirePodStatus {
 /// One `status.conditions[]` entry. `lastProbeTime` is skipped.
 ///
 /// `message` is read for every condition, because JSON gives no field order, and dropped
-/// at conversion when the status is `True`.
+/// at conversion when the status is a good `True`.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct WireCondition {
@@ -394,7 +396,7 @@ pub struct WireCondition {
 }
 
 /// One `containerStatuses[]`, `initContainerStatuses[]` or `ephemeralContainerStatuses[]`
-/// entry. Image names, IDs, resources and volume mounts are skipped.
+/// entry. Image names, IDs and volume mounts are skipped.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct WireContainerStatus {
@@ -415,6 +417,8 @@ pub struct WireContainerStatus {
     /// `lastState`.
     #[serde(deserialize_with = "null_as_default")]
     pub last_state: WireLastState,
+    /// `resources`: what its Node applied (Kubernetes 1.33 and later).
+    pub resources: Option<WireResources>,
 }
 
 /// `state` of a container status.

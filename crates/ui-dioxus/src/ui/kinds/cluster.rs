@@ -7,13 +7,15 @@
 //!   healthy, in transition, to watch or failing, and the ones to look at first;
 //! - Namespace: the count of the loaded objects of each kind in the namespace;
 //! - Event: its type, and a button that opens the involved object;
-//! - CustomResourceDefinition: a button that opens the list of its kind.
+//! - CustomResourceDefinition: a button that opens the list of its kind, by the name of its
+//!   entry of the sidebar.
 //!
 //! Every text comes from the catalog (`kd_catalog`, file `kinds/cluster.rs`).
 
 use dioxus::prelude::*;
 use kd_api::ObjectKey;
 use kd_api::resources::{RelatedObject, ResourceKind, ResourceSummary};
+use kd_catalog::detail::keys as dkeys;
 
 use crate::keys::Effect;
 use crate::state::UiState;
@@ -26,7 +28,6 @@ const NODE_CORDONED: &str = "kinds.field.node_cordoned";
 const NODE_PRESSURE: &str = "kinds.field.node_pressure";
 const EVENT_TYPE: &str = "kinds.field.event_type";
 const CRD_GROUP: &str = "kinds.field.crd_group";
-const CRD_KIND: &str = "kinds.field.crd_kind";
 const CRD_PLURAL: &str = "kinds.field.crd_plural";
 const NODE_POD_HEALTHY: &str = "kinds.relation.node_pod_healthy";
 const NODE_POD_PROGRESSING: &str = "kinds.relation.node_pod_progressing";
@@ -166,37 +167,21 @@ fn node_part(view: &View, summary: &ResourceSummary) -> Element {
         .take(ATTENTION_PODS)
         .collect();
     let attention_title = catalog.text(NODE_PODS_ATTENTION);
+    let labels: Vec<String> = attention
+        .iter()
+        .map(|pod| pod.label.as_deref().map(|label| catalog.text(label)))
+        .map(Option::unwrap_or_default)
+        .collect();
+    let label_width = labels
+        .iter()
+        .map(|label| crate::table::cell_width(label) + 1.0)
+        .fold(0.0, f64::max)
+        .ceil();
     let attention_rows: Vec<Element> = attention
         .iter()
+        .zip(labels)
         .enumerate()
-        .map(|(index, pod)| {
-            let label = pod
-                .label
-                .as_deref()
-                .map(|label| catalog.text(label))
-                .unwrap_or_default();
-            let name = object_name(pod);
-            let class = if pod.key.is_some() {
-                "relation link"
-            } else {
-                "relation"
-            };
-            let target = pod.key.clone();
-            let click_view = view.clone();
-            rsx! {
-                li {
-                    key: "{index}",
-                    class: class,
-                    onclick: move |_| {
-                        if let Some(key) = target.clone() {
-                            super::super::badges::open_in_drawer(&click_view, key);
-                        }
-                    },
-                    span { class: "rel-kind", title: "{label}", "{label}" }
-                    code { "{name}" }
-                }
-            }
-        })
+        .map(|(index, (pod, label))| attention_row(view, index, pod, &label, label_width))
         .collect();
     let show_attention = !attention_rows.is_empty();
     rsx! {
@@ -215,7 +200,52 @@ fn node_part(view: &View, summary: &ResourceSummary) -> Element {
             }
             if show_attention {
                 h3 { "{attention_title}" }
-                ul { class: "relations", {attention_rows.into_iter()} }
+                div { class: "rels", {attention_rows.into_iter()} }
+            }
+        }
+    }
+}
+
+/// One Pod to look at: how it is (`label`, in `width` pixels), then its name, as in "Liés".
+fn attention_row(
+    view: &View,
+    index: usize,
+    pod: &RelatedObject,
+    label: &str,
+    width: f64,
+) -> Element {
+    let name = object_name(pod);
+    let object = format!("{} {name}", display_safe(&pod.kind_name));
+    let title = view
+        .catalog()
+        .text_with(dkeys::LINK_TITLE, &[("object", &object)]);
+    let room = format!(
+        "calc(100% - {}px)",
+        width + super::super::detail::RELATED_GAP
+    );
+    let open_view = view.clone();
+    rsx! {
+        div { key: "{index}", class: "rel",
+            span { class: "kd", width: "{width}px", "{label}" }
+            if let Some(key) = pod.key.clone() {
+                a {
+                    class: "rlink",
+                    max_width: "{room}",
+                    href: "#",
+                    title: "{title}",
+                    onclick: move |event: MouseEvent| {
+                        event.prevent_default();
+                        super::super::badges::open_in_drawer(&open_view, key.clone());
+                    },
+                    "{name}"
+                }
+            } else {
+                span {
+                    class: "rname",
+                    max_width: "{room}",
+                    title: "{name}",
+                    "{name}"
+                }
             }
         }
     }
@@ -310,7 +340,6 @@ fn crd_part(view: &View, summary: &ResourceSummary) -> Element {
     else {
         return rsx! {};
     };
-    let kind_name = field(summary, CRD_KIND).unwrap_or(plural);
     let served = view
         .frame
         .kinds
@@ -325,10 +354,12 @@ fn crd_part(view: &View, summary: &ResourceSummary) -> Element {
             }
         };
     };
-    let label = catalog.text_with(
-        CRD_OPEN_TABLE,
-        &[("kind", display_safe(kind_name).as_ref())],
-    );
+    let entry = super::Entry {
+        screen: super::entry_screen(served),
+        kind: Some(served),
+    };
+    let name = crate::ui::sidebar::entry_label(view, &entry);
+    let label = catalog.text_with(CRD_OPEN_TABLE, &[("kind", display_safe(&name).as_ref())]);
     let click_view = view.clone();
     let served = served.clone();
     rsx! {

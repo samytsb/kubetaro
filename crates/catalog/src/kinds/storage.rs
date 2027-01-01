@@ -24,6 +24,10 @@ pub mod keys {
     pub const DEFAULT_CLASS_NOTE: &str = "kinds.storage.default_class_note";
     /// Phase notes (claims and volumes), by phase.
     pub const PHASE_PENDING: &str = "kinds.storage.phase.pending";
+    /// A pending claim whose class waits for the first Pod.
+    pub const FIRST_CONSUMER: &str = "kinds.storage.first_consumer";
+    /// A pending claim whose class does not exist (`name`).
+    pub const CLASS_MISSING: &str = "kinds.storage.class_missing";
     /// A lost claim.
     pub const PHASE_LOST: &str = "kinds.storage.phase.lost";
     /// A released volume.
@@ -34,6 +38,8 @@ pub mod keys {
     pub const PHASE_AVAILABLE: &str = "kinds.storage.phase.available";
     /// The summary field of the phase of a claim or volume (kd-core).
     pub const FIELD_PHASE: &str = "kinds.field.volume_phase";
+    /// The summary field of the class of a claim or volume (kd-core).
+    pub const FIELD_CLASS: &str = "kinds.field.storage_class";
     /// The summary field of the default class (kd-core).
     pub const FIELD_DEFAULT_CLASS: &str = "kinds.field.default_class";
     /// The relation to a Pod that mounts the claim (kd-core).
@@ -85,6 +91,8 @@ pub const KEYS: &[&str] = &[
     keys::CLASS_COUNT_HINT,
     keys::DEFAULT_CLASS_NOTE,
     keys::PHASE_PENDING,
+    keys::FIRST_CONSUMER,
+    keys::CLASS_MISSING,
     keys::PHASE_LOST,
     keys::PHASE_RELEASED,
     keys::PHASE_FAILED,

@@ -88,8 +88,9 @@ impl PalettePublisher {
 }
 
 /// The entries of the index: the engine's objects (Pods, ExternalSecrets, stores, the
-/// Secrets it watches), then the rows of the generic tables the host holds, one entry
-/// per key. Events are left out (they are not objects one opens from the palette).
+/// Secrets it watches), then the rows of the generic tables the host holds, then the
+/// Deployments and the Applications that the periodic readings named, one entry per key.
+/// Events are left out (they are not objects one opens from the palette).
 pub(crate) fn build_entries(engine: &Engine, kinds: &KindHost) -> Vec<PaletteEntry> {
     let state = engine.state();
     let mut entries = Vec::with_capacity(
@@ -132,6 +133,13 @@ pub(crate) fn build_entries(engine: &Engine, kinds: &KindHost) -> Vec<PaletteEnt
             generic_state(columns, row)
         };
         entries.push(PaletteEntry::new(row.key.clone(), state_text, row.severity));
+    }
+    for key in engine.read_objects() {
+        // Deleted since the reading, when the table that is watched does not have it.
+        if !kinds.watches(key) && seen.insert(key.clone()) {
+            let entry = PaletteEntry::new(key.clone(), String::new(), Severity::Unknown);
+            entries.push(entry);
+        }
     }
     entries
 }
@@ -201,10 +209,12 @@ fn generic_state(columns: &[ColumnDef], row: &GenericRow) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kd_api::resources::{ColumnType, KindList};
-    use kd_api::{Command, CommandMessage, Generation};
+    use kd_api::resources::{ColumnType, KindList, KindMode, KindStatus};
+    use kd_api::{Code, Command, CommandMessage, Generation};
+    use kd_core::changes::{ApplicationReading, DeploymentReading};
     use kd_core::engine::{EngineChannels, EngineConfig};
     use kd_core::kinds::builtin_kinds;
+    use kd_core::overview::{Probe, ProbeOutcome, ProbeResult, ProbeValue};
     use kd_core::resources::KindFeed;
 
     use crate::kinds::{KindAction, KindInput};
@@ -285,6 +295,118 @@ mod tests {
         assert_eq!(cell.builds(), 3);
         // Building it queued nothing for a source: no list, no watch.
         assert!(kinds.take_actions().is_empty());
+    }
+
+    /// The Deployments and the Applications of the periodic readings are found before anybody
+    /// opens their page; an open table says more of them.
+    #[test]
+    fn what_the_readings_name_is_found_without_its_table() {
+        let channels = EngineChannels::new(64);
+        let mut engine =
+            Engine::with_channels(EngineConfig::default(), &channels, 1, NOW).expect("engine");
+        let list = KindList {
+            kinds: builtin_kinds(),
+            discovered_at: Some(NOW),
+            failure: None,
+            namespaces: None,
+        };
+        let mut kinds = KindHost::new(&channels, list, true);
+        kinds.take_actions();
+        let deployments = kd_api::resources::ResourceId::of("apps", "deployments");
+        let applications = kd_api::resources::ResourceId::of("argoproj.io", "applications");
+        let key = |kind, name: &str| ObjectKey::namespaced(Kind::Resource(kind), "shop", name);
+        let read = |engine: &mut Engine, names: &[&str], truncated| {
+            let rows = names.iter().map(|name| DeploymentReading {
+                key: key(deployments, name),
+                revision: None,
+            });
+            engine.apply_overview_reading(&ProbeOutcome {
+                probe: Probe::Deployments,
+                at: NOW,
+                result: ProbeResult::Ready {
+                    value: ProbeValue::Deployments {
+                        counts: Default::default(),
+                        rows: rows.collect(),
+                    },
+                    truncated,
+                },
+            });
+        };
+        let found = |engine: &Engine, kinds: &KindHost| -> Vec<(String, String)> {
+            let entries = build_entries(engine, kinds).into_iter();
+            entries.map(|entry| (entry.key.name, entry.state)).collect()
+        };
+        let own = |name: &str, state: &str| (name.to_string(), state.to_string());
+
+        read(&mut engine, &["web", "old"], false);
+        engine.apply_overview_reading(&ProbeOutcome {
+            probe: Probe::Applications,
+            at: NOW,
+            result: ProbeResult::Ready {
+                value: ProbeValue::Applications {
+                    counts: Default::default(),
+                    rows: vec![ApplicationReading {
+                        key: key(applications, "site"),
+                        sync: None,
+                        revision: None,
+                    }],
+                },
+                truncated: false,
+            },
+        });
+        assert_eq!(
+            found(&engine, &kinds),
+            [own("web", ""), own("old", ""), own("site", "")]
+        );
+        // The next reading says which ones are gone.
+        read(&mut engine, &["web"], false);
+        assert_eq!(found(&engine, &kinds), [own("web", ""), own("site", "")]);
+
+        let open = CommandMessage {
+            generation: Generation::default(),
+            body: Command::OpenKind { kind: deployments },
+        };
+        assert!(kinds.intercept(&open, NOW));
+        let table = match kinds.take_actions().as_slice() {
+            [KindAction::Start { table, .. }] => table.clone(),
+            other => panic!("{other:?}"),
+        };
+        let ready = GenericRow {
+            key: key(deployments, "web"),
+            ..row(vec![
+                CellValue::Text("web".to_string()),
+                CellValue::Text("2/2".to_string()),
+            ])
+        };
+        for feed in [
+            KindFeed::ListStarted,
+            KindFeed::Columns {
+                columns: vec![column("Name"), column("Ready")],
+                primary: 2,
+                table_format: true,
+            },
+            KindFeed::Rows(vec![ready]),
+            KindFeed::ListDone {
+                mode: KindMode::Watching,
+            },
+        ] {
+            let table = table.clone();
+            kinds.apply(KindInput::Feed { table, feed });
+        }
+        assert_eq!(found(&engine, &kinds), [own("web", "2/2"), own("site", "")]);
+
+        // An object deleted since the last reading is gone from the table that is watched.
+        read(&mut engine, &["web", "old"], false);
+        assert_eq!(found(&engine, &kinds), [own("web", "2/2"), own("site", "")]);
+        // The watch stops: the reading knows more.
+        let feed = KindFeed::Status(KindStatus::Failed {
+            code: Code::WatchUnreachable,
+        });
+        kinds.apply(KindInput::Feed { table, feed });
+        assert_eq!(
+            found(&engine, &kinds),
+            [own("web", "2/2"), own("old", ""), own("site", "")]
+        );
     }
 
     fn column(name: &str) -> ColumnDef {

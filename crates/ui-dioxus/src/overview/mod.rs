@@ -308,17 +308,12 @@ pub fn open(ui: &mut UiState, target: Target) -> Vec<Effect> {
             let mut effects = show(ui, Screen::Issues);
             effects.extend(crate::issues::uncover(ui, namespace.as_deref()));
             crate::issues::select(ui, id);
+            ui.issues.reveal = true;
             effects
         }
         Target::Chain(key) => {
-            let mut effects = show(ui, Screen::ExternalSecrets);
-            effects.extend(crate::drawer::open_object(
-                ui,
-                Some(Screen::ExternalSecrets),
-                key,
-                DetailTab::Why,
-            ));
-            effects
+            let list = Some(Screen::ExternalSecrets);
+            crate::drawer::open_object(ui, list, key, DetailTab::Why)
         }
         Target::Detail(key, tab, list) => crate::drawer::open_object(ui, list, key, tab),
     }
@@ -361,7 +356,7 @@ fn can_pin(mark: &Mark) -> bool {
 pub fn overview_key(ui: &mut UiState, input: &KeyInput) -> KeyOutcome {
     if let Some(range) = range_of(input) {
         set_range(ui, range);
-        return KeyOutcome::handled(Vec::new());
+        return KeyOutcome::handled(crate::keys::focus_after_pick(ui));
     }
     let arrow = |key: KeyName| input.is(&key);
     let order = ui.overview.board.order();
@@ -573,15 +568,16 @@ pub fn history(series: &OverviewSeries) -> History {
     }
 }
 
-/// Whether a bucket holds no sample (the app was closed, or before the history).
+/// Whether a bucket holds no sample (nothing was counted, or before the history).
 pub fn empty_bucket(bucket: &OverviewBucket) -> bool {
     bucket.covered <= 0
 }
 
 // ---------------------------------------------------------------- readings
 
-/// A reading older than this shows its time ("relevé à 18:31").
-pub const OLD_READING_MS: i64 = 5 * MINUTE;
+/// A reading older than this shows its time ("relevé à 18:31"): longer than the slowest turn of
+/// the readings, nine minutes (`kd_core::overview::probe`), and the requests of that turn.
+pub const OLD_READING_MS: i64 = 12 * MINUTE;
 
 /// The time of a reading to show next to its numbers: a failed or refused reading
 /// that kept no value has none; an old one (offline start, slow probe) has its `at`.
@@ -599,7 +595,7 @@ pub fn reading_age<T>(reading: &Reading<T>, now: UnixMillis) -> Option<UnixMilli
 pub enum Past {
     /// It counted.
     Counted,
-    /// It was closed.
+    /// It did not: it was closed, or it read a list again.
     Closed,
     /// It had never run yet.
     Before,
@@ -793,6 +789,20 @@ mod tests {
         }
     }
 
+    /// The Services come back every nine minutes at most: a reading made on time has no age.
+    #[test]
+    fn a_reading_made_on_time_has_no_age() {
+        let now = 1_000 * MINUTE;
+        let read = |ago: i64| Reading::Ready {
+            value: (),
+            at: now - ago,
+            truncated: false,
+        };
+        assert_eq!(reading_age(&read(9 * MINUTE + MINUTE / 2), now), None);
+        let late = 13 * MINUTE;
+        assert_eq!(reading_age(&read(late), now), Some(now - late));
+    }
+
     fn of_namespace(name: &str) -> Entry {
         Entry {
             mark: Mark {
@@ -849,13 +859,19 @@ mod tests {
 
     #[test]
     fn the_range_switches_with_1_2_3_and_forgets_the_pinned_moment() {
+        use crate::keys::FocusTarget;
         let mut ui = overview_ui();
         assert_eq!(ui.overview.range, OverviewRange::Day, "24 h by default");
         ui.overview.cursor = Some(Stop::Lead);
         ui.overview.mark = Some(5);
         ui.marks.pin.moment = Some(5);
         ui.marks.pin.trouble = Some(PodTrouble::CrashLoop);
-        assert!(press(&mut ui, "1").handled);
+        // The keyboard goes back to the page: the ring is not left on the period that was
+        // clicked before.
+        assert_eq!(
+            press(&mut ui, "1").effects,
+            [Effect::Focus(FocusTarget::Table)]
+        );
         assert_eq!(ui.overview.range, OverviewRange::Hour);
         assert_eq!((ui.overview.mark, ui.marks.pin.moment), (None, None));
         assert!(ui.marks.pin.trouble.is_some(), "a status is of every range");
@@ -1137,17 +1153,24 @@ mod tests {
         open(&mut ui, Target::Issue(issue.clone(), None));
         assert_eq!(ui.screen, Screen::Issues);
         assert_eq!(ui.issues.selected, Some(issue));
+        // Its row comes into view; a plain return to the list keeps its scroll.
+        assert!(ui.issues.reveal);
+        open(&mut ui, Target::Screen(Screen::Pods));
+        open(&mut ui, Target::Screen(Screen::Issues));
+        assert!(!ui.issues.reveal);
 
         // Whatever the screen was left on: its tab, its search and the namespaces would hide it.
         let mut ui = overview_ui();
         ui.issues.tab = crate::issues::IssueTab::Resolved;
         ui.issues.search = "spark".to_string();
+        ui.issues.folded.insert(crate::issues::IssueGroup::Critical);
         ui.namespace = NamespaceFilter::one("payments");
         let issue = IssueId("Pod:checkout/api#crash_loop_back_off".to_string());
         let target = Target::Issue(issue.clone(), Some("checkout".to_string()));
         let effects = open(&mut ui, target.clone());
         assert_eq!(ui.issues.tab, crate::issues::IssueTab::Open);
         assert_eq!(ui.issues.search, "");
+        assert!(ui.issues.folded.is_empty(), "its row is drawn");
         assert!(ui.namespace.is_all(), "{:?}", ui.namespace);
         assert_eq!(ui.issues.selected, Some(issue));
         // The choice saved for the context stays.

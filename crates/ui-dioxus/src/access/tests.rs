@@ -5,7 +5,7 @@ use crate::fixture::access::{
     access_ui, account_answer, account_query, account_report, account_ui, held, holder,
     incomplete_report, kinds, refused, report, right, source, who_answer, who_query, who_report,
 };
-use crate::keys::{go_back, handle_key};
+use crate::keys::{FocusTarget, go_back, handle_key};
 use crate::state::Region;
 
 /// Presses `key` on the page, as the window does: its rows are there for the key.
@@ -867,8 +867,10 @@ fn the_keys_move_through_the_rows_and_unfold_them() {
 fn the_keys_change_the_question_and_read_again() {
     let report = who_report();
     let mut ui = access_ui();
-    press(&mut ui, &report, KeyInput::char("n"));
+    let next = press(&mut ui, &report, KeyInput::char("n"));
     assert_eq!(ui.access.asked, Asked::OpenShell);
+    // No ring stays on the question clicked before.
+    assert_eq!(next.effects, [Effect::Focus(FocusTarget::Table)]);
     for _ in 0..5 {
         press(&mut ui, &report, KeyInput::char("n"));
     }
@@ -879,8 +881,9 @@ fn the_keys_change_the_question_and_read_again() {
 
     press(&mut ui, &report, KeyInput::char("2"));
     assert_eq!(ui.access.tab, AccessTab::Account);
-    press(&mut ui, &report, KeyInput::char("n"));
+    let nothing = press(&mut ui, &report, KeyInput::char("n"));
     assert_eq!(ui.access.asked, Asked::ReadSecrets);
+    assert_eq!(nothing.effects, [], "no question to pick on this tab");
     press(&mut ui, &report, KeyInput::char("/"));
     assert_eq!(
         ui.access.menu.as_ref().map(|menu| menu.field),
@@ -915,11 +918,8 @@ fn enter_goes_from_an_account_to_its_role_and_back_again() {
         ))
     );
 
-    // As from every page: the list of the role is between the two.
     go_back(&mut ui);
     assert!(ui.detail.is_none());
-    assert_ne!(ui.screen, Screen::Access);
-    go_back(&mut ui);
     assert_eq!(
         (ui.screen, ui.access.tab, &ui.access.account),
         (Screen::Access, AccessTab::Account, &Some(api))

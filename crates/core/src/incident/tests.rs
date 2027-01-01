@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use bytes::Bytes;
-use kd_api::codes::param;
+use kd_api::Freshness;
 use serde_json::{Value, json};
 
 use super::*;
@@ -395,6 +395,64 @@ fn two_messages_of_one_reason_are_both_told_and_a_long_list_is_cut() {
     );
 }
 
+/// The kubelet writes whole seconds and the scheduler a fraction: within one second the last
+/// warning written comes first, and the same one on two Pods names the last of them.
+#[test]
+fn the_warnings_of_one_second_are_told_the_last_written_first() {
+    let written = |name: &str, reason: &str, version: &str| {
+        let mut event = warning("Pod", name, reason, "said", 1, 40);
+        event["metadata"]["resourceVersion"] = json!(version);
+        event
+    };
+    let mut scheduled = written("api-0", "FailedScheduling", "998");
+    scheduled["lastTimestamp"] = Value::Null;
+    scheduled["eventTime"] = json!(at(40).replace('Z', ".400000Z"));
+    let events = [
+        written("api-0", "BackOff", "1001"),
+        written("api-1", "BackOff", "1002"),
+        written("api-0", "Unhealthy", "1003"),
+        scheduled,
+    ];
+    let held = held(
+        &state(&[], &events),
+        &[a_pod("api-0"), a_pod("api-1")],
+        OPEN,
+    );
+    let seen: Vec<_> = (held.events.iter())
+        .map(|event| (event.reason.as_deref().unwrap_or_default(), &*event.name))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("Unhealthy", "api-0"),
+            ("BackOff", "api-1"),
+            ("FailedScheduling", "api-0")
+        ]
+    );
+}
+
+/// Where the Events are refused, or were never read, that none is held says nothing.
+#[test]
+fn a_report_knows_that_the_events_of_a_namespace_are_refused() {
+    let mut state = state(&[], &[]);
+    let failed = |state: &State| held(state, &[a_pod("api-0")], Span::default()).events_failed;
+    let refused = |state: &State| held(state, &[a_pod("api-0")], Span::default()).events_refused;
+    assert!(!refused(&state));
+    let scope = |namespace: Option<&str>| kd_api::Scope {
+        kind: Kind::Event,
+        namespace: namespace.map(str::to_string),
+    };
+    state.set_freshness(scope(None), Freshness::Forbidden { at: NOW });
+    assert!(refused(&state));
+    // They are read there, namespace by namespace.
+    state.set_freshness(scope(Some("shop")), Freshness::Live);
+    assert!(!refused(&state) && !failed(&state));
+    state
+        .awaited
+        .insert(scope(None), crate::model::FirstList::Failed);
+    assert!(failed(&state));
+}
+
 #[test]
 fn a_resolved_problem_leaves_out_what_came_after_it() {
     let mut late = warning("Pod", "api-0", "Late", "after", 1, 50);
@@ -541,6 +599,23 @@ async fn a_log_that_cannot_be_read_says_why_without_the_server() {
         params.get(param::RESOURCE).map(String::as_str),
         Some("pods/log")
     );
+
+    // The status is said; the sentence names the Node.
+    for status in [500, 422] {
+        let failed = FakeApiServer::new();
+        let message = "Get \"https://192.0.2.7:10250/containerLogs\": connect: connection refused";
+        failed.on(
+            RouteMatch::get(LOG),
+            FakeResponse::kube_status(status, "InternalError", message),
+        );
+        assert_eq!(
+            read(&failed, &request(false)).await,
+            IncidentLog::Failed {
+                code: Code::ReadFailed,
+                params: Params::from([(param::STATUS.to_string(), status.to_string())]),
+            }
+        );
+    }
 
     let gone = || TransportError::ConnectionLost {
         server: "https://api.prod.example.com:6443".to_string(),

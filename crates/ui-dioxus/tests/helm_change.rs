@@ -6,6 +6,8 @@
 
 use dioxus::prelude::*;
 
+use kd_api::Code;
+use kd_api::codes::param;
 use kd_api::edit::EditDraft;
 use kd_api::helm_change::{
     ChangeGoal, ChangeProblem, ChangeStep, HelmProgram, KeptChart, OperationState,
@@ -169,6 +171,26 @@ fn the_editor_holds_the_whole_values_and_the_versions() {
     assert!(!html.contains("Mettre à jour…"));
 }
 
+/// The button that `helm repo update` dims keeps the focus: disabled, it would leave the page
+/// with no key that works.
+#[test]
+fn the_button_that_reads_the_versions_again_is_dimmed_and_not_disabled() {
+    let html = render("helm-upgrade-versions-again", || {
+        let (fixture, mut ui) = editor(None);
+        if let Some(change) = ui
+            .detail
+            .as_mut()
+            .and_then(|detail| detail.release.change.as_mut())
+        {
+            change.versions.reads = true;
+        }
+        (fixture, ui)
+    });
+    let again = button(&html, "Actualiser");
+    assert!(again.contains("aria-disabled=\"true\""), "{again}");
+    assert!(!again.contains(" disabled"), "{again}");
+}
+
 #[test]
 fn a_chart_with_dependencies_has_to_come_from_elsewhere() {
     let page = || {
@@ -218,12 +240,52 @@ fn a_refused_simulation_keeps_what_was_typed() {
     let html = render("helm-upgrade-changed", || {
         editor(Some(ChangeProblem::Changed))
     });
-    assert!(html.contains("Recharger"));
+    let reload = button(&html, "Recharger");
+    assert!(!reload.contains("disabled"), "{reload}");
+    // Offline nothing would be read, and what was typed would go.
+    let html = render("helm-upgrade-changed-offline", || {
+        let (mut fixture, ui) = editor(Some(ChangeProblem::Changed));
+        fixture.status.connection.unreachable = true;
+        (fixture, ui)
+    });
+    let reload = button(&html, "Recharger");
+    assert!(reload.contains("aria-disabled=\"true\""), "{reload}");
+    assert!(reload.contains("title=\"Hors ligne"), "{reload}");
     let html = render("helm-upgrade-checking", || {
         with_helm(page(upgrade(ChangeStep::Checking), type_values))
     });
-    assert!(button(&html, "Simulation par helm…").contains("disabled"));
+    let check = button(&html, "Simulation par helm…");
+    assert!(check.contains("aria-disabled=\"true\""), "{check}");
+    assert!(!check.contains(" disabled"), "it keeps the focus: {check}");
     assert!(html.contains("readonly"));
+}
+
+/// The account may not read the Secret of the release: the page says what to check, once.
+#[test]
+fn a_refused_secret_shows_the_command_to_check() {
+    let command = "kubectl auth can-i get secrets --namespace=shop --context=staging";
+    let refused = ChangeProblem::Unread {
+        code: Code::RevealForbidden,
+        params: [
+            (param::NAMESPACE, "shop"),
+            (param::NAME, "sh.helm.release.v1.web.v14"),
+            (param::COMMAND, command),
+        ]
+        .map(|(name, value)| (name.to_string(), value.to_string()))
+        .into(),
+    };
+    for (name, change) in [
+        ("helm-upgrade-unread", upgrade as fn(ChangeStep) -> _),
+        ("helm-rollback-unread", rollback),
+    ] {
+        let html = render(name, || {
+            with_helm(page(change(ChangeStep::Failed(refused.clone())), |_| {}))
+        });
+        assert!(html.contains("Lecture du Secret shop/sh.helm.release.v1.web.v14 refusée (403)"));
+        assert_eq!(html.matches(command).count(), 1, "{name}");
+        button(&html, "Copier la commande");
+        button(&html, "Recharger");
+    }
 }
 
 #[test]
@@ -276,7 +338,7 @@ fn a_roll_back_shows_the_revisions_and_what_changes() {
     });
     assert!(html.contains("Vers quelle révision"));
     assert!(html.contains("Recharger"));
-    assert!(button(&html, "Revenir à la révision 12…").contains("disabled"));
+    assert!(button(&html, "Revenir à la révision 12…").contains("aria-disabled=\"true\""));
 }
 
 #[test]
@@ -341,8 +403,8 @@ fn a_change_that_runs_dims_the_actions() {
         overview(ChangeGoal::Upgrade, OperationState::Running)
     });
     assert!(html.contains("Mise à jour vers la révision 15"));
-    assert!(button(&html, "Mettre à jour…").contains("disabled"));
-    assert!(button(&html, "Revenir en arrière…").contains("disabled"));
+    assert!(button(&html, "Mettre à jour…").contains("aria-disabled=\"true\""));
+    assert!(button(&html, "Revenir en arrière…").contains("aria-disabled=\"true\""));
     assert_eq!(html.contains("Arrêter…"), cfg!(unix));
     // `helm rollback` cannot be stopped.
     let html = render("helm-rolling-back", || {

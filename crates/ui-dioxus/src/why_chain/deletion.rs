@@ -69,7 +69,7 @@ pub fn deletion_chain(
             let place = Where::of(input.key.namespace.as_deref());
             whole
                 .notes
-                .extend(unread_note(catalog, &step_of(read, &name), read, place));
+                .extend(unread_note(catalog, &name, read, place, context));
             whole.reveal_key = reveal_key_of(&[&input.key.name, "unread"]);
             whole.copy = summary_copy(catalog, &whole, &[], &[], context);
             WhyState::Shown(Box::new(whole))
@@ -78,20 +78,11 @@ pub fn deletion_chain(
             let drawn = Drawn {
                 catalog,
                 deletion,
+                context,
                 now,
             };
-            WhyState::Shown(Box::new(drawn.chain(expanded, others_open, context)))
+            WhyState::Shown(Box::new(drawn.chain(expanded, others_open)))
         }
-    }
-}
-
-/// What a note calls a step that was not read: what was asked for, else the object.
-fn step_of(read: &ChainRead, name: &str) -> String {
-    match read {
-        ChainRead::Forbidden { resource, .. } | ChainRead::Unavailable { resource } => {
-            safe(resource)
-        }
-        _ => name.to_string(),
     }
 }
 
@@ -99,11 +90,13 @@ fn step_of(read: &ChainRead, name: &str) -> String {
 struct Drawn<'a> {
     catalog: &'a Catalog,
     deletion: &'a Deletion,
+    /// The context in use.
+    context: Option<&'a str>,
     now: UnixMillis,
 }
 
 impl Drawn<'_> {
-    fn chain(&self, expanded: bool, others_open: bool, context: Option<&str>) -> WhyChain {
+    fn chain(&self, expanded: bool, others_open: bool) -> WhyChain {
         let catalog = self.catalog;
         let deletion = self.deletion;
         // Before the object is said to be stuck, what it waits for is no cause.
@@ -154,7 +147,7 @@ impl Drawn<'_> {
             &root.as_ref().map(cause_text).unwrap_or_default(),
             &title,
         ]);
-        whole.copy = summary_copy(catalog, &whole, &every, &[], context);
+        whole.copy = summary_copy(catalog, &whole, &every, &[], self.context);
         whole
     }
 
@@ -259,7 +252,7 @@ impl Drawn<'_> {
             ),
         )];
         if self.deletion.grace_seconds > 0 {
-            let grace = human_duration(i64::from(self.deletion.grace_seconds) * 1_000);
+            let grace = chosen_duration(i64::from(self.deletion.grace_seconds) * 1_000);
             let value = if self.now >= self.deletion.due_at {
                 let values = [("grace", &*grace), ("duration", &ago(self.deletion.due_at))];
                 catalog.text_with(words::GRACE_OVER, &values)
@@ -335,9 +328,10 @@ impl Drawn<'_> {
                 if CLUSTER_RESOURCES.contains(&resource.as_str()));
             unread_note(
                 self.catalog,
-                &step_of(read, &safe(&deletion.object.name)),
+                &safe(&deletion.object.name),
                 read,
                 if of_cluster { Where::Cluster } else { place },
+                self.context,
             )
         });
         said.into_iter().chain(unread).collect()
@@ -413,9 +407,10 @@ impl Drawn<'_> {
         if !self.deletion.stuck {
             return;
         }
-        let tone = match found.gravity {
-            BlockGravity::Broken => Tone::Critical,
-            BlockGravity::Waits => Tone::Warning,
+        let tone = match (found.certain, found.gravity) {
+            (false, _) => Tone::Probable,
+            (true, BlockGravity::Broken) => Tone::Critical,
+            (true, BlockGravity::Waits) => Tone::Warning,
         };
         for node in nodes.iter_mut() {
             node.tone = tone;
@@ -425,13 +420,16 @@ impl Drawn<'_> {
         }
         if let Some(node) = nodes.first_mut() {
             mark_cause(self.catalog, node, None);
-            if !found.certain
-                && let Some(tag) = node.tags.first_mut()
-            {
-                *tag = WhyTag {
-                    class: "prob",
-                    text: self.catalog.text(why_keys::PROBABLE_CAUSE),
-                };
+            if let Some(tag) = node.tags.first_mut() {
+                if !found.certain {
+                    *tag = WhyTag {
+                        class: "prob",
+                        text: self.catalog.text(why_keys::PROBABLE_CAUSE),
+                    };
+                } else if tone != Tone::Critical {
+                    // It waits: nothing is broken.
+                    tag.class = HELD_CAUSE;
+                }
             }
         }
     }

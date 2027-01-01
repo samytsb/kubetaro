@@ -75,6 +75,7 @@ use crate::chain::{Certainty, ChainDocument};
 use crate::codes::Code;
 use crate::freshness::Freshness;
 use crate::key::ObjectKey;
+use crate::resources::{KindList, argo, cert_manager};
 use crate::time::{DurationMillis, UnixMillis};
 use crate::volume_usage::{Filled, VolumeLimit};
 
@@ -223,6 +224,8 @@ pub enum IssueReason {
     VolumeNearlyFull,
     /// A Certificate with `Ready` not `True` (not expired): "{name} cannot renew".
     CertificateNotReady,
+    /// The same for one that was never issued: "{name} cannot be issued".
+    CertificateNeverIssued,
     /// A ready Certificate within 7 days of its end whose renewal time passed: "{name}
     /// cannot renew".
     CertificateRenewalOverdue,
@@ -273,6 +276,7 @@ impl IssueReason {
             IssueReason::ClaimPending => "claim_pending",
             IssueReason::VolumeNearlyFull => "volume_nearly_full",
             IssueReason::CertificateNotReady => "certificate_not_ready",
+            IssueReason::CertificateNeverIssued => "certificate_never_issued",
             IssueReason::CertificateRenewalOverdue => "certificate_renewal_overdue",
             IssueReason::CertificateExpired => "certificate_expired",
             IssueReason::CertificateExpiring => "certificate_expiring",
@@ -497,6 +501,19 @@ pub enum IssueSource {
     Certificates,
 }
 
+impl IssueSource {
+    /// Whether the cluster serves its kind in the version that the app reads: elsewhere it never
+    /// answers. Those that every cluster has, and the ones the engine follows, always are.
+    pub fn is_served(self, kinds: &KindList) -> bool {
+        let (id, version) = match self {
+            IssueSource::Applications => (argo::applications(), argo::VERSION),
+            IssueSource::Certificates => (cert_manager::certificates(), cert_manager::VERSION),
+            _ => return true,
+        };
+        kinds.get(id).is_some_and(|kind| kind.version == version)
+    }
+}
+
 /// The number of issues of each tab, all of them (the list sends the first ones only).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct IssueCounts {
@@ -522,8 +539,8 @@ impl IssueCounts {
 pub struct IssueList {
     /// When it was computed (host clock).
     pub at: UnixMillis,
-    /// Freshness of the Pod watch: [`Freshness::Untracked`] while no Pod list was read
-    /// (not connected, first data not there yet: the skeleton rows).
+    /// Freshness of the Pod watch: [`Freshness::Untracked`] while no Pod list was read (not
+    /// connected, first data not there yet or failed: [`IssueList::awaits_pods`]).
     pub pods: Freshness,
     /// The size of each tab.
     pub counts: IssueCounts,
@@ -547,6 +564,13 @@ pub struct IssueList {
     pub resolved_since: UnixMillis,
     /// The sources refused with a 403 (watch or reading): their issues are missing.
     pub unreadable: Vec<IssueSource>,
+    /// The sources that could not be read for another reason: their issues are missing too.
+    #[serde(default)]
+    pub failed: Vec<IssueSource>,
+    /// The sources that had not answered when the list was made: it says nothing of them. A
+    /// kind the cluster does not serve may stay here.
+    #[serde(default)]
+    pub unanswered: Vec<IssueSource>,
 }
 
 impl IssueList {
@@ -563,7 +587,25 @@ impl IssueList {
             resolved: Vec::new(),
             resolved_since: at,
             unreadable: Vec::new(),
+            failed: Vec::new(),
+            unanswered: Vec::new(),
         }
+    }
+
+    /// Whether the Pods are still to come: none was read, and one of their lists has not
+    /// answered (the skeleton rows).
+    pub fn awaits_pods(&self) -> bool {
+        self.pods == Freshness::Untracked && !self.pods_failed()
+    }
+
+    /// Whether every list of Pods has answered and none was read, one of them for another
+    /// reason than a missing right.
+    pub fn pods_failed(&self) -> bool {
+        matches!(
+            self.pods,
+            Freshness::Untracked | Freshness::Forbidden { .. }
+        ) && self.failed.contains(&IssueSource::Pods)
+            && !self.unanswered.contains(&IssueSource::Pods)
     }
 
     /// The issue of `id`, open or watched.

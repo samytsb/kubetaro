@@ -287,6 +287,18 @@ fn an_answer_that_misses_something_says_so() {
             "Aucun compte trouvé qui peut tout faire dans payments, mais la réponse est incomplète",
         ],
     );
+    // "Lu à" is the moment of an answer: when nothing could be read, the page was only tried.
+    assert!(
+        said.contains("Essayé à") && !said.contains("Lu à"),
+        "{said}"
+    );
+    let half = RbacList::ALL[1..].iter();
+    let half = half.map(|list| refused(*list, "dev", &[])).collect();
+    let said = text(center(&page("access-half", &empty(half), &ui)));
+    assert!(
+        said.contains("Lu à") && !said.contains("Essayé à"),
+        "{said}"
+    );
     let html = page("access-nobody", &empty(Vec::new()), &ui);
     let said = text(center(&html));
     in_order(
@@ -561,7 +573,11 @@ fn the_detail_of_a_pod_and_of_a_service_account_lead_to_its_rights() {
     let mut ui = detail_ui(key, DetailTab::Overview);
     ui.screen = Screen::Kind(ResourceId::of("", "serviceaccounts"));
     let html = render_in("access-link", with_kinds(detail), ui, Locale::Fr, WINDOW);
-    assert!(html.contains("full-why rgt-its"));
+    // In the box of the first buttons of a detail, which has their place under the tabs.
+    assert!(
+        html.contains("class=\"inc-links\"><button class=\"full-why rgt-its\""),
+        "{html}"
+    );
 }
 
 /// The first tab again after an account: its question is the one it had.
@@ -578,4 +594,20 @@ fn the_other_tab_keeps_its_question() {
     let html = page("access-other-tab", &account_report(), &ui);
     assert!(center(&html).contains("rgt-wait"));
     assert_eq!(account_report().query, account_query());
+}
+
+/// What a screen reader has of `html`: its text, with nothing put between two pieces.
+fn read(html: &str) -> String {
+    let pieces = html.split('<');
+    let pieces = pieces.map(|piece| piece.split_once('>').map_or(piece, |(_, text)| text));
+    let text = pieces.collect::<String>();
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The title of what is missing and the first reason are two pieces of one line.
+#[test]
+fn the_title_of_what_is_missing_ends_before_the_reason() {
+    let html = page("access-read", &incomplete_report(), &access_ui());
+    let page = read(center(&html));
+    assert!(page.contains("Réponse incomplète kind-admin"), "{page}");
 }

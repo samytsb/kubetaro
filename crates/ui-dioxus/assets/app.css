@@ -106,7 +106,8 @@ button:disabled { cursor: default; }
   position: relative; height: var(--row-h); margin: 0 6px; border-radius: var(--r-radius-row); color: var(--text-2); cursor: pointer;
   font-size: 12.5px; font-weight: 440; font-stretch: 89%; font-variant-numeric: tabular-nums;
 }
-.row::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.row::after { position: absolute; left: 10px; right: 10px; top: calc(-1 * var(--border)); height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.row + .row::after { content: ""; }
 .row:hover { background: var(--hover-wash); }
 .cell { height: 100%; display: flex; align-items: center; padding: 0 10px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cell.z { color: var(--text-3); }
@@ -133,6 +134,8 @@ button:disabled { cursor: default; }
 .use-line .nm, .use-line .of { color: var(--text-3); }
 .use-line b { font-weight: var(--fw-medium); color: var(--text); }
 .use-line .use-bar { width: 64px; }
+/* No column to keep there: the number follows its name. */
+.use-line .use-bar.none { display: none; }
 .use-line.hot b { color: var(--critical-text); }
 /* The two charts of a detail, side by side when both fit. */
 .use-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px 24px; }
@@ -178,7 +181,7 @@ button:disabled { cursor: default; }
 .use-chart .grid { stroke: var(--r-chart-grid); stroke-width: 1; }
 .use-chart .times.axis { position: relative; height: 16px; }
 .use-chart .axis .mark { position: absolute; translate: -50% 0; white-space: nowrap; }
-.use-chart .axis .mark.edge { translate: 0 0; }
+.use-chart .axis .mark.first { translate: 0 0; }
 .use-chart .axis .now { margin-left: auto; font-weight: 540; color: var(--text-2); }
 .use-table { max-height: 236px; overflow: auto; overscroll-behavior: contain; font-size: var(--fs-sm); }
 .use-table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -196,13 +199,15 @@ button:disabled { cursor: default; }
 .es-history .h.off { background: repeating-linear-gradient(135deg, var(--line-strong) 0 1.5px, transparent 1.5px 4px); }
 .es-history .h.pre { background: color-mix(in srgb, var(--text) 3%, transparent); }
 .cell > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A letter can be drawn a little wider than its text: the last one keeps its edge. */
+.cell > span:not(.use-bar) { margin-right: -2px; padding-right: 2px; }
 .cell.num { justify-content: flex-end; font-variant-numeric: tabular-nums; }
 /* The name opens the detail: a link on hover. */
 .cell.id .open { cursor: pointer; }
 .cell.id .open:hover { box-shadow: 0 1px 0 currentColor; }
 .cell.ready.partial { color: var(--text); }
 .row.sel { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
-.row.sel::after, .row:has(+ .row.sel)::after { display: none; }
+.row.sel::after, .row.sel + .row::after { display: none; }
 /* Possibly stale data: the only desaturated data. The check of a row keeps its color. */
 .row.stale { color: var(--text-3); }
 .row.stale > .cell { filter: saturate(0); }
@@ -232,7 +237,7 @@ button:disabled { cursor: default; }
 .st.done { color: var(--text-3); }
 .st.done i { background: var(--text-3); }
 /* A list without a row: a title, one sentence, the button that brings the rows back. */
-.empty { display: flex; flex-direction: column; align-items: center; padding: 72px 24px; text-align: center; color: var(--text-2); }
+.empty { display: flex; flex-direction: column; align-items: center; padding: 72px 24px; text-align: center; text-wrap: balance; color: var(--text-2); }
 .empty-title { margin: 0; max-width: 560px; font: 590 18px/1.35 var(--r-font); font-stretch: 95%; letter-spacing: -0.012em; color: var(--text); overflow-wrap: anywhere; }
 .empty-note { max-width: 460px; margin: 6px 0 0; line-height: var(--lh); }
 .empty .btn { margin-top: 18px; }
@@ -301,10 +306,11 @@ button:disabled { cursor: default; }
   position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 150px 92px; align-items: center; gap: 10px;
   height: var(--picker-row-h); margin: 0 6px; padding: 0 10px; border-radius: var(--r-radius-control); cursor: pointer;
 }
-.wrow::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.wrow::after { position: absolute; left: 10px; right: 10px; top: calc(-1 * var(--border)); height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.wrow + .wrow::after { content: ""; }
 .wrow:hover { background: var(--hover-wash); }
 .wrow.on { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
-.wrow.on::after, .wrow:has(+ .wrow.on)::after, .wrow:has(+ .wgrp)::after, .wrow:last-child::after { display: none; }
+.wrow.on::after, .wrow.on + .wrow::after { display: none; }
 /* Greyed: the cells only (the hover and selection grounds of the row stay whole). */
 .wrow.off > * { opacity: 0.55; }
 .wrow .who { min-width: 0; display: flex; flex-direction: column; }
@@ -379,7 +385,7 @@ button:disabled { cursor: default; }
   padding: 0; border: 0; border-radius: var(--r-radius-row); background: transparent; color: var(--text-3); cursor: pointer;
   transition: background-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
 }
-.icon-btn:hover:not(:disabled) { background: var(--hover-wash); color: var(--text); }
+.icon-btn:hover:not(:disabled, [aria-disabled="true"]) { background: var(--hover-wash); color: var(--text); }
 .icon-btn .chev { display: flex; color: inherit; transition: transform var(--dur-panel) var(--ease-out); }
 
 /* ---------- The small line of a stat (src/ui/charts.rs), in a tone ---------- */
@@ -403,7 +409,7 @@ button:disabled { cursor: default; }
   from { opacity: 0; transform: translateX(16px); }
   to { opacity: 1; transform: none; }
 }
-.chain-state { padding: var(--space-8) var(--space-2); text-align: center; font-size: var(--fs-sm); color: var(--text-3); }
+.chain-state { padding: var(--space-8) var(--space-2); text-align: center; text-wrap: balance; font-size: var(--fs-sm); color: var(--text-3); }
 /* The one scroller of the "Why?". Its last 24 px fade above the actions row: an opacity
    mask (alpha only, nothing painted; its colour stop is an opaque token), the one exception
    to "no gradient". Each scroller pads its end by the same 24 px, so at the end of the
@@ -414,7 +420,7 @@ button:disabled { cursor: default; }
   mask-image: linear-gradient(to bottom, var(--app) calc(100% - var(--space-6)), transparent);
 }
 .why-scroll > :last-child { margin-bottom: 0; }
-.why-scroll > .chain-state { padding: 0; text-align: left; }
+.why-scroll > .chain-state { padding: 0; text-align: left; text-wrap: pretty; }
 
 /* Header: the eyebrow, the cause as a sentence, "Root cause" and "Affected" */
 .why-eyebrow { display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 540; font-stretch: 91%; color: var(--text-2); }
@@ -468,7 +474,7 @@ button:disabled { cursor: default; }
 /* The trace, on a rail: a hairline through the discs */
 .trace { list-style: none; margin: 0; padding: 0 0 0 30px; position: relative; }
 .trace::before { content: ""; position: absolute; left: 9.5px; top: 10px; bottom: 26px; width: 1px; background: var(--line-3); }
-.trace.deleted { opacity: 0.55; filter: saturate(0); }
+.trace.deleted { filter: saturate(0); }
 /* Reveal: 60 ms stagger (inline delay), 180 ms ease-out, once per conclusion */
 .reveal { animation: chain-reveal var(--dur-chain-reveal) var(--ease-out) both; }
 @keyframes chain-reveal {
@@ -485,6 +491,11 @@ button:disabled { cursor: default; }
 .node .pt.num, .step > .num:not(:empty) { width: 20px; height: 20px; }
 .node .pt.num { left: -30px; top: 0; }
 .pane.over .node .pt { background: var(--raised); }
+/* The rail ends at the last disc, however high its step is. */
+.trace:not(.across) > .node:last-child::before { content: ""; position: absolute; left: -21px; top: 10px; bottom: -3px; width: 3px; background: var(--app); }
+/* A Pod of an unfolded group stands 14px further in, and the rail does not. */
+.trace:not(.across) > .node.member:last-child::before { left: -35px; }
+.pane.over .trace:not(.across) > .node:last-child::before { background: var(--raised); }
 /* A failing node is ringed in its tone; the cause is filled only when it is red; the start
    is ringed in --text-2 (in its tone when it is the cause); a probable or absent node is
    dashed. */
@@ -512,7 +523,7 @@ button:disabled { cursor: default; }
 .trace.across > .step:not(:last-child)::before { content: ""; position: absolute; top: 10px; left: 28px; right: -16px; height: 1px; background: var(--line-3); }
 .trace.across > .step > .lines { list-style: none; margin: 0; padding: 0; }
 .trace.across .edge {
-  position: absolute; top: 0; left: 28px; right: -16px; width: fit-content; max-width: calc(100% - 28px); height: 20px;
+  position: absolute; top: 0; left: 28px; right: -16px; width: fit-content; max-width: calc(100% - 12px); height: 20px;
   margin: 0 auto; padding: 0 var(--space-2); background: var(--app);
 }
 .trace.across .node, .trace.across .group { margin: 0; }
@@ -537,9 +548,9 @@ button:disabled { cursor: default; }
 }
 .node .k .icon { flex: none; color: var(--text-3); }
 .node .k .kn { flex: none; font-weight: 570; color: var(--text); }
-/* The state: each part in its own tone ("Synced" in --text-2, "Degraded" red). At the right
-   of the kind while it fits there, else at the left of its own line. */
-.node .k > :has(+ .nst) { margin-right: auto; }
+/* The state, last of the line: each part in its own tone ("Synced" in --text-2, "Degraded" red).
+   At the right of the kind while it fits there, else at the left of its own line. */
+.node .k.stated > :nth-last-child(2) { margin-right: auto; }
 .node .k .nst { min-width: 0; font-size: 12.5px; font-weight: 540; font-stretch: 91%; color: var(--text-2); }
 .node .k .nst > span { white-space: nowrap; }
 .node .k .nst > span + span::before { content: " · "; color: var(--text-3); }
@@ -548,6 +559,7 @@ button:disabled { cursor: default; }
 .node .k .nst .warn { color: var(--warning-text); }
 .tag { flex: none; display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: var(--r-radius-key); font-size: 11.5px; font-weight: 540; font-stretch: 92%; white-space: nowrap; }
 .tag.root { color: var(--critical-text); background: var(--critical-wash); }
+.tag.root.warn { color: var(--warning-text); background: var(--warning-wash); }
 .tag.prob { color: var(--warning-text); background: var(--warning-wash); }
 .tag.start { color: var(--text-2); background: var(--r-slab-wash-2); }
 .nm2 { margin: 3px 0; font-family: var(--mono); font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; letter-spacing: 0; }
@@ -634,6 +646,8 @@ button:disabled { cursor: default; }
 /* The buttons keep their size; only a long "Open <kind>" ends with an ellipsis, its ↵
    kept. "Copied" floats over the top right of the row, never in it. */
 .why-actions .btn { flex: none; }
+/* In the pane, closer: "Ouvrir l'ExternalSecret" and the longer names of the keys fit whole. */
+.chain.inpane .why-actions .btn { padding: 0 10px; }
 .why-actions .btn.primary { flex: 0 1 auto; min-width: 0; }
 .why-actions .btn .open-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .why-actions .btn .kbd, .why-actions .btn .icon { flex: none; }
@@ -653,8 +667,8 @@ button:disabled { cursor: default; }
 }
 .btn .icon { color: var(--text-2); }
 .btn:hover:not(:disabled) { background: var(--r-slab-wash-3); }
-.btn:disabled { color: var(--text-3); background: var(--r-slab-wash); cursor: default; }
-.btn:disabled .icon { color: var(--text-3); }
+.btn:disabled, .btn[aria-disabled="true"], .btn[aria-disabled="true"]:hover { color: var(--text-3); background: var(--r-slab-wash); cursor: default; }
+.btn:disabled .icon, .btn[aria-disabled="true"] .icon { color: var(--text-3); }
 .btn.primary { color: var(--btn-text); background: var(--btn-bg); }
 .btn.primary .icon { color: inherit; }
 .btn.primary:hover:not(:disabled) { background: var(--r-solid-hover); }
@@ -681,7 +695,9 @@ button:disabled { cursor: default; }
 }
 .banner.critical { background: var(--critical-wash); }
 .banner.warning { background: var(--warning-wash); }
-.banner-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+/* One line stands level with its buttons. Never by `align-items`: a banner higher than its room
+   scrolls, and its first lines would be over the top. */
+.banner-body { flex: 1; min-width: 0; margin-block: auto; display: flex; flex-direction: column; gap: 3px; }
 .banner p { margin: 0; }
 .banner-title { font-size: 13.5px; font-weight: 560; letter-spacing: -0.003em; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
 /* The hexagon of the status, before the words, which stay on one edge. */
@@ -698,7 +714,7 @@ button:disabled { cursor: default; }
 .banner.critical .banner-title { color: var(--critical-text); }
 .banner.warning .banner-title { color: var(--warning-text); }
 .banner-detail { overflow-wrap: anywhere; }
-.banner code, .access code {
+.banner code, .access code, .kind-banner code {
   font-family: var(--mono); font-size: 12px; color: var(--text); letter-spacing: 0;
   padding: 1px var(--space-1); border-radius: var(--r-radius-key); background: var(--r-slab-wash); overflow-wrap: anywhere;
 }
@@ -713,7 +729,9 @@ button:disabled { cursor: default; }
 }
 .banner-actions { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
 .banner-actions .btn { height: var(--r-size-control); padding: 0 11px; border-radius: var(--r-radius-control); font-size: 12.5px; }
-.banner .banner-code { margin-left: var(--space-2); background: transparent; padding: 0; color: var(--text-2); font-size: 11.5px; }
+/* The gap is on the side of the text: the code may start a line. */
+.banner-detail > span { margin-right: 5px; }
+.banner .banner-code { background: transparent; padding: 0; color: var(--text-2); font-size: 11.5px; }
 
 /* Access lines above a table: "Vue limitée à N namespaces (droits)", the cap line */
 .access { flex: none; display: flex; flex-direction: column; gap: var(--space-1); margin-bottom: var(--space-2); }
@@ -740,17 +758,18 @@ button:disabled { cursor: default; }
   height: 28px; padding: 0 var(--space-2); gap: 6px; border-radius: var(--r-radius-row); background: transparent; box-shadow: none;
   font-size: 12.8px; font-weight: 440; font-stretch: 91%; white-space: nowrap;
 }
-.dactions .btn:hover:not(:disabled) { background: var(--hover-wash); }
-.dactions .btn:disabled { background: transparent; opacity: 0.45; }
+.dactions .btn:hover:not(:disabled, [aria-disabled="true"]) { background: var(--hover-wash); }
+.dactions .btn:is(:disabled, [aria-disabled="true"]) { background: transparent; opacity: 0.45; }
 /* A button of the action bar of an object with the hidden reason it is disabled with
    (its tooltip is on this wrapper) */
 .dact { display: inline-flex; align-items: center; }
 .dactions .dmore .pmenu { top: calc(100% + 6px); bottom: auto; right: 0; z-index: 30; }
 
 .oname { grid-area: name; display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+/* Letters are closer than they are wide: two pixels more keep the last one whole. */
 .oname h2 {
-  min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: 20px; font-weight: 590; letter-spacing: -0.02em; line-height: 30px; color: var(--text);
+  min-width: 0; margin: 0 -2px 0 0; padding-right: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 20px; font-weight: 590; font-stretch: 95%; letter-spacing: -0.02em; line-height: 30px; color: var(--text);
 }
 .oname .pbadge { flex: none; height: 22px; margin: 0; box-shadow: none; }
 .ometa {
@@ -762,8 +781,9 @@ button:disabled { cursor: default; }
 .ometa .ns { height: 24px; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; cursor: pointer; text-decoration: underline 1px color-mix(in srgb, var(--text) 32%, transparent); text-underline-offset: 4px; }
 .ometa .ns:hover { text-decoration-color: currentColor; }
 /* A status beside a word: a hexagon, filled when it fails, hollow while it waits; good is a
-   small dot. */
-.ometa .pbadge { height: 24px; padding: 0; gap: 7px; border-radius: 0; background: none; font-size: inherit; font-weight: 540; }
+   small dot. On the top of its line, not on the foot of its mark: the line is as high with
+   each of them. */
+.ometa .pbadge { vertical-align: top; height: 24px; padding: 0; gap: 7px; border-radius: 0; background: none; font-size: inherit; font-weight: 540; }
 .ometa .pbadge.bad, .ometa .pbadge.warn { background: none; }
 .ometa .pbadge i { width: 9px; height: 10px; border-radius: 0; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
 .ometa .pbadge.bad i { background: var(--critical-text); }
@@ -774,7 +794,8 @@ button:disabled { cursor: default; }
 .ometa .pbadge.ok i, .ometa .pbadge.done i { width: 7px; height: 7px; border-radius: 50%; clip-path: none; }
 .ometa .pbadge.ok, .ometa .pbadge.done { color: var(--text); font-weight: 440; }
 .detail-deleted { flex: none; margin: var(--space-2) var(--space-6) 0; padding: 6px var(--space-3); border-radius: var(--r-radius-table); box-shadow: inset 0 0 0 1px var(--line); color: var(--text-2); font-size: var(--fs-sm); }
-.drawer.deleted .detail-body { opacity: 0.55; filter: saturate(0); }
+/* Without its colours, and as easy to read. */
+.drawer.deleted .detail-body { filter: saturate(0); }
 
 /* The tabs: one object, the selected one inverted, as the views of a list. */
 .utabs { flex: none; display: flex; gap: 1px; padding: 9px 18px 9px 37px; border-bottom: var(--border) solid var(--line); }
@@ -793,8 +814,8 @@ button:disabled { cursor: default; }
   font-size: 12.8px; scroll-behavior: smooth;
 }
 .detail-body.logs-body { padding: 0; overflow: hidden; }
-.detail-state { padding: var(--space-8) var(--space-2); text-align: center; font-size: var(--fs-sm); color: var(--text-3); }
-.detail-state.failed { margin-top: var(--space-4); text-align: left; padding: var(--space-4); border-radius: var(--r-radius-table); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--critical) 28%, transparent); background: var(--critical-wash); color: var(--text-2); }
+.detail-state { padding: var(--space-8) var(--space-2); text-align: center; text-wrap: balance; font-size: var(--fs-sm); color: var(--text-3); }
+.detail-state.failed { margin-top: var(--space-4); text-align: left; text-wrap: pretty; padding: var(--space-4); border-radius: var(--r-radius-table); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--critical) 28%, transparent); background: var(--critical-wash); color: var(--text-2); }
 .detail-state p { margin: 0 0 var(--space-1); }
 .detail-state .fail-title { color: var(--critical-text); font-weight: var(--fw-medium); font-size: var(--fs-md); }
 .detail-state .fail-code { color: var(--text-3); font-size: var(--fs-xs); }
@@ -852,10 +873,11 @@ button:disabled { cursor: default; }
 .ctr .ct-last { margin: 4px 0 0; font-size: 12.5px; color: var(--text-2); }
 .ctr .msg { margin-top: 6px; font-family: var(--mono); font-size: 12px; line-height: 1.55; color: var(--text-2); overflow-wrap: anywhere; }
 
-/* Conditions (the detail and the generic kinds): its dot, type, status, reason, time */
-.conds { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+/* Conditions (the detail and the generic kinds): its dot, type, status, reason, time. The
+   columns are those of the list: the longest type makes the same room in every row. */
+.conds { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(130px, max-content) 64px minmax(0, 1fr) auto; column-gap: var(--space-3); }
 .conds .cond {
-  position: relative; display: grid; grid-template-columns: minmax(130px, max-content) 64px minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-3);
+  position: relative; grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center;
   grid-template-rows: minmax(30px, auto); min-height: 30px; border-top: var(--border) solid var(--r-slab-line-soft); font-size: 12.5px; font-stretch: 91%;
 }
 .conds .cond:first-child { border-top: 0; }
@@ -937,8 +959,9 @@ button:disabled { cursor: default; }
 .ev .em .msg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ev .cnt, .ev .age { color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ev .age { text-align: right; }
-/* The Events tab: every message whole, wrapped; the other columns on its first line */
-.evs.all .ev { height: auto; min-height: 32px; padding: 8px 0 7px; align-items: start; line-height: 16px; }
+/* The Events tab: every reason whole, and every message, wrapped; the other columns on its
+   first line */
+.evs.all .ev { grid-template-columns: 16px 200px minmax(0, 1fr) auto 60px; height: auto; min-height: 32px; padding: 8px 0 7px; align-items: start; line-height: 16px; }
 .evs.all .ev .ic { height: 16px; align-items: center; }
 .evs.all .ev .em .msg { white-space: normal; overflow-wrap: anywhere; }
 
@@ -946,14 +969,16 @@ button:disabled { cursor: default; }
    the state at the right in its tone; under the name when both do not fit */
 /* The first name stands as near its title as in the other parts. */
 .rels { display: flex; flex-direction: column; margin-top: -5px; }
+/* Under a sentence there is no title whose space it takes back. */
+.muted + .rels { margin-top: 6px; }
 .rel { display: flex; align-items: center; gap: 10px; height: 30px; min-width: 0; font-size: 12.5px; font-stretch: 89%; }
 .rel .kd { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); }
 .rel .rlink, .rel .rname { flex: 0 0 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 540; }
 .rel.two { flex-wrap: wrap; height: auto; padding: 6px 0; row-gap: 2px; }
 .rel.two .rst { flex: 1 0 100%; margin-left: 0; justify-content: flex-end; }
-.rel .rlink { color: var(--text); text-decoration: underline 1px color-mix(in srgb, var(--text) 32%, transparent); text-underline-offset: 4px; }
+.rel .rlink { margin: 0 -2px -2px 0; padding: 0 2px 2px 0; color: var(--text); text-decoration: underline 1px color-mix(in srgb, var(--text) 32%, transparent); text-underline-offset: 3px; }
 .rel .rlink:hover { text-decoration-color: currentColor; }
-.rel .rname { color: var(--text-2); }
+.rel .rname { margin-right: -2px; padding-right: 2px; color: var(--text-2); }
 .rel .rst { margin-left: auto; flex: 0 1000 auto; min-width: 0; justify-content: flex-end; }
 .rel .rst { font-size: 12.5px; }
 .rel .rst.crit, .rel .rst.warn { font-weight: 540; }
@@ -976,7 +1001,8 @@ p.warns { color: var(--warning-text); }
 .rules { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
 .rules th { padding: var(--space-1) var(--space-2); border-bottom: var(--border) solid var(--line); text-align: left; font-weight: var(--fw-medium); color: var(--text-3); }
 .rules td { padding: var(--space-1) var(--space-2); border-bottom: var(--border) solid var(--line); vertical-align: top; overflow-wrap: anywhere; font-family: var(--mono); color: var(--text); }
-.rules td.opens { cursor: pointer; text-decoration: underline; }
+.rules .rlink { color: var(--text); text-decoration: underline 1px color-mix(in srgb, var(--text) 32%, transparent); text-underline-offset: 3px; }
+.rules .rlink:hover { text-decoration-color: currentColor; }
 
 /* Labels: mono chips */
 .lbls { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1014,7 +1040,8 @@ p.warns { color: var(--warning-text); }
 .chain.inline .why-actions { padding: 0 6px; border-top: 0; }
 .chain.inline .why-actions .pmore { margin-left: 0; }
 .chain.inline .why-actions .pmenu { left: 0; right: auto; }
-.chain.inline .why-actions .copied { left: 6px; right: auto; }
+/* There is room after the buttons, and the chain ends right over them: nothing is covered. */
+.chain.inline .why-actions .copied { position: static; order: 1; min-width: 0; padding: 0; background: none; box-shadow: none; }
 .why-ask { padding: var(--space-8) 0; display: flex; justify-content: center; }
 
 /* YAML (read only): mono 12.5, line numbers in --text-3 (CSS counters, not copied) */
@@ -1029,21 +1056,22 @@ p.warns { color: var(--warning-text); }
   white-space: pre; overflow-x: auto; tab-size: 2; letter-spacing: 0; counter-reset: yaml-line;
 }
 .yaml .yl::before {
-  counter-increment: yaml-line; content: counter(yaml-line); display: inline-block; width: 44px; padding-right: var(--space-3);
+  counter-increment: yaml-line; content: counter(yaml-line); display: inline-block; box-sizing: border-box; width: 44px; padding-right: var(--space-3);
   text-align: right; color: var(--text-3); -webkit-user-select: none; user-select: none;
 }
-.yaml .yk { color: var(--link); }
+.yaml .yk { color: var(--r-code-key); }
 /* YAML (edit mode): the same well, the line numbers in a gutter of the width of the
    counters, then the text field (no wrap, as tall as its lines: the drawer scrolls).
+   The room under the lines is the one of the field: its scroll bar is drawn there.
    The well takes the ring of a focused field. */
-.yaml.yaml-edit { display: flex; align-items: flex-start; padding-right: 0; overflow: hidden; }
+.yaml.yaml-edit { display: flex; align-items: flex-start; padding-right: 0; padding-bottom: 0; overflow: hidden; }
 .yaml.yaml-edit:focus-within { box-shadow: inset 0 0 0 1px var(--accent); }
 .yaml-gutter {
   flex: none; width: 44px; margin: 0; padding: 0 var(--space-3) 0 0; text-align: right;
   font: inherit; line-height: inherit; color: var(--text-3); -webkit-user-select: none; user-select: none;
 }
 .yaml-input {
-  flex: 1; min-width: 0; margin: 0; padding: 0 var(--space-4) 0 0; border: 0; outline: none; resize: none;
+  flex: 1; min-width: 0; margin: 0; padding: 0 var(--space-4) var(--space-3) 0; border: 0; outline: none; resize: none;
   background: transparent; color: var(--text); caret-color: var(--accent);
   font: inherit; line-height: inherit; letter-spacing: inherit; tab-size: 2;
   white-space: pre; overflow-x: auto; overflow-y: hidden;
@@ -1123,11 +1151,11 @@ p.warns { color: var(--warning-text); }
   border: 0; border-radius: var(--r-radius-control); background: transparent; font-size: 12.5px; font-stretch: 91%; color: var(--text-3); white-space: nowrap;
 }
 .tog .icon { color: inherit; }
-.tog:hover:not(:disabled) { color: var(--text); background: var(--hover-wash); }
+.tog:hover:not(:disabled, [aria-disabled="true"]) { color: var(--text); background: var(--hover-wash); }
 .tog.on, .tog.on:hover:not(:disabled) { color: var(--text); background: var(--r-slab-wash-2); }
 .tog.paused { color: var(--text-2); }
 .tog.on.paused { color: var(--text); }
-.tog:disabled { opacity: 0.45; cursor: default; }
+.tog:disabled, .tog[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 .ldown { flex: none; width: 28px; height: 28px; }
 
 /* The state line of the stream */
@@ -1139,11 +1167,11 @@ p.warns { color: var(--warning-text); }
 .log-state.warning > i { background: var(--warning); }
 .log-state.critical { margin: var(--space-2) var(--space-6) 0; padding: 6px var(--space-3); border-radius: var(--r-radius-table); background: var(--critical-wash); color: var(--critical-text); }
 .log-state.critical > i { background: var(--critical); }
-.log-state .log-action { color: var(--text); font-family: var(--mono); }
+.log-state .log-action { color: var(--text); overflow-wrap: anywhere; }
 .log-state .log-code { color: var(--text-3); font-size: var(--fs-xs); }
 .log-state .log-note { color: var(--text-2); }
-/* The dot between two notes ends the first one: a line never starts with it */
-.log-state span:has(+ .log-note)::after { content: "·"; margin-left: var(--space-3); color: var(--text-3); }
+/* The dot before a note ends the text before it: a line never starts with it */
+.log-state .log-dot::after { content: "·"; margin-left: var(--space-3); color: var(--text-3); }
 .log-state .log-dropped { margin-left: auto; color: var(--text-2); }
 
 /* The lines: --log-line-h rows (the virtual window counts in that unit); off Wrap one
@@ -1170,7 +1198,7 @@ p.warns { color: var(--warning-text); }
 .ll.err .tx { color: color-mix(in srgb, var(--critical-text) 45%, var(--text)); }
 .ll.wrn .lv { color: var(--warning-text); }
 .ll.inf .lv, .ll.dbg .lv { color: var(--text-3); }
-.ll.hit { background: var(--selection-wash); box-shadow: inset 2px 0 0 var(--accent); }
+.ll.hit { background: var(--selection-wash); }
 .ll mark { color: inherit; background: color-mix(in srgb, var(--warning) 28%, transparent); border-radius: 2px; }
 .ll .trunc { margin-left: var(--space-2); color: var(--warning-text); font-family: var(--ui); }
 /* On Wrap a line wraps like a terminal, at the last column that fits (any character,
@@ -1183,7 +1211,7 @@ p.warns { color: var(--warning-text); }
 .log-scroll.wrap .ll .tx { white-space: break-spaces; word-break: break-all; overflow-wrap: anywhere; }
 .log-scroll .ll.probe { position: absolute; top: 0; left: 0; right: 0; visibility: hidden; pointer-events: none; -webkit-user-select: none; user-select: none; }
 .log-scroll .ll.probe .adv { display: inline-block; white-space: pre; word-break: normal; }
-.log-empty { padding: var(--space-6) var(--space-2); text-align: center; font-size: var(--fs-sm); color: var(--text-3); font-family: var(--ui); }
+.log-empty { padding: var(--space-6) var(--space-2); text-align: center; text-wrap: balance; font-size: var(--fs-sm); color: var(--text-3); font-family: var(--ui); }
 /* "12 new lines · resume End": the bottom right of the lines while they are not followed */
 .newlines {
   position: absolute; right: var(--space-6); bottom: var(--space-4); z-index: 2; display: inline-flex; align-items: center; gap: var(--space-2);
@@ -1193,31 +1221,32 @@ p.warns { color: var(--warning-text); }
 .newlines:hover { background: color-mix(in srgb, var(--btn-bg) 88%, var(--btn-text)); }
 .newlines .icon { color: inherit; }
 .app .newlines .kbd { color: inherit; background: color-mix(in srgb, var(--btn-text) 20%, transparent); }
-.icon-btn:disabled { color: var(--text-3); opacity: 0.5; cursor: default; }
+.icon-btn:disabled, .icon-btn[aria-disabled="true"] { color: var(--text-3); opacity: 0.5; cursor: default; }
 
-/* ---- generic browser: generic table, kind banner, relations ---- */
-/* As high as its sentences: they wrap beside the icon. */
-.kind-banner { gap: 2px var(--space-2); flex-wrap: wrap; height: auto; min-height: 34px; padding: 7px var(--space-3) 7px 34px; }
-.kind-banner > .icon { position: absolute; left: var(--space-3); top: 10px; }
+/* ---- generic browser: generic table, kind banner ---- */
+/* As high as its sentences: they wrap beside the icon. Each is as high as a button, so that the
+   icon stays level with the first one, with a button beside it or not. */
+.kind-banner { gap: 0 var(--space-2); flex-wrap: wrap; height: auto; min-height: 36px; padding: 4px var(--space-3) 4px 34px; }
+.kind-banner > span:not(.can-i) { padding: 5px 0; }
+.kind-banner > .icon { position: absolute; left: var(--space-3); top: 11px; }
 .kind-banner .btn { margin-left: auto; }
-.relations { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.relation {
-  display: flex; align-items: center; gap: var(--space-2); padding: 6px var(--space-2); border-radius: var(--r-radius-row); color: var(--text-2);
-  transition: background-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
-}
-.relation.link { cursor: pointer; }
-.relation.link:hover { background: var(--hover-wash); color: var(--text); }
-.relation .rel-kind { flex: none; width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--text-3); }
+.kind-banner code + .btn { margin-left: 0; }
+/* A command and its button go to the next line together. */
+.can-i { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-2); }
+.can-i code { min-width: 0; font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
+/* A line that holds one, and the note that it was copied. */
+.check-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-2); }
+.node-pod-counts { display: flex; flex-wrap: wrap; gap: 4px var(--space-4); margin: 0 0 var(--space-3); }
 
 /* The page of the port-forwards ("Network" → "Redirections de port"): one row per
    forward of the host (sign, URL, object and remote port, state word), its stop or
    remove button; a row unfolds in place to its panel. */
 .center.pf-page { padding: 14px 6px 24px; overflow-y: auto; overscroll-behavior: contain; outline: none; }
-.pf-empty { margin: 0; padding: 0 12px; font-size: 14px; color: var(--text-2); }
 .pf-list { display: flex; flex-direction: column; }
 .pf-row { position: relative; flex: none; display: flex; flex-direction: column; border-radius: var(--r-radius-row); font-size: 12.5px; font-stretch: 89%; }
-.pf-row::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
-.pf-row:last-child::after, .pf-row.open::after, .pf-row.cursor::after, .pf-row:has(+ .pf-row.open)::after, .pf-row:has(+ .pf-row.cursor)::after { display: none; }
+.pf-row::after { position: absolute; left: 12px; right: 12px; top: calc(-1 * var(--border)); height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.pf-row + .pf-row::after { content: ""; }
+.pf-row:is(.open, .cursor)::after, .pf-row:is(.open, .cursor) + .pf-row::after { display: none; }
 .pf-row:hover { background: var(--hover-wash); }
 /* The unfolded row: its ground spans the row and its panel. */
 .pf-row.open, .pf-row.open:hover { background: var(--r-slab-wash); }
@@ -1226,7 +1255,7 @@ p.warns { color: var(--warning-text); }
 .pf-line-row { display: flex; align-items: center; height: var(--row-h); padding-right: 6px; }
 .pf-main {
   flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 10px;
-  padding: 0 0 0 var(--space-3); border: 0; border-radius: var(--r-radius-row); background: transparent;
+  padding: 0 6px 0 var(--space-3); border: 0; border-radius: var(--r-radius-row); background: transparent;
   font-size: inherit; font-stretch: inherit; text-align: left; white-space: nowrap; color: var(--text); cursor: pointer;
 }
 .pf-main:focus-visible { outline: none; box-shadow: inset 0 0 0 var(--focus-ring-width) var(--focus-ring); }
@@ -1300,8 +1329,8 @@ p.warns { color: var(--warning-text); }
   transition: background-color var(--dur-hover) var(--ease-out);
 }
 .chooser .option:hover { background: var(--hover-wash); }
-.chooser .option.sel { background: var(--selection-wash); box-shadow: inset 2px 0 0 var(--accent); }
-/* In a menu and in a dialog a line is as high as every item of a menu, and has no bar. */
+.chooser .option.sel { background: var(--selection-wash); }
+/* In a menu and in a dialog a line is as high as every item of a menu. */
 .on-slab .chooser, .chooser.on-slab { gap: 0; }
 .on-slab .chooser .option, .chooser.on-slab .option {
   gap: 9px; height: var(--r-size-menu-item); padding: 0 10px; border-radius: var(--r-radius-control); font-size: 13px; transition: none;
@@ -1318,8 +1347,8 @@ p.warns { color: var(--warning-text); }
    wash on hover; disabled, the dimmed `.btn`. The solid danger button stays the
    confirmation popup's. */
 .btn.delete, .btn.delete .icon { color: var(--critical-text); }
-.btn.delete:hover:not(:disabled) { background: var(--critical-wash); }
-.btn.delete:disabled, .btn.delete:disabled .icon { color: var(--text-3); }
+.btn.delete:hover:not(:disabled, [aria-disabled="true"]) { background: var(--critical-wash); }
+.btn.delete:is(:disabled, [aria-disabled="true"]), .btn.delete:is(:disabled, [aria-disabled="true"]) .icon { color: var(--text-3); }
 .protected-reason { font-size: var(--fs-sm); color: var(--text-2); }
 
 /* Read by assistive technologies only (the description of a disabled control whose
@@ -1341,8 +1370,9 @@ p.warns { color: var(--warning-text); }
   position: relative; display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-2); min-height: 32px; padding: 0 var(--space-2);
   border: 0; border-radius: var(--r-radius-row); background: transparent; font-size: 12.5px; text-align: left; color: var(--text-2); cursor: pointer;
 }
-.helm-rev::after { content: ""; position: absolute; left: var(--space-2); right: var(--space-2); bottom: 0; height: var(--border); background: var(--r-slab-line-soft); }
-.helm-rev:last-child::after, .helm-rev[aria-pressed="true"]::after, .helm-rev:has(+ .helm-rev[aria-pressed="true"])::after { display: none; }
+.helm-rev::after { position: absolute; left: var(--space-2); right: var(--space-2); top: calc(-1 * var(--border)); height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.helm-rev + .helm-rev::after { content: ""; }
+.helm-rev[aria-pressed="true"]::after, .helm-rev[aria-pressed="true"] + .helm-rev::after { display: none; }
 .helm-rev:hover { background: var(--hover-wash); }
 .helm-rev[aria-pressed="true"] { background: var(--r-slab-wash-2); }
 .helm-rev .n { font-family: var(--mono); font-size: 12px; color: var(--text); font-variant-numeric: tabular-nums; }

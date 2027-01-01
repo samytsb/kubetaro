@@ -41,6 +41,23 @@ use kd_api::{
     UnixMillis,
 };
 
+/// Gives a host that reads for a page `forget`: another user signed in, and nothing of what the
+/// one before read stays. The number of its last request stays, so that an answer still on its
+/// way is never taken for one of the new user.
+macro_rules! forgets {
+    ($host:ty) => {
+        impl $host {
+            pub(crate) fn forget(&mut self) {
+                *self = Self {
+                    last_id: self.last_id,
+                    ..Self::default()
+                };
+            }
+        }
+    };
+}
+pub(crate) use forgets;
+
 /// A callback the engine thread calls when the UI has something new to show.
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
 

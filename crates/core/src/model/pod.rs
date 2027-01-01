@@ -130,7 +130,8 @@ pub struct ContainerSpec {
 }
 
 /// The CPU and memory of `resources` of a container. `None`: not written, or not
-/// understood. A limit of 0 is no limit, as for the kubelet.
+/// understood. A limit of 0 is no limit, as for the kubelet. While a new size of the Pod is not
+/// applied, the limits are those the container runs with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ContainerResources {
@@ -286,7 +287,10 @@ pub struct Pod {
     pub phase: Option<PodPhase>,
     /// `status.reason` (for example `Evicted`, `NodeLost`).
     pub reason: Option<Sym>,
-    /// `status.conditions`; messages are kept only for conditions that are not `True`.
+    /// `status.message`, sanitized: why a Pod was evicted or refused by its Node.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<RawMessage>,
+    /// `status.conditions`, without the messages of the good `True` ones.
     pub conditions: Vec<Condition>,
     /// `status.containerStatuses`.
     pub container_statuses: Vec<ContainerStatus>,
@@ -355,6 +359,15 @@ impl Pod {
     /// Whether the Pod ended: it uses nothing and asks for nothing any more.
     pub fn has_ended(&self) -> bool {
         matches!(self.phase, Some(PodPhase::Succeeded | PodPhase::Failed))
+    }
+
+    /// Whether it asks for the same as `other`, each container too.
+    pub fn has_same_size(&self, other: &Pod) -> bool {
+        self.requests == other.requests
+            && self
+                .all_containers()
+                .map(|container| container.resources)
+                .eq(other.all_containers().map(|container| container.resources))
     }
 
     /// Every container spec: init, regular, then ephemeral.

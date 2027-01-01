@@ -4,6 +4,8 @@
 .center.scn.rul { --scn-cols: 128px minmax(0, 1.45fr) minmax(0, 1fr) 118px 84px 92px; }
 .rul .scn-row::after { left: 12px; }
 .rul-mode { display: flex; align-items: center; gap: 8px; color: var(--text-3); }
+/* Without an icon: its word stands under the words of the others. */
+.rul-mode.bare { padding-left: 22px; }
 .rul-mode > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .rul-mode .icon { flex: none; }
 .rul-mode.block { font-weight: 600; color: var(--text); }
@@ -29,6 +31,8 @@
 .rul-broken .block .icon { color: var(--text); }
 .rul-obj { margin: 10px 0 0; font-size: 12.5px; font-stretch: 91%; color: var(--text-3); }
 /* The tables: who breaks a rule, the rules a workload breaks, the parts of a rule. */
+/* The ring of a name is drawn out of its cell; a name too long is cut by its own button. */
+.rul-t th:has(> .scn-go) { overflow: visible; }
 .rul-t td, .rul-t tbody th { height: 34px; border-bottom: 1px solid var(--r-slab-line-soft); }
 .rul-t tbody tr:last-child > * { border-bottom: 0; }
 .rul-t tr:has(> .says) > :not(.says) { padding-block: 8px; }
@@ -45,11 +49,9 @@
 .sec .rul-c { margin-left: 8px; font-weight: 440; color: var(--text-3); font-variant-numeric: tabular-nums; }
 /* As many buttons as rows: only the one of the row looked at shows, over the end of its message,
    which has the whole width otherwise. */
-.ov-main .rul-t .act { position: relative; width: 0; padding-inline: 0; }
-.ov-main .rul-t .act .btn { position: absolute; top: 5px; right: 0; opacity: 0; background: linear-gradient(var(--r-slab-wash-2), var(--r-slab-wash-2)), var(--app); box-shadow: 0 0 0 8px var(--app); }
+.ov-main .rul-t .act { position: relative; width: 0; padding-inline: 0; overflow: visible; }
+.ov-main .rul-t .act .btn { position: absolute; top: 5px; right: 0; opacity: 0; background: linear-gradient(var(--r-slab-wash-2), var(--r-slab-wash-2)), var(--app); box-shadow: -8px 0 0 var(--app); }
 .ov-main .rul-t tr:is(:hover, :focus-within, :has(.on)) .act .btn { opacity: 1; }
-.ov-main .rul-t { width: calc(100% + 6px); margin-left: -6px; }
-.ov-main .rul-t th:first-child { padding-left: 6px; }
 .rul-more { padding: 10px 0 0; color: var(--text-3); }
 .rul-none { margin: 0; font-size: 12.8px; line-height: 19px; color: var(--text-3); text-wrap: pretty; }
 .okv + .rul-none { margin-top: 8px; }
@@ -61,9 +63,11 @@
 .rul-exc .q { color: var(--text-3); }
 .rul-exc .off { font-weight: 540; color: var(--warning-text); }
 .rul-lnk { flex: none; margin-left: auto; padding: 0; border: 0; border-radius: var(--r-radius-tag); background: none; font: inherit; font-size: 12.5px; color: var(--text-2); text-decoration: underline 1px color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; cursor: pointer; }
-.rul-lnk:hover { color: var(--text); text-decoration-color: currentColor; }
+.rul-lnk:hover:not([aria-disabled="true"]) { color: var(--text); text-decoration-color: currentColor; }
+.rul-lnk[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 .ometa .rul-mode { display: inline-flex; font-weight: 540; color: var(--text); }
 .ometa .rul-mode.off { color: var(--warning-text); }
+.ometa .rul-mode.bare { padding-left: 0; }
 /* "Change the mode": its menu, under its button or under the "⋯". */
 .dact.rul-modes { position: relative; }
 .rul-modes .chev { display: inline-flex; margin-left: 2px; }
@@ -76,6 +80,7 @@
 .rul-pmode small { display: block; font-size: 12.5px; line-height: 17px; color: var(--text-3); text-wrap: pretty; }
 .rul-pmode i { flex: none; font-style: normal; font-size: 12px; line-height: 18px; color: var(--text-3); }
 .pmenu-item.rul-pmode:disabled b { color: var(--text-2); }
+.pmenu-item.rul-pmode[aria-disabled="true"] b { color: var(--text-3); }
 /* The popup of an order, the form of an exception and of a new rule. */
 .dialog.protected-confirm.rul-pop, .dialog.protected-confirm:has(.rul-effect) { width: 560px; top: 9%; max-height: calc(88% - var(--space-6)); overflow-y: auto; overscroll-behavior: contain; }
 .rul-now { flex: none; display: flex; flex-direction: column; border-radius: var(--r-radius-control); background: var(--well); overflow: hidden; }
@@ -85,7 +90,6 @@
 .rul-now li > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rul-now li b { font-weight: 540; color: var(--text); }
 .rul-now .rest { margin: 0; padding: 0 12px 9px; font-size: 12.5px; color: var(--text-3); }
-.dialog .write-notes.rul-undo { background: var(--warning-wash); box-shadow: none; }
 .rul-arrow { color: var(--text-3); }
 .rul-form { display: flex; flex-direction: column; gap: 10px; margin: 2px 0; }
 .rul-for { display: flex; flex-direction: column; gap: 6px; }

@@ -118,8 +118,6 @@ pub mod keys {
     pub const UNKNOWN: &str = "deletion.unknown";
     /// "Not found": the state of a controller or a Node that is not there.
     pub const NOT_FOUND: &str = "deletion.not_found";
-    /// "{ready}/{total} Pods ready": the state of a controller.
-    pub const PODS_READY: &str = "deletion.pods_ready";
     /// "Goes by itself once no Pod uses it": the claim itself.
     pub const THEN_CLAIM: &str = "deletion.then_claim";
     /// "Goes by itself once it is empty": the Namespace itself.
@@ -177,7 +175,7 @@ pub mod keys {
     /// "{controller}. No Pod has its usual label, {label}: it is gone, or installed another way":
     /// a controller without a Pod.
     pub const BY_MISSING: &str = "deletion.by_missing";
-    /// "{controller} · {ready}/{total} Pods ready": a controller and its Pods.
+    /// "{controller} · {count}/{total} Pods ready" (counted): a controller and its Pods.
     pub const BY_PODS: &str = "deletion.by_pods";
     /// "The app does not know this finalizer. Its domain, {domain}, only says who may have set
     /// it": a finalizer the app does not know.
@@ -281,7 +279,6 @@ pub const ALL_KEYS: &[&str] = &[
     keys::SAID_LAST,
     keys::UNKNOWN,
     keys::NOT_FOUND,
-    keys::PODS_READY,
     keys::THEN_CLAIM,
     keys::THEN_EMPTY,
     keys::THEN_OBJECTS,

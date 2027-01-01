@@ -10,9 +10,14 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use kd_api::chain::{Certainty, ChainNode, NodeRole, StatusCount, TrackSeverity};
-use kd_api::{ChainDocument, Code, ObjectKey, Params};
+use kd_api::codes::param;
+use kd_api::rows::Severity;
+use kd_api::{ChainDocument, Code, Freshness, Kind, ObjectKey, Params, Scope};
 use kd_core::chain::compute_chain;
-use kd_core::model::StateFixture;
+use kd_core::decode_pod::decode_pod;
+use kd_core::model::{
+    ConditionStatus, Interner, OwnerRef, State, StateFixture, Sym, display_status,
+};
 use serde::{Deserialize, Serialize};
 
 /// The expected codes of a chain. Optional sections are compared only when present.
@@ -510,6 +515,134 @@ fn missing_start_is_not_found() {
 }
 
 #[test]
+fn an_evicted_pod_shows_the_message_of_its_status() {
+    run_case("evicted");
+}
+
+#[test]
+fn a_container_that_ended_names_its_reason_and_its_exit_code() {
+    run_case("oom-killed");
+}
+
+#[test]
+fn a_pod_that_runs_without_being_ready_needs_attention_and_stays_the_cause() {
+    run_case("running-not-ready");
+}
+
+/// The kubelet starts the container again after each crash: the Pod does not turn from failing to
+/// "not Ready" each time, and does once the last crash is old.
+#[test]
+fn a_pod_that_runs_between_two_crashes_still_fails_for_the_last_one() {
+    run_case("crash-loop-running");
+    let (fixture, expected) = load_case("crash-loop-running");
+    let now = fixture.now;
+    let mut state = fixture.into_state();
+    let document = compute_chain(&state, &expected.start, now + 15 * 60_000);
+    assert_eq!(document.tracks[0].severity, TrackSeverity::Warning);
+    assert_eq!(document.nodes[0].reason, Code::ReasonPodNotReady);
+    // Without a readiness probe it is ready at each run, and in its crash loop all the same.
+    let mut ready = state.clone();
+    let pod = ready.pods.get_mut(&expected.start).expect("the Pod");
+    pod.conditions[0].status = ConditionStatus::True;
+    pod.container_statuses[1].ready = true;
+    pod.meta.owner_references = vec![OwnerRef {
+        kind: Sym::new("StatefulSet"),
+        name: Sym::new("api"),
+        controller: true,
+        ..OwnerRef::default()
+    }];
+    let document = compute_chain(&ready, &expected.start, now);
+    assert_eq!(document.tracks[0].severity, TrackSeverity::Error);
+    assert_eq!(document.nodes[0].reason, Code::ReasonPodFailing);
+    assert_eq!(document.nodes[0].params[param::STATE], "CrashLoopBackOff");
+    let owner = |document: &ChainDocument| {
+        let mut nodes = document.nodes.iter();
+        let owner = nodes.find(|node| node.object.kind == Kind::Owner);
+        owner.expect("the owner").reason
+    };
+    assert_eq!(owner(&document), Code::ReasonPodNotReady, "its Pod fails");
+    // Ready since its one crash, it is well.
+    let pod = ready.pods.get_mut(&expected.start).expect("the Pod");
+    pod.container_statuses[1].restart_count = 1;
+    let document = compute_chain(&ready, &expected.start, now);
+    assert_eq!(document.nodes[0].reason, Code::ReasonHealthy);
+    assert_eq!(owner(&document), Code::ReasonHealthy);
+    // One that is being deleted fails no more than its list says.
+    let pod = state.pods.get_mut(&expected.start).expect("the Pod");
+    pod.meta.deleted_at = Some(now);
+    let document = compute_chain(&state, &expected.start, now);
+    assert_eq!(document.tracks[0].severity, TrackSeverity::Warning);
+}
+
+/// Nothing writes the Secrets of a cluster without External Secrets: one that is missing is the
+/// cause. Where they are served, or before anybody knows, an ExternalSecret may say otherwise.
+#[test]
+fn a_secret_missing_where_no_external_secret_can_be_is_the_cause() {
+    run_case("external-secrets-not-served");
+    let (fixture, expected) = load_case("external-secrets-not-served");
+    let now = fixture.now;
+    let mut state = fixture.into_state();
+    state.unserved.clear();
+    let certainty = |state: &State| {
+        let document = compute_chain(state, &expected.start, now);
+        assert_eq!(document.tracks[0].rule, Code::RuleSecretMissing);
+        document.tracks[0].certainty
+    };
+    assert_eq!(certainty(&state), Certainty::Probable, "nobody knows yet");
+    let scope = Scope {
+        kind: Kind::ExternalSecret,
+        namespace: Some("payments".to_string()),
+    };
+    state.set_freshness(scope, Freshness::Forbidden { at: now });
+    assert_eq!(certainty(&state), Certainty::Probable, "refused");
+}
+
+/// "See the kubelet message" is only said with one to see: without it, the state is named.
+#[test]
+fn a_cause_that_is_not_tracked_gives_a_message_or_names_the_state() {
+    let folder = common::fixture_path("pods/status");
+    let mut untracked = 0;
+    for entry in std::fs::read_dir(folder).expect("the status folder") {
+        let file = entry.expect("an entry").file_name();
+        let file = file.to_str().expect("UTF-8").to_string();
+        if !file.ends_with(".yaml") {
+            continue;
+        }
+        let json = common::fixture_as_json(&format!("pods/status/{file}"));
+        let pod = decode_pod(&json, &mut Interner::new()).expect("a Pod");
+        let namespace = pod.meta.namespace.as_deref().expect("a namespace");
+        let start = ObjectKey::namespaced(Kind::Pod, namespace, pod.meta.name.as_str());
+        let display = display_status(&pod);
+        let mut state = State::default();
+        state.pods.insert(start.clone(), pod);
+        // Long after the last crash of any of them.
+        let document = compute_chain(&state, &start, i64::MAX);
+        for node in &document.nodes {
+            if node.rule == Some(Code::RuleCauseUntracked) {
+                untracked += 1;
+                assert_eq!(
+                    node.raw_message.is_none(),
+                    node.params.contains_key(param::STATUS),
+                    "{file}: {node:?}"
+                );
+                let failing = display.severity == Severity::Failing;
+                assert_eq!(
+                    document.tracks[0].severity == TrackSeverity::Error,
+                    failing,
+                    "{file}"
+                );
+                if node.reason == Code::ReasonPodFailing {
+                    let state = node.params.get(param::STATE);
+                    assert_eq!(state, Some(&display.status), "{file}");
+                }
+                assert!(node.reason != Code::ReasonPodNotReady || !failing, "{file}");
+            }
+        }
+    }
+    assert!(untracked > 20, "{untracked}");
+}
+
+#[test]
 fn every_fixture_pair_has_a_test() {
     let tested: BTreeSet<&str> = [
         "secret-missing-env",
@@ -531,6 +664,10 @@ fn every_fixture_pair_has_a_test() {
         "key-read-twice",
         "config-map-key-read-twice",
         "failed-mount-over",
+        "evicted",
+        "oom-killed",
+        "running-not-ready",
+        "crash-loop-running",
         "creation-policy-none",
         "creation-policy-none-healthy",
         "key-absent-without-evidence",
@@ -540,6 +677,7 @@ fn every_fixture_pair_has_a_test() {
         "namespace-named-secret",
         "negative-run-as-non-root-forbidden",
         "external-secrets-forbidden",
+        "external-secrets-not-served",
         "key-name-with-dot",
         "absent-untracked-scope",
         "es-unknown",

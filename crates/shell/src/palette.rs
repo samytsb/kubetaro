@@ -4,12 +4,13 @@
 //! # What is in it
 //!
 //! The objects of the engine (Pods, ExternalSecrets, SecretStores and
-//! ClusterSecretStores, the Secrets it watches) and the rows of the tables the generic
-//! browser holds right now (Deployments, Argo CD Applications, cert-manager
-//! Certificates, any kind whose table was opened and still runs). Each entry is a key
-//! (kind, namespace, name), a short state as the cluster writes it (`CrashLoopBackOff`,
-//! `SecretSyncedError`, `Degraded`), its severity (the tone), and the name lowercased
-//! for matching ([`match_key`]).
+//! ClusterSecretStores, the Secrets it watches), the rows of the tables the generic
+//! browser holds right now (cert-manager Certificates, any kind whose table was opened and
+//! still runs), and the Deployments and the Argo CD Applications of the last periodic
+//! reading, by name only while their table is not watched. Each entry is a key (kind,
+//! namespace, name), a short state as the cluster writes it (`CrashLoopBackOff`,
+//! `SecretSyncedError`, `Degraded`), its severity (the tone), and the name lowercased for
+//! matching ([`match_key`]).
 //!
 //! # Rules
 //!
@@ -79,12 +80,27 @@ pub struct PaletteIndex {
 }
 
 /// The name lowercased one char at a time, each char replaced by the first char of its
-/// lowercase form: the key has exactly as many chars as the name, so that a match found
-/// in the key highlights the same chars of the name (UTF-8 safe).
+/// lowercase form, without its accent: the key has exactly as many chars as the name, so
+/// that a match found in the key highlights the same chars of the name (UTF-8 safe).
 pub fn match_key(name: &str) -> String {
     name.chars()
-        .map(|letter| letter.to_lowercase().next().unwrap_or(letter))
+        .map(|letter| without_accent(letter.to_lowercase().next().unwrap_or(letter)))
         .collect()
+}
+
+/// The lowercase `letter` without its accent, for the letters of the languages of the app.
+fn without_accent(letter: char) -> char {
+    match letter {
+        'à' | 'á' | 'â' | 'ã' | 'ä' => 'a',
+        'ç' => 'c',
+        'è' | 'é' | 'ê' | 'ë' => 'e',
+        'ì' | 'í' | 'î' | 'ï' => 'i',
+        'ñ' => 'n',
+        'ò' | 'ó' | 'ô' | 'õ' | 'ö' => 'o',
+        'ù' | 'ú' | 'û' | 'ü' => 'u',
+        'ÿ' => 'y',
+        _ => letter,
+    }
 }
 
 /// The shared cell of the index: the engine thread publishes, the UI loads. Cloning it
@@ -179,7 +195,21 @@ mod tests {
             assert_eq!(key.chars().count(), name.chars().count(), "{name}");
         }
         assert_eq!(match_key("DB-Cred"), "db-cred");
-        assert_eq!(match_key("ÉTÉ"), "été");
+        assert_eq!(match_key("ÉTÉ"), "ete");
+    }
+
+    #[test]
+    fn the_match_key_has_no_accent_of_the_five_languages() {
+        for (name, key) in [
+            ("Problèmes", "problemes"),
+            ("Événements", "evenements"),
+            ("Réseau, Où, Île, Ça", "reseau, ou, ile, ca"),
+            ("Diagnóstico, Año, Menú", "diagnostico, ano, menu"),
+            ("Übersicht, Größe, Zähler", "ubersicht, große, zahler"),
+            ("Visão, Ações, Português", "visao, acoes, portugues"),
+        ] {
+            assert_eq!(match_key(name), key);
+        }
     }
 
     #[test]

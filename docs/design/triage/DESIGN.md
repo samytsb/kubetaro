@@ -54,7 +54,7 @@ CSS names are the custom properties; Rust names the fields of `kd_tokens::Palett
 | `--raised` | `raised` | `#17181C` | drawers, menus (language, "⋯", "⋮"), selects |
 | `--pop` | `pop` | `#1B1C21` | dialogs, the palette, popovers, tooltips |
 | `--line`, `--line-strong`, `--line-3` | `line`, `line_strong`, `line_3` | white 6.5 %, 10 %, 16 % | separators and table rows, control rings, the chain rail |
-| `--hover-wash`, `--selection-wash` | `hover_wash`, `selection_wash` | white 3.5 %, 6 % | hover; the selected row or entry (with a 2 px `--accent` bar) |
+| `--hover-wash`, `--selection-wash` | `hover_wash`, `selection_wash` | white 3.5 %, 6 % | hover; the selected row or entry |
 | `--well` | `well` | black 25 % | mono boxes: raw messages, YAML, log lines, the diagnostic report |
 | `--scrim`, `--popover-shadow-color`, `--popover-ring` | `scrim`, `popover_shadow`, `popover_ring` | `#050507` 62 %, black 60 %, black 40 % | dialogs and popovers (`--popover-shadow`: ring + 0 24 px 80 px) |
 
@@ -80,7 +80,7 @@ hovered rows of the picker and the palette (`look_alike_chip_on_every_surface`).
 
 | CSS | Rust | Dark | Use |
 |---|---|---|---|
-| `--critical`, `--critical-text`, `--critical-wash` | `critical`, `critical_text`, `critical_wash` | `#F2555A`, `#FF8589`, red 10 % | status only: dots, failing counts, a critical banner (with a 2 px bar), the cause border |
+| `--critical`, `--critical-text`, `--critical-wash` | `critical`, `critical_text`, `critical_wash` | `#F2555A`, `#FF8589`, red 10 % | status only: dots, failing counts, a critical banner, the cause border |
 | `--warning`, `--warning-text`, `--warning-wash` | `warning`, `warning_text`, `warning_wash` | `#F0B232`, `#F5C661`, amber 10 % | status only: dots, watch counts, the stale watches chip, warning banners |
 | `--good`, `--good-text` | `good`, `good_text` | `#3FB27F`, `#5CC895` | the status dot only (a Running row stays `--text-2`); "Copié" |
 | `--on-good` .. `--on-critical` | | `#111215` | counts drawn on status fills |
@@ -173,8 +173,8 @@ the 216 px row in every language), and
   two sections; the entries line up under the label of their title (32 px in). The
   keyboard cursor walks the section titles, the captions of the API groups and the
   entries shown (Enter opens or folds a section or a group, ← folds, → opens). An entry shows its failing count in critical text, or
-  its watch count in warning text (a degraded Deployment, a NotReady node and a pending
-  claim are to watch), from what the app already reads (the Applications and the
+  its watch count in warning text (a Deployment that only lacks some replicas, a NotReady node
+  and a pending claim are to watch), from what the app already reads (the Applications and the
   Certificates from their periodic readings); Port-forwards the number running in
   `--text-3` (in `--warning-text` with the sync icon at 11 px before it while one
   reconnects); a folded section or group adds up the counts of the entries it hides;
@@ -211,7 +211,7 @@ the 216 px row in every language), and
   tiles and no chart band: the charts are on the dashboard only.
 - **Cards** are flat on the main panel: a 1 px `--line`, radius 8, the hover wash under
   the pointer or the keyboard cursor. **Tables** run edge to edge with row lines; the
-  selected row has the selection wash and a 2 px accent bar; status dots are plain.
+  selected row has the selection wash; status dots are plain.
 - **Focus**: the keys of the window are read on `.app`; a focus move whose element is
   gone falls back on `.app`, never on `<body>`.
 - **Charts** (the dashboard and the chart kit page): axis labels in 11 px tertiary,
@@ -262,7 +262,7 @@ Pods, External Secrets, Argo CD, cert-manager and every generic kind share one l
   scrolls): "All namespaces" first, then one row per namespace in mono 12 px, those
   chosen when it opened first. Each row has a 14 px checkbox (a `--line-strong` ring,
   radius 2; filled with `--btn-bg` and a `--btn-text` check when picked). The keyboard
-  row has the selection wash and the accent bar. ↑ ↓ move, Space toggles, Enter,
+  row has the selection wash. ↑ ↓ move, Space toggles, Enter,
   Escape and ⌘⇧N close (the focus goes back to the filter field when it had it); a
   click toggles; each toggle applies at once. "No namespace matches" in
   12 px `--text-3` when the search leaves none. The namespaces offered are those of the
@@ -280,8 +280,7 @@ Pods, External Secrets, Argo CD, cert-manager and every generic kind share one l
   show). The choice is kept per list for the session; it is not saved yet.
 - **Table**: header 32 px (12 px medium `--text-3`, padding 0 10, the first cell 18
   from the edge), rows 34 px with a `--line`, cells `--text-2`, names in mono 12 px
-  `--text`; the selected row on the selection wash with a 2 px `--accent` bar on its
-  left edge. The columns share the width (`fit_columns`): a narrower table gives up
+  `--text`; the selected row on the selection wash. The columns share the width (`fit_columns`): a narrower table gives up
   columns by priority (Pods: Node, then the text of the Restarts header; ESO: "24 h",
   then the store; a generic kind: its IP columns, then its last ones) before the names
   are cut with their middle ellipsis. The Pods list and the IP columns also give way
@@ -432,11 +431,10 @@ other layer: no peek, no full page.
   node, not copied), then the text field in `--text` with an `--accent` caret, no wrap,
   no spell check, as tall as its lines (the drawer scrolls); a focused field gives the
   well the accent ring and the focus halo. Why the last check failed sits between the
-  bar and the well: the critical wash with its 2 px `--critical` bar (as the delete
-  consequences), the message in `--critical-text` medium, what to do, the causes of the
-  server (the field in mono), the `kubectl auth can-i patch` command with "Copy command"
+  bar and the well: the critical wash (as the delete consequences), the message in
+  `--critical-text` medium, what to do, the causes of the server (the field in mono), the `kubectl auth can-i patch` command with "Copy command"
   for a 403, "Reload" where a new read helps, and the code on the right in `--text-3`. A
-  draft that changes nothing is a plain note (a faint wash, a `--line-strong` bar). **Why tab** (a failing
+  draft that changes nothing is a plain note (a faint wash). **Why tab** (a failing
   object only): the shared "Why?" (below) in a column of 640 px at most, or "See the
   chain w" before the chain of a Pod or an ExternalSecret was asked for; an Application
   and a Certificate draw it from their detail. The other kinds have no Why tab: their
@@ -466,10 +464,9 @@ other layer: no peek, no full page.
 - **Group headers** (34 px, `--group-h`, class `.igh`: `.ghead` is the sibling fold row
   of the "Why?"): white 1.8 % on the panel, a `--line` under them (no ring), padding 0 16 0 18, a 13 px chevron in `--text-3` (turned while folded), the
   label 13 px medium `--text-2`, the count `--text-3`. With the keyboard cursor on a
-  header (the list focused), the selection wash and the accent bar.
+  header (the list focused), the selection wash.
 - **Rows** (44 px, `--issue-row-h`): padding 0 16 0 18, 12 px gaps, a `--line` under
-  each, the hover wash; the highlighted row the selection wash and a 2 px `--accent`
-  inset bar. The severity icon 16 px: "!" on a `--critical` square (radius 4, 11 px
+  each, the hover wash; the highlighted row the selection wash. The severity icon 16 px: "!" on a `--critical` square (radius 4, 11 px
   800, `--on-critical`), the warning triangle in `--warning`, an eye in `--text-2`
   (watched), a check in `--good` (resolved). The title 13 px medium `--text` (as wide
   as it needs, the first to give way with an ellipsis), the cause in mono 12 px
@@ -554,8 +551,9 @@ drawer.
   `--text-2`; a probable or absent node dashed. No card and no border around a node.
 - **Node**, 6 px apart: line 1, 8 px gaps: the kind icon 13 px and the kind in 12 px
   `--text-3`, the tag (10.5 px semibold, radius 4: "Root cause" in
-  `--critical-tag-text` on `--critical-tag-bg`, "Probable cause" in `--warning-text` on
-  `--warning-wash`, "Start · +2 Pods" in `--text-2` on white 7 %), the state right
+  `--critical-tag-text` on `--critical-tag-bg`, or as "Probable cause" on an amber node,
+  "Probable cause" in `--warning-text` on `--warning-wash`, "Start · +2 Pods" in
+  `--text-2` on white 7 %), the state right
   aligned (12 px, capitalized, each part in its own tone: `--critical-text` or
   `--warning-text` when it fails, `--text-2` when fine, " · " in `--text-3` between
   two parts: "Synced · Degraded"). The line wraps rather than cut the state: after a
@@ -584,7 +582,8 @@ drawer.
   where Enter has no node; not drawn in the Why tab of the object it would open), "Copy chain y", and "⋯" on the right: the menu ("Copy as
   JSON", "Open a shell s" with its disabled state and reason). The buttons never
   shrink below their label. "Copied to the clipboard" (`--good-text`) floats over the
-  top right of the row, on `--pop` with a `--line-strong` ring, never in the row.
+  top right of the row, on `--pop` with a `--line-strong` ring, never in the row; in the
+  detail Why tab it stands in the row, after the buttons, without a ground.
 - **Detail Why tab**: the same component in a column of 640 px of text, with 12 px
   more at its right for the focus ring, its halo and a node's tooltip; the actions row
   and its rule stop at the 640 px.
@@ -604,8 +603,8 @@ drawer.
   padding 0 24: a grid of the time (62 px, `--text-3`), the level word (54 px at
   least, medium: error `--critical-text`, warn `--warning-text`, info and debug
   `--text-3`) and the text (`--text-2`; an error line's text mixed toward
-  `--critical-text`). Matches on amber 28 %; the current match's row on the focus
-  halo with a 2 px accent bar. A line without a time keeps an empty time column. Off
+  `--critical-text`). Matches on amber 28 %; the current match's row on the
+  selection wash. A line without a time keeps an empty time column. Off
   Wrap a row never wraps and the pane scrolls sideways; on Wrap the text wraps like a
   terminal, at the last character that fits (`break-spaces`, `break-all`), so that the
   app knows the rows of every line (a hidden probe row measures the text column and
@@ -613,7 +612,7 @@ drawer.
   level, a column as wide as the longest (14 characters at most): `--text` on the first
   line of a Pod, `--text-3` on the ones that follow it; no colour tells the Pods apart.
 - **Download toast**: the toast of the exec, "Saved to <path>", "Show in Finder" as a
-  `--link`, a close button; a failure with a `--critical` bar.
+  `--link`, a close button.
 
 ## Context picker (frame A7)
 
@@ -642,8 +641,7 @@ scrolling under it when the list is long. Frame A7's environment dots and tags, 
   10 px gaps, 14 px padding: the name in mono 12.5 px, the `current-context` chip (the kubeconfig's) and the "open" chip (the app's; 10.5 px
   medium, a `--line-strong` ring, `--line-3` for "open"), the host under it in mono 11 px
   `--text-3`; the auth in 12 px `--text-2`; when it was last opened in 12 px `--text-3`,
-  right-aligned. The highlighted row has the selection wash and a 2 px `--accent` inset
-  bar, its tertiary text in `--text-2`; a hovered row the hover wash; an unsupported
+  right-aligned. The highlighted row has the selection wash, its tertiary text in `--text-2`; a hovered row the hover wash; an unsupported
   auth greys the cells of its row at 55 % (the cells only: the washes stay whole). A
   **look-alike** (a
   name that looks the same as another's) has, right after its name, the "look-alike"
@@ -672,7 +670,7 @@ scrolling under it when the list is long. Frame A7's environment dots and tags, 
   not found" and "Can't be read" in `--warning-text`, the message in the tooltip); and
   "Forget" (the look of the file button: 24 px, padding 0 8, radius 8, 12 px `--text-2`,
   the hover wash and `--text`), ending on the right edge of the rows. The highlighted
-  line has the selection wash and the 2 px `--accent` bar, its `--text-3` texts in
+  line has the selection wash, its `--text-3` texts in
   `--text-2` and its button in `--text`; the last line keeps the bottom radius. The
   "Forget" of the file of the open context is disabled (`--text-3` at 55 %, no hover),
   the reason in its tooltip. While a line is highlighted no row is, and the footer reads
@@ -727,7 +725,8 @@ the language button and the main bar ("Protected") stay above the scrim.
   finds any of them by name ("Services").
 - **Footer**, 40 px, a `--line` above it, 12 px `--text-3`: ↑ ↓ move, ↵ open, ⇥ actions
   and ⌘ ↵ show in list (these two only when an object is listed), and on the right
-  "All shortcuts", a button that opens the sheet.
+  "All shortcuts", a button that opens the sheet. A hint without room leaves whole, the
+  arrows first.
 - **Contexts**: a context row has the hexagon icon, the name in mono (the matched chars
   in `--link`), its host in mono `--text-2`, and "open" (the chip
   of the picker) on the context the app has open.
@@ -738,7 +737,9 @@ the language button and the main bar ("Protected") stay above the scrim.
 
 Frame A5. A panel of 860 px, 70 px from the top of the window and centred on it, on
 `--pop`, radius 12, padding 18 / 22 / 16, over the same scrim. Header: the keyboard
-icon, "Keyboard shortcuts" in 15 px semibold, "close" and the Esc keycap on the right.
+icon, "Keyboard shortcuts" in 15 px semibold, "close" and the `esc` keycap on the right.
+The caps are the ones of a Mac here; a PC keyboard has names, in the language of the app
+(`Ctrl` `Shift` `N`).
 Three equal columns, 28 px apart: "Anywhere" (with "Assistant ⌘J" after the namespace
 line); "Lists" (with "Open details ↵", "Close details esc", "Full width and back
 z" and "Open the row menu ⇧F10 or ≣") and "Why"; "Object" (one line
@@ -777,12 +778,12 @@ pointer event (`.guarded`) and ignores Enter and Space; once pressed it is disab
 (the dimmed `.btn`) and sends nothing more. A delete changes three things only:
 
 - **A UID row** in the recap (mono), and no Namespace row for a cluster-scoped object.
-- **The consequence box**, under the recap: `--critical-wash` with a
-  2 px `--critical` bar on its left, `--radius-md`, padded `--space-2` `--space-3`; one
-  line per consequence in 12 px (`--fs-sm`) `--text` (a Namespace takes everything it
-  holds, a definition takes its objects, the controller that probably recreates it, its
-  dependents), always ending with "A delete cannot be undone" in `--critical-text`
-  semibold. The lines are fixed slots, not a list.
+- **The consequence box**, under the recap: `--critical-wash`, no bar at its side,
+  `--radius-md`, padded `--space-2` `--space-3`; one line per consequence in 12 px
+  (`--fs-sm`) `--text` (a Namespace takes everything it holds, a definition takes its
+  objects, the controller that probably recreates it, its dependents), always ending with
+  "A delete cannot be undone" in `--critical-text` semibold. The lines are fixed slots,
+  not a list.
 - **The danger button**: "Delete" on `--critical`, its text `--on-critical`, a
   `--critical` ring; hover mixes in a little `--on-critical`, focus adds the focus halo,
   disabled is the dimmed `.btn` (`--text-3` on a faint wash). It is used by the delete
@@ -802,7 +803,7 @@ editor, the draft kept.
 
 A scale adds a UID row and "Replicas 3 → 5" to the recap (mono, "→" in `--text-3`, "—"
 when the app holds no count). The notes the app holds about it sit under the recap in
-a warning well (`--warning-wash` with a 2 px `--warning` bar on its left,
+a warning well (`--warning-wash`, no bar at its side,
 `--radius-md`, one line per note in 12 px `--text`): an HPA that manages its replicas,
 Argo CD that tracks it. A restart adds a UID row and one line in a plain well
 (`--well`, a `--line` ring): its Pods are replaced as its update strategy says. Before
@@ -827,7 +828,7 @@ tab, the drawer closed): a small dialog with the object named, "Discard" (`.btn`
 
 A failed delete or write (scale, restart, cordon, suspend, trigger), and a refused or
 failed edit whose editor went, is the exec banner
-(a critical banner with its 2 px bar): the code message, its action and code (an edit
+(a critical banner): the code message, its action and code (an edit
 shows no action line: it speaks of the editor), "Cluster answer: …" in `--text-2` mono,
 the causes of the server (the field in mono `--text`, the message in `--text-2`), and
 for a 403 the `kubectl auth can-i` command with "Copy command". A delete or a write
@@ -887,8 +888,8 @@ Local port   [ 8080 ]  On 127.0.0.1, from 1024 to 65535
   the focus. A refused Start shows its reason as the verdict in `--critical-text`.
 - **Page** ("Network" → "Port-forwards"; its main bar titles it with the number of
   forwards): one row per forward, newest first, on the main panel with its usual
-  padding; without one, a line in `--text-3` says how to start one (⇧F on a Service,
-  a Pod, a Deployment or a StatefulSet). A row is `--row-h` high (`--radius-md`, the
+  padding; without one, the empty state of every page: "No port-forward", then how to
+  start one (⇧F on a Service, a Pod, a Deployment or a StatefulSet). A row is `--row-h` high (`--radius-md`, the
   hover wash; the unfolded row has the selection wash, its panel included): the 7 px
   dot (Starting `--warning`, Active `--good`, Failed `--critical`, Stopped `--text-3`),
   the full URL in mono `--fs-sm` `--text`, "Service api → 80" in `--fs-sm` `--text-3`

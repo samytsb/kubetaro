@@ -2,12 +2,15 @@
 //! dioxus-ssr in French: the way of a request, whole and broken at each place, its tab and
 //! its dot, and its keys. With `KD_DIOXUS_DUMP_DIR` the pages are written, in both lights.
 
+use std::sync::Arc;
+
 use dioxus::prelude::*;
 use kd_api::detail::{DetailEvent, DetailEventType, DetailSummary, DetailTab};
 use kd_api::reach::{
     BreakGravity, BreakKind, GatewayHop, IngressHop, Reach, ReachBreak, Route, RouteHop, RouteTo,
     ServiceHop,
 };
+use kd_api::resources::{KindCategory, KindList, ResourceId, ResourceKind};
 use kd_api::view::TableId;
 use kd_api::{Command, Kind, ObjectKey};
 use kd_catalog::Catalog;
@@ -18,11 +21,15 @@ use kd_ui_dioxus::fixture::reach::{
     ingress, ingress_hop, not_ready, pod, refused, route, route_hop, serve, service, stopped,
     to_service, verdict, without_pods, wrong_label,
 };
-use kd_ui_dioxus::fixture::{NOW, detail_ui, resource_detail};
+use kd_ui_dioxus::fixture::{
+    NOW, certificate, certificate_failing_fields, detail_ui, eso_ui, eso_view, failing_issuance,
+    resource_detail,
+};
 use kd_ui_dioxus::keys::{Effect, open_drawer, opened_tab};
 use kd_ui_dioxus::protected::fixture::live_fixture;
 use kd_ui_dioxus::source::{Fixture, Source};
 use kd_ui_dioxus::state::{Screen, UiState, WindowSize};
+use kd_ui_dioxus::ui::icons::frame::FrameIcon;
 use kd_ui_dioxus::ui::{App, AppContext};
 
 const WINDOW: WindowSize = WindowSize {
@@ -176,7 +183,7 @@ fn an_ingress_whose_pods_are_not_ready_stands_from_left_to_right() {
             "EndpointSlice",
             "Adresses prêtes : 0. Pas prêtes : 2",
             "adresses",
-            "0/2 Pods prêts",
+            "0/2 Pod prêt",
             "envoie vers le port 80",
             "Ingress",
             "Départ",
@@ -188,6 +195,89 @@ fn an_ingress_whose_pods_are_not_ready_stands_from_left_to_right() {
         ],
     );
     assert!(html.contains("across s4"), "four steps side by side");
+}
+
+/// The icon of a step is the one of its kind in the sidebar; a kind without an icon of its own
+/// has the one of its section.
+#[test]
+fn a_step_has_the_icon_of_its_kind() {
+    let html = draw(
+        "reach-icons",
+        from_ingress(
+            shop(),
+            vec![asked(not_ready("web"), "80")],
+            vec![stopped(BreakKind::NoPodReady)],
+        ),
+    );
+    assert_eq!(icon_of(&html, "Pod"), shape(FrameIcon::Pods));
+    assert_eq!(icon_of(&html, "Service"), shape(FrameIcon::Services));
+    assert_eq!(icon_of(&html, "Ingress"), shape(FrameIcon::Ingresses));
+    assert_eq!(icon_of(&html, "EndpointSlice"), shape(FrameIcon::Network));
+
+    let secrets = page("chain-icons-secrets", eso_view(), eso_ui());
+    let shield = shape(FrameIcon::ExternalSecrets);
+    assert_eq!(icon_of(&secrets, "SecretStore"), shield);
+    assert_eq!(icon_of(&secrets, "ExternalSecret"), shield);
+
+    let key = certificate("shop-tls");
+    let issuance = Some(failing_issuance(NOW));
+    let detail = resource_detail(key.clone(), certificate_failing_fields(), issuance);
+    let mut fixture = live_fixture(detail);
+    fixture.kinds = Arc::new(KindList {
+        kinds: [
+            ("certificates", "Certificate"),
+            ("certificaterequests", "CertificateRequest"),
+        ]
+        .map(|(plural, name)| cert_manager_kind(plural, name))
+        .to_vec(),
+        ..KindList::default()
+    });
+    let certificates = page(
+        "chain-icons-certificate",
+        fixture,
+        detail_ui(key, DetailTab::Why),
+    );
+    let seal = shape(FrameIcon::CertManager);
+    assert_eq!(icon_of(&certificates, "Certificate"), seal);
+    assert_eq!(icon_of(&certificates, "CertificateRequest"), seal);
+}
+
+/// The shape of the icon of the first step of `kind` in a chain.
+fn icon_of(html: &str, kind: &str) -> Vec<String> {
+    let name = html
+        .find(&format!("class=\"kn\">{kind}<"))
+        .unwrap_or_else(|| panic!("no {kind}"));
+    let from = html[..name].rfind("<svg").expect("its icon");
+    paths(&html[from..name])
+}
+
+/// The shape of `icon`.
+fn shape(icon: FrameIcon) -> Vec<String> {
+    paths(&dioxus_ssr::render_element(icon.draw(13)))
+}
+
+fn paths(svg: &str) -> Vec<String> {
+    let paths = svg.split(" d=\"").skip(1);
+    let paths = paths.filter_map(|rest| rest.split('"').next());
+    paths.map(str::to_string).collect()
+}
+
+/// A kind of cert-manager, among the custom resources of the sidebar.
+fn cert_manager_kind(plural: &str, name: &str) -> ResourceKind {
+    let id = ResourceId::of("cert-manager.io", plural);
+    ResourceKind {
+        id,
+        kind: Kind::Resource(id),
+        name: name.to_string(),
+        group: "cert-manager.io".to_string(),
+        version: "v1".to_string(),
+        plural: plural.to_string(),
+        namespaced: true,
+        can_list: true,
+        can_watch: true,
+        category: KindCategory::Custom,
+        dedicated_page: false,
+    }
 }
 
 #[test]
@@ -308,9 +398,14 @@ fn a_workload_at_0_and_a_refused_step() {
             "rien ne bloque dans ce qui a pu être lu",
             "À vérifier : une NetworkPolicy limite ce qui entre dans ces Pods (deny-all)",
             "Voir qui peut entrer",
-            "kubectl auth can-i list endpointslices.discovery.k8s.io --namespace shop",
+            "list est refusé sur endpointslices.discovery.k8s.io.",
+            "kubectl auth can-i list endpointslices.discovery.k8s.io --namespace shop --context=",
         ],
     );
+    // In mono, and it can be taken away.
+    let command = "<code id=\"kd-why-command-1\" class=\"mono selectable\">kubectl auth can-i ";
+    assert!(html.contains(command), "{html}");
+    assert_eq!(html.matches(">Copier la commande</button>").count(), 1);
 }
 
 #[test]
@@ -489,7 +584,7 @@ fn a_route_to_a_pod_that_is_not_ready_is_read_from_top_to_bottom() {
             "Pod shop/web-7d9f6b5c4-2xkqp",
             "1 route",
             "EndpointSlice",
-            "0/2 Pods prêts",
+            "0/2 Pod prêt",
             "envoie vers le port 80",
             "HTTPRoute",
             "Départ",
@@ -582,7 +677,7 @@ fn the_pod_opens_on_its_own_why() {
         opened_tab(&ui, &deployment("web", 3).key),
         DetailTab::Overview
     );
-    let effects = open_drawer(&mut ui, TableId::Pods, target.clone(), tab, true);
+    let effects = open_drawer(&mut ui, TableId::Pods, target.clone(), tab);
     assert_eq!(
         ui.detail.as_ref().map(|detail| (&detail.key, detail.tab)),
         Some((&target, DetailTab::Why))

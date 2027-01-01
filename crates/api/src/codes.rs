@@ -82,8 +82,14 @@ pub mod param {
     pub const TERMINAL: &str = "terminal";
     /// The shell of an exec (`sh`, `bash`).
     pub const SHELL: &str = "shell";
-    /// An HTTP status, as text (`"500"`).
+    /// An HTTP status, as text (`"500"`), or the state of a Pod or of a container
+    /// (`"OOMKilled"`).
     pub const STATUS: &str = "status";
+    /// The Status column of a Pod (`"CrashLoopBackOff"`), beside a `status` that only names
+    /// how its container ended.
+    pub const STATE: &str = "state";
+    /// Why a container ended (`"Error"`, `"OOMKilled"`).
+    pub const REASON: &str = "reason";
     /// The `message` of a Kubernetes `Status` answer, made display-safe and cut at 300
     /// characters; never a body, never Secret data.
     pub const MESSAGE: &str = "message";
@@ -152,6 +158,10 @@ pub enum CodeFamily {
     /// `trigger.*`: the answer to the trigger of one CronJob (the read of the CronJob,
     /// then the one POST of its Job).
     Trigger,
+    /// `read.*`: what is read once was refused or failed: a log, the YAML or the Events of an
+    /// object, the versions of a workload, or the object a confirmed action reads before it
+    /// changes it.
+    Read,
     /// `write.*`: the answer to a refresh, a sync, a resync, a renewal or a rollback (one
     /// family for all of them: the parameters name the kind and the object).
     Write,
@@ -288,7 +298,8 @@ pub enum Code {
     /// The API server throttles the app (429).
     #[serde(rename = "watch.throttled")]
     WatchThrottled,
-    /// A watch failed for another reason.
+    /// A watch, or a list that the app asks again by itself, failed for another reason. What is
+    /// read once says `read.failed`.
     #[serde(rename = "watch.error")]
     WatchError,
     /// A wall-clock jump or a system wake-up was detected.
@@ -430,6 +441,9 @@ pub enum Code {
     /// The Pod is not Ready.
     #[serde(rename = "reason.pod_not_ready")]
     ReasonPodNotReady,
+    /// The Pod fails, for a reason without a code of its own.
+    #[serde(rename = "reason.pod_failing")]
+    ReasonPodFailing,
     /// The Pod or its containers are fine.
     #[serde(rename = "reason.healthy")]
     ReasonHealthy,
@@ -572,6 +586,9 @@ pub enum Code {
     /// `helm` already changes this release: one change at a time for each.
     #[serde(rename = "protected.release_busy")]
     ProtectedReleaseBusy,
+    /// The object of the detail is gone from the cluster: nothing can be done to it.
+    #[serde(rename = "protected.object_gone")]
+    ProtectedObjectGone,
 
     // ---- reveal.*: the full read of a Secret ("Afficher les valeurs", the YAML tab) ----
     /// The Secret cannot be read in full (403); the parameters carry the `kubectl auth
@@ -759,7 +776,7 @@ pub enum Code {
     SuspendNoAnswer,
 
     // ---- trigger.* ----
-    /// The trigger was refused (403); the parameters carry the `kubectl auth can-i get` or `create`
+    /// The trigger was refused (403); the parameters carry the `kubectl auth can-i create`
     /// command and the user.
     #[serde(rename = "trigger.forbidden")]
     TriggerForbidden,
@@ -782,8 +799,18 @@ pub enum Code {
     #[serde(rename = "trigger.no_answer")]
     TriggerNoAnswer,
 
+    // ---- read.* ----
+    /// The API server refused to give the object, or a list of them (403): nothing was
+    /// changed. The parameters carry the `kubectl auth can-i` command and the user.
+    #[serde(rename = "read.forbidden")]
+    ReadForbidden,
+    /// The API server answered the reading with another status, or with something that is
+    /// not the object: nothing was changed, and nothing asks again by itself.
+    #[serde(rename = "read.failed")]
+    ReadFailed,
+
     // ---- write.* ----
-    /// The request was refused (403); the parameters carry the `kubectl auth can-i`
+    /// The change was refused (403); the parameters carry the `kubectl auth can-i`
     /// command and the user.
     #[serde(rename = "write.forbidden")]
     WriteForbidden,
@@ -1005,9 +1032,12 @@ pub enum Code {
     /// The credentials of kubectl were refused, or their plugin failed.
     #[serde(rename = "port_forward.sign_in")]
     PortForwardSignIn,
-    /// The cluster refuses the forward (403).
+    /// The account has no right to forward a port here (403).
     #[serde(rename = "port_forward.forbidden")]
     PortForwardForbidden,
+    /// A policy or a quota of the cluster refuses the forward (403).
+    #[serde(rename = "port_forward.denied")]
+    PortForwardDenied,
     /// The computer woke up: the forward runs again.
     #[serde(rename = "port_forward.woke_up")]
     PortForwardWokeUp,
@@ -1149,10 +1179,10 @@ pub enum Code {
 
 /// Chain rules ordered by priority, highest first.
 ///
-/// The chain orders its tracks by severity first (errors before warnings), then by this
-/// list, then by path: the main track is the track of the first error rule of this list
-/// that fired, or of the first warning rule when no error rule fired. The other tracks go
-/// under "Other leads (n)".
+/// The chain orders its tracks by severity first (errors before warnings, and what no rule
+/// explains of the Pod itself as an error), then by this list, then by path: the main track is
+/// the track of the first error rule of this list that fired, or of the first warning rule when
+/// no error rule fired. The other tracks go under "Other leads (n)".
 pub const RULE_PRIORITY: [Code; 15] = [
     Code::RuleSecretMissing,
     Code::RuleKeyMissingSyncFailed,
@@ -1173,7 +1203,7 @@ pub const RULE_PRIORITY: [Code; 15] = [
 
 impl Code {
     /// Every code, in declaration order.
-    pub const ALL: [Code; 273] = [
+    pub const ALL: [Code; 278] = [
         Code::AuthPluginTimeout,
         Code::AuthPluginNotFound,
         Code::AuthPluginFailed,
@@ -1247,6 +1277,7 @@ impl Code {
         Code::RuleNoAnomaly,
         Code::ReasonStartingPoint,
         Code::ReasonPodNotReady,
+        Code::ReasonPodFailing,
         Code::ReasonHealthy,
         Code::ReasonCreateContainerConfigError,
         Code::ReasonFailedMount,
@@ -1288,6 +1319,7 @@ impl Code {
         Code::ProtectedInvalidTarget,
         Code::ProtectedUidUnknown,
         Code::ProtectedReleaseBusy,
+        Code::ProtectedObjectGone,
         Code::RevealForbidden,
         Code::RevealSecretAbsent,
         Code::RevealTooLarge,
@@ -1339,6 +1371,8 @@ impl Code {
         Code::TriggerInvalid,
         Code::TriggerFailed,
         Code::TriggerNoAnswer,
+        Code::ReadForbidden,
+        Code::ReadFailed,
         Code::WriteForbidden,
         Code::WriteNotFound,
         Code::WriteConflict,
@@ -1406,6 +1440,7 @@ impl Code {
         Code::PortForwardUnreachable,
         Code::PortForwardSignIn,
         Code::PortForwardForbidden,
+        Code::PortForwardDenied,
         Code::PortForwardWokeUp,
         Code::PortForwardChanged,
         Code::AssistantNotConfigured,
@@ -1525,6 +1560,7 @@ impl Code {
             Code::RuleNoAnomaly => "rule.no_anomaly",
             Code::ReasonStartingPoint => "reason.starting_point",
             Code::ReasonPodNotReady => "reason.pod_not_ready",
+            Code::ReasonPodFailing => "reason.pod_failing",
             Code::ReasonHealthy => "reason.healthy",
             Code::ReasonCreateContainerConfigError => "reason.create_container_config_error",
             Code::ReasonFailedMount => "reason.failed_mount",
@@ -1566,6 +1602,7 @@ impl Code {
             Code::ProtectedInvalidTarget => "protected.invalid_target",
             Code::ProtectedUidUnknown => "protected.uid_unknown",
             Code::ProtectedReleaseBusy => "protected.release_busy",
+            Code::ProtectedObjectGone => "protected.object_gone",
             Code::RevealForbidden => "reveal.forbidden",
             Code::RevealSecretAbsent => "reveal.secret_absent",
             Code::RevealTooLarge => "reveal.too_large",
@@ -1617,6 +1654,8 @@ impl Code {
             Code::TriggerInvalid => "trigger.invalid",
             Code::TriggerFailed => "trigger.failed",
             Code::TriggerNoAnswer => "trigger.no_answer",
+            Code::ReadForbidden => "read.forbidden",
+            Code::ReadFailed => "read.failed",
             Code::WriteForbidden => "write.forbidden",
             Code::WriteNotFound => "write.not_found",
             Code::WriteConflict => "write.conflict",
@@ -1684,6 +1723,7 @@ impl Code {
             Code::PortForwardUnreachable => "port_forward.unreachable",
             Code::PortForwardSignIn => "port_forward.sign_in",
             Code::PortForwardForbidden => "port_forward.forbidden",
+            Code::PortForwardDenied => "port_forward.denied",
             Code::PortForwardWokeUp => "port_forward.woke_up",
             Code::PortForwardChanged => "port_forward.changed",
             Code::AssistantNotConfigured => "assistant.not_configured",
@@ -1765,6 +1805,7 @@ impl Code {
             "cordon" => CodeFamily::Cordon,
             "suspend" => CodeFamily::Suspend,
             "trigger" => CodeFamily::Trigger,
+            "read" => CodeFamily::Read,
             "write" => CodeFamily::Write,
             "usage_history" => CodeFamily::UsageHistory,
             "access" => CodeFamily::Access,

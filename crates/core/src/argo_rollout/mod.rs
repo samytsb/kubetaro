@@ -63,6 +63,7 @@ pub use self::orders::{OrderRefused, Patches, patches, read_order, send_order};
 pub use self::runs::{asks_for_analyses, read_runs, runs_stamp};
 use crate::auth::sanitize::REDACTED;
 use crate::model::pod_status::display_status;
+use crate::model::text::clean_message;
 use crate::model::time::parse_rfc3339_millis;
 use crate::model::{Pod, State};
 use crate::operate::shown;
@@ -197,12 +198,15 @@ impl Place {
         let router = router(rollout);
         let actual = if !canary {
             None
-        } else if !in_progress {
-            Some(max_weight)
-        } else if router.is_some() {
+        } else if in_progress && router.is_some() {
             number(rollout, "/status/canary/weights/canary/weight")
-        } else {
+        } else if in_progress {
             share_of_pods(rollout)
+        } else if router.is_some() {
+            Some(max_weight)
+        } else {
+            // The share of the Pods, once there is one.
+            share_of_pods(rollout).map(|_| max_weight)
         };
         Self {
             canary,
@@ -235,10 +239,11 @@ fn share_of_pods(rollout: &Value) -> Option<u32> {
     Some(new.min(pods).saturating_mul(100) / pods)
 }
 
-/// The cell "Step" of the list: `5/8`; none without a step.
+/// The cell "Step" of the list: `5/8`; none without a step, nor after an abort: the controller
+/// goes back to the first step, and the list does not read where it stopped.
 pub(crate) fn step_cell(rollout: &Value) -> Value {
     let place = Place::of(rollout);
-    if place.steps.is_empty() {
+    if place.steps.is_empty() || (place.in_progress && place.aborted) {
         return Value::Null;
     }
     let count = place.steps.len();
@@ -680,33 +685,10 @@ fn count_of(count: usize) -> u32 {
     u32::try_from(count).unwrap_or(u32::MAX)
 }
 
-/// A message of a controller, word for word, but the user name, the password and the query of
-/// the addresses it quotes: display-safe and cut; `None` when it is empty.
+/// A message of a controller, word for word but for its secrets ([`clean_message`]):
+/// display-safe and cut; `None` when it is empty.
 pub(crate) fn said(value: Option<&Value>) -> Option<String> {
-    let raw = value?.as_str()?.trim();
-    let mut safe = String::with_capacity(raw.len());
-    let mut rest = raw;
-    while let Some(at) = rest.find("://") {
-        let after = at + 3;
-        safe.push_str(&rest[..after]);
-        rest = &rest[after..];
-        let end = rest
-            .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '`' | ')' | '>' | ','))
-            .unwrap_or(rest.len());
-        let address = &rest[..end];
-        let host_end = address.find(['/', '?']).unwrap_or(address.len());
-        let from = address[..host_end].rfind('@').map_or(0, |at| at + 1);
-        match address.find('?') {
-            Some(query) => {
-                safe.push_str(&address[from.min(query)..query]);
-                safe.push_str("?…");
-            }
-            None => safe.push_str(&address[from..]),
-        }
-        rest = &rest[end..];
-    }
-    safe.push_str(rest);
-    let safe: String = display_safe(&safe)
+    let safe: String = display_safe(&clean_message(value?.as_str()?.trim()))
         .chars()
         .take(MAX_MESSAGE_CHARS)
         .collect();

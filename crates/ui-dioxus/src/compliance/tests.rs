@@ -2,15 +2,15 @@
 
 use kd_api::ObjectKey;
 use kd_api::compliance::{
-    ComplianceGap, ExceptionFor, ExceptionPlace, KYVERNO_GROUP, MAX_REASON_CHARS, ModeFixed,
-    PolicyFamily, PolicyMode, PolicyOrder, PolicyTool, PolicyUnknown,
+    ComplianceGap, ComplianceTools, ExceptionFor, ExceptionPlace, KYVERNO_GROUP, KYVERNO_OLD_GROUP,
+    MAX_REASON_CHARS, ModeFixed, PolicyFamily, PolicyMode, PolicyOrder, PolicyUnknown,
 };
 use kd_api::upgrade::GapWhy;
 use kd_api::view::NamespaceFilter;
 
 use super::order::{
-    ExceptDialog, NewRule, PolicyDialog, except_block, mode_block, mode_items, move_model,
-    new_family, open_except, open_yaml, order_text, submit_except,
+    ExceptDialog, NewRule, PolicyDialog, except_block, family_name, mode_block, mode_items,
+    move_model, new_families, open_except, open_new, open_yaml, order_text, submit_except,
 };
 use super::*;
 use crate::fixture::compliance::{
@@ -147,6 +147,16 @@ fn a_number_that_nobody_knows_is_not_a_zero() {
     assert_eq!(page.gaps.len(), 1);
     let said = plain(&page.lede).to_lowercase();
     assert!(!said.contains("respect"), "{said}");
+    let zero = |report: &ComplianceReport| {
+        let page = shown(report, &ComplianceUi::default());
+        page.facts.iter().any(|fact| fact.starts_with("0 "))
+    };
+    assert!(!zero(&refused), "nobody counted the rules");
+    let none = ComplianceReport {
+        gaps: Vec::new(),
+        ..refused
+    };
+    assert!(zero(&none), "they were read, and there is none");
 }
 
 #[test]
@@ -185,6 +195,71 @@ fn a_workload_says_what_blocks_it_first() {
         "The label app.kubernetes.io/name is missing."
     );
     assert!(panel.iter().all(|debt| debt.except));
+}
+
+/// Without an object there is no order to explain.
+#[test]
+fn a_list_without_an_object_says_no_order() {
+    let ui = ComplianceUi {
+        tab: ComplianceTab::Who,
+        ..ComplianceUi::default()
+    };
+    let order = catalog().text(keys::FACT_ORDER);
+    assert!(shown(&report(), &ui).facts.contains(&order));
+    let none = ComplianceReport {
+        debtors: Vec::new(),
+        debtors_total: 0,
+        ..report()
+    };
+    assert!(!shown(&none, &ui).facts.contains(&order));
+}
+
+/// Once every report is read, "not yet" would promise an answer that does not come.
+#[test]
+fn a_namespace_that_no_report_speaks_of_is_told_so() {
+    let silent = |namespaces: &[&str], why: PolicyUnknown| {
+        let mut silent = ComplianceReport {
+            namespaces: namespaces.iter().map(ToString::to_string).collect(),
+            debtors: Vec::new(),
+            debtors_total: 0,
+            reports_read: Default::default(),
+            ..report()
+        };
+        silent.rules.retain(|rule| rule.family == OLD);
+        for rule in &mut silent.rules {
+            rule.finding = PolicyFinding::Unknown(why);
+        }
+        silent
+    };
+    let read = catalog().text(keys::FACT_ALL_READ);
+    let not_yet = catalog().text(keys::LEDE_UNKNOWN);
+    for tab in [ComplianceTab::Rules, ComplianceTab::Who] {
+        let ui = ComplianceUi {
+            tab,
+            ..ComplianceUi::default()
+        };
+        for (namespaces, title) in [
+            (&["kd-it-app"][..], "Aucun rapport ne parle de kd-it-app"),
+            (
+                &["kd-it-app", "web"],
+                "Aucun rapport ne parle de ces 2 namespaces",
+            ),
+        ] {
+            let page = shown(&silent(namespaces, PolicyUnknown::NoReport), &ui);
+            assert_eq!(plain(&page.lede), title);
+            assert!(page.facts.contains(&read), "{:?}", page.facts);
+        }
+        // The whole cluster, reports that are read, and rules that an audit has yet to look at.
+        for (namespaces, why) in [
+            (&[][..], PolicyUnknown::NoReport),
+            (&["web"], PolicyUnknown::Reading),
+            (&["web"], PolicyUnknown::NeverAudited),
+        ] {
+            let page = shown(&silent(namespaces, why), &ui);
+            assert_eq!(page.lede, not_yet, "{why:?}");
+            assert!(!page.facts.contains(&read), "{:?}", page.facts);
+        }
+    }
 }
 
 #[test]
@@ -305,6 +380,32 @@ fn the_keys_move_unfold_and_open() {
     ));
 }
 
+/// X1: with none of the scanners a workload has no tab for them, and nothing would ever fill it.
+#[test]
+fn a_workload_opens_on_its_scans_only_where_a_tool_writes_them() {
+    let front = crate::fixture::scans::key("Deployment", "web", "front");
+    let tab = |tools: ComplianceTools| {
+        let mut ui = UiState::default();
+        open_object(&mut ui, "row", front.clone(), &compliance_kinds(tools));
+        ui.detail.expect("the detail").tab
+    };
+    let gatekeeper = ComplianceTools {
+        gatekeeper: true,
+        ..ComplianceTools::default()
+    };
+    assert_eq!(tab(gatekeeper), DetailTab::Overview);
+    let reports = ComplianceTools {
+        reports: true,
+        ..gatekeeper
+    };
+    assert_eq!(tab(reports), DetailTab::Scans);
+    let trivy = ComplianceTools {
+        checks: true,
+        ..gatekeeper
+    };
+    assert_eq!(tab(trivy), DetailTab::Scans);
+}
+
 #[test]
 fn a_rule_asked_by_its_name_opens_once_the_rules_are_read() {
     let mut ui = UiState::default();
@@ -374,6 +475,16 @@ fn the_page_is_copied_as_tasks_with_nothing_the_cluster_wrote_left_raw() {
     });
     assert!(who.contains("- [ ] CronJob `nightly-export`"), "{who}");
     assert!(who.contains("require-app-label"));
+    assert!(who.contains("**shop**, lu le"), "{who}");
+    // Nothing could be read: the moment is the one of the try.
+    let tried = ComplianceReport {
+        nothing_read: true,
+        ..report()
+    };
+    let ui = ComplianceUi::default();
+    let tried = copy::markdown(&catalog(), &tried, &ui, Some("shop"), COMPLIANCE_NOW);
+    let tried = tried.expect("something to copy");
+    assert!(tried.contains("**shop**, essayé le"), "{tried}");
     let reading = copy::markdown(
         &catalog(),
         &reading_report(),
@@ -382,6 +493,91 @@ fn the_page_is_copied_as_tasks_with_nothing_the_cluster_wrote_left_raw() {
         COMPLIANCE_NOW,
     );
     assert_eq!(reading, None);
+}
+
+// ---------------------------------------------------------------- a rule opened
+
+fn card(rule: &PolicyRule) -> rule::Card {
+    rule::card(&catalog(), &report(), rule, COMPLIANCE_NOW)
+}
+
+/// The title counts who does not respect the rule, and the sentence what the audit counted.
+#[test]
+fn the_title_of_a_table_counts_its_rows_not_the_violations() {
+    let report = report();
+    let owner = card(named(&report, "required-owner"));
+    assert_eq!((owner.total, owner.breakers.len()), (6, 6));
+    assert_eq!(owner.more, Some(catalog().text(keys::FACT_CUT)));
+    assert!(owner.lede.contains("134 violations"), "{}", owner.lede);
+
+    let requests = card(named(&report, REQUESTS));
+    assert_eq!((requests.total, requests.more), (8, None));
+}
+
+/// An audit can list more objects than the page has rows.
+#[test]
+fn the_objects_an_audit_lists_are_counted_without_a_row_too() {
+    let mut rule = named(&report(), "allowed-registries").clone();
+    rule.finding = PolicyFinding::Violations {
+        total: 150,
+        listed: 150,
+        objects: 142,
+        cut: false,
+        at: Some(COMPLIANCE_NOW),
+    };
+    let more = Some("Et 140 autres objets.".to_string());
+    let shown = card(&rule);
+    assert_eq!((shown.total, &shown.more), (142, &more));
+    let now = block_text(Some(&rule), true)
+        .breaking
+        .expect("who breaks it");
+    assert_eq!(now.more, more);
+}
+
+/// Each one has a button that deletes it.
+#[test]
+fn two_exceptions_that_only_their_yaml_says_are_told_by_their_names() {
+    use kd_api::compliance::{ExceptionCovers, ExceptionWorks, PolicyException};
+    let kind = rule_key(PolicyFamily::Kyverno, "x").kind;
+    let own = |name: &str, covers: ExceptionCovers| PolicyException {
+        key: Some(ObjectKey::namespaced(kind, "security", name)),
+        covers,
+        reason: String::new(),
+        ends_at: None,
+        works: ExceptionWorks::Yes,
+        also_for: Vec::new(),
+    };
+    let mut rule = named(&report(), REQUESTS).clone();
+    rule.exceptions = vec![
+        own("excused", ExceptionCovers::Written),
+        own("expired", ExceptionCovers::Written),
+        own("all", ExceptionCovers::Everything),
+    ];
+    let first: Vec<Option<String>> = card(&rule)
+        .exceptions
+        .expect("its exceptions")
+        .into_iter()
+        .map(|own| own.notes.into_iter().next())
+        .collect();
+    let names = ["security/excused", "security/expired", "security/all"];
+    assert_eq!(first, names.map(|name| Some(name.to_string())));
+}
+
+#[test]
+fn a_rule_of_the_namespaces_with_a_label_is_not_said_to_look_at_all() {
+    let mut rule = named(&report(), REQUESTS).clone();
+    rule.targets.by_labels = true;
+    let mut namespaces = |only: &[&str], but: &[&str]| {
+        let own = |names: &[&str]| names.iter().map(|name| name.to_string()).collect();
+        rule.targets.namespaces = own(only);
+        rule.targets.excluded = own(but);
+        card(&rule).targets.pop().expect("the namespaces").1
+    };
+    let labels = "choisis par leurs labels";
+    assert_eq!(namespaces(&[], &[]), labels);
+    assert_eq!(namespaces(&[], &["dev"]), format!("{labels}, sauf dev"));
+    let both = format!("web, des namespaces {labels}");
+    assert_eq!(namespaces(&["web"], &[]), both);
 }
 
 // ---------------------------------------------------------------- the orders
@@ -509,29 +705,60 @@ fn a_form_asks_for_the_popup_once_complete() {
 #[test]
 fn a_new_rule_never_replaces_a_text_being_written() {
     let kinds = compliance_kinds(EVERY_TOOL);
-    assert_eq!(
-        new_family(PolicyTool::Kyverno, &kinds),
-        PolicyFamily::Kyverno
-    );
-    let mut first = kinds.clone();
-    first.kinds.retain(|kind| kind.group != KYVERNO_GROUP);
-    assert_eq!(new_family(PolicyTool::Kyverno, &first), OLD);
-
-    let open = |ui: &mut UiState, model: usize| {
-        ui.protected.policy = Some(Box::new(PolicyDialog::New(NewRule {
-            tool: PolicyTool::Kyverno,
-            model: 0,
-        })));
+    let open = |ui: &mut UiState, family: PolicyFamily, model: usize| {
+        ui.protected.policy = Some(Box::new(PolicyDialog::New(NewRule { family, model: 0 })));
         move_model(&mut ui.protected, isize::try_from(model).expect("small"));
         open_yaml(ui, &kinds);
         let create = ui.protected.create.as_ref().expect("the editor");
         create.draft.as_str().to_string()
     };
     let mut ui = compliance_ui();
-    let text = open(&mut ui, 0);
+    let text = open(&mut ui, PolicyFamily::Kyverno, 0);
     assert!(text.contains("kind: ValidatingPolicy"), "{text}");
     assert!(text.contains("Audit"), "it observes: {text}");
-    assert_eq!(open(&mut ui, 1), text, "the first one is still there");
+    let other = open(&mut ui, PolicyFamily::Kyverno, 1);
+    assert_eq!(other, text, "the first one is still there");
+
+    let first = open(&mut compliance_ui(), OLD, 0);
+    assert!(first.contains("kind: ClusterPolicy"), "{first}");
+}
+
+/// X18: the models are those of each family the cluster serves.
+#[test]
+fn a_new_rule_is_of_a_family_the_cluster_serves() {
+    use PolicyFamily::{Gatekeeper, Kyverno};
+    let kinds = compliance_kinds(EVERY_TOOL);
+    let without = |group: &str| {
+        let mut kinds = kinds.clone();
+        kinds.kinds.retain(|kind| kind.group != group);
+        new_families(&report(), &kinds)
+    };
+    let named = |families: Vec<PolicyFamily>| {
+        let name = |family: &PolicyFamily| (*family, family_name(*family, &families));
+        families.iter().map(name).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        named(new_families(&report(), &kinds)),
+        [
+            (Kyverno, "policies.kyverno.io"),
+            (OLD, "kyverno.io"),
+            (Gatekeeper, "Gatekeeper"),
+        ]
+    );
+    // One family of a tool has its name.
+    let first = [(OLD, "Kyverno"), (Gatekeeper, "Gatekeeper")];
+    assert_eq!(named(without(KYVERNO_GROUP)), first);
+    let second = [(Kyverno, "Kyverno"), (Gatekeeper, "Gatekeeper")];
+    assert_eq!(named(without(KYVERNO_OLD_GROUP)), second);
+
+    let mut ui = compliance_ui();
+    open_new(&mut ui, &report(), &kinds);
+    let form = NewRule {
+        family: Kyverno,
+        model: 0,
+    };
+    let opened = ui.protected.policy.as_deref();
+    assert_eq!(opened, Some(&PolicyDialog::New(form)));
 }
 
 fn block_text(rule: Option<&PolicyRule>, read: bool) -> super::order::OrderText {
@@ -596,14 +823,22 @@ fn an_exception_says_what_it_makes_and_that_nothing_undoes_it() {
         reason: "OPS-412".to_string(),
     };
     let text = order_text(&catalog(), &report, &order, Some(&own), None);
-    let values: Vec<&str> = text
+    let values: Vec<(&str, Option<&str>)> = text
         .rows
         .iter()
-        .map(|(_, _, after)| after.as_str())
+        .map(|row| (row.value.as_str(), row.name.as_deref()))
         .collect();
-    assert_eq!(values[0], "Deployment front");
-    assert!(values[1].starts_with("PolicyException security/"));
-    assert_eq!(values[2], "OPS-412");
+    assert_eq!(
+        values,
+        [
+            ("Deployment", Some("front")),
+            (
+                "PolicyException",
+                Some("security/require-requests-limits-checkout-api")
+            ),
+            ("OPS-412", None),
+        ]
+    );
     assert_eq!((&text.breaking, text.notes.len()), (&None, 0));
 }
 

@@ -41,8 +41,8 @@ use kd_api::{ObjectKey, UnixMillis};
 use super::pods::{PodClass, key_hash, pod_class};
 use super::probe::{NodeRow, ProbeOutcome, ProbeResult, ProbeValue};
 use crate::issues::{not_ready_since, pod_problem};
-use crate::model::Pod;
 use crate::model::pod::{PodPhase, PodRequests};
+use crate::model::{Pod, State};
 
 /// Shortest time between an epoch and the one a missing seat makes.
 const GROWTH_INTERVAL_MS: DurationMillis = 5_000;
@@ -68,6 +68,18 @@ pub(crate) enum PodList {
     Partial,
     /// Every Pod of the cluster, listed in this session.
     Complete,
+}
+
+/// How much is known of the CPU and memory of the Nodes ([`FleetTracker::rooms`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub(crate) enum RoomsKnown {
+    /// The Nodes are not read.
+    #[default]
+    Nothing,
+    /// What each offers.
+    Offers,
+    /// What its Pods ask for too: they are all known.
+    Whole,
 }
 
 /// The index of a Node in [`FleetTracker::nodes`].
@@ -139,6 +151,8 @@ struct NodeEntry {
     cpu_milli: u64,
     memory_mib: u64,
     without_request: u32,
+    /// Of its Pods, those that ended ([`Asks::Ended`]).
+    ended: u32,
     /// The namespaces of its Pods with their number of Pods here, sorted: a Node has few.
     namespaces: Vec<(u16, u32)>,
 }
@@ -155,6 +169,7 @@ impl NodeEntry {
             cpu_milli: 0,
             memory_mib: 0,
             without_request: 0,
+            ended: 0,
             namespaces: Vec::new(),
         }
     }
@@ -182,7 +197,7 @@ impl NodeEntry {
             step(&mut self.failing, add);
         }
         match spot.asks {
-            Asks::Ended => {}
+            Asks::Ended => step(&mut self.ended, add),
             Asks::Nothing => step(&mut self.without_request, add),
             Asks::Some(requests) => {
                 let (cpu, memory) = (requests.cpu_milli.into(), requests.memory_mib.into());
@@ -281,8 +296,8 @@ fn trouble_of(class: PodClass) -> Option<PodTrouble> {
 }
 
 /// When the failure or the wait of a Pod began.
-fn since_of(pod: &Pod, trouble: PodTrouble, now: UnixMillis) -> Option<UnixMillis> {
-    let problem = pod_problem(pod, now);
+fn since_of(state: &State, pod: &Pod, trouble: PodTrouble, now: UnixMillis) -> Option<UnixMillis> {
+    let problem = pod_problem(state, pod, now);
     if trouble.is_failing() {
         return problem
             .and_then(|problem| problem.since)
@@ -317,8 +332,15 @@ fn small(count: u32) -> u16 {
 
 /// What the Pods do to the counts.
 impl FleetTracker {
-    /// A Pod was read, from the cache or from its watch.
-    pub(crate) fn observe(&mut self, key: &ObjectKey, pod: &Pod, row: &PodRow, now: UnixMillis) {
+    /// A Pod was read, from the cache or from its watch, beside what `state` holds.
+    pub(crate) fn observe(
+        &mut self,
+        state: &State,
+        key: &ObjectKey,
+        pod: &Pod,
+        row: &PodRow,
+        now: UnixMillis,
+    ) {
         let hash = key_hash(key);
         let class = pod_class(&row.status, row.severity, pod.phase.as_ref());
         if class == PodClass::Succeeded {
@@ -329,7 +351,7 @@ impl FleetTracker {
         let spot = Spot {
             namespace: self.namespace_index(key.namespace.as_deref().unwrap_or_default()),
             trouble,
-            since: trouble.and_then(|trouble| since_of(pod, trouble, now)),
+            since: trouble.and_then(|trouble| since_of(state, pod, trouble, now)),
             node: pod
                 .node_name
                 .as_ref()
@@ -610,6 +632,17 @@ impl FleetTracker {
             && self.pod_list == PodList::Complete
     }
 
+    /// How much [`FleetTracker::rooms`] can say.
+    pub(crate) fn rooms_known(&self) -> RoomsKnown {
+        if self.knows_every_pod() {
+            RoomsKnown::Whole
+        } else if self.nodes_are_read() {
+            RoomsKnown::Offers
+        } else {
+            RoomsKnown::Nothing
+        }
+    }
+
     /// The CPU and memory of every Node read: what it offers, and what its Pods ask for
     /// when they are all known. What it uses is not known here.
     pub(crate) fn rooms(&self) -> impl Iterator<Item = (&Arc<str>, Meters)> {
@@ -734,6 +767,7 @@ impl FleetTracker {
                 cpu_milli: u32::try_from(entry.cpu_milli).unwrap_or(u32::MAX),
                 memory_mib: u32::try_from(entry.memory_mib).unwrap_or(u32::MAX),
                 without_request: small(entry.without_request),
+                pods: small(entry.pods.saturating_sub(entry.ended)),
             }),
             pods: small(entry.pods),
             failing: small(entry.failing),
@@ -1146,7 +1180,8 @@ mod tests {
                 crate::decode_pod::decode_pod(&pod.to_string(), &mut self.interner).expect("a Pod");
             let row = pod_row(&key, &pod);
             self.counters.observe(&key, &pod, &row);
-            self.fleet.observe(&key, &pod, &row, self.now);
+            self.fleet
+                .observe(&State::new(), &key, &pod, &row, self.now);
         }
 
         fn pod(&mut self, name: &str, node: &str) {
@@ -1799,6 +1834,11 @@ mod tests {
                 "resources": {"requests": {"cpu": "250m", "memory": "1Gi"}}}]}}),
         );
         rig.pod("api-2", "a1");
+        // What an evicted Pod asked for is free, its place too.
+        let evicted = serde_json::json!({"spec": {"containers": [{"name": "app",
+            "resources": {"requests": {"cpu": "1", "memory": "1Gi"}}}]},
+            "status": {"phase": "Failed", "reason": "Evicted"}});
+        rig.pod_with("api-3", Some("a1"), evicted);
         rig.read(five());
         let all = rig.next();
         assert_eq!(
@@ -1806,9 +1846,11 @@ mod tests {
             Some(NodeRequests {
                 cpu_milli: 250,
                 memory_mib: 1_024,
-                without_request: 1
+                without_request: 1,
+                pods: 2,
             })
         );
+        assert_eq!(seated(&all, "a1").pods, 3);
         rig.fleet
             .coverage(PodCoverage::Namespaces(2), PodList::Partial);
         let some = rig.next();

@@ -21,7 +21,7 @@ use super::kyverno::PolicyRef;
 use super::wire::{list, names, raw, says_something, stands_for};
 use crate::confirmed::WriteObject;
 use crate::model::State;
-use crate::scans::Runs;
+use crate::scans::{Named, Runs};
 
 /// Why the exception exists.
 pub(super) const REASON: &str = "kubernetes.io/description";
@@ -54,9 +54,33 @@ fn pod_names(kind: &str, name: &str) -> Vec<String> {
         }
         "StatefulSet" => after(&["?", "??", "???"]),
         "CronJob" => after(&["????????-?????"]),
+        // Its static Pods: the name of their file, then the one of the Node.
+        "Node" => vec![format!("*-{name}")],
         // A DaemonSet, a Job, a ReplicaSet.
         _ => after(&["?????"]),
     }
+}
+
+/// The workload that made a Pod or a ReplicaSet that is gone, by its name: the one of `living`
+/// with the longest name that fits, so that `api` takes no Pod of `api-gateway`.
+pub(super) fn made_by<'a>(
+    kind: &str,
+    name: &str,
+    living: impl Iterator<Item = &'a Named>,
+) -> Option<&'a Named> {
+    let fits = |(own, of): &Named| {
+        let names = match (kind, own.as_str()) {
+            ("Pod", _) => pod_names(own, of),
+            ("ReplicaSet", "Deployment" | "Rollout") => ["????????", "?????????", "??????????"]
+                .map(|hash| format!("{of}-{hash}"))
+                .to_vec(),
+            _ => Vec::new(),
+        };
+        names.iter().any(|pattern| stands_for(pattern, name))
+    };
+    living
+        .filter(|own| fits(own))
+        .max_by_key(|(own, of)| (of.len(), own))
 }
 
 /// What the Pods of a workload are made by, when it is not the workload itself: a kind, and the

@@ -1,0 +1,21 @@
+# The kubelet killed the container for its memory and says no more than how it ended: the
+# condition of the Pod only names the container.
+now: 1763107200000
+pods:
+  - meta: {name: api-0, namespace: payments, created_at: 1763106000000}
+    phase: Running
+    containers:
+      - name: proxy
+      - name: api
+    container_statuses:
+      - {name: proxy, ready: true, state: running}
+      - name: api
+        restart_count: 2
+        state: {terminated: {reason: OOMKilled, exit_code: 137}}
+    conditions:
+      - condition_type: Ready
+        status: "False"
+        reason: ContainersNotReady
+        message: "containers with unready status: [api]"
+freshness:
+  - {kind: Pod, freshness: {state: live}}

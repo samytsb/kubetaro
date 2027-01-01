@@ -50,6 +50,7 @@
 
 use std::collections::BTreeSet;
 
+use kd_api::chain::Certainty;
 use kd_api::detail::DetailTab;
 use kd_api::issues::{
     Affected, Issue, IssueArea, IssueId, IssueList, IssueReason, IssueSeverity, IssueSource,
@@ -60,20 +61,21 @@ use kd_api::resources::{KindCategory, KindList, argo, cert_manager};
 use kd_api::search::{SearchQuery, Searchable};
 use kd_api::view::{ListView, NamespaceFilter, TableId};
 use kd_api::volume_usage::VolumeLimit;
-use kd_api::{Command, Freshness, Kind, ObjectKey, UnixMillis};
+use kd_api::{Code, Command, Freshness, Kind, ObjectKey, UnixMillis};
 use kd_catalog::Catalog;
 use kd_catalog::issues::keys;
 
 use crate::chain::{ChainFocus, CopyFormat};
 use crate::keys::{Effect, FocusTarget, KeyContext, KeyInput, KeyName, KeyOutcome, focus_region};
 use crate::state::{Region, Screen, UiState};
+use crate::text::{Face, display_safe, face_width, middle_fit};
 
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
 const DAY: i64 = 24 * HOUR;
 
-/// How many recent events the screen lists.
-pub const EVENTS_SHOWN: usize = 6;
+/// How many recent events the screen lists: the host sends as many of each namespace.
+pub const EVENTS_SHOWN: usize = kd_api::overview::OVERVIEW_MAX_WARNINGS;
 
 /// The tabs of the main bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -188,11 +190,15 @@ pub struct IssuesUi {
     /// field has the focus when the table of the screen (the Pods one, whose generation
     /// the subscription carries) has `filter_focused`, as the filter of a list.
     pub search: String,
+    /// The issue highlighted was picked on another page: its row comes into view once it is
+    /// drawn, whatever the scroll the list was left at.
+    pub reveal: bool,
 }
 
 impl IssuesUi {
     /// Forgets the state of the pane (another issue is highlighted).
     fn reset_pane(&mut self) {
+        self.reveal = false;
         self.cursor = None;
         self.expanded_groups.clear();
         self.other_leads_open = false;
@@ -324,6 +330,8 @@ fn keep(list: &IssueList, stays: impl Fn(&Issue) -> bool) -> IssueList {
         resolved,
         resolved_since: list.resolved_since,
         unreadable: list.unreadable.clone(),
+        failed: list.failed.clone(),
+        unanswered: list.unanswered.clone(),
     }
 }
 
@@ -585,11 +593,12 @@ pub fn select(ui: &mut UiState, id: IssueId) {
 }
 
 /// Shows the page as an issue whose cause is in `namespace` needs it: on the tab of the open
-/// ones, with no search, and with every namespace when the ones picked would hide it. The
-/// choice of namespaces saved for the context stays as it is.
+/// ones, with no search, no folded group, and every namespace when the ones picked would hide
+/// it. The choice of namespaces saved for the context stays as it is.
 pub fn uncover(ui: &mut UiState, namespace: Option<&str>) -> Vec<Effect> {
     ui.issues.tab = IssueTab::Open;
     ui.issues.search.clear();
+    ui.issues.folded.clear();
     ui.table_mut(TableId::Pods).filter_draft.clear();
     if ui.namespace.is_all() || namespace.is_some_and(|own| ui.namespace.contains(own)) {
         return Vec::new();
@@ -624,13 +633,72 @@ pub fn set_folded(ui: &mut UiState, group: IssueGroup, folded: bool) {
     }
 }
 
+/// The cause of a problem, as every place that names or opens it says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RootCause {
+    /// The object.
+    pub key: ObjectKey,
+    /// Its Kubernetes kind.
+    pub kind: String,
+    /// The core is not sure of it.
+    pub probable: bool,
+}
+
+impl RootCause {
+    /// The key of "Root cause", or of "Probable cause".
+    pub fn label(&self) -> &'static str {
+        if self.probable {
+            kd_catalog::why::keys::PROBABLE_CAUSE
+        } else {
+            kd_catalog::keys::CHAIN_ROOT_CAUSE
+        }
+    }
+}
+
+/// The cause of `issue`: the object its chain ends on, the one the chain tags. The object
+/// of the problem when it has no chain, and when the chain ends where it starts: that Pod
+/// stands for all those of its workload.
+pub fn root_cause(issue: &Issue) -> RootCause {
+    let found = issue.chain_cause.as_ref();
+    let end =
+        issue.chain.as_deref().zip(found).filter(|(chain, cause)| {
+            cause.object != chain.start && cause.object.kind != Kind::Owner
+        });
+    let (key, kind) = match end {
+        Some((_, cause)) => (&cause.object, cause.object.kind.as_str()),
+        None => (&issue.cause.key, issue.cause.kind.as_str()),
+    };
+    RootCause {
+        key: key.clone(),
+        kind: kind.to_string(),
+        probable: found.is_some_and(|cause| cause.certainty == Certainty::Probable),
+    }
+}
+
+/// What opens for `issue`, and its kind: its cause ([`root_cause`]), or the object of the
+/// problem when that cause does not exist.
+pub fn opened_object(issue: &Issue) -> (ObjectKey, String) {
+    let root = root_cause(issue);
+    let chain = issue.chain.as_deref().filter(|chain| {
+        let mut nodes = chain.nodes.iter();
+        nodes.any(|node| node.object == root.key && crate::chain::is_missing(node))
+    });
+    match chain {
+        Some(_) if issue.cause.key != root.key => {
+            (issue.cause.key.clone(), issue.cause.kind.clone())
+        }
+        Some(chain) => (chain.start.clone(), chain.start.kind.as_str().to_string()),
+        None => (root.key, root.kind),
+    }
+}
+
 /// A click on the row of `issue`: under 1 280 px it opens the drawer over the row, so
 /// the second click of a double click lands in the drawer. The click is remembered (the
 /// click guard of the lists, [`crate::keys::note_row_click`]): until it passes, the
 /// clicks in the drawer are ignored and its double click opens the cause
 /// ([`drawer_double_click`]).
 pub fn note_row_click(ui: &mut UiState, issue: &Issue) {
-    let key = issue.cause.key.clone();
+    let (key, _) = opened_object(issue);
     // A docked pane covers nothing.
     if !ui.pane_docked() {
         crate::keys::note_row_click(ui, table_of(&key), key);
@@ -653,12 +721,12 @@ pub fn drawer_double_click(ui: &mut UiState, kinds: &KindList) -> Vec<Effect> {
     crate::drawer::open_object(ui, list, origin.key, DetailTab::Overview)
 }
 
-/// Opens the cause of `issue` in its drawer, over its own list when it has one
+/// Opens the cause of `issue` ([`opened_object`]) in its drawer, over its own list when it has one
 /// ([`crate::drawer::open_object`]; `kinds`: the kinds the cluster serves); nothing
 /// for an owner kind the app cannot open. An object that does not go away opens on its Why
 /// tab ([`opened_on`]).
 pub fn open_cause(ui: &mut UiState, issue: &Issue, kinds: &KindList) -> Vec<Effect> {
-    let key = issue.cause.key.clone();
+    let (key, _) = opened_object(issue);
     if key.kind == Kind::Owner {
         return Vec::new();
     }
@@ -674,9 +742,9 @@ pub fn opened_on(issue: &Issue) -> DetailTab {
     }
 }
 
-/// The menu of the row of `issue` ([`crate::row_menu`]): the actions of its cause, and
-/// "Copier la chaîne" when its pane shows the chain of that cause. `None` for an owner
-/// kind the app cannot open (no API path).
+/// The menu of the row of `issue` ([`crate::row_menu`]): the actions of the object that the
+/// row names, and "Copier la chaîne" when its pane shows the chain of that object. `None`
+/// for an owner kind the app cannot open (no API path).
 pub fn row_menu(issue: &Issue) -> Option<crate::row_menu::RowMenu> {
     let key = issue.cause.key.clone();
     if key.kind == Kind::Owner {
@@ -824,6 +892,7 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
     if let Some(tab) = tab_key(input) {
         if let Some(tab) = tab {
             set_tab(ui, tab, list);
+            return KeyOutcome::handled(crate::keys::focus_after_pick(ui));
         }
         return KeyOutcome::handled(Vec::new());
     }
@@ -957,9 +1026,7 @@ pub fn pane_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
     if let Some(tab) = tab_key(input) {
         if let Some(tab) = tab {
             set_tab(ui, tab, cx.issues);
-            if !ui.pane_visible() {
-                return KeyOutcome::handled(focus_region(ui, Region::Table));
-            }
+            return KeyOutcome::handled(crate::keys::focus_after_pick(ui));
         }
         return KeyOutcome::handled(Vec::new());
     }
@@ -1026,7 +1093,7 @@ fn provider_name(catalog: &Catalog, provider: Option<&str>) -> String {
     let provider = provider.unwrap_or_default();
     match kd_catalog::issues::provider_key(provider) {
         Some(key) => catalog.text(key),
-        None => crate::text::display_safe(provider).into_owned(),
+        None => display_safe(provider).into_owned(),
     }
 }
 
@@ -1100,6 +1167,7 @@ pub fn title(catalog: &Catalog, issue: &Issue, now: UnixMillis) -> String {
         IssueReason::CertificateNotReady | IssueReason::CertificateRenewalOverdue => {
             named(keys::TITLE_CANNOT_RENEW)
         }
+        IssueReason::CertificateNeverIssued => named(keys::TITLE_CANNOT_ISSUE),
         IssueReason::CertificateExpired => named(keys::TITLE_EXPIRED),
         IssueReason::CertificateExpiring => {
             let left = issue
@@ -1123,7 +1191,7 @@ pub fn title(catalog: &Catalog, issue: &Issue, now: UnixMillis) -> String {
             catalog.text_with(keys::TITLE_UNKNOWN, &[("kind", kind), ("name", name)])
         }
     };
-    crate::text::display_safe(&text).into_owned()
+    display_safe(&text).into_owned()
 }
 
 /// `ns/name` of the cause, in mono (the name alone for a cluster-scoped object).
@@ -1132,7 +1200,7 @@ pub fn qualified(key: &ObjectKey) -> String {
         Some(namespace) => format!("{namespace}/{}", key.name),
         None => key.name.clone(),
     };
-    crate::text::display_safe(&text).into_owned()
+    display_safe(&text).into_owned()
 }
 
 /// The area column: the sidebar section of the kind of the cause.
@@ -1171,7 +1239,7 @@ pub fn breakdown(catalog: &Catalog, affected: &Affected) -> Option<String> {
     if part.count <= 1 && affected.count <= 1 {
         return None;
     }
-    let kinds = kind_word(&crate::text::display_safe(&part.kind), part.count);
+    let kinds = kind_word(&display_safe(&part.kind), part.count);
     Some(catalog.text_count(key, u64::from(part.count), &[("kinds", &kinds)]))
 }
 
@@ -1258,9 +1326,52 @@ pub fn resolved_times(
     (cleared, lasted)
 }
 
-/// "Can't read Argo CD Applications: forbidden".
-pub fn unreadable(catalog: &Catalog, source: IssueSource) -> String {
-    let name = catalog.text(match source {
+/// [`title`] within `room` px at `size`: the name gives way in its middle first, then the words
+/// before the state, and the state stays whole.
+pub fn cut_title(
+    catalog: &Catalog,
+    issue: &Issue,
+    now: UnixMillis,
+    room: f64,
+    size: f64,
+) -> String {
+    let width = |text: &str| face_width(text, size, Face::Strong);
+    let fit = |text: &str, room: f64| middle_fit(text, room, size, Face::Strong).into_owned();
+    let title = title(catalog, issue, now);
+    let name = display_safe(&issue.cause.key.name);
+    let over = width(&title) - room;
+    let title = title.replacen(&*name, &fit(&name, width(&name) - over), 1);
+    let state = display_safe(issue.cause.state.as_deref().unwrap_or_default());
+    let words = title.strip_suffix(&*state).unwrap_or(&title);
+    let state = &title[words.len()..];
+    // The width of the state without its pixel for the rounding, which the words have too.
+    let left = room - (width(state) - 1.0);
+    format!("{}{state}", fit(words, left))
+}
+
+/// `object`, `ns/name`, within `room`: the name gives way in its middle first, then the
+/// namespace, and the `/` stays. Half of the room is for the name: it tells two objects apart.
+/// `width` measures a text in the unit of `room`, and `fit` cuts one.
+pub fn cut_object(
+    object: &str,
+    room: f64,
+    width: impl Fn(&str) -> f64,
+    fit: impl Fn(&str, f64) -> String,
+) -> String {
+    let Some((namespace, name)) = object.split_once('/') else {
+        return fit(object, room);
+    };
+    let name = fit(name, (room - width(namespace) - width("/")).max(room / 2.0));
+    let namespace = fit(namespace, room - width("/") - width(&name));
+    format!("{namespace}/{name}")
+}
+
+/// The name of a source; `None`: the Events.
+fn source_key(source: Option<IssueSource>) -> &'static str {
+    let Some(source) = source else {
+        return keys::SOURCE_EVENTS;
+    };
+    match source {
         IssueSource::Pods => keys::SOURCE_PODS,
         IssueSource::ExternalSecrets => keys::SOURCE_EXTERNAL_SECRETS,
         IssueSource::SecretStores => keys::SOURCE_SECRET_STORES,
@@ -1269,11 +1380,175 @@ pub fn unreadable(catalog: &Catalog, source: IssueSource) -> String {
         IssueSource::PersistentVolumeClaims => keys::SOURCE_CLAIMS,
         IssueSource::Applications => keys::SOURCE_APPLICATIONS,
         IssueSource::Certificates => keys::SOURCE_CERTIFICATES,
-    });
-    catalog.text_with(keys::UNREADABLE, &[("source", &name)])
+    }
+}
+
+/// "Can't read Events: forbidden", or "Can't read Events" when it was no refusal, in place of
+/// the word that says there is none.
+pub fn events_unread(catalog: &Catalog, refused: bool) -> String {
+    let source = None;
+    not_read(catalog, &[Unread { source, refused }])
 }
 
 // ---------------------------------------------------------------- the healthy strip
+
+/// A source of the page that was not read, and why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unread {
+    /// The source; `None`: the Events.
+    pub source: Option<IssueSource>,
+    /// The account may not read it; else its reading failed.
+    pub refused: bool,
+}
+
+/// The sources of the page that were refused, then those that could not be read. A kind that the
+/// cluster does not serve has nothing to read.
+pub fn unread(list: Option<&IssueList>, summary: Option<&OverviewSummary>) -> Vec<Unread> {
+    /// Whether `reading` was refused, or failed.
+    fn missing<T>(reading: &Reading<T>) -> Option<bool> {
+        match reading {
+            Reading::Forbidden { .. } => Some(true),
+            Reading::Failed { code, .. } if *code != Code::DetailNotFound => Some(false),
+            _ => None,
+        }
+    }
+    let mut found: Vec<Unread> = Vec::new();
+    let mut add = |source: Option<IssueSource>, refused: bool| {
+        if !found.iter().any(|own| own.source == source) {
+            found.push(Unread { source, refused });
+        }
+    };
+    if let Some(list) = list {
+        for source in &list.unreadable {
+            add(Some(*source), true);
+        }
+        for source in &list.failed {
+            add(Some(*source), false);
+        }
+    }
+    if let Some(summary) = summary {
+        let kinds = &summary.kinds;
+        for (source, missing) in [
+            (IssueSource::Nodes, missing(&kinds.nodes)),
+            (IssueSource::Deployments, missing(&kinds.deployments)),
+            (
+                IssueSource::PersistentVolumeClaims,
+                missing(&kinds.persistent_volume_claims),
+            ),
+            (IssueSource::Applications, missing(&kinds.applications)),
+            (IssueSource::Certificates, missing(&kinds.certificates)),
+        ] {
+            if let Some(refused) = missing {
+                add(Some(source), refused);
+            }
+        }
+        if matches!(summary.warnings.freshness, Freshness::Forbidden { .. }) {
+            add(None, true);
+        } else if summary.warnings.failed {
+            add(None, false);
+        }
+    }
+    found.sort_by_key(|unread| !unread.refused);
+    found
+}
+
+/// "Can't read Nodes, Events: forbidden · Can't read Deployments".
+pub fn not_read(catalog: &Catalog, unread: &[Unread]) -> String {
+    not_read_with(catalog, unread, "")
+}
+
+/// How many sources have their name on one line, at most.
+const NAMED: usize = 2;
+
+/// [`not_read`] on one line: "Can't read Nodes, Events and 5 others: forbidden", or a single
+/// name when this is not what `fits` there. The whole of it goes in the tooltip.
+pub fn not_read_short(catalog: &Catalog, unread: &[Unread], fits: impl Fn(&str) -> bool) -> String {
+    let said = not_read_named(catalog, unread, NAMED);
+    if fits(&said) {
+        said
+    } else {
+        not_read_named(catalog, unread, 1)
+    }
+}
+
+/// [`not_read`] with the names of the first `names` sources, and how many the others are.
+fn not_read_named(catalog: &Catalog, unread: &[Unread], names: usize) -> String {
+    let (named, others) = unread.split_at(unread.len().min(names));
+    let Some(last) = named.last().filter(|_| !others.is_empty()) else {
+        return not_read(catalog, unread);
+    };
+    let others_said = catalog.text_count(keys::AND_OTHERS, others.len() as u64, &[]);
+    if others.iter().all(|other| other.refused == last.refused) {
+        not_read_with(catalog, named, &format!(" {others_said}"))
+    } else {
+        // They are not there for one reason: none is said.
+        format!("{} · {others_said}", not_read(catalog, named))
+    }
+}
+
+/// [`not_read`], with `others` after the last name.
+fn not_read_with(catalog: &Catalog, unread: &[Unread], others: &str) -> String {
+    let of = |refused: bool, key: &'static str| {
+        let own = unread.iter().filter(|unread| unread.refused == refused);
+        let names = own.map(|unread| catalog.text(source_key(unread.source)));
+        let names = names.collect::<Vec<_>>().join(", ");
+        (!names.is_empty()).then_some((key, names))
+    };
+    let mut groups: Vec<_> = [of(true, keys::UNREADABLE), of(false, keys::UNREAD)]
+        .into_iter()
+        .flatten()
+        .collect();
+    if let Some((_, names)) = groups.last_mut() {
+        names.push_str(others);
+    }
+    let said = groups
+        .iter()
+        .map(|(key, names)| catalog.text_with(key, &[("source", names)]));
+    said.collect::<Vec<_>>().join(" · ")
+}
+
+/// Whether a source of the page was refused, or could not be read ([`unread`]).
+pub fn read_in_part(list: Option<&IssueList>, summary: Option<&OverviewSummary>) -> bool {
+    !unread(list, summary).is_empty()
+}
+
+/// Whether a source of the page has not answered yet: the list says from what it was made, the
+/// summary what its figures hold. Those of Argo CD and cert-manager count where the cluster
+/// serves them (`served`) in the version that the app reads: elsewhere they never answer.
+pub fn unanswered(
+    list: Option<&IssueList>,
+    summary: Option<&OverviewSummary>,
+    served: &KindList,
+) -> bool {
+    let (Some(list), Some(summary)) = (list, summary) else {
+        return true;
+    };
+    let awaited = |source: &IssueSource| source.is_served(served);
+    let kinds = &summary.kinds;
+    let kept = summary.pods.freshness.dated_at().is_some();
+    // Until its discovery nobody knows whether the cluster serves them. Offline there is none.
+    (!kept && served.discovered_at.is_none() && served.failure.is_none())
+        || list.awaits_pods()
+        || list.unanswered.iter().any(awaited)
+        || summary.warnings.freshness == Freshness::Untracked && !summary.warnings.failed
+        || matches!(kinds.nodes, Reading::Pending)
+        || matches!(kinds.deployments, Reading::Pending)
+        || matches!(kinds.persistent_volume_claims, Reading::Pending)
+        || matches!(kinds.applications, Reading::Pending) && awaited(&IssueSource::Applications)
+        || matches!(kinds.certificates, Reading::Pending) && awaited(&IssueSource::Certificates)
+}
+
+/// Whether a list without a problem may be called well: every source has answered. What is
+/// kept from before is not being read, and has its own time.
+pub fn answered(
+    list: Option<&IssueList>,
+    summary: Option<&OverviewSummary>,
+    served: &KindList,
+) -> bool {
+    let kept = summary.is_some_and(|summary| summary.pods.freshness.dated_at().is_some())
+        && list.is_some_and(|list| !list.unanswered.contains(&IssueSource::Pods));
+    kept || !unanswered(list, summary, served)
+}
 
 /// The four stats of the healthy strip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1348,26 +1623,47 @@ fn spark(buckets: &[OverviewBucket], pick: impl Fn(&OverviewBucket) -> Option<f6
         .collect()
 }
 
-/// Why a reading has no value: "Reading…", "Can't read Nodes: forbidden".
+/// Why a reading has no value: "Reading…", "Can't read Nodes: forbidden", "Can't read Nodes".
 fn reading_reason<T>(catalog: &Catalog, reading: &Reading<T>, source: IssueSource) -> String {
-    match reading {
-        Reading::Forbidden { .. } => unreadable(catalog, source),
-        _ => catalog.text(kd_catalog::overview::keys::READING_PENDING),
-    }
+    let source = Some(source);
+    let refused = match reading {
+        Reading::Forbidden { .. } => true,
+        Reading::Failed { .. } => false,
+        _ => return catalog.text(kd_catalog::overview::keys::READING_PENDING),
+    };
+    not_read(catalog, &[Unread { source, refused }])
 }
 
 /// The stats of the healthy strip, from the dashboard summary and series: running Pods,
-/// ready Nodes, restarts per hour, synced ExternalSecrets, each with its sparkline.
+/// ready Nodes, restarts per hour, synced ExternalSecrets, each with its sparkline. `list`
+/// says what could not be read.
 pub fn stats(
     catalog: &Catalog,
     summary: Option<&OverviewSummary>,
     series: Option<&OverviewSeries>,
+    list: Option<&IssueList>,
 ) -> Vec<Stat> {
     use kd_catalog::overview::keys as ov;
     let count = |value: u32| catalog.count(u64::from(value));
     let of = |total: u32| catalog.text_with(ov::OF_TOTAL, &[("total", &count(total))]);
     let buckets: &[OverviewBucket] = series.map_or(&[], |series| &series.buckets);
     let pending = catalog.text(ov::READING_PENDING);
+    // Why the figures of a watched list are not there; `None` when they are.
+    let untold = |source: IssueSource, freshness: &Freshness, held: u32, untracked: &str| {
+        if held > 0 {
+            return None;
+        }
+        let unread = unread(list, None);
+        if let Some(unread) = unread.iter().find(|unread| unread.source == Some(source)) {
+            return Some(not_read(catalog, std::slice::from_ref(unread)));
+        }
+        (*freshness == Freshness::Untracked).then(|| catalog.text(untracked))
+    };
+    let no_pods = |summary: &OverviewSummary| {
+        let pods = &summary.pods;
+        let held = pods.counts.total();
+        untold(IssueSource::Pods, &pods.freshness, held, keys::STAT_NO_PODS)
+    };
     StatKind::ALL
         .into_iter()
         .map(|kind| {
@@ -1392,8 +1688,8 @@ pub fn stats(
             match kind {
                 StatKind::Pods => {
                     let pods = &summary.pods;
-                    if pods.freshness == Freshness::Untracked && pods.counts.total() == 0 {
-                        stat.reason = Some(catalog.text(keys::STAT_NO_PODS));
+                    if let Some(reason) = no_pods(summary) {
+                        stat.reason = Some(reason);
                         return stat;
                     }
                     stat.value = Some(count(pods.counts.running));
@@ -1419,8 +1715,8 @@ pub fn stats(
                 }
                 StatKind::Restarts => {
                     let pods = &summary.pods;
-                    if pods.freshness == Freshness::Untracked && pods.counts.total() == 0 {
-                        stat.reason = Some(catalog.text(keys::STAT_NO_PODS));
+                    if let Some(reason) = no_pods(summary) {
+                        stat.reason = Some(reason);
                         return stat;
                     }
                     stat.value = Some(count(pods.restarts_last_hour));
@@ -1434,13 +1730,13 @@ pub fn stats(
                 }
                 StatKind::Secrets => {
                     let external_secrets = &summary.external_secrets;
-                    if external_secrets.freshness == Freshness::Untracked
-                        && external_secrets.total == 0
-                    {
-                        stat.reason = Some(catalog.text(ov::ESO_UNTRACKED));
+                    let total = external_secrets.total;
+                    let source = IssueSource::ExternalSecrets;
+                    let freshness = &external_secrets.freshness;
+                    if let Some(reason) = untold(source, freshness, total, ov::ESO_UNTRACKED) {
+                        stat.reason = Some(reason);
                         return stat;
                     }
-                    let total = external_secrets.total;
                     let failing = external_secrets.segments.failing;
                     stat.value = Some(count(total.saturating_sub(failing)));
                     stat.of = Some(of(total));

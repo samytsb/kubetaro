@@ -121,11 +121,18 @@
 .prow.on mark { box-shadow: inset 0 -1.5px 0 currentColor; }
 .prow.on .kbd { color: inherit; background: color-mix(in srgb, currentColor 12%, transparent); }
 .palette-ft {
-  flex: none; height: 36px; display: flex; align-items: center; gap: var(--space-4);
+  flex: none; height: 36px; display: flex; align-items: center; gap: var(--space-3);
   padding: 0 14px; box-shadow: inset 0 1px 0 var(--line); font-size: 12px; color: var(--text-3); white-space: nowrap;
 }
-.palette-ft > span { display: inline-flex; align-items: center; gap: 6px; }
-.palette-ft > span .kbd + .kbd { margin-left: -2px; }
+/* The names of a PC keyboard are long: a hint without room leaves whole, to a second line that
+   is not seen, the arrows first. */
+.palette-ft .hints { flex: 1; min-width: 0; height: 100%; flex-flow: row-reverse wrap; justify-content: flex-end; align-content: flex-start; gap: 0 var(--space-3); overflow: hidden; }
+.palette-ft .hints > span { height: 100%; }
+.palette-ft .hints > :nth-child(1) { order: 4; }
+.palette-ft .hints > :nth-child(2) { order: 3; }
+.palette-ft .hints > :nth-child(3) { order: 2; }
+.palette-ft .hints > :nth-child(4) { order: 1; }
+.palette-ft .hints .kbd + .kbd { margin-left: -2px; }
 .palette-sheet {
   margin-left: auto; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 var(--space-2); margin-right: calc(-1 * var(--space-2));
   border: 0; border-radius: var(--r-radius-tag); background: transparent; font-size: 12px; color: var(--text-2);
@@ -156,7 +163,7 @@
   font-size: var(--fs-sm); color: var(--text-2); border-bottom: var(--border) solid var(--line);
 }
 .sk .label { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
-.sk .ptag { margin-left: 6px; color: var(--text-3); }
+.sk .ptag { margin-left: 3px; color: var(--text-3); }
 .sk .keys { flex: none; margin-left: auto; display: flex; align-items: center; gap: var(--space-1); font-size: var(--fs-xs); color: var(--text-3); }
 .sk .keys .sep { padding: 0 2px; }
 .sheet-note { margin: 14px 0 0; display: flex; align-items: center; gap: var(--space-2); font-size: var(--fs-sm); color: var(--text-3); }
@@ -176,12 +183,12 @@
 .pmenu-item .icon { color: var(--text-3); }
 .pmenu-item .kbd { margin-left: auto; }
 .pmenu-exec { display: block; }
-.pmenu-item:disabled { color: var(--text-3); cursor: default; }
-.pmenu-item:disabled:hover { background: transparent; }
+.pmenu-item:disabled, .pmenu-item[aria-disabled="true"] { color: var(--text-3); cursor: default; }
+.pmenu-item:disabled:hover, .pmenu-item[aria-disabled="true"]:hover { background: transparent; }
 /* "Supprimer…", last of the menu of a row, after a separator (lists.css). */
 .pmenu-sep { height: var(--border); margin: var(--space-1) var(--space-2); background: var(--line); }
 .pmenu-item.danger, .pmenu-item.danger .icon { color: var(--critical-text); }
-.pmenu-item.danger:disabled, .pmenu-item.danger:disabled .icon { color: var(--text-3); }
+.pmenu-item.danger:is(:disabled, [aria-disabled="true"]), .pmenu-item.danger:is(:disabled, [aria-disabled="true"]) .icon { color: var(--text-3); }
 /* The menu: over the rows of a table, its top set from the row (under it, over it near
    the bottom), its right edge under the "⋮"; under the "⋮" of an issue. */
 .pmenu.rowmenu { bottom: auto; right: var(--space-3); }
@@ -205,17 +212,17 @@
 .recap dt { font-size: 12.5px; color: var(--text-3); line-height: 20px; }
 .recap dd { line-height: 20px; color: var(--text) !important; }
 /* Enter activates the focused button only: it always shows its ring, even when the
-   popup gave it the focus after a click. */
-.dialog.protected-confirm .dialog-actions .btn:focus {
+   dialog gave it the focus after a click. */
+.dialog .dialog-actions .btn:focus {
   outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 1px;
 }
 .dialog .verdict { color: var(--critical-text); font-size: var(--fs-sm); }
-/* A delete: what it does, under the recap (fixed lines, the last one always: it cannot
-   be undone), and its button in the danger style. */
+/* What a delete does, a prune and a finalizer taken away too: one box, under the recap
+   (fixed lines, the last one always: it cannot be undone). */
 .delete-consequences {
   display: flex; flex-direction: column; gap: var(--space-1);
   padding: var(--space-2) var(--space-3); border-radius: var(--r-radius-control);
-  background: var(--r-slab-wash); box-shadow: inset 2px 0 0 var(--r-danger);
+  background: var(--critical-wash);
 }
 .dialog .delete-consequences p { color: var(--text); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .dialog .delete-consequences p.final { color: var(--critical-text); font-weight: 560; }
@@ -230,7 +237,7 @@
 .edit-change { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .edit-change .path { font-family: var(--mono); font-size: var(--fs-xs); color: var(--text); overflow-wrap: anywhere; }
 .edit-change .values { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-2); }
-.edit-change .values .before, .edit-change .values .after { min-width: 0; overflow-wrap: anywhere; }
+.edit-change .values .before, .edit-change .values .after { min-width: 0; word-break: break-all; }
 .edit-change .values.masked .before, .edit-change .values.masked .after { font-family: var(--ui); font-style: italic; color: var(--text-3); }
 .edit-change .values .arrow { flex: none; color: var(--text-3); }
 /* A scale: "Réplicas 3 → 5" in the recap, in mono. A scale or a restart: what the app
@@ -241,9 +248,9 @@
 .write-notes {
   display: flex; flex-direction: column; gap: var(--space-1);
   padding: var(--space-2) var(--space-3); border-radius: var(--r-radius-control);
-  background: var(--r-slab-wash); box-shadow: inset 2px 0 0 var(--warning);
+  background: var(--warning-wash);
 }
-.write-notes.plain { background: var(--well); box-shadow: none; }
+.write-notes.plain { background: var(--well); }
 .dialog .write-notes p { color: var(--text); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 /* The box to tick of a refresh or a sync (src/ui/operate.rs): the box of a list, then its
    words; the whole line is the target. */
@@ -265,8 +272,8 @@
 /* In a dialog, the red that carries white text (the one of the charts does not). */
 .dialog .btn.danger { color: var(--r-wire); background: var(--r-danger); box-shadow: none; }
 .dialog .btn.danger:hover:not(:disabled) { background: var(--r-danger-hover); }
-/* Dimmed while its request goes, as every button. */
-.dialog .btn.danger:disabled { color: var(--text-3); background: var(--r-slab-wash); }
+/* Dimmed while its request goes or offline, as every button. */
+.dialog .btn.danger:disabled, .dialog .btn.danger[aria-disabled="true"], .dialog .btn.danger[aria-disabled="true"]:hover { color: var(--text-3); background: var(--r-slab-wash); }
 /* The banner of a failed delete, scale or restart: what the cluster answered, plain,
    and the causes it gave (the field in mono). */
 .exec-banner .server-message code { color: var(--text-2); }
@@ -285,13 +292,15 @@
 /* The namespaces with their counts, on as many lines as they need. */
 .group-ns { display: flex; flex-wrap: wrap; gap: 0 var(--r-size-md); font-variant-numeric: tabular-nums; }
 .group-ns .n { color: var(--text-2); }
-.group-ns code + .n { margin-left: 5px; }
+.group-ns code + .n { margin-left: 2px; }
 /* Every object, in the order of the list, under a header that stays. Eight lines and a
    half: the cut line says that there are more. */
 .group-list {
   margin: 0; padding: 0 0 var(--space-1); list-style: none; flex: 0 1 auto; min-height: 100px; max-height: calc(27px + 8.5 * 24px);
   overflow-y: auto; overscroll-behavior: contain; border-radius: var(--r-radius-control); background: var(--well); box-shadow: inset 0 0 0 1px var(--line);
 }
+/* One or two objects: the box is as high as they are. */
+.group-list:not(:has(> :nth-child(4))) { flex: none; min-height: 0; }
 .group-list:focus { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 1px; }
 .group-list > li { height: 24px; padding: 0 var(--space-3); display: flex; align-items: center; gap: var(--space-3); min-width: 0; white-space: nowrap; font-family: var(--mono); font-size: 12px; font-stretch: 100%; }
 .group-list > .head {
@@ -324,11 +333,11 @@
 .group-reasons { flex: 0 1 auto; min-height: 100px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; overscroll-behavior: contain; }
 .group-refusal {
   flex: none; padding: var(--space-2) var(--space-3); display: flex; flex-direction: column; gap: 6px;
-  border-radius: var(--r-radius-control); background: var(--r-slab-wash); box-shadow: inset 2px 0 0 var(--r-danger);
+  border-radius: var(--r-radius-control); background: var(--critical-wash);
 }
 /* No answer and not sent: nothing was refused. */
-.group-refusal.silent { box-shadow: inset 2px 0 0 var(--warning); }
-.group-refusal.unsent { box-shadow: inset 2px 0 0 var(--line-strong); }
+.group-refusal.silent { background: var(--warning-wash); }
+.group-refusal.unsent { background: var(--r-slab-wash); }
 .dialog .group-refusal .why { font-weight: 560; color: var(--critical-text); }
 .dialog .group-refusal.silent .why { color: var(--warning-text); }
 .dialog .group-refusal.unsent .why { color: var(--text); }
@@ -360,7 +369,7 @@
 .create-problem + .create-problem { padding-top: var(--space-2); border-top: 1px solid var(--line); }
 .create-problem .edit-problem-actions { margin: var(--space-1) 0; }
 .create-problem .why { color: var(--text); font-weight: 560; }
-.create-problem .line { margin-right: var(--space-2); font-weight: 400; color: var(--text-2); }
+.create-problem .line { margin-right: 5px; font-weight: 400; color: var(--text-2); }
 .dialog.create .dialog-actions { align-items: center; }
 .dialog.create .dialog-actions .note { margin-right: auto; font-variant-numeric: tabular-nums; }
 .create-list .kind { flex: 0 0 36%; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
@@ -444,7 +453,7 @@
 .dialog.prom-setting { top: 12%; width: 560px; }
 .prom-context { line-height: var(--control-h); color: var(--text); overflow-wrap: anywhere; }
 .prom-said { padding-block: 4px; font-size: 12.5px; color: var(--text-2); }
-.prom-found { max-height: calc(5 * var(--r-size-menu-item)); margin-left: -10px; overflow-y: auto; overscroll-behavior: contain; }
+.prom-found { max-height: calc(5 * var(--r-size-menu-item)); margin: -2px 0 -2px -10px; overflow-y: auto; overscroll-behavior: contain; }
 .prom-found .option { flex: none; }
 .prom-found .option .mono { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prom-found .option .icon { flex: none; margin-left: auto; }

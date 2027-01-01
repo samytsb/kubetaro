@@ -6,7 +6,7 @@
 use dioxus::prelude::*;
 use kd_api::compliance::{
     ComplianceReport, ComplianceTools, ExceptionFor, ExceptionPlace, PolicyFamily, PolicyFinding,
-    PolicyMode, PolicyOrder, PolicyRule, PolicyTool, PolicyUnknown,
+    PolicyMode, PolicyOrder, PolicyRule, PolicySkipped, PolicyTool, PolicyUnknown,
 };
 use kd_api::scans::RuleOutcome;
 use kd_catalog::{Catalog, Locale};
@@ -18,6 +18,7 @@ use kd_ui_dioxus::fixture::compliance::{
     reading_report, report, rule_fixture, rule_ui,
 };
 use kd_ui_dioxus::fixture::fleet::dump_page_at;
+use kd_ui_dioxus::page::APP_CSS;
 use kd_ui_dioxus::protected::fixture::popup_open;
 use kd_ui_dioxus::source::{Fixture, Source};
 use kd_ui_dioxus::state::{Screen, UiState, WindowSize};
@@ -214,6 +215,22 @@ fn a_mode_keeps_its_rules_and_the_checks_have_none() {
     in_order(&page, &["add-default-labels", "KSV-0014", "Trivy"]);
 }
 
+/// The word of a rule without a mode keeps the place of the others, which have an icon before it.
+#[test]
+fn a_rule_without_a_mode_keeps_the_place_of_the_icon() {
+    let mut ui = compliance_ui();
+    ui.compliance.groups.insert(Group::Changes);
+    let html = page("compliance-changes", &report(), &ui);
+    let bare = "class=\"rul-mode bare\" title=\"Modifie\"><span>Modifie</span></span>";
+    assert_eq!(center(&html).matches(bare).count(), 1, "{html}");
+    let observes = cut(
+        center(&html),
+        "class=\"rul-mode\" title=\"Observe\"",
+        "<span>",
+    );
+    assert!(observes.contains("<svg"), "{observes}");
+}
+
 /// Who breaks them: a workload unfolded has each rule with what it says and its exception (X14).
 #[test]
 fn a_workload_has_its_rules_and_an_exception_for_each() {
@@ -228,9 +245,15 @@ fn a_workload_has_its_rules_and_an_exception_for_each() {
     ui.compliance.unfolded = Some(on);
     let html = page("compliance-who", &report(), &ui);
     let page = text(center(&html));
+    // A rule can be about a ConfigMap or a Node.
     in_order(
         &page,
         &[
+            "11 objets enfreignent au moins une règle, dans 5 namespaces",
+            "Pour chaque objet, ce qui bloque vient d'abord.",
+            "Gatekeeper ne liste qu'une partie des violations de chaque règle : des objets peuvent \
+             manquer.",
+            "Objet",
             "checkout",
             "monitoring",
             "orders",
@@ -278,6 +301,18 @@ fn one_tool_has_its_part_only() {
         &compliance_ui(),
     )));
     assert!(!reading.contains("Pas respectées"));
+}
+
+/// "Lu à" is the moment of an answer: when nothing could be read, the page was only tried.
+#[test]
+fn a_page_that_read_nothing_says_when_it_was_tried() {
+    for (nothing_read, word, other) in [(true, "Essayé à", "Lu à"), (false, "Lu à", "Essayé à")]
+    {
+        let mut own = report();
+        own.nothing_read = nothing_read;
+        let said = text(center(&page("compliance-tried", &own, &compliance_ui())));
+        assert!(said.contains(word) && !said.contains(other), "{said}");
+    }
 }
 
 /// A rule opened: what it says, who breaks it, its exceptions, what it is about, who writes it
@@ -340,6 +375,98 @@ fn a_rule_opened_says_who_breaks_it_and_who_is_excepted() {
     no_score(&html);
 }
 
+/// The button is over the end of the row, out of a cell without any width: the cells of these
+/// tables hide what goes out of them.
+#[test]
+fn the_button_of_a_row_is_not_cut_to_nothing() {
+    let cell = cut(APP_CSS, "\n.ov-main .rul-t .act {", "}");
+    assert!(cell.contains("width: 0"), "{cell}");
+    assert!(cell.contains("overflow: visible"), "{cell}");
+    // It hides the end of the message beside it, not the lines over and under its row.
+    let button = cut(APP_CSS, "\n.ov-main .rul-t .act .btn {", "}");
+    assert!(
+        button.contains("box-shadow: -8px 0 0 var(--app)"),
+        "{button}"
+    );
+}
+
+/// A name that opens has a ring that goes out of its cell. The cell lets it out: the table is not
+/// moved for it, and its lines start where the text does.
+#[test]
+fn the_ring_of_a_name_goes_out_of_its_cell() {
+    let cell = cut(APP_CSS, "\n.rul-t th:has(> .scn-go) {", "}");
+    assert!(cell.contains("overflow: visible"), "{cell}");
+    assert!(!APP_CSS.contains(".rul-t { width: calc("));
+}
+
+/// The current mark is a wash with its ring inside (`row-selected` of DESIGN.md).
+#[test]
+fn the_current_name_has_the_mark_of_every_other() {
+    let mark = cut(APP_CSS, "\n.scn-go.on {", "}");
+    assert!(mark.contains("background: var(--r-row-cursor);"), "{mark}");
+    let ring = "box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring);";
+    assert!(mark.contains(ring), "{mark}");
+}
+
+/// The line between two rows is the one of the second. No rule looks at the element after its own
+/// (`:has(+ …)`): WebKitGTK does not look at it again when that one comes or goes away.
+#[test]
+fn the_last_row_of_a_section_has_no_line_to_hide() {
+    for row in [
+        "row", "scn-row", "tlk-row", "rgt-row", "cmp-row", "upg-row", "rsz-row", "chg-row",
+        "clu-row", "pf-row", "helm-rev", "wrow", "irow",
+    ] {
+        let line = format!("\n.{row} + .{row}::after {{ content: \"\"; }}");
+        assert!(APP_CSS.contains(&line), "{row}");
+    }
+    let looks_ahead = |line: &&str| line.contains(":has(+") || line.contains(":has(~");
+    assert_eq!(APP_CSS.lines().find(looks_ahead), None);
+}
+
+/// What the reports left out may break the rule: it is said on its page, and before it blocks.
+#[test]
+fn what_an_engine_left_out_is_said_beside_what_it_respects() {
+    let mut own = report();
+    let of = |rule: &&mut PolicyRule| rule.key.name == REQUESTS;
+    let rule = own.rules.iter_mut().find(of).expect("the rule");
+    rule.objects = Vec::new();
+    rule.finding = PolicyFinding::Respected { at: None };
+    let left = |objects: u32, exception: Option<&str>, ended: bool| PolicySkipped {
+        objects,
+        exception: exception.map(str::to_string),
+        ended,
+    };
+    rule.skipped = vec![
+        left(1, Some("security/of-march"), true),
+        left(2, Some("security/tests"), false),
+        left(3, None, false),
+    ];
+    let said = [
+        "Dans les rapports lus, 1 objet n'a pas été vérifié : l'exception security/of-march l'a \
+         laissé de côté, alors que sa date est passée.",
+        "Dans les rapports lus, 2 objets n'ont pas été vérifiés : l'exception security/tests les \
+         a laissés de côté.",
+        "Dans les rapports lus, 3 objets n'ont pas été vérifiés : son moteur les a laissés de \
+         côté.",
+    ];
+    let make = || rule_fixture(own.clone(), OLD, REQUESTS);
+    let html = both_lights("compliance-rule-skipped", make, &rule_ui(OLD, REQUESTS));
+    let first = "Tout ce qu'elle a vérifié la respecte.";
+    let page = [&[first], said.as_slice()].concat();
+    in_order(&text(drawer(&html)), &page);
+
+    let mode = PolicyMode::Block;
+    let html = popup_of(
+        &own,
+        "compliance-block-skipped",
+        PolicyOrder::SetMode { mode },
+        true,
+    );
+    let first = "Rien de ce qu'elle a vérifié ne l'enfreint aujourd'hui.";
+    let popup = [&[first], said.as_slice()].concat();
+    in_order(&text(dialog(&html)), &popup);
+}
+
 /// The menu of the modes says what each one does, and which one it has.
 #[test]
 fn the_menu_has_the_modes_the_rule_can_take() {
@@ -353,7 +480,10 @@ fn the_menu_has_the_modes_the_rule_can_take() {
 
 /// The popup of an order, over the rule.
 fn popup(dump: &str, order: PolicyOrder, read: bool) -> String {
-    let report = report();
+    popup_of(&report(), dump, order, read)
+}
+
+fn popup_of(report: &ComplianceReport, dump: &str, order: PolicyOrder, read: bool) -> String {
     let rule = report
         .rules
         .iter()
@@ -393,6 +523,7 @@ fn a_rule_that_will_refuse_names_what_it_would_refuse() {
             "8 objets",
             "cache-redis",
             "debug-tools",
+            "Ce qui tourne continue de tourner",
             "policies",
             "Annuler",
             "Bloquer",
@@ -465,7 +596,16 @@ fn an_exception_is_asked_for_with_its_reason() {
         target,
         reason: "Limites posées avec la version 2.3, le 15 janvier".to_string(),
     };
-    let said = text(dialog(&popup("compliance-except-popup", order, true)));
+    let html = popup("compliance-except-popup", order, true);
+    // The names, as `kubectl` takes them, are in the letters of the code.
+    for name in [
+        "checkout-api",
+        "security/require-requests-limits-checkout-api",
+    ] {
+        let code = format!("<code>{name}</code>");
+        assert!(dialog(&html).contains(&code), "{code}");
+    }
+    let said = text(dialog(&html));
     in_order(
         &said,
         &[
@@ -484,26 +624,28 @@ fn an_exception_is_asked_for_with_its_reason() {
 /// A new rule starts from a model that observes, and its YAML opens first (X18).
 #[test]
 fn a_new_rule_starts_from_a_model() {
-    let show = |dump: &str, tool: PolicyTool| {
+    let show = |dump: &str, family: PolicyFamily| {
         let mut ui = compliance_ui();
-        ui.protected.policy = Some(Box::new(PolicyDialog::New(NewRule { tool, model: 0 })));
+        ui.protected.policy = Some(Box::new(PolicyDialog::New(NewRule { family, model: 0 })));
         page(dump, &report(), &ui)
     };
-    let html = show("compliance-new", PolicyTool::Kyverno);
+    let html = show("compliance-new", PolicyFamily::Kyverno);
     let said = text(dialog(&html));
+    // Each family of Kyverno the cluster serves has its models.
     in_order(
         &said,
         &[
             "Nouvelle règle",
-            "Kyverno",
+            "policies.kyverno.io",
+            "kyverno.io",
             "Gatekeeper",
-            "observe",
+            "Observe",
             "Ouvrir le YAML",
         ],
     );
     let gatekeeper = text(dialog(&show(
         "compliance-new-gatekeeper",
-        PolicyTool::Gatekeeper,
+        PolicyFamily::Gatekeeper,
     )));
     assert_ne!(said, gatekeeper, "its template comes first");
 }
@@ -539,4 +681,27 @@ fn an_exception_that_would_do_nothing_is_not_offered() {
     assert!(reason.contains("Kyverno"), "{reason}");
     assert!(!drawer(&html).contains(">Exception…<"), "nor on a row");
     assert_eq!(ui.screen, Screen::Compliance);
+}
+
+/// What a screen reader has of `html`: its text, with nothing put between two pieces.
+fn read(html: &str) -> String {
+    let pieces = html.split('<');
+    let pieces = pieces.map(|piece| piece.split_once('>').map_or(piece, |(_, text)| text));
+    let text = pieces.collect::<String>();
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A margin is no space: read aloud, "nightly-exportCronJob" is one word.
+#[test]
+fn the_name_of_a_rule_or_of_an_object_is_a_word_of_its_own() {
+    let mut ui = compliance_ui();
+    let rules = page("compliance-read", &report(), &ui);
+    ui.compliance.tab = ComplianceTab::Who;
+    let who = page("compliance-read-who", &report(), &ui);
+    let page = [read(center(&rules)), read(center(&who))].concat();
+    for words in ["Pas respectées 6", "nightly-export CronJob"] {
+        assert!(page.contains(words), "{words} in {page}");
+    }
+    let glued = [&rules, &who].map(|html| html.matches("</b><span class=\"t\">").count());
+    assert_eq!(glued, [0, 0], "no name against what follows it");
 }

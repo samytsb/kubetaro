@@ -5,6 +5,7 @@
 //! UIDs; each one reports the JSON path of the field, in the same form as
 //! `serde_path_to_error` (`status.containerStatuses[0].lastState.terminated.finishedAt`).
 
+use kd_api::detail::true_is_bad;
 use kd_api::{Code, UnixMillis};
 
 use super::wire::{
@@ -36,6 +37,7 @@ pub fn pod_from_wire(wire: WirePod, interner: &mut Interner) -> Result<Pod, Deco
     let spec = wire.spec;
     let status = wire.status;
     let requests = pod_requests(&spec);
+    let resizes = status.conditions.iter().any(is_resize);
 
     let mut containers = Vec::with_capacity(spec.containers.len());
     for container in spec.containers {
@@ -44,6 +46,10 @@ pub fn pod_from_wire(wire: WirePod, interner: &mut Interner) -> Result<Pod, Deco
     let mut init_containers = Vec::with_capacity(spec.init_containers.len());
     for container in spec.init_containers {
         init_containers.push(init_container_spec(container, interner));
+    }
+    if resizes {
+        keep_applied_limits(&mut containers, &status.container_statuses);
+        keep_applied_limits(&mut init_containers, &status.init_container_statuses);
     }
     let mut ephemeral_containers = Vec::with_capacity(spec.ephemeral_containers.len());
     for container in spec.ephemeral_containers {
@@ -74,6 +80,7 @@ pub fn pod_from_wire(wire: WirePod, interner: &mut Interner) -> Result<Pod, Deco
         pvc_claims,
         phase: pod_phase(status.phase.as_deref(), interner),
         reason: intern_non_empty(status.reason.as_deref(), interner),
+        message: sanitized_message(status.message.as_deref()),
         conditions: conditions(status.conditions, interner)?,
         container_statuses: container_statuses(
             status.container_statuses,
@@ -213,6 +220,30 @@ fn container_resources(wire: &WireResources) -> ContainerResources {
         cpu_limit: cpu(&wire.limits),
         memory_request: memory(&wire.requests),
         memory_limit: memory(&wire.limits),
+    }
+}
+
+/// Whether a new size of the Pod waits for its Node, or is being applied.
+fn is_resize(condition: &WireCondition) -> bool {
+    condition.status == "True"
+        && matches!(
+            condition.condition_type.as_str(),
+            "PodResizePending" | "PodResizeInProgress"
+        )
+}
+
+/// Gives `containers` the limits they run with, as their `statuses` say, in place of the wanted
+/// ones of the spec. The requests stay: the scheduler counts those of the spec already.
+fn keep_applied_limits(containers: &mut [ContainerSpec], statuses: &[WireContainerStatus]) {
+    for container in containers {
+        let applied = statuses
+            .iter()
+            .find(|status| status.name == container.name.as_str())
+            .and_then(|status| status.resources.as_ref());
+        if let Some(applied) = applied.map(container_resources) {
+            container.resources.cpu_limit = applied.cpu_limit;
+            container.resources.memory_limit = applied.memory_limit;
+        }
     }
 }
 
@@ -378,8 +409,8 @@ fn item_keys(items: Vec<WireKeyToPath>, interner: &mut Interner) -> Vec<Sym> {
 
 // ---- status ----
 
-/// `status.conditions`, every condition kept, messages only when the status is not
-/// `True`.
+/// `status.conditions`, every condition kept, without the message of a good `True`
+/// ([`true_is_bad`]).
 fn conditions(
     wire: Vec<WireCondition>,
     interner: &mut Interner,
@@ -390,7 +421,8 @@ fn conditions(
             format!("status.conditions[{index}].lastTransitionTime")
         })?;
         let status = condition_status(&condition.status, interner);
-        let message = if status == ConditionStatus::True {
+        let is_good = status == ConditionStatus::True && !true_is_bad(&condition.condition_type);
+        let message = if is_good {
             None
         } else {
             sanitized_message(condition.message.as_deref())

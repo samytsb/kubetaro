@@ -29,6 +29,10 @@ pub struct ConnectionStatus {
     pub context: Option<String>,
     /// Where the connection stands.
     pub state: ConnectionState,
+    /// No watch reaches the cluster, though the session goes on: see
+    /// [`ConnectionStatus::shown_state`].
+    #[serde(default)]
+    pub unreachable: bool,
     /// Whether the data shown is confirmed to belong to the current identity.
     pub identity: IdentityStatus,
     /// The exec plugin waiting for the user's approval, if any.
@@ -44,6 +48,18 @@ pub struct ConnectionStatus {
     pub eso_api: Option<EsoApiState>,
     /// The release of the ESO controller, once read (diagnostic report).
     pub eso_release: Option<EsoRelease>,
+}
+
+impl ConnectionStatus {
+    /// Where the connection stands for the user, and for what an action checks: offline while
+    /// no watch of a connected session reaches the cluster. The session goes on, and its
+    /// watches come back by themselves.
+    pub fn shown_state(&self) -> &ConnectionState {
+        match &self.state {
+            ConnectionState::Connected if self.unreachable => &ConnectionState::Offline,
+            state => state,
+        }
+    }
 }
 
 /// The release of the ESO controller, from the labels of its Deployment
@@ -96,6 +112,7 @@ impl fmt::Debug for ConnectionStatus {
             .debug_struct("ConnectionStatus")
             .field("context", &self.context)
             .field("state", &self.state)
+            .field("unreachable", &self.unreachable)
             .field("identity", &self.identity)
             .field("approval", &self.approval)
             .field("limits", &self.limits)
@@ -308,8 +325,8 @@ pub enum IdentityStatus {
     },
     /// The identity is confirmed, but the cache opened at startup belonged to another
     /// identity (or another environment): it was hidden, never shown as this
-    /// identity's data ("Ce cache appartient à une autre identité : masqué"). The data
-    /// now shown is the confirmed identity's own.
+    /// identity's data ("Cache d'une autre identité masqué"). The data now shown is the
+    /// confirmed identity's own.
     Different {
         /// The confirmed user name.
         user: String,

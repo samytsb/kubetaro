@@ -29,7 +29,8 @@ use bytes::Bytes;
 use http::{HeaderValue, StatusCode, header};
 use kd_api::Code;
 use kd_api::codes::param;
-use kd_api::detail::DetailEvent;
+use kd_api::deletion::nodes;
+use kd_api::detail::{DetailEvent, EventsRead};
 use kd_api::resources::{
     KIND_PAGE_SIZE, KindMode, KindStatus, ResourceKind, SNAPSHOT_ROW_LIMIT, WATCH_ROW_LIMIT,
 };
@@ -48,8 +49,12 @@ use super::table::{
 };
 use crate::decode_meta::{METADATA_MEDIA_TYPE, METADATA_OBJECT_MEDIA_TYPE, decode_event_list};
 use crate::detail::event_view;
-use crate::live::{ApiRequest, ApiTransport, HasCode, ResourceSpec, code_for_status, params_of};
-use crate::model::Interner;
+use crate::live::{
+    ApiRequest, ApiTransport, HasCode, ResourceSpec, asked_again, code_for_status, params_of,
+};
+use crate::model::wire::split_list;
+use crate::model::{EventCompact, Interner};
+use crate::watch::backoff::Backoff;
 use crate::watch::{GetOutcome, MIN_HEALTHY_WATCH, get_metadata, get_object};
 
 /// `Accept` of the lists and watches of the generic browser.
@@ -82,9 +87,6 @@ const MIN_BACKOFF: Duration = Duration::from_secs(1);
 /// Longest backoff after a failure.
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
-/// Most Events shown in the "Événements" tab.
-const MAX_EVENTS: usize = 20;
-
 /// The resource of a kind of the generic browser.
 pub fn resource_spec(kind: &ResourceKind) -> ResourceSpec {
     ResourceSpec {
@@ -116,7 +118,7 @@ enum Watched {
     /// The server closed it. Not `healthy` when it did so at once and without an event (a
     /// server or a proxy that closes every watch): the next one waits for the backoff.
     Closed { healthy: bool },
-    /// 410: list again.
+    /// 410: list again, at once the first time only ([`Backoff::relist_delay`]).
     Relist,
     /// 403.
     Forbidden,
@@ -134,6 +136,8 @@ struct Resume {
     backoff: Duration,
     /// Whether the last status sent is a failure.
     failed: bool,
+    /// Whether the watches made progress since the list.
+    worked: bool,
 }
 
 impl Resume {
@@ -164,12 +168,13 @@ pub async fn run_table<F>(
     let namespace = namespace.filter(|_| kind.namespaced);
     let Ok(collection) = spec.collection_path(namespace.as_deref()) else {
         sink(KindFeed::Status(KindStatus::Failed {
-            code: Code::WatchError,
+            code: Code::ReadFailed,
         }));
         return;
     };
     let mut converter = TableConverter::new(kind.clone());
     let mut backoff = MIN_BACKOFF;
+    let mut relists = Backoff::default();
     loop {
         sink(KindFeed::ListStarted);
         match list_all(&*transport, &collection, &mut converter, &mut sink).await {
@@ -181,6 +186,7 @@ pub async fn run_table<F>(
                 continue;
             }
             Listed::Failed(code) => {
+                let code = asked_again(code);
                 sink(KindFeed::Status(KindStatus::Failed { code }));
                 wait_or_refresh(backoff, &refresh).await;
                 backoff = (backoff * 2).min(MAX_BACKOFF);
@@ -210,6 +216,7 @@ pub async fn run_table<F>(
                     version: resource_version,
                     backoff: MIN_BACKOFF,
                     failed: false,
+                    worked: false,
                 };
                 loop {
                     let watched = tokio::select! {
@@ -219,10 +226,18 @@ pub async fn run_table<F>(
                     match watched {
                         Watched::Closed { healthy: true } => {
                             resume.backoff = MIN_BACKOFF;
+                            resume.worked = true;
                             continue;
                         }
                         Watched::Closed { healthy: false } => {}
-                        Watched::Relist | Watched::Refresh => break,
+                        Watched::Relist => {
+                            if resume.worked {
+                                relists.reset();
+                            }
+                            wait_or_refresh(relists.relist_delay(), &refresh).await;
+                            break;
+                        }
+                        Watched::Refresh => break,
                         Watched::Forbidden => {
                             sink(KindFeed::Status(KindStatus::Forbidden {
                                 verb: "watch".to_string(),
@@ -231,6 +246,7 @@ pub async fn run_table<F>(
                             break;
                         }
                         Watched::Failed(code) => {
+                            let code = asked_again(code);
                             sink(KindFeed::Status(KindStatus::Failed { code }));
                             resume.failed = true;
                         }
@@ -421,6 +437,7 @@ async fn watch_once<F: FnMut(KindFeed)>(
         };
         if !matches!(event, TableWatchEvent::Error { .. }) {
             saw_event = true;
+            resume.worked = true;
             resume.backoff = MIN_BACKOFF;
         }
         match event {
@@ -551,8 +568,15 @@ enum Failure {
 impl Failure {
     fn code(&self) -> Code {
         match self {
-            Failure::Status(status) => code_for_status(*status).unwrap_or(Code::WatchError),
+            Failure::Status(status) => code_for_status(*status).unwrap_or(Code::ReadFailed),
             Failure::Code(code) => *code,
+        }
+    }
+
+    fn http_status(&self) -> Option<u16> {
+        match self {
+            Failure::Status(status) => Some(status.as_u16()),
+            Failure::Code(_) => None,
         }
     }
 }
@@ -590,8 +614,8 @@ pub enum ObjectOutcome {
     Absent,
     /// 403, with the `rbac.forbidden` parameters.
     Forbidden(Params),
-    /// Another failure.
-    Failed(Code),
+    /// Another failure, with its parameters: the object, and the status of the answer.
+    Failed(Code, Params),
 }
 
 /// GETs one object for the detail: a Secret with a metadata-only GET,
@@ -604,9 +628,18 @@ pub async fn fetch_object(
     if crate::helm::is_releases(kind) {
         return crate::helm::fetch_release(transport, key).await;
     }
+    let failed = |code: Code, status: Option<u16>| {
+        let params = params_of([
+            (param::KIND, Some(kind.name.clone())),
+            (param::NAMESPACE, key.namespace.clone()),
+            (param::NAME, Some(key.name.clone())),
+            (param::STATUS, status.map(|status| status.to_string())),
+        ]);
+        ObjectOutcome::Failed(code, params)
+    };
     if crate::kinds::tells_secrets_found(&kind.group, &kind.plural) {
         // The app does not list the kind: nothing asks for one, and nothing gets it.
-        return ObjectOutcome::Failed(Code::WatchError);
+        return failed(Code::ReadFailed, None);
     }
     let spec = resource_spec(kind);
     let namespace = key.namespace.as_deref().filter(|_| kind.namespaced);
@@ -623,7 +656,7 @@ pub async fn fetch_object(
                 sanitize_object(&mut object, metadata_only);
                 ObjectOutcome::Found(object)
             }
-            Err(_) => ObjectOutcome::Failed(Code::WatchError),
+            Err(_) => failed(Code::ReadFailed, None),
         },
         GetOutcome::Absent => ObjectOutcome::Absent,
         GetOutcome::Forbidden => ObjectOutcome::Forbidden(params_of([
@@ -631,48 +664,140 @@ pub async fn fetch_object(
             (param::RESOURCE, Some(kind.plural.clone())),
             (param::NAMESPACE, key.namespace.clone()),
         ])),
-        GetOutcome::Failed(failure) => ObjectOutcome::Failed(failure.code),
+        GetOutcome::Failed(failure) => failed(failure.code, failure.http_status),
+    }
+}
+
+/// The Events about one object, as read.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ObjectEvents {
+    /// Newest first; after a failure, those of the pages before it.
+    pub events: Vec<EventCompact>,
+    /// Why they are not all there.
+    pub failed: Option<Code>,
+}
+
+impl ObjectEvents {
+    /// The Events as a detail shows them.
+    pub fn views(&self) -> Vec<DetailEvent> {
+        self.events.iter().map(event_view).collect()
+    }
+
+    /// How far the read went.
+    pub fn state(&self) -> EventsRead {
+        match self.failed {
+            None => EventsRead::Done,
+            Some(code) => EventsRead::Failed { code },
+        }
     }
 }
 
 /// Lists the Events about one object (`fieldSelector=involvedObject.uid=<uid>`), newest
-/// first, at most 20. A failure gives no Event.
-pub async fn fetch_events(
+/// first, page after page: they come in the order of their names.
+pub async fn read_events(
     transport: &dyn ApiTransport,
     uid: &str,
     namespace: Option<&str>,
-) -> Vec<DetailEvent> {
+) -> ObjectEvents {
+    let about = format!("involvedObject.uid={uid}");
+    list_events(transport, about, namespace).await.0
+}
+
+/// [`read_events`] for the object `key`, whose uid is `uid`. Those of a Node are asked by its
+/// kind and its name: its kubelet writes the name of the Node as the uid of the object, the
+/// controllers write the uid.
+pub async fn read_events_of(
+    transport: &dyn ApiTransport,
+    key: &ObjectKey,
+    uid: &str,
+) -> ObjectEvents {
+    list_events_of(transport, key, uid).await.0
+}
+
+async fn list_events_of(
+    transport: &dyn ApiTransport,
+    key: &ObjectKey,
+    uid: &str,
+) -> (ObjectEvents, Option<u16>) {
+    if key.kind != Kind::Resource(nodes()) {
+        let about = format!("involvedObject.uid={uid}");
+        return list_events(transport, about, key.namespace.as_deref()).await;
+    }
+    let about = format!("involvedObject.kind=Node,involvedObject.name={}", key.name);
+    list_events(transport, about, None).await
+}
+
+/// The Events, and the HTTP status of the answer that ended the read, when it failed.
+async fn list_events(
+    transport: &dyn ApiTransport,
+    about: String,
+    namespace: Option<&str>,
+) -> (ObjectEvents, Option<u16>) {
+    let mut status = None;
+    let mut read = ObjectEvents::default();
     let spec = ResourceSpec::events();
     let Ok(collection) = spec.collection_path(namespace) else {
-        return Vec::new();
+        read.failed = Some(Code::ReadFailed);
+        return (read, status);
     };
-    let params = ListParams {
-        field_selector: Some(format!("involvedObject.uid={uid}")),
-        limit: Some(100),
+    let mut params = ListParams {
+        field_selector: Some(about),
+        limit: Some(KIND_PAGE_SIZE),
         ..ListParams::default()
     };
-    let Ok(mut request) = Request::new(&collection).list(&params) else {
-        return Vec::new();
-    };
-    if finish(&mut request, "application/json", "Metadata", &[]).is_err() {
-        return Vec::new();
+    loop {
+        match events_page(transport, &collection, &params).await {
+            Ok((page, next)) => {
+                read.events.extend(page);
+                if next.is_none() {
+                    break;
+                }
+                params.continue_token = next;
+            }
+            Err(failure) => {
+                read.failed = Some(failure.code());
+                status = failure.http_status();
+                break;
+            }
+        }
     }
-    match exchange(transport, request).await {
-        Ok(body) => events_of(&body),
-        Err(_) => Vec::new(),
+    read.events
+        .sort_by(|first, second| first.newest_first(second));
+    (read, status)
+}
+
+/// [`read_events_of`] for a caller that has nothing to say of a failure once some were read.
+/// A failure comes with the HTTP status, if there is one.
+pub async fn fetch_events(
+    transport: &dyn ApiTransport,
+    key: &ObjectKey,
+    uid: &str,
+) -> Result<Vec<DetailEvent>, (Code, Option<u16>)> {
+    let (read, status) = list_events_of(transport, key, uid).await;
+    match read.failed {
+        Some(code) if read.events.is_empty() => Err((code, status)),
+        _ => Ok(read.views()),
     }
 }
 
-/// The Events of an `EventList`, newest first, at most 20: those of a Pod read the same.
-fn events_of(body: &[u8]) -> Vec<DetailEvent> {
-    let Ok(json) = std::str::from_utf8(body) else {
-        return Vec::new();
-    };
-    let Ok(list) = decode_event_list(json, &mut Interner::new()) else {
-        return Vec::new();
-    };
-    let mut events = list.items;
-    events.sort_by_key(|event| std::cmp::Reverse(event.sort_time()));
-    events.truncate(MAX_EVENTS);
-    events.iter().map(event_view).collect()
+/// One page of the Events that `params` ask for, and the token of the next one.
+async fn events_page(
+    transport: &dyn ApiTransport,
+    collection: &str,
+    params: &ListParams,
+) -> Result<(Vec<EventCompact>, Option<String>), Failure> {
+    let failed = || Failure::Code(Code::ReadFailed);
+    let request = Request::new(collection).list(params);
+    let mut request = request.map_err(|_| failed())?;
+    finish(&mut request, "application/json", "Metadata", &[]).map_err(|()| failed())?;
+    let body = exchange(transport, request).await?;
+    events_of(&body).ok_or_else(failed)
+}
+
+/// The Events of one page of an `EventList`, and the token of the next one.
+fn events_of(body: &[u8]) -> Option<(Vec<EventCompact>, Option<String>)> {
+    let json = std::str::from_utf8(body).ok()?;
+    let list = decode_event_list(json, &mut Interner::new()).ok()?;
+    let next = split_list(json).ok()?.metadata.continue_token;
+    Some((list.items, next.filter(|token| !token.is_empty())))
 }

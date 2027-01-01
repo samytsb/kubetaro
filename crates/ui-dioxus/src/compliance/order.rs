@@ -6,9 +6,9 @@
 //! editor of "Create from a YAML…". Nothing is sent to the cluster before the button of a popup.
 
 use kd_api::compliance::{
-    ComplianceReport, ExceptionFor, ExceptionPlace, KYVERNO_GROUP, MAX_REASON_CHARS, ModeFixed,
-    PolicyFacts, PolicyFamily, PolicyFinding, PolicyManager, PolicyMode, PolicyOrder, PolicyRule,
-    PolicyStance, PolicyTool,
+    ComplianceReport, ExceptionFor, ExceptionPlace, KYVERNO_GROUP, KYVERNO_OLD_GROUP,
+    MAX_REASON_CHARS, ModeFixed, PolicyFacts, PolicyFamily, PolicyFinding, PolicyManager,
+    PolicyMode, PolicyOrder, PolicyRule, PolicyStance,
 };
 use kd_api::edit::EditDraft;
 use kd_api::protected::ProtectedAction;
@@ -264,46 +264,50 @@ pub const MODELS: [(&str, &str, &str); 6] = [
 /// "New rule…".
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewRule {
-    /// The tool that will apply it.
-    pub tool: PolicyTool,
+    /// How it is written, so the tool that will apply it.
+    pub family: PolicyFamily,
     /// The model picked, in [`MODELS`].
     pub model: usize,
 }
 
-/// The tools a rule can be written for, in the order of the switch.
-pub fn new_tools(report: &ComplianceReport) -> Vec<PolicyTool> {
+/// The families a rule can be written in, in the order of the switch: those the cluster serves.
+/// Of the two of Kyverno, the one written in CEL is first: Kyverno 1.20 does not apply the other
+/// one.
+pub fn new_families(report: &ComplianceReport, kinds: &KindList) -> Vec<PolicyFamily> {
+    let serves = |group: &str, plural: &str| {
+        let mut kinds = kinds.kinds.iter();
+        kinds.any(|kind| kind.group == group && kind.plural == plural)
+    };
+    let cel = serves(KYVERNO_GROUP, "validatingpolicies");
+    let old = serves(KYVERNO_OLD_GROUP, "clusterpolicies");
+    let tools = report.tools;
     [
-        (report.tools.kyverno, PolicyTool::Kyverno),
-        (report.tools.gatekeeper, PolicyTool::Gatekeeper),
+        (tools.kyverno && cel, PolicyFamily::Kyverno),
+        (tools.kyverno && (old || !cel), PolicyFamily::KyvernoOld),
+        (tools.gatekeeper, PolicyFamily::Gatekeeper),
     ]
     .into_iter()
-    .filter_map(|(is, tool)| is.then_some(tool))
+    .filter_map(|(is, family)| is.then_some(family))
     .collect()
 }
 
-/// The family of a new rule: of Kyverno, the one written in CEL when the cluster serves it. The
-/// first one is not applied any more since Kyverno 1.20, which always serves the other.
-pub fn new_family(tool: PolicyTool, kinds: &KindList) -> PolicyFamily {
-    match tool {
-        PolicyTool::Gatekeeper => PolicyFamily::Gatekeeper,
-        PolicyTool::Kyverno => {
-            let cel = |kind: &kd_api::resources::ResourceKind| {
-                kind.group == KYVERNO_GROUP && kind.plural == "validatingpolicies"
-            };
-            if kinds.kinds.iter().any(cel) {
-                PolicyFamily::Kyverno
-            } else {
-                PolicyFamily::KyvernoOld
-            }
-        }
+/// What the switch calls `family` among `families`: its tool, or its group when the tool has
+/// another one there.
+pub fn family_name(family: PolicyFamily, families: &[PolicyFamily]) -> &'static str {
+    let same = families.iter().filter(|own| own.tool() == family.tool());
+    let several = same.count() > 1;
+    match family {
+        PolicyFamily::Kyverno if several => KYVERNO_GROUP,
+        PolicyFamily::KyvernoOld if several => KYVERNO_OLD_GROUP,
+        _ => tool_name(family.tool()),
     }
 }
 
 /// Opens "New rule…".
-pub fn open_new(ui: &mut UiState, report: &ComplianceReport) -> Vec<Effect> {
-    if let Some(tool) = new_tools(report).first() {
+pub fn open_new(ui: &mut UiState, report: &ComplianceReport, kinds: &KindList) -> Vec<Effect> {
+    if let Some(family) = new_families(report, kinds).first() {
         ui.protected.policy = Some(Box::new(PolicyDialog::New(NewRule {
-            tool: *tool,
+            family: *family,
             model: 0,
         })));
     }
@@ -332,8 +336,7 @@ pub fn open_yaml(ui: &mut UiState, kinds: &KindList) -> Vec<Effect> {
         return Vec::new();
     };
     let (id, ..) = MODELS[form.model.min(MODELS.len() - 1)];
-    let family = new_family(form.tool, kinds);
-    let text = kd_shell::policy_models::text(id, family, kinds);
+    let text = kd_shell::policy_models::text(id, form.family, kinds);
     ui.protected.policy = None;
     let effects = crate::create::open(ui);
     if let (Some(text), Some(create)) = (text, ui.protected.create.as_mut())
@@ -355,13 +358,28 @@ pub struct Breaking {
     pub objects: Vec<(String, String, String)>,
     /// "and 12 more".
     pub more: Option<String>,
+    /// How many objects its engine left out: they may be refused too.
+    pub skipped: Vec<String>,
+}
+
+/// A row of the recap of an order.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct OrderRow {
+    /// Its label.
+    pub label: String,
+    /// The value before, for what changes.
+    pub before: Option<String>,
+    /// The value; the kind, for an object.
+    pub value: String,
+    /// The name of the object, as `kubectl` takes it.
+    pub name: Option<String>,
 }
 
 /// What the popup of an order says beside the recap of every popup.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct OrderText {
-    /// The rows of the recap: a label, the value before, the value after.
-    pub rows: Vec<(String, Option<String>, String)>,
+    /// The rows of the recap.
+    pub rows: Vec<OrderRow>,
     /// What it does.
     pub effects: Vec<String>,
     /// "Block" only: who breaks the rule now.
@@ -381,7 +399,11 @@ pub fn order_text(
 ) -> OrderText {
     let reader = Reader::new(catalog, report, 0, false);
     let mut text = OrderText::default();
-    let row = |key: &str, before: Option<String>, after: String| (catalog.text(key), before, after);
+    let row = |key: &str, value: String| OrderRow {
+        label: catalog.text(key),
+        value,
+        ..OrderRow::default()
+    };
     match order {
         PolicyOrder::SetMode { mode } => {
             let word = |mode: PolicyMode| catalog.text(mode_word(mode).1);
@@ -393,25 +415,35 @@ pub fn order_text(
                 PolicyStance::Other(own) => safe(own),
                 PolicyStance::None => "–".to_string(),
             });
-            text.rows.push(row(keys::COL_MODE, before, word(*mode)));
+            text.rows.push(OrderRow {
+                before,
+                ..row(keys::COL_MODE, word(*mode))
+            });
         }
         PolicyOrder::Except { target, reason } => {
             let whole = [("namespace", &*safe(&target.namespace))];
-            let who = match &target.workload {
-                Some((kind, name)) => format!("{} {}", safe(kind), safe(name)),
-                None => catalog.text_with(keys::PICK_NAMESPACE, &whole),
-            };
-            text.rows.push(row(keys::ROW_FOR, None, who));
+            text.rows.push(match &target.workload {
+                Some((kind, name)) => OrderRow {
+                    name: Some(safe(name)),
+                    ..row(keys::ROW_FOR, safe(kind))
+                },
+                None => row(
+                    keys::ROW_FOR,
+                    catalog.text_with(keys::PICK_NAMESPACE, &whole),
+                ),
+            });
             if let Some(new) = facts.and_then(|facts| facts.creates.as_ref()) {
-                let name = format!("PolicyException {}/{}", new.namespace, new.name);
-                text.rows.push(row(keys::ROW_CREATES, None, safe(&name)));
+                text.rows.push(OrderRow {
+                    name: Some(safe(&format!("{}/{}", new.namespace, new.name))),
+                    ..row(keys::ROW_CREATES, "PolicyException".to_string())
+                });
             }
-            text.rows.push(row(keys::ROW_REASON, None, safe(reason)));
+            text.rows.push(row(keys::ROW_REASON, safe(reason)));
         }
         PolicyOrder::Unexcept { namespace } => {
             let whole = [("namespace", &*safe(namespace))];
             let who = catalog.text_with(keys::PICK_NAMESPACE, &whole);
-            text.rows.push(row(keys::ROW_FOR, None, who));
+            text.rows.push(row(keys::ROW_FOR, who));
         }
     }
     // The page read who breaks the rule: this never waits for the host.
@@ -468,13 +500,18 @@ impl Reader<'_> {
 
     /// Who breaks the rule now, by what the page read: what "Block" would refuse.
     fn breaking(&self, rule: Option<&PolicyRule>) -> Breaking {
-        let only = |title: String| Breaking {
-            title,
-            ..Breaking::default()
-        };
         let Some(rule) = rule else {
             let why = self.text(keys::UNKNOWN_READING);
-            return only(self.with(keys::NOW_UNKNOWN, &[("why", &why)]));
+            return Breaking {
+                title: self.with(keys::NOW_UNKNOWN, &[("why", &why)]),
+                ..Breaking::default()
+            };
+        };
+        let skipped = self.skipped(rule);
+        let only = |title: String| Breaking {
+            title,
+            skipped: skipped.clone(),
+            ..Breaking::default()
         };
         let title = match rule.finding {
             PolicyFinding::Objects { total, .. } => {
@@ -493,19 +530,11 @@ impl Reader<'_> {
             let namespace = object.namespace.as_deref().unwrap_or_default();
             (safe(&object.name), safe(&object.kind), safe(namespace))
         };
-        let more = match rule.finding {
-            PolicyFinding::Objects { total, .. } => {
-                let more = (total as usize).saturating_sub(rule.objects.len());
-                (more > 0).then(|| self.more_objects(more))
-            }
-            // The numbers count something else than the objects listed.
-            _ => matches!(rule.finding, PolicyFinding::Violations { cut: true, .. })
-                .then(|| self.text(keys::FACT_CUT)),
-        };
         Breaking {
             title,
             objects: rule.objects.iter().map(row).collect(),
-            more,
+            more: self.without_a_row(rule),
+            skipped,
         }
     }
 

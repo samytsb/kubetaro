@@ -19,6 +19,7 @@ use crate::discovery::parse_resource_list;
 use crate::engine::decode::{Decoded, decode_object};
 use crate::identity::{IdentityError, plan_namespaces, server_version};
 use crate::issues::resource_key;
+use crate::kinds::ESO_GROUP;
 use crate::live::{ApiTransport, HasCode, ResourceSpec};
 use crate::model::time::parse_rfc3339_millis;
 use crate::model::{Interner, State, Undecoded};
@@ -93,20 +94,26 @@ pub async fn read(
     };
     let mut missing = Missing::default();
     let external = async {
-        match eso {
-            Ok(Some(version)) => {
-                let specs = [
-                    ResourceSpec::external_secrets(version),
-                    ResourceSpec::secret_stores(version),
-                    ResourceSpec::cluster_secret_stores(version),
-                ];
-                join_all(specs.map(|spec| reader.list(spec, None, None))).await
-            }
-            _ => Vec::new(),
-        }
+        let Ok(Some(version)) = eso else {
+            return (Vec::new(), Vec::new());
+        };
+        let served = reader.served(ESO_GROUP, version).await;
+        // When the cluster does not say what it serves, each kind is asked for.
+        let is_served = |spec: &ResourceSpec| match &served {
+            Ok(plurals) => plurals.contains(&spec.plural),
+            Err(_) => true,
+        };
+        let specs = [
+            ResourceSpec::external_secrets(version),
+            ResourceSpec::secret_stores(version),
+            ResourceSpec::cluster_secret_stores(version),
+        ];
+        let (asked, absent): (Vec<_>, Vec<_>) = specs.into_iter().partition(is_served);
+        let lists = asked.into_iter().map(|spec| reader.list(spec, None, None));
+        (join_all(lists).await, absent)
     };
     let events = |selector: &'static str| reader.list(ResourceSpec::events(), None, Some(selector));
-    let (pods, external, eso_events, warnings, namespaces, probes) = tokio::join!(
+    let (pods, (external, absent), eso_events, warnings, namespaces, probes) = tokio::join!(
         reader.list(ResourceSpec::pods(), None, None),
         external,
         events(ESO_EVENTS),
@@ -114,9 +121,18 @@ pub async fn read(
         reader.deleting_namespaces(),
         reader.probes(),
     );
-    if let Err(why) = eso {
-        missing.note(ClusterPart::ExternalSecrets, why);
+    match eso {
+        Err(why) => missing.note(ClusterPart::ExternalSecrets, why),
+        Ok(None) => {
+            facts.state.unserved.insert(Kind::ExternalSecret);
+        }
+        Ok(Some(_)) => {}
     }
+    let unserved = absent.iter().map(|spec| spec.kind);
+    facts.state.unserved.extend(unserved);
+
+    let parts: BTreeSet<_> = external.iter().map(|own| part_of(own.spec.kind)).collect();
+    let external_parts = parts.len() + usize::from(eso.is_err());
 
     // ---- what the live session watches
     let mut keeper = Keeper::default();
@@ -163,13 +179,8 @@ pub async fn read(
     }
 
     // ---- what it reads now and then
-    let external = match eso {
-        Ok(Some(_)) => 2,
-        Ok(None) => 0,
-        Err(_) => 1,
-    };
     // The Pods and the Namespaces, then the others.
-    facts.asked = 2 + external + probes.len();
+    facts.asked = 2 + external_parts + probes.len();
     match namespaces {
         Ok(deleting) => facts.namespaces = deleting,
         Err(why) => missing.note(ClusterPart::Namespaces, why),
@@ -500,16 +511,21 @@ impl Reader<'_> {
         version: &str,
         plural: &str,
     ) -> Option<(Probe, Result<ProbeResult, GapWhy>)> {
-        let served = timeout_at(self.until, self.serves(group, version, plural)).await;
-        match served.unwrap_or(Err(GapWhy::Timeout)) {
-            Ok(true) => Some(self.probe(probe).await),
-            Ok(false) => None,
+        match self.served(group, version).await {
+            Ok(plurals) if plurals.iter().any(|own| own == plural) => Some(self.probe(probe).await),
+            Ok(_) => None,
             Err(why) => Some((probe, Err(why))),
         }
     }
 
-    /// Whether the cluster serves this kind.
-    async fn serves(&self, group: &str, version: &str, plural: &str) -> Result<bool, GapWhy> {
+    /// The kinds that the cluster serves in this version of the group, by their plural.
+    async fn served(&self, group: &str, version: &str) -> Result<Vec<String>, GapWhy> {
+        timeout_at(self.until, self.discover(group, version))
+            .await
+            .unwrap_or(Err(GapWhy::Timeout))
+    }
+
+    async fn discover(&self, group: &str, version: &str) -> Result<Vec<String>, GapWhy> {
         let request = http::Request::get(format!("/apis/{group}/{version}"))
             .header(header::ACCEPT, HeaderValue::from_static("application/json"))
             .body(Vec::new())
@@ -517,7 +533,7 @@ impl Reader<'_> {
         let answer = self.transport.send(request).await;
         let response = answer.map_err(|_| GapWhy::Failed)?;
         match response.status() {
-            StatusCode::NOT_FOUND => return Ok(false),
+            StatusCode::NOT_FOUND => return Ok(Vec::new()),
             StatusCode::FORBIDDEN => return Err(GapWhy::Forbidden),
             status if !status.is_success() => return Err(GapWhy::Failed),
             _ => {}
@@ -525,7 +541,7 @@ impl Reader<'_> {
         let body = response.into_body().collect_limited(MAX_GROUP_BYTES).await;
         let body = body.map_err(|_| GapWhy::Failed)?;
         let kinds = parse_resource_list(group, version, &body).map_err(|_| GapWhy::Failed)?;
-        Ok(kinds.iter().any(|kind| kind.plural == plural))
+        Ok(kinds.into_iter().map(|kind| kind.plural).collect())
     }
 }
 

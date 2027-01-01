@@ -65,7 +65,7 @@ pub mod keys {
     pub const TITLE_IMAGE_PULL: &str = "issues.title.image_pull";
     /// "{name} cannot start: {reason}".
     pub const TITLE_CANNOT_START: &str = "issues.title.cannot_start";
-    /// "{name} keeps failing: {reason}" (`OOMKilled`, `Error`).
+    /// "{name} failed: {reason}" (`OOMKilled`, `Error`, `OutOfcpu`): true of one failure.
     pub const TITLE_CONTAINER_FAILED: &str = "issues.title.container_failed";
     /// "{name} was evicted".
     pub const TITLE_EVICTED: &str = "issues.title.evicted";
@@ -83,6 +83,8 @@ pub mod keys {
     pub const TITLE_VOLUME_INODES: &str = "issues.title.volume_no_inodes";
     /// "{name} cannot renew".
     pub const TITLE_CANNOT_RENEW: &str = "issues.title.cannot_renew";
+    /// "{name} cannot be issued": a Certificate that never was.
+    pub const TITLE_CANNOT_ISSUE: &str = "issues.title.cannot_issue";
     /// "{name} expired".
     pub const TITLE_EXPIRED: &str = "issues.title.expired";
     /// "{name} expires in {duration}".
@@ -119,8 +121,17 @@ pub mod keys {
 
     /// "Everything else is healthy": the heading of the strip under the list.
     pub const HEALTHY: &str = "issues.healthy";
+    /// "Nothing else in what could be read": the same heading when a source is missing.
+    pub const HEALTHY_PARTLY: &str = "issues.healthy_partly";
+    /// "In the whole cluster": the same heading while a namespace or a search hides open
+    /// problems.
+    pub const WHOLE_CLUSTER: &str = "issues.whole_cluster";
+    /// "{count} open" (counted): the count of the entry of the sidebar.
+    pub const OPEN_COUNT: &str = "issues.open_count";
     /// "Nothing needs you right now": the Open tab without an issue.
     pub const NOTHING_OPEN: &str = "issues.nothing_open";
+    /// "Nothing needs you in what could be read": the same when a source is missing.
+    pub const NOTHING_OPEN_PARTLY: &str = "issues.nothing_open_partly";
     /// "Nothing to watch".
     pub const NOTHING_WATCHING: &str = "issues.nothing_watching";
     /// "Nothing resolved today".
@@ -129,6 +140,11 @@ pub mod keys {
     pub const LOADING: &str = "issues.loading";
     /// "Can't read {source}: forbidden": the quiet line of a refused source.
     pub const UNREADABLE: &str = "issues.unreadable";
+    /// "Can't read {source}": the same for a source whose reading failed.
+    pub const UNREAD: &str = "issues.unread";
+    /// "and {count} others" (counted): the sources that one line of [`UNREADABLE`] or
+    /// [`UNREAD`] does not name.
+    pub const AND_OTHERS: &str = "issues.and_others";
     /// "Pods running": a stat of the healthy strip.
     pub const STAT_PODS: &str = "issues.stat.pods";
     /// "Secrets synced": the synced ExternalSecrets.
@@ -162,6 +178,8 @@ pub mod keys {
     pub const SOURCE_APPLICATIONS: &str = "issues.source.applications";
     /// "cert-manager Certificates".
     pub const SOURCE_CERTIFICATES: &str = "issues.source.certificates";
+    /// "Events": the recent events of the page.
+    pub const SOURCE_EVENTS: &str = "issues.source.events";
 
     /// "Vault": the provider of a store, as people name it.
     pub const PROVIDER_VAULT: &str = "issues.provider.vault";
@@ -236,6 +254,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::TITLE_VOLUME_FULL,
     keys::TITLE_VOLUME_INODES,
     keys::TITLE_CANNOT_RENEW,
+    keys::TITLE_CANNOT_ISSUE,
     keys::TITLE_EXPIRED,
     keys::TITLE_EXPIRES,
     keys::TITLE_APP_DEGRADED,
@@ -253,11 +272,17 @@ pub const ALL_KEYS: &[&str] = &[
     keys::PART_UNSCHEDULED,
     keys::PART_NOT_SYNCING,
     keys::HEALTHY,
+    keys::HEALTHY_PARTLY,
+    keys::WHOLE_CLUSTER,
+    keys::OPEN_COUNT,
     keys::NOTHING_OPEN,
+    keys::NOTHING_OPEN_PARTLY,
     keys::NOTHING_WATCHING,
     keys::NOTHING_RESOLVED,
     keys::LOADING,
     keys::UNREADABLE,
+    keys::UNREAD,
+    keys::AND_OTHERS,
     keys::STAT_PODS,
     keys::STAT_SECRETS,
     keys::STAT_WAS,
@@ -273,6 +298,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::SOURCE_CLAIMS,
     keys::SOURCE_APPLICATIONS,
     keys::SOURCE_CERTIFICATES,
+    keys::SOURCE_EVENTS,
     keys::PROVIDER_VAULT,
     keys::PROVIDER_KUBERNETES,
     keys::PROVIDER_AWS,

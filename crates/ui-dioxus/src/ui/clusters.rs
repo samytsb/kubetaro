@@ -16,6 +16,7 @@ use crate::clusters::{
 };
 use crate::keys::{Effect, focus_region};
 use crate::live::Banner;
+use crate::shortcuts::Stroke;
 use crate::state::{Region, Screen, UiState};
 use crate::text::display_safe;
 
@@ -496,9 +497,9 @@ fn login(view: &View, command_id: &str, banner: &Banner) -> Element {
     rsx! {
         p { class: "clu-said",
             b { "{banner.title}" }
-            if let Some(detail) = &banner.detail {
-                " {detail}"
-            }
+        }
+        if let Some(detail) = &banner.detail {
+            p { "{detail}" }
         }
         if let Some(code) = &banner.device_code {
             p { class: "device-code",
@@ -578,6 +579,7 @@ fn choice(view: &View) -> Element {
     });
     let ticked = own.ticked.len();
     let first = page.chosen.is_empty();
+    let keycap = view.cap(Stroke::CommandEnter);
     let done = if ticked == 0 && !first {
         catalog.text(keys::PICK_CLEAR)
     } else {
@@ -651,6 +653,8 @@ fn choice(view: &View) -> Element {
                     button {
                         class: "clu-all",
                         r#type: "button",
+                        // It stands in the label of the field, whose words it would take.
+                        "aria-label": "{all_label}",
                         onmousedown: move |event| event.prevent_default(),
                         onclick: move |event| {
                             event.prevent_default();
@@ -685,7 +689,7 @@ fn choice(view: &View) -> Element {
                         done_view.update(move |ui| crate::clusters::put(ui, &contexts));
                     },
                     "{done}"
-                    span { class: "kbd", "⌘↩" }
+                    span { class: "kbd", "{keycap}" }
                 }
                 if !first {
                     button {

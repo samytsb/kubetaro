@@ -12,7 +12,7 @@
 //! | Endpoints | `Table`, pages of 500, `includeObject=None` | `Endpoints` (ready addresses only) |
 //! | Ingresses, ConfigMaps, ServiceAccounts, Roles, RoleBindings, ClusterRoles, ClusterRoleBindings | metadata list, `limit=1` | `remainingItemCount` + 1 |
 //! | Argo CD Applications (when served) | `Table`, pages of 500, `includeObject=Metadata` | `Sync Status`, `Health Status`, `Revision`, names of those not synced and healthy |
-//! | cert-manager Certificates (when served) | `Table`, pages of 500, `includeObject=Object`, `status` only read | `Ready`, `Secret`, `Status`, `status.notAfter`, `status.renewalTime`, names of those not ready or ending within 30 days |
+//! | cert-manager Certificates (when served) | `Table`, pages of 500, `includeObject=Object`, `status` only read | `Ready`, `Secret`, `Status`, `status.notBefore`, `status.notAfter`, `status.renewalTime`, whether `status.revision` is there, names of those not ready or ending within 30 days |
 //!
 //! The two CRD readings ([`Probe::CRDS`]) are asked only when discovery found their
 //! kind at the version of their path ([`ServedCrds`]); a cluster without Argo CD or
@@ -47,20 +47,25 @@
 //! another form fails with `watch.metadata_unsupported` and stops that probe for the
 //! rest of the session: it is never asked again, so never read as a full list.
 //!
-//! [`ProbeSchedule`] gives the order: a first pass over every built-in probe, then each
-//! served CRD once (as soon as discovery found it), then a rotation where Nodes and
-//! claims come every minute, Deployments every two minutes, the served CRDs in turn
-//! every two minutes (each one every four minutes when both are served) and each other
-//! kind every six minutes (every nine when a CRD takes its slot), at the default pace of
-//! one probe every 15 s: 4 requests per minute plus the extra pages of big lists. The CRD
+//! [`ProbeSchedule`] gives the order: a first pass over every built-in probe, with each
+//! served CRD once right after the Nodes, the Deployments and the claims (or as soon as
+//! discovery found it, at the pace of the first pass whenever that is: no page says that all is
+//! well before the kinds of the issues have answered), then a rotation where Nodes and claims
+//! come every minute, Deployments every two minutes, the served CRDs in turn every two minutes (each one every four minutes when
+//! both are served) and each other kind every six minutes (every nine when a CRD takes its
+//! slot), at the default pace of one probe every 15 s: 4 requests per minute plus the extra
+//! pages of big lists. The CRD
 //! slot of a cluster that serves none goes to the other kinds, so its rotation is the
 //! same as before the CRD readings. A refused kind (403) is asked again after ten turns
 //! only.
 //!
-//! The loop slows down when the server pushes back (429, 5xx, no answer within the page
-//! deadline): it waits at least the `Retry-After` of a 429 or 503 (at most five
-//! minutes), and twice the pace per consecutive push back, with jitter, up to five
-//! minutes, the first pass included. Any other answer brings the normal pace back.
+//! A kind that the server answers with a push back (429, 5xx) is asked again after a pause of its
+//! own ([`Pauses`]): at least the `Retry-After` of a 429 or 503 (at most five minutes), and twice
+//! the pace per consecutive push back, with jitter, up to five minutes. Its turns are skipped
+//! meanwhile and the other kinds keep theirs, in the first pass too: one that fails hides nothing
+//! of the others, and a server in trouble gets one failing request per kind and per pause at most.
+//! Without an answer (no connection, or none within the page deadline) no kind would have one: the
+//! whole loop waits as long as that. Any other answer brings the normal pace back.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -76,7 +81,7 @@ use kd_api::overview::{
     OVERVIEW_MAX_APPLICATIONS, OVERVIEW_MAX_CERTIFICATES, OVERVIEW_MAX_DELETING,
     OVERVIEW_MAX_NOT_READY_NODES, OVERVIEW_MAX_PENDING_CLAIMS,
     OVERVIEW_MAX_UNAVAILABLE_DEPLOYMENTS, OVERVIEW_TOP_NAMESPACES, PvcCounts, Reading,
-    ServiceCounts, UnavailableDeployment,
+    ServiceCounts, UnavailableDeployment, certificate_fails,
 };
 use kd_api::resources::{ColumnDef, ColumnType, ResourceId, ResourceKind, argo, cert_manager};
 use kd_api::time::DurationMillis;
@@ -84,16 +89,19 @@ use kd_api::{Code, Kind, ObjectKey, UnixMillis};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::Value;
+use tokio::sync::Notify;
+use tokio::time::Instant;
 
 use crate::changes::{ApplicationReading, DeploymentReading};
 use crate::decode_meta::METADATA_MEDIA_TYPE;
 use crate::kinds::StatusColumn;
 use crate::kinds::cert_manager::CERTIFICATE_STATUS_COLUMNS;
 use crate::live::{
-    ApiRequest, ApiResponse, ApiTransport, HasCode, TransportError, code_for_status, retry_after,
+    ApiRequest, ApiResponse, ApiTransport, HasCode, TransportError, asked_again, code_for_status,
+    retry_after,
 };
 use crate::model::quantity::{cpu_milli, memory_mib};
-use crate::model::text::RawMessage;
+use crate::model::text::clean_message;
 use crate::model::time::parse_rfc3339_millis;
 use crate::resources::{RawRow, TABLE_MEDIA_TYPE, TablePage, parse_table_with};
 use crate::watch::backoff::{clamp_retry_after, jittered};
@@ -204,10 +212,14 @@ pub enum Probe {
 
 impl Probe {
     /// The readings of a CRD: asked only when the cluster serves it ([`ServedCrds`]),
-    /// after [`Probe::ALL`] in the first pass, in turn in the CRD slot of the rotation.
+    /// after the first [`Probe::OF_ISSUES`] of the first pass, in turn in the CRD slot of the
+    /// rotation.
     pub const CRDS: [Probe; 2] = [Probe::Applications, Probe::Certificates];
 
-    /// Every probe, in the order of the first pass.
+    /// How many of [`Probe::ALL`] the issues are read from: the first ones.
+    const OF_ISSUES: usize = 3;
+
+    /// Every built-in probe, in the order of the first pass.
     pub const ALL: [Probe; 12] = [
         Probe::Nodes,
         Probe::Deployments,
@@ -259,8 +271,12 @@ impl Probe {
     /// The group, version and plural of a CRD probe, as discovery lists the kind.
     fn crd(self) -> Option<(&'static str, &'static str, &'static str)> {
         match self {
-            Probe::Applications => Some((argo::GROUP, "v1alpha1", argo::APPLICATIONS)),
-            Probe::Certificates => Some((cert_manager::GROUP, "v1", cert_manager::CERTIFICATES)),
+            Probe::Applications => Some((argo::GROUP, argo::VERSION, argo::APPLICATIONS)),
+            Probe::Certificates => Some((
+                cert_manager::GROUP,
+                cert_manager::VERSION,
+                cert_manager::CERTIFICATES,
+            )),
             _ => None,
         }
     }
@@ -324,7 +340,7 @@ pub enum ProbeValue {
     Deployments {
         /// What the readings and the store keep.
         counts: DeploymentCounts,
-        /// One by one, for what changed ([`crate::changes`]).
+        /// One by one, for what changed ([`crate::changes`]) and for the palette.
         rows: Vec<DeploymentReading>,
     },
     /// Claims by phase.
@@ -339,7 +355,7 @@ pub enum ProbeValue {
     Applications {
         /// What the readings and the store keep.
         counts: ApplicationCounts,
-        /// One by one, for what changed ([`crate::changes`]).
+        /// One by one, for what changed ([`crate::changes`]) and for the palette.
         rows: Vec<ApplicationReading>,
     },
     /// cert-manager Certificates.
@@ -375,7 +391,14 @@ pub struct NodeFacts {
 /// discovery answered, nor after a failed discovery: a CRD reading is never asked
 /// blindly.
 #[derive(Debug, Clone, Default)]
-pub struct ServedCrds(Arc<AtomicU8>);
+pub struct ServedCrds(Arc<Served>);
+
+#[derive(Debug, Default)]
+struct Served {
+    bits: AtomicU8,
+    /// One more is served.
+    more: Notify,
+}
 
 impl ServedCrds {
     /// Nothing served yet.
@@ -396,16 +419,25 @@ impl ServedCrds {
     pub fn set(&self, probe: Probe, served: bool) {
         let bit = ServedCrds::bit(probe);
         if served {
-            self.0.fetch_or(bit, Ordering::SeqCst);
+            if self.0.bits.fetch_or(bit, Ordering::SeqCst) & bit != bit {
+                self.0.more.notify_one();
+            }
         } else {
-            self.0.fetch_and(!bit, Ordering::SeqCst);
+            self.0.bits.fetch_and(!bit, Ordering::SeqCst);
+        }
+    }
+
+    /// Waits until `schedule` has a first reading to ask for.
+    async fn first_read_due(&self, schedule: &ProbeSchedule) {
+        while schedule.first_read(self).is_none() {
+            self.0.more.notified().await;
         }
     }
 
     /// Whether `probe` may run: always for a built-in kind, only when served for a CRD.
     pub fn serves(&self, probe: Probe) -> bool {
         let bit = ServedCrds::bit(probe);
-        bit == 0 || self.0.load(Ordering::SeqCst) & bit != 0
+        bit == 0 || self.0.bits.load(Ordering::SeqCst) & bit != 0
     }
 
     /// Records what discovery found: a CRD reading is served when its kind is listed at
@@ -663,18 +695,11 @@ impl ProbeSchedule {
     /// the probe of this slot waits after a refusal, was stopped, or reads a CRD the
     /// cluster does not serve (the caller just waits for the next slot).
     pub fn next_served(&mut self, served: &ServedCrds) -> Option<Probe> {
-        if !self.in_first_pass() {
-            // A served CRD never read in this session comes first, outside the rotation:
-            // right after the first pass, or at the next slot once discovery found it.
-            let first_read = Probe::CRDS.into_iter().find(|probe| {
-                served.serves(*probe)
-                    && !self.crds_asked.contains(probe)
-                    && !self.stopped.contains(probe)
-            });
-            if let Some(probe) = first_read {
-                self.crds_asked.insert(probe);
-                return Some(probe);
-            }
+        // One that went away is read first again when it comes back.
+        self.crds_asked.retain(|probe| served.serves(*probe));
+        if let Some(probe) = self.first_read(served) {
+            self.crds_asked.insert(probe);
+            return Some(probe);
         }
         let candidate = if self.in_first_pass() {
             Probe::ALL[self.given]
@@ -702,6 +727,18 @@ impl ProbeSchedule {
             }
             _ => Some(candidate),
         }
+    }
+
+    /// The served CRD to read before anything else: one not read since the cluster serves it,
+    /// outside the first pass and the rotation, right after the built-in kinds that the issues
+    /// are read from.
+    fn first_read(&self, served: &ServedCrds) -> Option<Probe> {
+        Probe::CRDS.into_iter().find(|probe| {
+            self.given >= Probe::OF_ISSUES
+                && served.serves(*probe)
+                && !self.crds_asked.contains(probe)
+                && !self.stopped.contains(probe)
+        })
     }
 
     /// The next of the other kinds.
@@ -802,10 +839,15 @@ impl ProbeRun {
             pushback: None,
         }
     }
+
+    /// The server gave no answer at all: another kind would have none either.
+    fn is_lost(&self) -> bool {
+        self.result == ProbeResult::Failed(Code::WatchUnreachable)
+    }
 }
 
-/// The wait between two probes of the loop (and between two readings of the usage,
-/// [`crate::usage`]).
+/// How long to wait after a push back: of a kind, or of the whole loop ([`Pauses`]), and between
+/// two readings of the usage ([`crate::usage`]).
 #[derive(Debug, Default)]
 pub(crate) struct ProbeBackoff {
     /// Consecutive runs the server pushed back.
@@ -813,15 +855,9 @@ pub(crate) struct ProbeBackoff {
 }
 
 impl ProbeBackoff {
-    /// The wait after `run`: `gap` after an answer (which ends a series of push backs);
+    /// The wait after a run: `gap` after an answer (which ends a series of push backs);
     /// after a push back, at least its `Retry-After` and `every` doubled per
-    /// consecutive push back, jittered, at most [`BACKOFF_MAX`]. The first pass (`gap`
-    /// of one second) thus slows down as soon as the server pushes back.
-    fn wait_after(&mut self, run: &ProbeRun, gap: Duration, every: Duration) -> Duration {
-        self.wait(run.pushback, gap, every)
-    }
-
-    /// The same, given how the server pushed back, if it did.
+    /// consecutive push back, jittered, at most [`BACKOFF_MAX`].
     pub(crate) fn wait(
         &mut self,
         pushback: Option<Pushback>,
@@ -840,6 +876,45 @@ impl ProbeBackoff {
     }
 }
 
+/// The pauses of the loop.
+#[derive(Debug, Default)]
+struct Pauses {
+    /// After the runs without an answer: every kind waits.
+    lost: ProbeBackoff,
+    /// The kinds the server pushed back on, and when each may be asked again.
+    kinds: BTreeMap<Probe, (ProbeBackoff, Instant)>,
+}
+
+impl Pauses {
+    /// Whether `probe` skips its turn at `now`.
+    fn holds(&self, probe: Probe, now: Instant) -> bool {
+        (self.kinds.get(&probe)).is_some_and(|(_, until)| now < *until)
+    }
+
+    /// Notes `run` of `probe`, which ended at `now`. Returns the wait before the next turn of the
+    /// loop: `gap`, unless no answer came.
+    fn wait_after(
+        &mut self,
+        probe: Probe,
+        run: &ProbeRun,
+        now: Instant,
+        gap: Duration,
+        every: Duration,
+    ) -> Duration {
+        if run.is_lost() {
+            return self.lost.wait(run.pushback, gap, every);
+        }
+        if run.pushback.is_some() {
+            let (backoff, until) =
+                (self.kinds.entry(probe)).or_insert_with(|| (ProbeBackoff::default(), now));
+            *until = now + backoff.wait(run.pushback, Duration::ZERO, every);
+        } else {
+            self.kinds.remove(&probe);
+        }
+        self.lost.wait(None, gap, every)
+    }
+}
+
 /// Runs the probes forever, each outcome to `sink`; the CRD readings only while
 /// `served` says the cluster serves them. Stop it by dropping (aborting) the task that
 /// runs it.
@@ -853,7 +928,7 @@ pub async fn run_probes<F>(
     F: FnMut(ProbeOutcome) + Send,
 {
     let mut schedule = ProbeSchedule::new();
-    let mut backoff = ProbeBackoff::default();
+    let mut pauses = Pauses::default();
     loop {
         let gap = if schedule.in_first_pass() {
             pacing.first_pass_gap
@@ -861,19 +936,30 @@ pub async fn run_probes<F>(
             pacing.every
         };
         let mut wait = gap;
-        if let Some(probe) = schedule.next_served(&served) {
+        let mut lost = false;
+        let turn = schedule.next_served(&served);
+        if let Some(probe) = turn.filter(|probe| !pauses.holds(*probe, Instant::now())) {
             let form = schedule.form_of(probe, now_millis());
             let run = run_once(&*transport, &scheduler, probe, form).await;
             let at = now_millis();
-            wait = backoff.wait_after(&run, gap, pacing.every);
+            wait = pauses.wait_after(probe, &run, Instant::now(), gap, pacing.every);
+            lost = run.is_lost();
             schedule.note(probe, form, &run.result, at);
-            sink(ProbeOutcome {
-                probe,
-                at,
-                result: run.result,
-            });
+            let result = match run.result {
+                ProbeResult::Failed(code) => ProbeResult::Failed(asked_again(code)),
+                result => result,
+            };
+            sink(ProbeOutcome { probe, at, result });
         }
-        tokio::time::sleep(wait).await;
+        let ended = Instant::now();
+        // A CRD that discovery finds meanwhile is read at the pace of the first pass, unless
+        // nothing answers.
+        tokio::select! {
+            () = tokio::time::sleep_until(ended + wait) => {}
+            () = served.first_read_due(&schedule), if !lost => {
+                tokio::time::sleep_until(ended + pacing.first_pass_gap).await;
+            }
+        }
     }
 }
 
@@ -933,11 +1019,38 @@ impl Failure {
     }
 }
 
+/// The `status` columns read for the problems of the Certificates: those of their list, since
+/// when the certificate in use is valid, and the number of the last one issued.
+const CERTIFICATE_PROBE_COLUMNS: &[StatusColumn] = &[
+    CERTIFICATE_STATUS_COLUMNS[0],
+    CERTIFICATE_STATUS_COLUMNS[1],
+    StatusColumn {
+        name: VALID_FROM,
+        column_type: ColumnType::Date,
+        path: &["notBefore"],
+        priority: 1,
+        cell: None,
+    },
+    StatusColumn {
+        name: REVISION,
+        column_type: ColumnType::Integer,
+        path: &["revision"],
+        priority: 1,
+        cell: None,
+    },
+];
+
+/// The column of `status.notBefore`.
+const VALID_FROM: &str = "Valid from";
+
+/// The column of `status.revision`.
+const REVISION: &str = "Revision";
+
 /// The `status` columns of `probe`, when its pages carry the full objects.
 fn status_columns(probe: Probe, form: Form) -> &'static [StatusColumn] {
     match (probe, form) {
         (Probe::Nodes, Form::CellsAndStatus) => NODE_STATUS_COLUMNS,
-        (_, Form::CellsAndStatus) => CERTIFICATE_STATUS_COLUMNS,
+        (_, Form::CellsAndStatus) => CERTIFICATE_PROBE_COLUMNS,
         _ => &[],
     }
 }
@@ -1298,6 +1411,7 @@ impl TableTally {
                 }
                 if unavailable > 0 {
                     self.deployments.degraded += 1;
+                    self.deployments.none_available += u32::from(available == 0);
                     self.deployments.unavailable_replicas += unavailable;
                     let namespace = row.meta.namespace.clone().unwrap_or_default();
                     *self.unavailable_by_namespace.entry(namespace).or_default() += unavailable;
@@ -1486,9 +1600,12 @@ impl TableTally {
         if (not_ready || ending) && !row.meta.name.is_empty() {
             let message = self
                 .text(row, cert_manager::columns::STATUS)
-                .map(|text| RawMessage::sanitized(text).as_str().trim().to_string())
+                .map(|text| clean_message(text).trim().to_string())
                 .filter(|text| !text.is_empty());
             let secret = self.word(row, cert_manager::columns::SECRET);
+            let never_issued = not_after.is_none()
+                && self.cell(row, REVISION).is_some()
+                && self.integer(row, REVISION).is_none();
             self.certificates.attention.push(CertificateState {
                 key: ObjectKey {
                     kind: Kind::Resource(cert_manager::certificates()),
@@ -1498,8 +1615,10 @@ impl TableTally {
                 ready,
                 secret,
                 message,
+                not_before: self.date(row, VALID_FROM),
                 not_after,
                 renewal_at,
+                never_issued,
             });
         }
     }
@@ -1616,8 +1735,8 @@ impl TableTally {
             Probe::Certificates => {
                 let now = self.now;
                 let rank = |state: &CertificateState| {
-                    let failing = state.ready.as_deref() != Some("True")
-                        || state.not_after.is_some_and(|end| end <= now);
+                    let left = state.not_after.map(|end| end - now);
+                    let failing = certificate_fails(state.ready.as_deref(), left);
                     (!failing, state.not_after.unwrap_or(UnixMillis::MAX))
                 };
                 self.certificates
@@ -1788,14 +1907,25 @@ mod tests {
                     "ok",
                     vec![json!("ok"), json!("3/3"), json!(3), json!(3)],
                 ),
+                (
+                    Some("search"),
+                    "down",
+                    vec![json!("down"), json!("0/1"), json!(1), json!(0)],
+                ),
+                (
+                    Some("search"),
+                    "off",
+                    vec![json!("off"), json!("0/0"), json!(0), json!(0)],
+                ),
             ],
         );
         let ProbeValue::Deployments { counts, .. } = tally(Probe::Deployments, &body) else {
             panic!("deployments");
         };
-        assert_eq!(counts.total, 3);
-        assert_eq!(counts.degraded, 2);
-        assert_eq!(counts.unavailable_replicas, 5);
+        assert_eq!(counts.total, 5);
+        assert_eq!(counts.degraded, 3);
+        assert_eq!(counts.none_available, 1, "one that wants none lacks none");
+        assert_eq!(counts.unavailable_replicas, 6);
         assert_eq!(counts.top_namespaces[0].namespace, "checkout");
         assert_eq!(counts.top_namespaces[0].count, 4);
         assert_eq!(counts.top_namespaces[1].namespace, "search");
@@ -1957,33 +2087,27 @@ mod tests {
     }
 
     #[test]
-    fn the_loop_backs_off_on_push_backs_and_honours_retry_after() {
+    fn a_pause_grows_with_the_push_backs_and_honours_retry_after() {
         let every = Duration::from_secs(15);
         let gap = Duration::from_secs(1);
-        let busy = |retry_after| ProbeRun {
-            result: ProbeResult::Failed(Code::WatchThrottled),
-            pushback: Some(Pushback { retry_after }),
-        };
+        let busy = |retry_after| Some(Pushback { retry_after });
         let mut backoff = ProbeBackoff::default();
-        // The first pass slows down at once: the pace at least, never one second.
-        let first = backoff.wait_after(&busy(None), gap, every);
+        // The pace at least from the first one, never one second.
+        let first = backoff.wait(busy(None), gap, every);
         assert!(first >= every && first <= 2 * every, "{first:?}");
-        let second = backoff.wait_after(&busy(None), gap, every);
+        let second = backoff.wait(busy(None), gap, every);
         assert!(second >= 2 * every && second <= 4 * every, "{second:?}");
         for _ in 0..40 {
-            let wait = backoff.wait_after(&busy(None), every, every);
+            let wait = backoff.wait(busy(None), every, every);
             assert!(wait >= every && wait <= BACKOFF_MAX, "{wait:?}");
         }
         // A Retry-After longer than the backoff wins.
         let mut backoff = ProbeBackoff::default();
-        let wait = backoff.wait_after(&busy(Some(Duration::from_secs(120))), gap, every);
+        let wait = backoff.wait(busy(Some(Duration::from_secs(120))), gap, every);
         assert!(wait >= Duration::from_secs(120), "{wait:?}");
         // An answer brings the pace back, and the next push back starts over.
-        assert_eq!(
-            backoff.wait_after(&ProbeRun::answered(ProbeResult::Forbidden), gap, every),
-            gap
-        );
-        let again = backoff.wait_after(&busy(None), every, every);
+        assert_eq!(backoff.wait(None, gap, every), gap);
+        let again = backoff.wait(busy(None), every, every);
         assert!(again <= 2 * every, "{again:?}");
     }
 
@@ -2069,6 +2193,57 @@ mod tests {
         );
     }
 
+    /// The first pass goes through every kind, and the one that fails is asked less and less.
+    #[tokio::test(start_paused = true)]
+    async fn a_kind_that_fails_does_not_hold_back_the_others() {
+        let server = FakeApiServer::new();
+        server.always(
+            RouteMatch::get(Probe::Deployments.collection()),
+            FakeResponse::kube_status(500, "InternalError", "etcd is gone"),
+        );
+        let outcomes = run_for(
+            &server,
+            ProbePacing::default(),
+            Duration::from_millis(11_500),
+        )
+        .await;
+        let read: Vec<Probe> = outcomes.iter().map(|outcome| outcome.probe).collect();
+        assert_eq!(read, Probe::ALL);
+
+        // Each other slot keeps its turn. A turn of the Deployments comes every 8 s here, and
+        // their pause gets to five minutes, or half of it with the jitter.
+        let pacing = ProbePacing::every(Duration::from_secs(1));
+        let half_an_hour = Duration::from_secs(1_800);
+        let before = server.requests_to(Probe::Deployments.collection()).len();
+        let nodes = server.requests_to(Probe::Nodes.collection()).len();
+        run_for(&server, pacing, half_an_hour).await;
+        let asked = server.requests_to(Probe::Deployments.collection()).len() - before;
+        assert!((6..=20).contains(&asked), "{asked}");
+        let nodes = server.requests_to(Probe::Nodes.collection()).len() - nodes;
+        assert!(nodes > 400, "{nodes}");
+    }
+
+    /// Without an answer no other kind would have one: they all wait.
+    #[tokio::test(start_paused = true)]
+    async fn a_connection_that_fails_holds_back_every_kind() {
+        let server = FakeApiServer::new();
+        for probe in Probe::ALL {
+            let lost = TransportError::Unreachable {
+                server: "https://kd.example".to_string(),
+                reason: "no route to host".to_string(),
+            };
+            server.always(
+                RouteMatch::get(probe.collection()),
+                FakeResponse::fail(lost),
+            );
+        }
+        run_for(&server, ProbePacing::default(), Duration::from_secs(14)).await;
+        assert_eq!(server.requests().len(), 1, "{:?}", server.requests());
+        // The next pauses are longer.
+        run_for(&server, ProbePacing::default(), Duration::from_secs(600)).await;
+        assert!(server.requests().len() < 12, "{:?}", server.requests());
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_throttled_first_pass_waits_for_retry_after() {
         let server = FakeApiServer::new();
@@ -2079,14 +2254,32 @@ mod tests {
                     .retry_after_seconds(30),
             );
         }
-        let outcomes = run_for(&server, ProbePacing::default(), Duration::from_secs(59)).await;
-        // One second apart, the first pass would have sent all twelve by now.
-        assert_eq!(server.requests().len(), 2, "{:?}", server.requests());
+        let outcomes = run_for(&server, ProbePacing::default(), Duration::from_secs(29)).await;
+        // The first pass sends all twelve, and the turns that come next are those of kinds that
+        // were asked less than thirty seconds ago.
+        assert_eq!(server.requests().len(), 12, "{:?}", server.requests());
         assert!(
             outcomes
                 .iter()
                 .all(|outcome| outcome.result == ProbeResult::Failed(Code::WatchThrottled))
         );
+    }
+
+    /// The loop asks again by itself, a reading made once does not.
+    #[tokio::test(start_paused = true)]
+    async fn a_list_that_fails_says_whether_it_is_asked_again() {
+        let server = FakeApiServer::new();
+        for probe in Probe::ALL {
+            let broken = FakeResponse::kube_status(500, "InternalError", "etcd is gone");
+            server.always(RouteMatch::get(probe.collection()), broken);
+        }
+        let outcomes = run_for(&server, ProbePacing::default(), Duration::from_secs(9)).await;
+        assert_eq!(
+            outcomes.first().map(|outcome| &outcome.result),
+            Some(&ProbeResult::Failed(Code::WatchError))
+        );
+        let once = read_once(&server, &ListScheduler::new(6), Probe::Nodes).await;
+        assert_eq!(once, ProbeResult::Failed(Code::ReadFailed));
     }
 
     #[tokio::test(start_paused = true)]
@@ -2380,15 +2573,19 @@ mod tests {
             .filter_map(|_| schedule.next_served(&ServedCrds::new()))
             .collect();
         assert!(asked.iter().all(|probe| !Probe::CRDS.contains(probe)));
-        // Both served: once right after the first pass, then in turn in their slot.
+        // Both served: once in the first pass, right after the built-in kinds that the problems
+        // are read from, then in turn in their slot.
         let both = served(&Probe::CRDS);
         let mut schedule = ProbeSchedule::new();
-        let first: Vec<Probe> = (0..Probe::ALL.len())
-            .filter_map(|_| schedule.next_served(&both))
+        let first: Vec<Probe> = (0..Probe::ALL.len() + Probe::CRDS.len())
+            .filter_map(|_| {
+                assert!(schedule.in_first_pass(), "at the pace of the first pass");
+                schedule.next_served(&both)
+            })
             .collect();
-        assert_eq!(first, Probe::ALL, "the built-in kinds first");
-        assert_eq!(schedule.next_served(&both), Some(Probe::Applications));
-        assert_eq!(schedule.next_served(&both), Some(Probe::Certificates));
+        let (of_problems, others) = Probe::ALL.split_at(3);
+        assert_eq!(first, [of_problems, &Probe::CRDS, others].concat());
+        assert!(!schedule.in_first_pass());
         let turns: Vec<Probe> = (0..32)
             .filter_map(|_| schedule.next_served(&both))
             .collect();
@@ -2399,7 +2596,16 @@ mod tests {
         );
         assert_eq!(count(Probe::Nodes), 8, "Nodes keep their pace");
         assert_eq!(count(Probe::Deployments), 4);
-        // Discovery found Certificates only, late: asked at the next slot.
+        // Discovery answered during the first pass: asked at the next slot.
+        let late = ServedCrds::new();
+        let mut schedule = ProbeSchedule::new();
+        for probe in &Probe::ALL[..5] {
+            assert_eq!(schedule.next_served(&late), Some(*probe));
+        }
+        late.set(Probe::Certificates, true);
+        assert_eq!(schedule.next_served(&late), Some(Probe::Certificates));
+        assert_eq!(schedule.next_served(&late), Some(Probe::ALL[5]));
+        // It found Certificates only, after it.
         let late = ServedCrds::new();
         let mut schedule = ProbeSchedule::new();
         for _ in 0..20 {
@@ -2545,8 +2751,8 @@ mod tests {
             "a bidi control is dropped"
         );
 
-        // Certificates come with their full objects: only the metadata and the two
-        // `status` paths are read; a witness in `spec` never reaches the reading.
+        // Certificates come with their full objects: only the metadata and four `status`
+        // paths are read; a witness in `spec` never reaches the reading.
         let now = 1_794_643_200_000_i64;
         let day = 86_400_000_i64;
         let time = |at: i64| crate::model::time::format_rfc3339(at).unwrap_or_default();
@@ -2556,7 +2762,8 @@ mod tests {
                     "metadata": {"name": name, "namespace": "web"},
                     "spec": {"secretName": format!("{name}-tls"),
                         "privateKey": {"rotationPolicy": "kd-witness-spec"}},
-                    "status": {"notAfter": time(end), "renewalTime": time(renewal)}}})
+                    "status": {"notBefore": time(end - 90 * day), "notAfter": time(end),
+                        "renewalTime": time(renewal)}}})
         };
         let columns: Vec<Value> = ["Name", "Ready", "Secret", "Issuer", "Status", "Age"]
             .iter()
@@ -2570,7 +2777,7 @@ mod tests {
                 certificate("old", "False", "Certificate expired", now - 2 * day, now - 32 * day),
             ]})
         .to_string();
-        let page = parse_table_with(body.as_bytes(), CERTIFICATE_STATUS_COLUMNS).unwrap();
+        let page = parse_table_with(body.as_bytes(), CERTIFICATE_PROBE_COLUMNS).unwrap();
         let ProbeValue::Certificates(certificates) = tally_page(Probe::Certificates, &page, now)
         else {
             panic!("certificates");
@@ -2594,6 +2801,7 @@ mod tests {
             "failing first, then the soonest end"
         );
         let soon = &certificates.attention[2];
+        assert_eq!(soon.not_before, Some(now - 85 * day));
         assert_eq!(soon.not_after, Some(now + 5 * day));
         assert_eq!(soon.renewal_at, Some(now - 25 * day));
         assert_eq!(soon.secret.as_deref(), Some("soon-tls"));
@@ -2606,6 +2814,33 @@ mod tests {
             "{message}"
         );
         assert!(!format!("{certificates:?}").contains("kd-witness-spec"));
+
+        // Neither an end nor a revision: it was never issued.
+        let waiting = |name: &str, status: Value| {
+            json!({"cells": [name, "False", name, "letsencrypt", "Issuing", "5d"],
+                "object": {"kind": "Certificate", "apiVersion": "cert-manager.io/v1",
+                    "metadata": {"name": name, "namespace": "web"}, "status": status}})
+        };
+        let body = json!({"kind": "Table", "apiVersion": "meta.k8s.io/v1", "metadata": {},
+        "columnDefinitions": columns, "rows": [
+            waiting("a-first", json!({"nextPrivateKeySecretName": "a-first-x"})),
+            waiting("b-again", json!({"revision": 3})),
+            waiting("c-ends", json!({"notAfter": time(now + 40 * day)})),
+        ]})
+        .to_string();
+        let page = parse_table_with(body.as_bytes(), CERTIFICATE_PROBE_COLUMNS).unwrap();
+        let ProbeValue::Certificates(certificates) = tally_page(Probe::Certificates, &page, now)
+        else {
+            panic!("certificates");
+        };
+        let mut never: Vec<(&str, bool)> = (certificates.attention.iter())
+            .map(|state| (state.key.name.as_str(), state.never_issued))
+            .collect();
+        never.sort();
+        assert_eq!(
+            never,
+            [("a-first", true), ("b-again", false), ("c-ends", false)]
+        );
     }
 
     #[test]
@@ -2688,6 +2923,41 @@ mod tests {
             deployments.unavailable[0].key.kind,
             Kind::Resource(ResourceId::of("apps", "deployments"))
         );
+    }
+
+    /// Until it was read no page says that all is well (O1).
+    #[tokio::test(start_paused = true)]
+    async fn a_crd_found_while_the_app_is_open_is_read_at_the_pace_of_the_first_pass() {
+        let server = FakeApiServer::new();
+        let transport: Arc<dyn ApiTransport> = Arc::new(server.clone());
+        let scheduler = Arc::new(ListScheduler::new(6));
+        let crds = ServedCrds::new();
+        let pacing = ProbePacing::default();
+        let run = run_probes(transport, scheduler, pacing, crds.clone(), |_| {});
+        let asked = |probe: Probe| server.requests_to(probe.collection()).len();
+        let watched = async {
+            // The first pass is over, and a reading of the rotation has just been asked for.
+            tokio::time::sleep(Duration::from_millis(28_500)).await;
+            for probe in Probe::CRDS {
+                crds.set(probe, true);
+            }
+            tokio::time::sleep(Duration::from_millis(2_500)).await;
+            assert_eq!(Probe::CRDS.map(asked), [1, 1]);
+            // Then the rotation goes on at its pace.
+            let requests = server.requests().len();
+            tokio::time::sleep(Duration::from_secs(12)).await;
+            assert_eq!(server.requests().len(), requests);
+            // One that was away is found again as a new one.
+            crds.set(Probe::Certificates, false);
+            tokio::time::sleep(Duration::from_secs(15)).await;
+            crds.set(Probe::Certificates, true);
+            tokio::time::sleep(Duration::from_millis(1_500)).await;
+            assert_eq!(asked(Probe::Certificates), 2);
+        };
+        tokio::select! {
+            () = run => {}
+            () = watched => {}
+        }
     }
 
     #[tokio::test(start_paused = true)]

@@ -4,8 +4,8 @@
 //! [`detail_view`] reads the object of a key and gives the header (kind, name, status,
 //! freshness), the metadata, the "Résumé" tab (conditions and containers of a Pod,
 //! conditions and refresh fields of an ESO object, key names of a Secret or a
-//! ConfigMap) and the Events about the object. It depends only on [`crate::model`] and
-//! `kd-api`.
+//! ConfigMap) and the Events about the object that the engine keeps. It depends only on
+//! [`crate::model`] and `kd-api`.
 //!
 //! The containers of a Pod come in the order of the container selector of the logs:
 //! init containers (sidecars marked), regular containers, ephemeral containers.
@@ -18,13 +18,15 @@ use std::ops::Bound;
 use kd_api::detail::{
     ConditionState, ConditionView, ContainerRole, ContainerStateView, ContainerView, DetailEvent,
     DetailEventType, DetailHeader, DetailPresence, DetailStatus, DetailSummary, DetailView,
-    ExternalSecretSummary, KeyList, KeysSummary, LastTerminatedView, MAX_CONSUMERS, MetadataView,
-    OwnerView, PodReference, PodSummary, PortView, StoreSummary,
+    EventsRead, ExternalSecretSummary, KeyList, KeysSummary, LastTerminatedView, MAX_CONSUMERS,
+    MetadataView, OwnerView, PodReference, PodSummary, PortView, StoreSummary,
 };
 use kd_api::rows::{EsoSyncState, Severity, StoreRefRow};
-use kd_api::{Kind, ObjectKey, UnixMillis};
+use kd_api::{Code, Kind, ObjectKey, UnixMillis};
 
+use crate::chain::crash_loop_until;
 use crate::model::condition::{Condition, ConditionStatus, find_condition};
+use crate::model::eso::{StoreKind, StoreRef};
 use crate::model::event::EventType;
 use crate::model::pod::{ContainerSpec, ContainerState, ContainerStatus, RefKind};
 use crate::model::{EventCompact, KeyNames, Meta, Pod, State, display_status, sync_state};
@@ -41,7 +43,7 @@ pub fn detail_view(state: &State, key: &ObjectKey, now: UnixMillis) -> DetailVie
     };
     let (meta, status, summary) = found.unwrap_or((None, DetailStatus::None, DetailSummary::Empty));
     let metadata = meta.map(metadata_view).unwrap_or_default();
-    let tabs = tabs_of(key.kind, fails(&status), &metadata);
+    let tabs = tabs_of(key.kind, fails(&status, &summary), &metadata);
     DetailView {
         key: key.clone(),
         presence,
@@ -55,14 +57,27 @@ pub fn detail_view(state: &State, key: &ObjectKey, now: UnixMillis) -> DetailVie
         metadata,
         summary,
         events: state.events_for(key).into_iter().map(event_view).collect(),
+        events_read: if state.events_refused(key.namespace.as_deref()) {
+            EventsRead::Failed {
+                code: Code::RbacForbidden,
+            }
+        } else {
+            EventsRead::NotYet
+        },
         tabs,
         computed_at: now,
     }
 }
 
-/// Whether the status says the object fails: a failing Pod, an ExternalSecret whose
-/// `Ready` is false. Its Why tab shows only then ([`DetailTab::for_object`]).
-fn fails(status: &DetailStatus) -> bool {
+/// Whether the object fails: a failing Pod, or one that runs between two crashes, an
+/// ExternalSecret whose `Ready` is false. Its Why tab shows only then
+/// ([`DetailTab::for_object`]).
+fn fails(status: &DetailStatus, summary: &DetailSummary) -> bool {
+    if let DetailSummary::Pod(pod) = summary
+        && pod.crash_loop_until.is_some()
+    {
+        return true;
+    }
     match status {
         DetailStatus::Pod { severity, .. } => *severity == Severity::Failing,
         DetailStatus::ExternalSecret { state } => *state == EsoSyncState::Failing,
@@ -81,17 +96,15 @@ fn summary_of<'s>(
         Kind::Pod => {
             let pod = state.pods.get(key)?;
             let display = display_status(pod);
+            let mut summary = pod_summary(state, key, pod);
+            summary.crash_loop_until = crash_loop_until(state, pod, display.severity, now);
             let status = DetailStatus::Pod {
                 status: display.status,
                 severity: display.severity,
                 ready: display.ready,
                 restarts: display.restarts,
             };
-            Some((
-                Some(&pod.meta),
-                status,
-                DetailSummary::Pod(pod_summary(state, key, pod)),
-            ))
+            Some((Some(&pod.meta), status, DetailSummary::Pod(summary)))
         }
         Kind::ExternalSecret => {
             let external_secret = state.external_secrets.get(key)?;
@@ -139,9 +152,12 @@ fn summary_of<'s>(
                 .map_or(ConditionState::Unknown, |ready| {
                     condition_state(&ready.status)
                 });
+            let (readers, reader_count) = store_readers(state, key);
             let summary = StoreSummary {
                 conditions: conditions(&store.conditions),
                 provider: store.provider.as_ref().map(|provider| provider.to_string()),
+                readers,
+                reader_count,
             };
             Some((
                 Some(&store.meta),
@@ -213,6 +229,7 @@ fn pod_summary(state: &State, key: &ObjectKey, pod: &Pod) -> PodSummary {
             .as_ref()
             .map(|account| account.to_string()),
         meters: pod.meters(),
+        crash_loop_until: None,
     }
 }
 
@@ -279,6 +296,13 @@ fn secret_producers<'s>(state: &'s State, namespace: &str) -> BTreeMap<&'s str, 
     producers
 }
 
+/// Whether `pod` references the Secret `secret` of its namespace.
+pub(crate) fn uses_secret(pod: &Pod, secret: &str) -> bool {
+    pod_references(pod)
+        .iter()
+        .any(|(kind, name)| *kind == Kind::Secret && name == secret)
+}
+
 /// The Pods of `namespace` that reference the Secret `secret`: the first
 /// [`MAX_CONSUMERS`] names and how many in all.
 fn secret_consumers(state: &State, namespace: Option<&str>, secret: &str) -> (Vec<String>, u32) {
@@ -288,10 +312,7 @@ fn secret_consumers(state: &State, namespace: Option<&str>, secret: &str) -> (Ve
     let mut names = Vec::new();
     let mut count: u32 = 0;
     for (key, pod) in in_namespace(&state.pods, Kind::Pod, namespace) {
-        let uses = pod_references(pod)
-            .iter()
-            .any(|(kind, name)| *kind == Kind::Secret && name == secret);
-        if uses {
+        if uses_secret(pod, secret) {
             count = count.saturating_add(1);
             if names.len() < MAX_CONSUMERS {
                 names.push(key.name.clone());
@@ -299,6 +320,43 @@ fn secret_consumers(state: &State, namespace: Option<&str>, secret: &str) -> (Ve
         }
     }
     (names, count)
+}
+
+/// The ExternalSecrets that read from the store `store`, by `spec.secretStoreRef` or by an entry
+/// with its own store: the first [`MAX_CONSUMERS`] and how many in all.
+fn store_readers(state: &State, store: &ObjectKey) -> (Vec<ObjectKey>, u32) {
+    let is_store = |namespace: Option<&str>, named: &StoreRef| {
+        named.name.as_str() == store.name
+            && match named.kind {
+                StoreKind::SecretStore => {
+                    store.kind == Kind::SecretStore && namespace == store.namespace.as_deref()
+                }
+                StoreKind::ClusterSecretStore => store.kind == Kind::ClusterSecretStore,
+                StoreKind::Other(_) => false,
+            }
+    };
+    let mut readers = Vec::new();
+    let mut count: u32 = 0;
+    for (key, external_secret) in &state.external_secrets {
+        let entries = external_secret.data.iter().map(|entry| &entry.source_ref);
+        let entries = entries.chain(
+            external_secret
+                .data_from
+                .iter()
+                .map(|from| &from.source_ref),
+        );
+        let mut named = external_secret
+            .main_store()
+            .into_iter()
+            .chain(entries.filter_map(|source| source.as_ref()?.store_ref.as_ref()));
+        if named.any(|named| is_store(key.namespace.as_deref(), named)) {
+            count = count.saturating_add(1);
+            if readers.len() < MAX_CONSUMERS {
+                readers.push(key.clone());
+            }
+        }
+    }
+    (readers, count)
 }
 
 /// Every container of a Pod: init containers (sidecars marked), regular containers,
@@ -515,9 +573,10 @@ mod tests {
     use kd_api::detail::DetailTab;
 
     use super::*;
+    use crate::model::eso::{DataEntry, SourceRef};
     use crate::model::meta::OwnerRef;
     use crate::model::pod::LastTerminated;
-    use crate::model::{SecretMeta, Sym};
+    use crate::model::{ExternalSecret, SecretMeta, SecretStore, StoreScope, Sym};
 
     fn spec(name: &str) -> ContainerSpec {
         ContainerSpec {
@@ -747,6 +806,76 @@ mod tests {
         );
     }
 
+    /// The kubelet starts the container again after each crash: the Why tab stays there for the
+    /// last one, as in the "Why?", while the Status says what the cluster says.
+    #[test]
+    fn a_pod_that_runs_between_two_crashes_keeps_its_why_tab() {
+        const MINUTE: i64 = 60_000;
+        let view = |ready: bool, deleted: bool, now: UnixMillis| {
+            let mut state = State::new();
+            let mut api = pod("api-0");
+            api.phase = Some(crate::model::pod::PodPhase::Running);
+            api.containers = vec![spec("app")];
+            api.container_statuses = vec![status("app", ready, 2, ContainerState::Running)];
+            api.meta.deleted_at = deleted.then_some(now);
+            let key = state.upsert_pod(api);
+            detail_view(&state, &key, now)
+        };
+        let why = |view: &DetailView| view.tabs.contains(&DetailTab::Why);
+        let running = view(false, false, 14 * MINUTE);
+        let DetailStatus::Pod {
+            status, severity, ..
+        } = &running.header.status
+        else {
+            panic!("a Pod status");
+        };
+        assert_eq!((status.as_str(), *severity), ("Running", Severity::Warning));
+        assert!(why(&running));
+        assert!(!why(&view(false, false, 16 * MINUTE)), "an old crash");
+        // Without a readiness probe it is ready at each run.
+        assert!(why(&view(true, false, 14 * MINUTE)));
+        assert!(!why(&view(true, false, 16 * MINUTE)), "an old crash");
+        let leaving = view(false, true, 14 * MINUTE);
+        assert_eq!(until(&leaving), None);
+        assert_eq!(until(&running), Some(15 * MINUTE + 5));
+    }
+
+    /// The container ended with its Node: the kubelet said after it that the machine started
+    /// again.
+    #[test]
+    fn a_pod_whose_node_restarted_is_in_no_crash_loop() {
+        let view = |node: &str| {
+            let mut state = State::new();
+            let mut api = pod("api-0");
+            api.phase = Some(crate::model::pod::PodPhase::Running);
+            api.node_name = Some(Sym::new("worker-1"));
+            api.containers = vec![spec("app")];
+            api.container_statuses = vec![status("app", true, 2, ContainerState::Running)];
+            let key = state.upsert_pod(api);
+            let name = format!("{node}.18865a3b5d0f3a11");
+            let mut event = crate::model::EventCompact::default();
+            event.meta.name = Sym::new(&name);
+            event.involved.kind = Sym::new("Node");
+            event.involved.name = Sym::new(node);
+            event.reason = Some(Sym::new("Rebooted"));
+            event.first_at = Some(5);
+            let at = ObjectKey::namespaced(Kind::Event, "default", &name);
+            state.events.insert(at, event);
+            detail_view(&state, &key, 60_000)
+        };
+        assert!(until(&view("worker-2")).is_some());
+        let restarted = view("worker-1");
+        assert_eq!(until(&restarted), None);
+        assert!(!restarted.tabs.contains(&DetailTab::Why));
+    }
+
+    fn until(view: &DetailView) -> Option<UnixMillis> {
+        match &view.summary {
+            DetailSummary::Pod(summary) => summary.crash_loop_until,
+            _ => None,
+        }
+    }
+
     /// Whatever its kind, and fine or not: what keeps it is one of its tabs.
     #[test]
     fn an_object_being_deleted_has_its_why_tab() {
@@ -807,6 +936,66 @@ mod tests {
             panic!("a key summary");
         };
         assert_eq!(summary.keys, KeyList::Unknown);
+    }
+
+    fn named(namespace: Option<&str>, name: &str) -> Meta {
+        Meta {
+            name: Sym::new(name),
+            namespace: namespace.map(Sym::new),
+            ..Meta::default()
+        }
+    }
+
+    /// An entry with its own store counts as much as `spec.secretStoreRef`.
+    #[test]
+    fn a_store_names_the_external_secrets_that_read_from_it() {
+        let store = |kind: StoreKind| StoreRef {
+            kind,
+            name: Sym::new("vault"),
+        };
+        let own = |kind: StoreKind| DataEntry {
+            source_ref: Some(SourceRef {
+                store_ref: Some(store(kind)),
+                generator_ref: None,
+            }),
+            ..DataEntry::default()
+        };
+        let mut state = State::new();
+        let mut add = |namespace: &str, name: &str, main: Option<StoreKind>, data| {
+            state.upsert_external_secret(ExternalSecret {
+                meta: named(Some(namespace), name),
+                store_ref: main.map(store).unwrap_or_default(),
+                data,
+                ..ExternalSecret::default()
+            })
+        };
+        let db = add("payments", "db", Some(StoreKind::SecretStore), Vec::new());
+        let entry = add("payments", "entry", None, vec![own(StoreKind::SecretStore)]);
+        let elsewhere = add("shop", "db", Some(StoreKind::SecretStore), Vec::new());
+        let whole = add(
+            "shop",
+            "whole",
+            Some(StoreKind::ClusterSecretStore),
+            vec![own(StoreKind::ClusterSecretStore)],
+        );
+        let mut readers = |namespace: Option<&str>, scope: StoreScope| {
+            let key = state.upsert_secret_store(SecretStore {
+                meta: named(namespace, "vault"),
+                scope,
+                ..SecretStore::default()
+            });
+            let DetailSummary::Store(summary) = detail_view(&state, &key, 0).summary else {
+                panic!("a store summary");
+            };
+            assert_eq!(summary.reader_count as usize, summary.readers.len());
+            summary.readers
+        };
+        assert_eq!(
+            readers(Some("payments"), StoreScope::Namespaced),
+            [db, entry]
+        );
+        assert_eq!(readers(Some("shop"), StoreScope::Namespaced), [elsewhere]);
+        assert_eq!(readers(None, StoreScope::Cluster), [whole]);
     }
 
     #[test]

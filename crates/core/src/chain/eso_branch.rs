@@ -1,7 +1,7 @@
 //! The ESO branch of a chain: the ExternalSecrets that write a Secret, and their stores
 //! (the edges ExternalSecret to Secret and ExternalSecret to store).
 
-use kd_api::chain::{Certainty, TrackSeverity};
+use kd_api::chain::TrackSeverity;
 use kd_api::codes::param;
 use kd_api::rows::EsoSyncState;
 use kd_api::{Code, Freshness, Kind, ObjectKey, Params, UnixMillis};
@@ -11,7 +11,7 @@ use crate::model::{ExternalSecret, SecretMeta, SecretStore, State, sync_state};
 
 use super::draft::{ChainDraft, EdgeDraft, Finding, FixDraft, NodeDraft, fix};
 use super::evidence::{raw_text, reason_text};
-use super::lookup::{Presence, lookup, node_freshness, scope_is_certain};
+use super::lookup::{Presence, Sureness, lookup, node_freshness, present_freshness, sureness_of};
 
 /// The state of the store an ExternalSecret reads from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -396,7 +396,7 @@ pub(crate) fn add_branch_findings(
             StoreHealth::NotReady | StoreHealth::Absent => Some(Finding {
                 rule: Code::RuleStoreNotReady,
                 severity: store_severity,
-                certainty: scope_certainty(state, &store.key),
+                sureness: object_sureness(state, &store.key),
                 blamed: store.key.clone(),
                 params: Params::new(),
                 path: path.clone(),
@@ -415,7 +415,7 @@ pub(crate) fn add_branch_findings(
         draft.add_finding(Finding {
             rule: Code::RuleStorePerEntryUntracked,
             severity: TrackSeverity::Warning,
-            certainty: scope_certainty(state, &branch.key),
+            sureness: object_sureness(state, &branch.key),
             blamed: branch.key.clone(),
             params: Params::new(),
             path,
@@ -435,7 +435,7 @@ pub(crate) fn forbidden_finding(
     Finding {
         rule: Code::RuleLinkForbidden,
         severity,
-        certainty: Certainty::Probable,
+        sureness: Sureness::Probable,
         blamed: key.clone(),
         params: check
             .params
@@ -448,13 +448,10 @@ pub(crate) fn forbidden_finding(
     }
 }
 
-/// Certain when the source scope of `key` proves what it shows.
-pub(crate) fn scope_certainty(state: &State, key: &ObjectKey) -> Certainty {
-    if scope_is_certain(state, key.kind, key.namespace.as_deref()) {
-        Certainty::Certain
-    } else {
-        Certainty::Probable
-    }
+/// How sure the source scope of `key` is of what it shows.
+pub(crate) fn object_sureness(state: &State, key: &ObjectKey) -> Sureness {
+    let scope_freshness = state.freshness_for(key.kind, key.namespace.as_deref());
+    sureness_of(&present_freshness(scope_freshness))
 }
 
 /// `namespace` (when namespaced) and `name` parameters of an object.

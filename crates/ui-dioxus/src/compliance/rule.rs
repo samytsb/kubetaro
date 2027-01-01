@@ -7,7 +7,7 @@ use kd_api::UnixMillis;
 use kd_api::compliance::{
     ComplianceReport, ExceptionCovers, ExceptionFor, ExceptionPlace, ExceptionWorks, PolicyDoes,
     PolicyException, PolicyFinding, PolicyHealth, PolicyManager, PolicyOverride, PolicyPart,
-    PolicyRule, PolicyStance, PolicyTargets,
+    PolicyRule, PolicySkipped, PolicyStance, PolicyTargets,
 };
 use kd_catalog::Catalog;
 use kd_catalog::compliance::keys;
@@ -44,7 +44,7 @@ pub struct ExceptionRow {
     pub reason: Option<String>,
     /// Why it does nothing.
     pub off: Option<String>,
-    /// Until when, and for which other rules.
+    /// Its name when nothing else tells it, until when, and for which other rules.
     pub notes: Vec<String>,
     /// How to take it away.
     pub remove: Option<Removal>,
@@ -77,6 +77,8 @@ pub struct Card {
     pub mode: Mode,
     /// The answer in one or two sentences.
     pub lede: String,
+    /// How many objects its engine left out, and what left them out.
+    pub skipped: Vec<String>,
     /// What it checks, by whoever wrote it.
     pub says: String,
     /// "What Kyverno says".
@@ -85,9 +87,9 @@ pub struct Card {
     pub breakers: Vec<Breaker>,
     /// Those the engine could not check, and why.
     pub unchecked: Vec<Breaker>,
-    /// How many break it, all counted.
+    /// How many objects break it. Of violations, only those listed say which objects they are.
     pub total: u32,
-    /// "And 14 other objects."
+    /// "And 14 other objects.", or that the list is cut.
     pub more: Option<String>,
     /// Its parts, when they differ or when there are several.
     pub parts: Vec<PartRow>,
@@ -145,16 +147,15 @@ impl Reader<'_> {
                 except: None,
             })
             .collect();
-        // Violations and objects are not the same number: only what is counted alike is left.
-        let more = match rule.finding {
-            PolicyFinding::Objects { total, .. } => {
-                (total as usize).saturating_sub(rule.objects.len())
-            }
-            _ => 0,
+        // Violations and objects are not the same number: an object can have several.
+        let total = match rule.finding {
+            PolicyFinding::Violations { objects, .. } => objects,
+            finding => finding.count(),
         };
         Card {
             mode: self.mode(rule),
             lede: self.lede(rule, tool),
+            skipped: self.skipped(rule),
             says: safe(if rule.says.is_empty() {
                 &rule.title
             } else {
@@ -163,8 +164,8 @@ impl Reader<'_> {
             says_of: self.with(keys::SAYS_OF, &[("tool", tool)]),
             breakers,
             unchecked,
-            total: rule.finding.count(),
-            more: (more > 0).then(|| self.more_objects(more)),
+            total,
+            more: self.without_a_row(rule),
             parts: self.parts(rule),
             overrides: self.overrides(&rule.overrides),
             exceptions: checks(rule).then(|| {
@@ -200,6 +201,20 @@ impl Reader<'_> {
             }
         };
         format!("{found} {now}")
+    }
+
+    /// "In the reports read, 1 object was not checked: the exception team/old left it out."
+    pub(super) fn skipped(&self, rule: &PolicyRule) -> Vec<String> {
+        let own = |skipped: &PolicySkipped| {
+            let name = safe(skipped.exception.as_deref().unwrap_or_default());
+            let key = match (&skipped.exception, skipped.ended) {
+                (None, _) => keys::RULE_SKIPPED,
+                (Some(_), false) => keys::RULE_SKIPPED_EXCEPT,
+                (Some(_), true) => keys::RULE_SKIPPED_ENDED,
+            };
+            self.words.counted(key, skipped.objects, &[("name", &name)])
+        };
+        rule.skipped.iter().map(own).collect()
     }
 
     /// What the rule does now.
@@ -298,6 +313,13 @@ impl Reader<'_> {
             ExceptionCovers::Written => (self.text(keys::EXC_WRITTEN), String::new()),
         };
         let mut notes = Vec::new();
+        // Several can say the same: only their names tell them.
+        if let (ExceptionCovers::Everything | ExceptionCovers::Written, Some(key)) =
+            (&exception.covers, &exception.key)
+        {
+            let namespace = key.namespace.as_deref().unwrap_or_default();
+            notes.push(safe(&format!("{namespace}/{}", key.name)));
+        }
         if let Some(at) = exception
             .ends_at
             .filter(|_| exception.works != ExceptionWorks::Ended)
@@ -354,7 +376,14 @@ impl Reader<'_> {
             rows.push((self.text(keys::TARGET_KINDS), joined(&targets.kinds)));
         }
         let but = joined(&targets.excluded);
-        let only = joined(&targets.namespaces);
+        let only = match (targets.namespaces.is_empty(), targets.by_labels) {
+            (_, false) => joined(&targets.namespaces),
+            (true, true) => self.text(keys::TARGET_LABELS),
+            (false, true) => {
+                let labels = self.text(keys::OVERRIDE_LABELS);
+                format!("{}, {labels}", joined(&targets.namespaces))
+            }
+        };
         let namespaces = match (only.is_empty(), but.is_empty()) {
             (true, true) => self.text(keys::TARGET_ALL),
             (true, false) => self.with(keys::TARGET_BUT, &[("names", &but)]),

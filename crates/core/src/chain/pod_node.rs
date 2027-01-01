@@ -6,9 +6,10 @@ use std::collections::BTreeMap;
 use kd_api::chain::StatusCount;
 use kd_api::codes::param;
 use kd_api::rows::Severity;
-use kd_api::{Code, Freshness, Kind, ObjectKey, Scope};
+use kd_api::{Code, Freshness, Kind, ObjectKey, Params, Scope, UnixMillis};
 
-use crate::model::pod::{ContainerState, ContainerStatus, Pod};
+use crate::issues::{CRASH_LOOP_WINDOW_MS, runs_between_crashes};
+use crate::model::pod::{ContainerState, ContainerStatus, LastTerminated, Pod};
 use crate::model::{ConditionStatus, OwnerRef, State, Sym, display_status};
 
 use super::draft::{ChainDraft, EdgeDraft, GroupDraft, NodeDraft};
@@ -27,6 +28,9 @@ const IMAGE_PULL_REASONS: &[&str] = &["ImagePullBackOff", "ErrImagePull"];
 /// Waiting reasons of a container the kubelet has done nothing for yet.
 const NOT_BEGUN_REASONS: &[&str] = &["ContainerCreating", "PodInitializing"];
 
+/// The waiting reason of a container that crashed and waits to be started again.
+const CRASH_LOOP: &str = "CrashLoopBackOff";
+
 /// What the chain needs to know about the state of one Pod.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PodFacts {
@@ -37,19 +41,33 @@ pub(crate) struct PodFacts {
     /// The raw message shown on the node.
     pub raw_message: Option<String>,
     /// Time of the raw message, if known.
-    pub message_at: Option<kd_api::UnixMillis>,
+    pub message_at: Option<UnixMillis>,
     /// The raw reason behind the node reason (kubelet waiting reason, Event reason or
     /// condition reason), if known.
     pub condition_reason: Option<String>,
-    /// The Pod is healthy (`Running` and ready, or `Completed`).
+    /// How `container` ended, when it ended in error or is started again after it did: the
+    /// reason and the exit code.
+    pub ended: Option<(String, i32)>,
+    /// The Status column of the Pod.
+    pub status: String,
+    /// The Status of the Pod where `reason` leaves it to be said: one that has several, as the
+    /// two of an image that cannot be pulled.
+    pub state: Option<String>,
+    /// The Pod fails: it does more than wait, or run without being ready outside of a crash loop.
+    pub failing: bool,
+    /// The Pod is healthy (`Running` and ready outside of a crash loop, or `Completed`).
     pub healthy: bool,
     /// The message of a container that cannot pull its image, if any.
     pub image_pull_message: Option<String>,
 }
 
-/// Reads the facts of a Pod.
-pub(crate) fn pod_facts(state: &State, key: &ObjectKey, pod: &Pod) -> PodFacts {
-    let healthy = display_status(pod).severity == Severity::Healthy;
+/// Reads the facts of a Pod at `now`.
+pub(crate) fn pod_facts(state: &State, key: &ObjectKey, pod: &Pod, now: UnixMillis) -> PodFacts {
+    let display = display_status(pod);
+    let fails = display.severity == Severity::Failing;
+    // The list says "Running": the kubelet has just started the container again.
+    let rerun = between_two_crashes(state, pod, display.severity, now).next();
+    let healthy = display.severity == Severity::Healthy && rerun.is_none();
     let image_pull = waiting_with(pod, IMAGE_PULL_REASONS);
     let image_pull_message = image_pull.and_then(|status| raw_text(waiting_message(status)));
     let mut facts = PodFacts {
@@ -58,6 +76,10 @@ pub(crate) fn pod_facts(state: &State, key: &ObjectKey, pod: &Pod) -> PodFacts {
         raw_message: None,
         message_at: None,
         condition_reason: None,
+        ended: None,
+        status: display.status,
+        state: None,
+        failing: fails || rerun.is_some(),
         healthy,
         image_pull_message,
     };
@@ -71,6 +93,7 @@ pub(crate) fn pod_facts(state: &State, key: &ObjectKey, pod: &Pod) -> PodFacts {
         facts.container = Some(status.name.clone());
         facts.raw_message = facts.image_pull_message.clone();
         facts.condition_reason = reason_text(waiting_reason(status));
+        facts.state = facts.condition_reason.clone();
     } else if healthy {
         facts.reason = Code::ReasonHealthy;
     } else if let Some(event) = failed_mount_event(state, key).filter(|_| !has_mounted(pod)) {
@@ -79,10 +102,77 @@ pub(crate) fn pod_facts(state: &State, key: &ObjectKey, pod: &Pod) -> PodFacts {
         facts.message_at = Some(event.sort_time());
         facts.condition_reason = reason_text(event.reason.as_ref());
     } else {
-        facts.reason = Code::ReasonPodNotReady;
-        set_not_ready_message(pod, &mut facts);
+        facts.reason = if facts.failing {
+            Code::ReasonPodFailing
+        } else {
+            Code::ReasonPodNotReady
+        };
+        // Of a Pod that runs, "not Ready" says more than "Running".
+        let runs = matches!(facts.status.as_str(), "" | "Running" | "NotReady");
+        if let Some((status, last)) = rerun {
+            facts.state = Some(CRASH_LOOP.to_string());
+            facts.container = Some(status.name.clone());
+            facts.condition_reason = reason_text(last.reason.as_ref());
+            facts.ended = Some(ended(last.reason.as_ref(), last.exit_code));
+        } else {
+            facts.state = (!runs).then(|| facts.status.clone());
+            set_not_ready_message(pod, &mut facts);
+        }
     }
     facts
+}
+
+impl PodFacts {
+    /// What the node says of the Pod: the container that gives the reason, the state and how
+    /// the container ended.
+    pub(crate) fn params(&self) -> Params {
+        let mut params = Params::new();
+        let mut say = |name: &str, value: Option<String>| {
+            params.extend(value.map(|value| (name.to_string(), value)));
+        };
+        say(
+            param::CONTAINER,
+            self.container.as_ref().map(ToString::to_string),
+        );
+        say(param::STATE, self.state.clone());
+        if let Some((reason, exit_code)) = &self.ended {
+            say(param::REASON, Some(reason.clone()));
+            say(param::EXIT_CODE, Some(exit_code.to_string()));
+        }
+        params
+    }
+}
+
+/// The containers (init containers first) that run again soon after a crash, and that crash:
+/// their Pod is still in its crash loop, as in the problems. None for a Pod that is deleted, or
+/// whose Status of `severity` already says that it fails.
+fn between_two_crashes<'a>(
+    state: &'a State,
+    pod: &'a Pod,
+    severity: Severity,
+    now: UnixMillis,
+) -> impl Iterator<Item = (&'a ContainerStatus, &'a LastTerminated)> {
+    let looks = severity != Severity::Failing && pod.meta.deleted_at.is_none();
+    pod.init_container_statuses
+        .iter()
+        .chain(pod.container_statuses.iter())
+        .filter(move |_| looks)
+        .filter(move |status| runs_between_crashes(state, pod, status, now))
+        .filter_map(|status| Some((status, status.last_terminated.as_ref()?)))
+}
+
+/// Until when a Pod whose Status is of `severity` fails all the same: a container of it runs
+/// [`between_two_crashes`]. `None`: none does.
+pub(crate) fn crash_loop_until(
+    state: &State,
+    pod: &Pod,
+    severity: Severity,
+    now: UnixMillis,
+) -> Option<UnixMillis> {
+    between_two_crashes(state, pod, severity, now)
+        .filter_map(|(_, last)| last.finished_at)
+        .max()
+        .map(|crashed| crashed + CRASH_LOOP_WINDOW_MS)
 }
 
 /// The first container status (init containers first) waiting with one of `reasons`.
@@ -140,11 +230,18 @@ fn has_mounted(pod: &Pod) -> bool {
         })
 }
 
-/// The message of a Pod that is not ready for an untracked reason: the first waiting
-/// message (with its waiting reason), else the message of the `Ready` or `PodScheduled`
+/// The message of a Pod that is not ready for an untracked reason: the one of its own status
+/// (evicted, refused by its Node), else the first waiting message, each with its reason. Else a
+/// container that ended in error, which has no message: its reason and its exit code say more
+/// than the condition that names it. Else the message of the `Ready` or `PodScheduled`
 /// condition (with its reason). Without any message, the reason of the first waiting
 /// container, else of the first not-true condition, still names the state.
 fn set_not_ready_message(pod: &Pod, facts: &mut PodFacts) {
+    if pod.message.is_some() {
+        facts.raw_message = raw_text(pod.message.as_ref());
+        facts.condition_reason = reason_text(pod.reason.as_ref());
+        return;
+    }
     let statuses = || {
         pod.init_container_statuses
             .iter()
@@ -154,7 +251,23 @@ fn set_not_ready_message(pod: &Pod, facts: &mut PodFacts) {
         facts.container = Some(status.name.clone());
         facts.raw_message = raw_text(waiting_message(status));
         facts.condition_reason = reason_text(waiting_reason(status));
+        if facts.condition_reason.as_deref() == Some(CRASH_LOOP) {
+            let last = status.last_terminated.as_ref();
+            facts.ended = last.map(|last| ended(last.reason.as_ref(), last.exit_code));
+        }
         return;
+    }
+    for status in statuses() {
+        if let ContainerState::Terminated {
+            reason, exit_code, ..
+        } = &status.state
+            && (*exit_code != 0 || reason.as_deref() == Some("OOMKilled"))
+        {
+            facts.container = Some(status.name.clone());
+            facts.condition_reason = reason_text(reason.as_ref());
+            facts.ended = Some(ended(reason.as_ref(), *exit_code));
+            return;
+        }
     }
     let conditions = || {
         ["Ready", "PodScheduled"]
@@ -176,15 +289,18 @@ fn set_not_ready_message(pod: &Pod, facts: &mut PodFacts) {
         });
 }
 
-/// The node of a Pod.
-pub(crate) fn pod_node(state: &State, key: &ObjectKey, pod: &Pod) -> NodeDraft {
-    let facts = pod_facts(state, key, pod);
+/// The reason and the exit code of a container that ended.
+fn ended(reason: Option<&Sym>, exit_code: i32) -> (String, i32) {
+    let reason = reason_text(reason).unwrap_or_else(|| "Error".to_string());
+    (reason, exit_code)
+}
+
+/// The node of a Pod at `now`.
+pub(crate) fn pod_node(state: &State, key: &ObjectKey, pod: &Pod, now: UnixMillis) -> NodeDraft {
+    let facts = pod_facts(state, key, pod, now);
     let freshness = present_freshness(state.freshness_for(Kind::Pod, key.namespace.as_deref()));
     let mut node = NodeDraft::new(key.clone(), facts.reason, freshness);
-    if let Some(container) = &facts.container {
-        node.params
-            .insert(param::CONTAINER.to_string(), container.to_string());
-    }
+    node.params = facts.params();
     node.raw_message = facts.raw_message;
     node.message_at = facts.message_at;
     node.condition_reason = facts.condition_reason;
@@ -201,6 +317,7 @@ pub(crate) fn add_owner_and_siblings(
     state: &State,
     start: &ObjectKey,
     pod: &Pod,
+    now: UnixMillis,
 ) {
     let Some(owner) = pod.meta.direct_owner() else {
         return;
@@ -216,9 +333,10 @@ pub(crate) fn add_owner_and_siblings(
         namespace: start.namespace.clone(),
     });
 
-    let all_healthy = siblings
-        .iter()
-        .all(|(_, sibling)| display_status(sibling).severity == Severity::Healthy);
+    let all_healthy = siblings.iter().all(|(_, sibling)| {
+        let severity = display_status(sibling).severity;
+        severity == Severity::Healthy && crash_loop_until(state, sibling, severity, now).is_none()
+    });
     let reason = if all_healthy {
         Code::ReasonHealthy
     } else {
@@ -238,7 +356,7 @@ pub(crate) fn add_owner_and_siblings(
             break;
         }
         if *key != start {
-            draft.add_node(pod_node(state, key, sibling));
+            draft.add_node(pod_node(state, key, sibling, now));
             draft.add_edge(EdgeDraft::plain(key, &owner_key, Code::EdgeOwnedBy));
             members.push((*key).clone());
         }

@@ -2,11 +2,15 @@
 //! with dioxus-ssr: where a canary or a blue-green stands, its analyses, the popup of an
 //! order; why an ApplicationSet creates nothing, and its Applications by step.
 
+use std::sync::Arc;
+
 use dioxus::prelude::*;
 use kd_api::application_set::{ApplicationSetDepth, SetWhy};
 use kd_api::argo_rollout::{RolloutDepth, Why};
 use kd_api::argo_rollout::{RolloutFacts, RolloutOrder, RolloutRuns, RunsRefused, StepChange};
 use kd_api::detail::DetailTab;
+use kd_api::resources::{CellValue, ColumnDef, ColumnType, GenericRow, KindView};
+use kd_api::rows::Severity;
 use kd_api::{Code, Kind, ObjectKey};
 use kd_catalog::{Catalog, Locale};
 use kd_tokens::room::Light;
@@ -168,6 +172,40 @@ fn a_canary_that_waits_says_its_step_its_weights_and_its_versions() {
     assert!(button(&html, "Promouvoir jusqu'au bout…").is_none());
 }
 
+/// The word follows the Pods that are ready, not all of them.
+#[test]
+fn the_ready_pods_of_a_version_agree_with_their_number() {
+    let coming = |step: Option<u32>, ready: u32| {
+        let mut depth = canary();
+        depth.why = Some(Why::Pods {
+            step,
+            ready,
+            pods: 3,
+        });
+        depth.versions[0].pod_count = 3;
+        depth.versions[0].ready = ready;
+        overview("rollout-coming", depth, None)
+    };
+    has(
+        &coming(None, 1),
+        &[
+            "1 Pod prêt sur 3",
+            "Les Pods de la nouvelle version arrivent : 1 prêt sur 3.",
+        ],
+    );
+    has(
+        &coming(Some(5), 0),
+        &[
+            "0 Pod prêt sur 3",
+            "Étape 5 sur 8 : les Pods de la nouvelle version arrivent, 0 prêt sur 3.",
+        ],
+    );
+    has(
+        &coming(Some(5), 2),
+        &["2 Pods prêts sur 3", "arrivent, 2 prêts sur 3."],
+    );
+}
+
 #[test]
 fn an_aborted_canary_says_where_and_why_and_how_to_go_on() {
     let html = overview("rollout-aborted", aborted(), Some(aborted_runs()));
@@ -186,6 +224,69 @@ fn an_aborted_canary_says_where_and_why_and_how_to_go_on() {
     assert_eq!(html.matches("class=\"arx-step done\"").count(), 6);
     assert!(button(&html, "Réessayer…").is_some());
     assert!(button(&html, "Promouvoir…").is_none());
+}
+
+/// The aborted canary, opened from the list that holds its row.
+fn from_its_list() -> Fixture {
+    let mut fixture = rollouts::fixture(aborted(), Some(aborted_runs()));
+    let column = |name: &str| ColumnDef {
+        name: name.to_string(),
+        column_type: ColumnType::String,
+        format: String::new(),
+        priority: 0,
+    };
+    let mut list = KindView::closed();
+    if let Kind::Resource(id) = rollout().kind {
+        list.kind = Some(id);
+    }
+    list.columns = vec![column("Name"), column("Phase")];
+    list.primary_columns = 2;
+    list.table.unfiltered_count = 1;
+    list.table.rows.push_back_mut(GenericRow {
+        key: rollout(),
+        uid: None,
+        resource_version: None,
+        primary_cells: 2,
+        cells: vec![
+            CellValue::Text("checkout-api".to_string()),
+            CellValue::Text("Degraded".to_string()),
+        ],
+        created_at: None,
+        deleting_at: None,
+        severity: Severity::Failing,
+        marks: Default::default(),
+        labels: Vec::new(),
+        owners: Vec::new(),
+        volume: None,
+        meters: Default::default(),
+        deleted: false,
+    });
+    fixture.kind_view = Arc::new(list);
+    fixture
+}
+
+#[test]
+fn the_line_of_facts_says_how_the_rollout_goes_on_every_tab() {
+    for tab in [DetailTab::Overview, DetailTab::Yaml] {
+        let name = format!("rollout-from-its-list-{tab:?}").to_lowercase();
+        let html = page(&name, from_its_list(), on(rollout(), tab, |_| {}));
+        let facts = html.split("class=\"ometa\"").nth(1).expect("its facts");
+        let facts = facts.split("role=\"tablist\"").next().expect("the facts");
+        assert!(facts.contains("Degraded"), "{tab:?}: {facts}");
+    }
+}
+
+/// It is a field like the others, and no kind of these two has other key fields.
+#[test]
+fn the_api_version_is_with_the_properties() {
+    let of_a_set = set("application-set-api", by_steps(), DetailTab::Overview);
+    for html in [overview("rollout-api", healthy(), None), of_a_set] {
+        let (before, after) = html.split_once(">Propriétés<").expect("the properties");
+        assert!(!before.contains("Version d'API"));
+        assert_eq!(after.matches(">Version d'API<").count(), 1);
+        assert_eq!(after.matches("argoproj.io/v1alpha1").count(), 1);
+        assert!(!html.contains("<dl class=\"kv\"></dl>"));
+    }
 }
 
 #[test]
@@ -266,7 +367,7 @@ fn the_analyses_say_which_metric_failed_and_never_a_value() {
     assert!(!other.contains("class=\"arx-m bad\""));
     let none = RolloutRuns {
         refused: Some(RunsRefused {
-            code: Code::WriteForbidden,
+            code: Code::ReadForbidden,
             params: Default::default(),
         }),
         ..RolloutRuns::default()
@@ -360,6 +461,14 @@ fn an_application_set_that_fails_says_why_and_what_stays() {
     );
     assert_eq!(html.matches("class=\"ag-few-row\"").count(), 4);
     assert!(button(&html, "tenant-nova").is_some_and(|tag| tag.contains("rlink")));
+    // Without any, the page says it once.
+    let nothing = ApplicationSetDepth {
+        applications: Vec::new(),
+        ..failing()
+    };
+    let html = set("application-set-made-none", nothing, DetailTab::Overview);
+    assert_eq!(html.matches("Aucune Application n'a").count(), 1);
+    has(&html, &["Aucune Application n'a été créée."]);
 }
 
 #[test]

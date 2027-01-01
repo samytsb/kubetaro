@@ -165,14 +165,15 @@ fn the_yaml_tab_edits_in_a_text_field_with_its_line_numbers() {
     assert!(!field.contains("readonly"), "{field}");
     assert!(html.contains("replicas: 3"), "the draft");
 
-    // Under way: "Vérification…", disabled, the field read only.
+    // Under way: "Vérification…", dimmed, the field read only.
     let mut ui = yaml_ui(Some(&draft));
     if let Some(edit) = ui.detail.as_mut().and_then(|detail| detail.edit.as_mut()) {
         edit.checking = Some(0);
     }
     let html = render(with_yaml(live_fixture(pod_detail())), ui);
     let check = button_tag(&html, ">Vérification…</button>");
-    assert!(check.contains("disabled"), "{check}");
+    assert!(check.contains("aria-disabled=\"true\""), "{check}");
+    assert!(!check.contains(" disabled"), "it keeps the focus: {check}");
     let field = &html[html.find("<textarea").expect("the text field")..];
     let field = &field[..field.find('>').unwrap_or(0)];
     assert!(field.contains("readonly"), "{field}");
@@ -191,7 +192,7 @@ fn the_yaml_tab_edits_in_a_text_field_with_its_line_numbers() {
     let html = render(fixture, ui);
     let bar = &html[html.find("class=\"yaml-bar\"").expect("the bar of the tab")..];
     let edit = button_tag(bar, "Éditer</button>");
-    assert!(edit.contains("disabled"), "{edit}");
+    assert!(edit.contains("aria-disabled=\"true\""), "{edit}");
 }
 
 #[test]
@@ -214,6 +215,9 @@ fn a_refused_check_shows_why_in_the_editor_and_keeps_the_draft() {
     assert!(html.contains(">Recharger</button>"));
     assert!(html.contains("replicas: 3"), "the draft stays");
     assert!(html.contains("aria-describedby=\"detail-yaml-problem\""));
+    // On the message, not on the alert: WebKitGTK reads nothing of an element with that role.
+    let described = "<p id=\"detail-yaml-problem\" class=\"fail-title\">";
+    assert!(html.contains(&format!("{described}{}", esc(&message))));
 
     // A 403: the `kubectl auth can-i patch` command once, with "Copier la commande".
     let command = format!("kubectl auth can-i patch pods --namespace=payments --context={CONTEXT}");
@@ -235,7 +239,8 @@ fn a_refused_check_shows_why_in_the_editor_and_keeps_the_draft() {
         esc(&command)
     )));
     assert!(html.contains(">Copier la commande</button>"));
-    assert!(html.contains(&esc("Vérifier les droits avec kubectl auth can-i patch")));
+    // And nothing beside it that is cut before the resource.
+    assert_eq!(html.matches("can-i patch").count(), 1);
     assert!(!html.contains(">Recharger</button>"));
 
     // Refused by the server: each cause with its field.
@@ -271,14 +276,63 @@ fn a_refused_check_shows_why_in_the_editor_and_keeps_the_draft() {
     assert!(html.contains("class=\"edit-problem note\" role=\"status\""));
     let message = catalog().message(Code::EditNoChange, &Params::new(), NOW);
     assert!(message.starts_with("Rien n'a changé"));
-    assert!(html.contains(&format!("<p class=\"fail-title\">{}</p>", esc(&message))));
+    assert!(html.contains(&format!("{described}{}</p>", esc(&message))));
     assert!(!html.contains("edit.no_change"));
+}
+
+/// A check or an edit that the network cut is not sent again by itself.
+#[test]
+fn a_check_that_the_network_cut_promises_no_new_try() {
+    let mut ui = yaml_ui(Some(&POD_YAML.replace("replicas: 1", "replicas: 3")));
+    set_problem(
+        &mut ui,
+        EditProblem {
+            code: Code::WatchUnreachable,
+            params: Params::new(),
+            causes: Vec::new(),
+        },
+    );
+    let html = render(with_yaml(live_fixture(pod_detail())), ui);
+    assert!(html.contains(">Serveur injoignable</p>"), "{html}");
+    assert!(!html.contains("Nouvelle tentative"));
 }
 
 /// An answer whose editor went (the object deleted, its read failed, the tab left) is
 /// the banner of a failed write: the message, the causes of the server, the command of
 /// a 403 once with "Copier la commande", the code; no action line (it speaks of the
 /// editor, which went: "Le brouillon est gardé…" would be false).
+/// "Recharger" drops the draft for what it reads: offline it is dimmed and says why.
+#[test]
+fn offline_the_yaml_is_not_read_again_and_says_why() {
+    let draft = POD_YAML.replace("replicas: 1", "replicas: 3");
+    for offline in [false, true] {
+        let mut ui = yaml_ui(Some(&draft));
+        set_problem(
+            &mut ui,
+            EditProblem {
+                code: Code::EditNoAnswer,
+                params: pod_params(),
+                causes: Vec::new(),
+            },
+        );
+        let mut fixture = with_yaml(live_fixture(pod_detail()));
+        fixture.status.connection.unreachable = offline;
+        let html = render(fixture, ui);
+        let reload = button_tag(&html, "Recharger</button>");
+        assert_eq!(
+            reload.contains("aria-disabled=\"true\""),
+            offline,
+            "{reload}"
+        );
+        assert_eq!(reload.contains("title=\"Hors ligne"), offline, "{reload}");
+        assert!(
+            !reload.contains(" disabled"),
+            "it keeps the focus: {reload}"
+        );
+        assert!(html.contains("replicas: 3"), "the draft stays");
+    }
+}
+
 #[test]
 fn an_edit_answer_whose_editor_went_is_the_banner() {
     // A conflict after "Appliquer", with a cause; the YAML tab has no editor any more.
@@ -436,7 +490,7 @@ fn with_an_unconfirmed_identity_edit_is_disabled_with_its_reason() {
     let reason_id = kd_ui_dioxus::ui::actions::DETAIL_EDIT_REASON_ID;
     let tag = open_tag(&html, &format!("aria-describedby=\"{reason_id}\""));
     assert!(
-        tag.starts_with("<button") && tag.contains("disabled"),
+        tag.starts_with("<button") && tag.contains("aria-disabled=\"true\""),
         "{tag}"
     );
     assert!(html.contains(&format!(
@@ -451,7 +505,7 @@ fn with_an_unconfirmed_identity_edit_is_disabled_with_its_reason() {
     let draft = POD_YAML.replace("replicas: 1", "replicas: 3");
     let html = render(fixture(), yaml_ui(Some(&draft)));
     let check = button_tag(&html, ">Vérifier…</button>");
-    assert!(check.contains("disabled"), "{check}");
+    assert!(check.contains("aria-disabled=\"true\""), "{check}");
     assert!(
         check.contains(&format!("aria-describedby=\"{reason_id}\"")),
         "{check}"
@@ -496,6 +550,29 @@ fn leaving_a_changed_draft_asks_first() {
         html.contains("inert=\"true\""),
         "the window under it is inert"
     );
+}
+
+/// A click in the sidebar asks the question: the sidebar has the focus of the window, and the
+/// ring of the keyboard is on the button of the dialog alone.
+#[test]
+fn the_question_takes_the_ring_of_the_sidebar() {
+    let draft = POD_YAML.replace("replicas: 1", "replicas: 3");
+    let mut ui = yaml_ui(Some(&draft));
+    ui.focus = Region::Sidebar;
+    let ring = "class=\"side on-air has-focus\"";
+    let page = || with_yaml(live_fixture(pod_detail()));
+    assert!(render(page(), ui.clone()).contains(ring));
+
+    let next = ui.clone();
+    if let Some(edit) = ui.detail.as_mut().and_then(|detail| detail.edit.as_mut()) {
+        edit.leaving = Some(Box::new(Leave {
+            next,
+            effects: Vec::new(),
+        }));
+    }
+    let html = render(page(), ui);
+    assert!(html.contains("class=\"dialog leave-edit on-slab\""));
+    assert!(!html.contains(ring), "{html}");
 }
 
 /// The dialog holds the change as the state was before it. What the host said meanwhile is not

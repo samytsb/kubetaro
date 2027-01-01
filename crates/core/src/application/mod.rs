@@ -65,13 +65,14 @@ use kd_api::rows::Severity;
 use kd_api::{Code, ObjectKey, UnixMillis};
 use serde_json::{Map, Value, json};
 
+use crate::argo_rollout::said;
 use crate::auth::sanitize::REDACTED;
 use crate::confirmed::{
     JSON_PATCH_MEDIA_TYPE, Refused, WriteObject, WriteStep, json_request, read_object, send_change,
 };
 use crate::live::ApiTransport;
 use crate::model::time::parse_rfc3339_millis;
-use crate::operate::{operation_runs, shown, without_credentials};
+use crate::operate::{operation_runs, shown, shown_address};
 
 /// The versions Argo CD keeps when `spec.revisionHistoryLimit` does not say.
 const DEFAULT_KEPT: u32 = 10;
@@ -198,25 +199,25 @@ fn is_true(value: Option<&Value>) -> bool {
 /// the one the Application is read from. Another name, or the public address, of that same
 /// cluster counts as another one: only a Secret of Argo CD says they are the same.
 fn other_cluster(application: &Value) -> Option<String> {
-    let destination = |name: &str| shown(application.pointer(&format!("/spec/destination/{name}")));
-    if let Some(name) = destination("name") {
+    let destination = |name: &str| application.pointer(&format!("/spec/destination/{name}"));
+    if let Some(name) = shown(destination("name")) {
         return (name != IN_CLUSTER).then_some(name);
     }
-    let server = destination("server")?;
+    let server = shown_address(destination("server"))?;
     let host = server
         .split_once("://")
         .map_or(server.as_str(), |(_, rest)| rest)
         .trim_end_matches('/')
         .trim_end_matches(":443")
         .trim_end_matches(".cluster.local");
-    (host != IN_CLUSTER_SERVER).then(|| without_credentials(&server))
+    (host != IN_CLUSTER_SERVER).then_some(server)
 }
 
 /// One entry of `status.resources`; `None` without a kind or a name.
 fn resource(entry: &Value, health_written: bool) -> Option<DeployedResource> {
     let text = |pointer: &str| shown(entry.pointer(pointer));
     // What is left there from before Argo CD kept it elsewhere is old.
-    let health = |pointer: &str| health_written.then(|| text(pointer)).flatten();
+    let health = entry.get("health").filter(|_| health_written);
     Some(DeployedResource {
         kind: text("/kind")?,
         group: text("/group").unwrap_or_default(),
@@ -224,8 +225,8 @@ fn resource(entry: &Value, health_written: bool) -> Option<DeployedResource> {
         name: text("/name")?,
         key: None,
         sync: text("/status"),
-        health: health("/health/status"),
-        message: health("/health/message"),
+        health: health.and_then(|health| shown(health.get("status"))),
+        message: health.and_then(|health| said(health.get("message"))),
         hook: is_true(entry.get("hook")),
         dropped: is_true(entry.get("requiresPruning")),
     })
@@ -285,7 +286,7 @@ fn version_sources(entry: &Value) -> Vec<VersionSource> {
 fn version_source(source: &Value, revision: Option<&Value>) -> Option<VersionSource> {
     let text = |name: &str| shown(source.get(name));
     Some(VersionSource {
-        repository: without_credentials(&text("repoURL")?),
+        repository: shown_address(source.get("repoURL"))?,
         path: text("path"),
         chart: text("chart"),
         target: text("targetRevision"),

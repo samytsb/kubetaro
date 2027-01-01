@@ -68,6 +68,16 @@ fn a_shell_that_opens_is_shown_and_takes_the_keyboard() {
     assert!(!ui.shells.focused);
 }
 
+/// The host lists a shell a moment before it closes the popup that asked for it, and what is
+/// under a popup is inert: the terminal did not get the focus it was given.
+#[test]
+fn a_shell_that_opened_under_its_popup_gets_the_keyboard_once_the_popup_is_closed() {
+    let mut ui = three();
+    assert_eq!(under_popup(&ui), FocusTarget::Shell);
+    let _ = leave(&mut ui);
+    assert_eq!(under_popup(&ui), FocusTarget::of_region(ui.focus));
+}
+
 #[test]
 fn closing_the_tab_shown_shows_its_neighbour() {
     let mut ui = three();
@@ -231,6 +241,18 @@ fn each_end_is_said_in_plain_words() {
         Some("pods \"api-0\" is forbidden")
     );
 
+    let dialing = "error dialing backend: No agent available";
+    let failed = |status| {
+        line(ShellEnd::Failed {
+            status,
+            message: String::from(dialing),
+        })
+    };
+    let said = failed(Some(500));
+    assert_eq!(said.text, "The cluster could not run the shell (HTTP 500).");
+    assert_eq!(said.detail.as_deref(), Some(dialing));
+    assert_eq!(failed(None).text, "The shell could not open.");
+
     assert!(line(ShellEnd::NoProgram).text.contains("no sh"));
     for end in [
         ShellEnd::Killed,
@@ -239,6 +261,10 @@ fn each_end_is_said_in_plain_words() {
         ShellEnd::NotRunning,
         ShellEnd::Unreachable,
         ShellEnd::Refused {
+            message: String::new(),
+        },
+        ShellEnd::Failed {
+            status: Some(502),
             message: String::new(),
         },
     ] {

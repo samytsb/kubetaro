@@ -27,7 +27,7 @@ pub(super) struct KedaFacts {
     pub(super) fallback_replicas: Option<u32>,
     /// Its uid, to read its Events.
     pub(super) uid: String,
-    /// Its condition says that a trigger fails, and it has only one.
+    /// Its condition, or an Event, says that a trigger fails, and it has only one.
     pub(super) only_one_fails: bool,
 }
 
@@ -101,7 +101,7 @@ pub(super) fn facts(key: &ObjectKey, object: &Value, hidden: &Hidden) -> KedaFac
     hop.ready = ready.and_then(status_of);
     hop.active = true_of("Active");
     hop.fallback = true_of("Fallback") == Some(true);
-    hop.paused = pause(object, true_of("Paused") == Some(true));
+    hop.paused = pause(object);
     hop.minimum = number(object, "/spec/minReplicaCount").unwrap_or(0);
     hop.maximum = number(object, "/spec/maxReplicaCount").unwrap_or(DEFAULT_MAXIMUM);
     hop.idle = number(object, "/spec/idleReplicaCount");
@@ -143,8 +143,8 @@ fn failures(object: &Value, index: u32) -> Option<u32> {
         .map(|(_, health)| number(health, "/numberOfFailures").unwrap_or(1))
 }
 
-/// What the annotations of KEDA stop. `said`: its condition says that it is paused.
-fn pause(object: &Value, said: bool) -> Option<KedaPause> {
+/// What the annotations of KEDA stop. Its condition `Paused` can stay after them.
+fn pause(object: &Value) -> Option<KedaPause> {
     let annotation = |name: &str| {
         object
             .pointer("/metadata/annotations")
@@ -153,8 +153,9 @@ fn pause(object: &Value, said: bool) -> Option<KedaPause> {
             .map(|value| display_safe(value).into_owned())
     };
     let is_on = |name: &str| annotation(name).is_some_and(|value| value != "false");
-    let replicas = annotation("paused-replicas").and_then(|value| value.parse().ok());
-    if replicas.is_some() || is_on("paused") {
+    let held = annotation("paused-replicas");
+    if held.is_some() || is_on("paused") {
+        let replicas = held.and_then(|value| value.parse().ok());
         return Some(KedaPause::Whole { replicas });
     }
     if is_on("paused-scale-out") {
@@ -163,5 +164,5 @@ fn pause(object: &Value, said: bool) -> Option<KedaPause> {
     if is_on("paused-scale-in") {
         return Some(KedaPause::In);
     }
-    said.then_some(KedaPause::Whole { replicas: None })
+    None
 }

@@ -24,6 +24,8 @@ HOME=$(mktemp -d)
 export HOME XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share" \
   XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache" XDG_RUNTIME_DIR="$HOME/run"
 mkdir -m 700 "$XDG_RUNTIME_DIR"
+# The app looks for it when it starts, and never makes it.
+mkdir "$HOME/Downloads"
 export DISPLAY=:9 LIBGL_ALWAYS_SOFTWARE=1 GTK_MODULES=gail:atk-bridge NO_AT_BRIDGE=0
 unset KUBECONFIG
 Xvfb "$DISPLAY" -screen 0 1440x930x24 -nolisten tcp 2>/dev/null &

@@ -148,6 +148,14 @@ impl Runs {
             .map(|((_, _, name), top)| (name.as_str(), top))
     }
 
+    /// The workloads of `namespace` that have a Pod, some more than once.
+    pub(crate) fn workloads(&self, namespace: &str) -> impl Iterator<Item = &Named> {
+        self.tops
+            .iter()
+            .filter(move |((own, _, _), _)| own == namespace)
+            .map(|(_, top)| top)
+    }
+
     /// Whether the Pods of `namespace` are known: otherwise what a report is about may run.
     pub(super) fn knows(&self, namespace: &str) -> bool {
         self.followed

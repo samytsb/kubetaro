@@ -275,6 +275,10 @@
         "rule": { "$ref": "#/$defs/Code" },
         "severity": { "$ref": "#/$defs/TrackSeverity" },
         "certainty": { "$ref": "#/$defs/Certainty" },
+        "dated": {
+          "description": "The track is probable only because what proves it was read a while ago: it was certain then, and is as serious. Optional: added after the first release of version 1 and left out when false.",
+          "type": "boolean"
+        },
         "nodes": { "type": "array", "items": { "$ref": "#/$defs/Id" } }
       }
     },

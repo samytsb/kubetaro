@@ -438,10 +438,18 @@ impl ImageReport {
             let Some(update) = updates.get_mut(place) else {
                 continue;
             };
-            if update.fixed.len() < MAX_VERSIONS && !update.fixed.contains(fixed) {
-                update.fixed.push(fixed.clone());
+            for version in versions(fixed) {
+                if !update.fixed.iter().any(|known| known == version) {
+                    update.fixed.push(version.to_string());
+                }
             }
             add(&mut update.counts, flaw);
+        }
+        for update in &mut updates {
+            update
+                .fixed
+                .sort_by(|a, b| version_parts(b).cmp(&version_parts(a)));
+            update.fixed.truncate(MAX_VERSIONS);
         }
         updates.sort_by(|a, b| {
             (a.counts.rank(), &a.package, &a.installed).cmp(&(
@@ -460,6 +468,56 @@ impl ImageReport {
             more,
         }
     }
+}
+
+/// The versions of what Trivy writes: one for each branch that has a fix ("1.23.12, 1.24.6"). A
+/// constraint (`~> 7.0.8, >= 7.0.8.7`) stays whole: a part of it alone settles nothing.
+fn versions(fixed: &str) -> Vec<&str> {
+    if fixed.contains(['<', '>', '=']) {
+        return vec![fixed];
+    }
+    fixed
+        .split(',')
+        .map(str::trim)
+        .filter(|version| !version.is_empty())
+        .collect()
+}
+
+/// Whether the text of a version says that it comes before the release: `-rc.`, `~deb`.
+fn is_early(text: &str) -> bool {
+    const WORDS: [&str; 8] = [
+        "alpha", "beta", "dev", "m", "pre", "preview", "rc", "snapshot",
+    ];
+    let word = text.trim_matches(|c: char| !c.is_ascii_alphabetic());
+    text.contains('~') || WORDS.iter().any(|early| word.eq_ignore_ascii_case(early))
+}
+
+/// What two versions are compared by, `r10` after `r9`: each number after the text before it, a
+/// longer one first compared by its length. The end of a version is after what comes before its
+/// release ([`is_early`]) and before anything else. A constraint is compared by its last version.
+fn version_parts(version: &str) -> Vec<(bool, &str, usize, &str)> {
+    let mut parts = Vec::new();
+    let mut rest = version
+        .rsplit(',')
+        .next()
+        .unwrap_or(version)
+        .trim_start_matches(|c: char| !c.is_ascii_alphanumeric());
+    while !rest.is_empty() {
+        let (text, after) = rest.split_at(
+            rest.find(|c: char| c.is_ascii_digit())
+                .unwrap_or(rest.len()),
+        );
+        let (number, next) = after.split_at(
+            after
+                .find(|c: char| !c.is_ascii_digit())
+                .unwrap_or(after.len()),
+        );
+        let number = number.trim_start_matches('0');
+        parts.push((!is_early(text), text, number.len(), number));
+        rest = next;
+    }
+    parts.push((true, "", 0, ""));
+    parts
 }
 
 /// Those with a fix first, then the worst first, then by package.
@@ -517,13 +575,29 @@ pub struct RuleResult {
     pub about: About,
 }
 
+/// An object a policy was not checked against.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuleSkip {
+    /// The engine.
+    pub engine: String,
+    /// The policy.
+    pub policy: String,
+    /// The object.
+    pub about: About,
+    /// The words that may be the name of an exception, `namespace/name` or only `name`: to find
+    /// one that is known, never to show.
+    pub names: Vec<String>,
+}
+
 /// The whole report about the rules of an object, or of several.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RuleReport {
     /// When it was written.
     pub written_at: Option<UnixMillis>,
-    /// The rules that are broken. Those that are respected or skipped are not kept.
+    /// The rules that are broken. Those that are respected are not kept.
     pub results: Vec<RuleResult>,
+    /// What was not checked because its engine left it out.
+    pub skipped: Vec<RuleSkip>,
     /// The policies something was checked against, broken or not, with their engine. The checks
     /// of Trivy are not here: they are not the rules of anybody.
     pub checked: BTreeSet<(String, String)>,
@@ -584,8 +658,41 @@ struct ResultWire {
     category: Option<String>,
     severity: Option<String>,
     result: Option<String>,
+    properties: Option<Value>,
     #[serde(deserialize_with = "or_default")]
     resources: Vec<ReferenceWire>,
+}
+
+/// The most words of a skipped result kept.
+const MAX_NAMES: usize = 32;
+
+impl ResultWire {
+    /// What may name the exceptions that skipped it: Kyverno writes their names in a property,
+    /// and `namespace/name` in its message.
+    fn exceptions(&self) -> Vec<String> {
+        let words = |text: &str| -> Vec<String> {
+            text.split(|char: char| char == ',' || char.is_whitespace())
+                .map(|word| clean(word.trim_matches(|char: char| !char.is_ascii_alphanumeric())))
+                .filter(|word| !word.is_empty())
+                .collect()
+        };
+        let own = self
+            .properties
+            .as_ref()
+            .and_then(|properties| properties.get("exceptions")?.as_str());
+        let said = self
+            .message
+            .as_deref()
+            .filter(|message| message.contains("exception"));
+        let mut names = words(own.unwrap_or_default());
+        names.extend(
+            words(said.unwrap_or_default())
+                .into_iter()
+                .filter(|word| word.contains('/')),
+        );
+        names.truncate(MAX_NAMES);
+        names
+    }
 }
 
 /// Kyverno writes a rule about Pods again for what makes them, under another name.
@@ -619,13 +726,22 @@ impl RuleReport {
         let whole = whole.or(owner);
         let mut results = Vec::new();
         let mut checked = BTreeSet::new();
+        let mut skipped: Vec<RuleSkip> = Vec::new();
+        // What some rule of a policy was checked against.
+        let mut looked: BTreeSet<(String, String, About)> = BTreeSet::new();
         for result in wire.results {
             let outcome = match result.result.as_deref() {
                 Some("fail") => Some(RuleOutcome::Fail),
                 Some("warn") => Some(RuleOutcome::Warn),
                 Some("error") => Some(RuleOutcome::Error),
-                Some("pass") => None,
+                Some("pass" | "skip") => None,
                 _ => continue,
+            };
+            let skips = result.result.as_deref() == Some("skip");
+            let names = if skips {
+                result.exceptions()
+            } else {
+                Vec::new()
             };
             let engine = result
                 .source
@@ -635,12 +751,6 @@ impl RuleReport {
             if engine.to_ascii_lowercase().starts_with("trivy") {
                 continue;
             }
-            // What could not be checked was not.
-            if outcome != Some(RuleOutcome::Error) {
-                let policy = clean(result.policy.as_deref().unwrap_or_default());
-                checked.insert((clean(&engine), policy));
-            }
-            let Some(outcome) = outcome else { continue };
             let mut objects: Vec<About> = result
                 .resources
                 .into_iter()
@@ -650,9 +760,29 @@ impl RuleReport {
                 objects.extend(whole.clone());
             }
             let text = |text: &Option<String>| clean(text.as_deref().unwrap_or_default());
+            let (engine, policy) = (clean(&engine), text(&result.policy));
+            if skips {
+                skipped.extend(objects.into_iter().map(|about| RuleSkip {
+                    engine: engine.clone(),
+                    policy: policy.clone(),
+                    about,
+                    names: names.clone(),
+                }));
+                continue;
+            }
+            // What could not be checked was not.
+            if outcome != Some(RuleOutcome::Error) {
+                checked.insert((engine.clone(), policy.clone()));
+            }
+            looked.extend(
+                objects
+                    .iter()
+                    .map(|about| (engine.clone(), policy.clone(), about.clone())),
+            );
+            let Some(outcome) = outcome else { continue };
             let one = RuleResult {
-                source: RuleSource::Policy(clean(&engine)),
-                policy: text(&result.policy),
+                source: RuleSource::Policy(engine),
+                policy,
                 rule: plain_rule(&text(&result.rule)).to_string(),
                 title: text(&result.category),
                 severity: FlawSeverity::parse(result.severity.as_deref().unwrap_or_default()),
@@ -665,9 +795,15 @@ impl RuleReport {
                 ..one.clone()
             }));
         }
+        // A rule can leave out what another rule of its policy checked.
+        skipped.retain(|skip| {
+            let own = (skip.engine.clone(), skip.policy.clone(), skip.about.clone());
+            !skip.names.is_empty() || !looked.contains(&own)
+        });
         Some(RuleReport {
             written_at: wire.metadata.written_at(),
             results,
+            skipped,
             checked,
         })
     }
@@ -706,6 +842,7 @@ impl RuleReport {
             written_at: time(wire.report.update_timestamp.as_deref())
                 .or_else(|| wire.metadata.written_at()),
             results,
+            skipped: Vec::new(),
             checked: BTreeSet::new(),
         })
     }

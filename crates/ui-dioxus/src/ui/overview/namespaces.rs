@@ -9,7 +9,7 @@ use kd_catalog::overview::keys as ov;
 use kd_catalog::room::keys;
 
 use super::super::View;
-use super::page::{Page, counted, enter, leave, pins, pods_word, trouble_class, trouble_name};
+use super::page::{Page, counted, enter, leave, pins, pods_text, trouble_class, trouble_name};
 use super::table::Table;
 use super::{cell, keep};
 use crate::keys::Effect;
@@ -265,10 +265,10 @@ pub(super) fn entries(page: &Page<'_>) -> Vec<Entry> {
         .take(kept)
         .map(|bar| {
             let name = display_safe(bar.name);
-            let count = catalog.count(u64::from(bar.total));
             let say = if calm {
-                format!("{name}, {count} {}", pods_word(catalog))
+                format!("{name}, {}", pods_text(catalog, bar.total, None))
             } else {
+                let count = catalog.count(u64::from(bar.total));
                 let values = [("name", name.as_ref()), ("count", count.as_str())];
                 catalog.text_with(keys::SAY_NAMESPACE, &values)
             };

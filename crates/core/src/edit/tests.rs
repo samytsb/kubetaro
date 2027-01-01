@@ -123,6 +123,75 @@ fn a_removed_key_is_null_and_a_list_is_written_whole() {
         r#"metadata.labels["app.kubernetes.io/name"]"#
     );
     assert_eq!(plan.changes[0].kind, EditChangeKind::Removed);
+    // The popup goes down into the list: what changes, and not the whole list twice.
+    assert_eq!(
+        plan.changes[1..],
+        [EditChange {
+            path: "spec.template.spec.containers[app].image".to_string(),
+            kind: EditChangeKind::Changed,
+            before: Some("api:1".to_string()),
+            after: Some("api:2".to_string()),
+            masked: false,
+        }]
+    );
+}
+
+/// A text that becomes a number reads the same: the popup writes both as they are in the YAML.
+#[test]
+fn a_value_that_changes_its_type_alone_is_told_apart() {
+    let object = json!({
+        "apiVersion": "example.com/v1",
+        "kind": "Tool",
+        "metadata": {"name": "tool", "uid": "u-tool", "resourceVersion": "7"},
+        "spec": {"port": "8080", "level": "8"}
+    });
+    let kind = Kind::Resource(ResourceId::of("example.com", "tools"));
+    let (text, base) = yaml_tab_with_base(kind, &object.to_string()).expect("valid JSON");
+    let draft = (text.as_str())
+        .replace("\"8080\"", "8080")
+        .replace("\"8\"", "9");
+    let plan = plan_edit(&base, &draft).expect("a valid edit");
+    let shown: Vec<_> = (plan.changes.iter())
+        .map(|change| (change.before.as_deref(), change.after.as_deref()))
+        .collect();
+    assert_eq!(
+        shown,
+        [(Some("8"), Some("9")), (Some("\"8080\""), Some("8080")),]
+    );
+}
+
+/// Two long values that begin the same are shown around what differs.
+#[test]
+fn a_change_far_in_a_long_text_is_shown() {
+    let long = "a".repeat(300);
+    let (args, file) = (format!("--{long}=old"), format!("{long}\nlevel: old\n"));
+    let object = json!({
+        "apiVersion": "example.com/v1",
+        "kind": "Tool",
+        "metadata": {"name": "tool", "uid": "u-tool", "resourceVersion": "7"},
+        "spec": {"args": [args], "file": file}
+    });
+    let kind = Kind::Resource(ResourceId::of("example.com", "tools"));
+    let (text, base) = yaml_tab_with_base(kind, &object.to_string()).expect("valid JSON");
+    let draft = text
+        .as_str()
+        .replace("=old", "=new")
+        .replace("level: old", "level: new");
+    let plan = plan_edit(&base, &draft).expect("a valid edit");
+    let paths: Vec<&str> = (plan.changes.iter())
+        .map(|change| change.path.as_str())
+        .collect();
+    assert_eq!(paths, ["spec.args", "spec.file"]);
+    for change in &plan.changes {
+        let before = change.before.as_deref().expect("a value before");
+        let after = change.after.as_deref().expect("a value after");
+        assert!(
+            before.contains("old") && after.contains("new"),
+            "{change:?}"
+        );
+        assert!(before.starts_with('…') && after.starts_with('…'));
+        assert!(before.chars().count() <= MAX_CHANGE_VALUE_CHARS + 2);
+    }
 }
 
 #[test]
@@ -385,10 +454,36 @@ fn an_error_answer_keeps_its_causes_and_a_secret_answer_its_fields_only() {
     );
 }
 
+/// A webhook quotes the address it could not read, and the API server the value it refuses.
+#[test]
+fn a_refusal_shows_no_account_of_an_address() {
+    let body = json!({
+        "kind": "Status",
+        "message": "admission webhook \"check.test\" denied the request: \
+                    Get \"https://bot:kd-witness@repo.test/x?key=kd-witness\": 403",
+        "details": {"causes": [{
+            "reason": "FieldValueInvalid",
+            "message": "Invalid value: \"https://bot:kd-witness@repo.test/x\"",
+            "field": "spec.url"
+        }]}
+    });
+    let answer = request::status_answer(body.to_string().as_bytes(), false).expect("a Status");
+    assert_eq!(
+        answer.message.as_deref(),
+        Some(
+            "admission webhook \"check.test\" denied the request: Get \"https://repo.test/x?…\": 403"
+        )
+    );
+    assert_eq!(
+        answer.causes[0].message.as_deref(),
+        Some("Invalid value: \"https://repo.test/x\"")
+    );
+}
+
 /// Seen on a real cluster (Gatekeeper 3.24.0), beside what the API server says of a missing
 /// right, of a quota and of the security of the Pods.
 #[test]
-fn only_a_webhook_that_says_no_is_no_missing_right() {
+fn only_a_right_that_is_missing_is_a_missing_right() {
     use http::StatusCode;
 
     let read_as = |status: u16, kind: &str, message: &str| {
@@ -401,6 +496,18 @@ fn only_a_webhook_that_says_no_is_no_missing_right() {
     assert_eq!(read_as(403, "Status", rule), 400);
     let silent = "admission webhook \"x.example.com\" denied the request without explanation";
     assert_eq!(read_as(403, "Status", silent), 400);
+    for message in [
+        "pods \"api\" is forbidden: exceeded quota: small, requested: pods=1, used: pods=2, \
+         limited: pods=2",
+        "pods \"api\" is forbidden: violates PodSecurity \"restricted:latest\": \
+         allowPrivilegeEscalation != false",
+        "roles.rbac.authorization.k8s.io \"r\" is forbidden: user \"jane\" (groups=[]) is \
+         attempting to grant RBAC permissions not currently held",
+        "admission webhook \"x\" denied the request: forbidden: User \"jane\" cannot do that",
+        "admission webhook \"x\" is forbidden",
+    ] {
+        assert_eq!(read_as(403, "Status", message), 400, "{message}");
+    }
     for (status, message) in [
         (400, rule),
         (500, rule),
@@ -409,13 +516,15 @@ fn only_a_webhook_that_says_no_is_no_missing_right() {
             "deployments.apps \"api\" is forbidden: User \"jane\" cannot patch resource \
              \"deployments\" in API group \"apps\" in the namespace \"payments\"",
         ),
-        // A name is free text for the server: only its own first words count.
+        // A name is free text for the server: only its own words count.
         (
             403,
             "pods is forbidden: User \"admission webhook \"x\" denied the request\" cannot list",
         ),
-        (403, "admission webhook \"x\" is forbidden"),
-        (403, "pods \"api\" is forbidden: exceeded quota: small"),
+        (
+            403,
+            "forbidden: User \"jane\" cannot get path \"/logs\": RBAC: no rule",
+        ),
         (403, ""),
     ] {
         assert_eq!(read_as(status, "Status", message), status, "{message}");

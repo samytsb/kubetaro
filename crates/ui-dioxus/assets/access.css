@@ -8,13 +8,13 @@
 .center.rgt > .fbar { position: sticky; top: 0; z-index: 2; height: auto; min-height: var(--fbar-h); padding-top: 8px; padding-bottom: 8px; flex-wrap: wrap; box-sizing: border-box; background: var(--app); }
 
 /* ---------- The filter row ---------- */
-.rgt-read { flex: none; margin-left: auto; display: flex; align-items: center; gap: 2px; white-space: nowrap; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.rgt-read { flex: none; margin-left: auto; display: flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .rgt-again {
   width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0;
   border-radius: var(--r-radius-control); background: transparent; color: var(--text-2); cursor: pointer;
 }
-.rgt-again:hover:not(:disabled) { background: var(--hover-wash); color: var(--text); }
-.rgt-again:disabled { opacity: 0.45; cursor: default; }
+.rgt-again:hover:not([aria-disabled="true"]) { background: var(--hover-wash); color: var(--text); }
+.rgt-again[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 .rgt-pick { min-width: 0; max-width: 100%; }
 .rgt-pick .tok, .rgt-pick .tok-open { min-width: 0; }
 .rgt-pick .tok { max-width: 420px; }
@@ -40,7 +40,7 @@
 
 /* What could not be read: the answer may be longer. */
 .rgt-gaps { margin: 10px 18px 0; padding: 9px 12px; border-radius: var(--r-radius-table); background: var(--warning-wash); font-size: 12.5px; font-stretch: 91%; line-height: 1.45; color: var(--text-2); }
-.rgt-gaps b { margin-right: 8px; font-weight: 540; color: var(--warning-text); }
+.rgt-gaps b { margin-right: 5px; font-weight: 540; color: var(--warning-text); }
 .rgt-gap { display: flex; align-items: center; gap: 14px; }
 .rgt-gap + .rgt-gap { margin-top: 7px; }
 .rgt-gap > div { flex: 1; min-width: 0; }
@@ -61,10 +61,11 @@
   font-size: 12.5px; font-stretch: 89%; color: var(--text-2); white-space: nowrap; cursor: pointer;
 }
 .rgt-row { display: grid; align-items: center; column-gap: 14px; grid-template-columns: var(--rgt-cols); }
-.rgt-row::after { content: ""; position: absolute; left: 43px; right: 12px; bottom: 0; height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.rgt-row::after { position: absolute; left: 43px; right: 12px; top: calc(-1 * var(--border)); height: var(--border); background: var(--r-slab-line-soft); pointer-events: none; }
+.rgt-row + .rgt-row::after { content: ""; }
 .rgt-row:hover, .rgt-fold:hover { background: var(--hover-wash); }
 .rgt-row.on, .rgt-fold.on { background: var(--r-row-cursor); box-shadow: inset 0 0 0 1.5px var(--r-row-cursor-ring); }
-.rgt-row.on::after, .rgt-row:has(+ .rgt-row.on)::after, .rgt-row:not(:has(+ .rgt-row))::after { display: none; }
+.rgt-row.on::after, .rgt-row.on + .rgt-row::after { display: none; }
 .rgt-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .rgt-row > .rgt-ic { display: flex; overflow: visible; color: var(--text-2); }
 .rgt-row .rgt-name b { font-weight: 540; color: var(--text); }
@@ -75,9 +76,11 @@
 .rgt-row .rgt-where.all { font-weight: 540; color: var(--text); }
 .rgt-row .rgt-by { display: flex; align-items: center; gap: 5px; }
 .rgt-row .rgt-by .k { flex: none; }
+/* What goes out of its box is hidden: the box holds its underline, and as much over the words,
+   which stay on the line of their neighbours. */
 .rgt-link {
-  min-width: 0; padding: 0; border: 0; background: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; color: var(--text);
-  text-align: left; text-decoration: underline 1px color-mix(in srgb, var(--text) 32%, transparent); text-underline-offset: 4px; cursor: pointer;
+  min-width: 0; padding: 2px 2px 2px 0; border: 0; background: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; color: var(--text);
+  text-align: left; text-decoration: underline 1px color-mix(in srgb, var(--text) 32%, transparent); text-underline-offset: 3px; cursor: pointer;
 }
 .rgt-link:hover { text-decoration-color: currentColor; }
 .rgt-gone { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-3); }
@@ -121,4 +124,6 @@
    one of a Pod. */
 .full-why.rgt-its { flex: none; width: fit-content; max-width: 100%; align-self: flex-start; }
 .rel .rgt-its { color: var(--text-2); }
+/* The line of a detail hides nothing: that room is over its edges. */
+.rel .rgt-link { margin-block: -2px; margin-right: -2px; }
 .rel .rgt-its:hover { color: var(--text); }

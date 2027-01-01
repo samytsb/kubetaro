@@ -436,6 +436,10 @@ pub struct TableSnapshot<R> {
     pub rows: rpds::VectorSync<R>,
     /// Number of rows before the filter.
     pub unfiltered_count: u32,
+    /// How many of `rows` are deleted and kept greyed by a frozen order:
+    /// `unfiltered_count` leaves them out.
+    #[serde(default)]
+    pub greyed: u32,
     /// The current filter text, as the UI sent it ([`crate::search`]).
     pub filter: String,
     /// The namespaces the rows are limited to ([`crate::Command::SetNamespace`]), empty
@@ -479,6 +483,7 @@ impl<R: Clone> TableSnapshot<R> {
             table,
             rows: rpds::VectorSync::new_sync(),
             unfiltered_count: 0,
+            greyed: 0,
             filter: String::new(),
             namespace: NamespaceFilter::all(),
             namespaces: Vec::new(),
@@ -515,23 +520,45 @@ impl<R: Clone> TableSnapshot<R> {
     {
         self.rows.iter().position(|row| row.key() == key)
     }
+
+    /// Whether the object with this key was deleted, its row kept greyed by a frozen order.
+    pub fn is_greyed(&self, key: &ObjectKey) -> bool
+    where
+        R: HasKey,
+    {
+        self.greyed > 0
+            && self
+                .rows
+                .iter()
+                .any(|row| row.deleted() && row.key() == key)
+    }
 }
 
 /// A row that has an object key.
 pub trait HasKey {
     /// The key of the object shown by this row.
     fn key(&self) -> &ObjectKey;
+    /// Whether the object was deleted while the order is frozen.
+    fn deleted(&self) -> bool;
 }
 
 impl HasKey for crate::rows::PodRow {
     fn key(&self) -> &ObjectKey {
         &self.key
     }
+
+    fn deleted(&self) -> bool {
+        self.deleted
+    }
 }
 
 impl HasKey for crate::rows::ExternalSecretRow {
     fn key(&self) -> &ObjectKey {
         &self.key
+    }
+
+    fn deleted(&self) -> bool {
+        self.deleted
     }
 }
 

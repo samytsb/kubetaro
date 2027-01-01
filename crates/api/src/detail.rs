@@ -45,6 +45,9 @@ use crate::rows::{EsoSyncState, ReadyCount, Severity, StoreRefRow};
 use crate::time::{DurationMillis, UnixMillis};
 use crate::usage::Meters;
 
+/// The annotation of a Pod that names the container `kubectl exec` picks.
+pub const DEFAULT_CONTAINER: &str = "kubectl.kubernetes.io/default-container";
+
 /// Most lines a log buffer keeps (a ring buffer of 10 000 lines).
 pub const LOG_RING_MAX_LINES: usize = 10_000;
 
@@ -242,14 +245,32 @@ pub struct DetailView {
     pub metadata: MetadataView,
     /// The "Résumé" tab.
     pub summary: DetailSummary,
-    /// The "Événements" tab: the Events about the object, newest first (at most 20).
+    /// The "Événements" tab: the Events about the object, newest first, those known at least.
     pub events: Vec<DetailEvent>,
+    /// Whether they are all there.
+    pub events_read: EventsRead,
     /// The tabs to show, in order ([`DetailTab::for_object`]): Why only while the
     /// object fails, as its status says. The UI also shows it while a chain it holds
     /// for the object has a cause, and keeps it while it is the tab shown.
     pub tabs: Vec<DetailTab>,
     /// When the core computed this view.
     pub computed_at: UnixMillis,
+}
+
+/// How far the read of the Events of an object is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(tag = "read", rename_all = "snake_case")]
+pub enum EventsRead {
+    /// They were not read: that none is known says nothing.
+    #[default]
+    NotYet,
+    /// All of them were read.
+    Done,
+    /// The last read failed; those known before it stay.
+    Failed {
+        /// Why: [`Code::RbacForbidden`] when the account may not read them.
+        code: Code,
+    },
 }
 
 /// The header of the detail.
@@ -333,6 +354,29 @@ pub enum ConditionState {
     Unknown,
 }
 
+/// Whether `True` is the bad state of a condition type: the pressure conditions of a
+/// Node (`MemoryPressure`, `DiskPressure`, `PIDPressure`), `NetworkUnavailable`,
+/// `DisruptionTarget` of a Pod that is evicted and `PodResizePending` of one whose Node has no
+/// room for its new size (never, or not yet: its reason says which), `ReplicaFailure` of a Deployment, `Failed` and `FailureTarget` of a
+/// Job, `ErrorOccurred` and `InvalidRolloutConfig` of an ApplicationSet, `InvalidSpec` of a
+/// Rollout, `Fallback` of KEDA.
+pub fn true_is_bad(condition_type: &str) -> bool {
+    condition_type.ends_with("Pressure")
+        || matches!(
+            condition_type,
+            "NetworkUnavailable"
+                | "DisruptionTarget"
+                | "PodResizePending"
+                | "ReplicaFailure"
+                | "Failed"
+                | "FailureTarget"
+                | "ErrorOccurred"
+                | "InvalidRolloutConfig"
+                | "InvalidSpec"
+                | "Fallback"
+        )
+}
+
 /// One status condition.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConditionView {
@@ -342,7 +386,8 @@ pub struct ConditionView {
     pub status: ConditionState,
     /// `reason`, a Kubernetes word.
     pub reason: Option<String>,
-    /// `message`, sanitized; kept only for conditions that are not `True`.
+    /// `message`, sanitized. A Pod, an ExternalSecret and a store have none for a condition
+    /// that is `True`, except where that is its bad state ([`true_is_bad`]).
     pub message: Option<String>,
     /// `lastTransitionTime`.
     pub last_transition_at: Option<UnixMillis>,
@@ -400,6 +445,11 @@ pub struct PodSummary {
     /// [`crate::usage::UsageSnapshot`].
     #[serde(default, skip_serializing_if = "Meters::is_empty")]
     pub meters: Meters,
+    /// A container runs again soon after a crash: until when its Pod still counts
+    /// as in its crash loop (the rule of its "Why?" and of the problems), while its Status is
+    /// `Running`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crash_loop_until: Option<UnixMillis>,
 }
 
 /// A Secret or a ConfigMap a Pod references, in the namespace of the Pod.
@@ -593,7 +643,8 @@ pub struct ExternalSecretSummary {
     pub consumer_count: u32,
 }
 
-/// Most Pods an ExternalSecret summary names ([`ExternalSecretSummary::consumers`]).
+/// Most Pods an ExternalSecret summary names ([`ExternalSecretSummary::consumers`]), and most
+/// ExternalSecrets the one of a store does ([`StoreSummary::readers`]).
 pub const MAX_CONSUMERS: usize = 20;
 
 /// The summary of a SecretStore or ClusterSecretStore.
@@ -603,6 +654,13 @@ pub struct StoreSummary {
     pub conditions: Vec<ConditionView>,
     /// Name of the provider (`aws`, `vault`); its configuration is never read.
     pub provider: Option<String>,
+    /// The ExternalSecrets that read from it, as the core holds them: at most
+    /// [`MAX_CONSUMERS`], sorted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub readers: Vec<ObjectKey>,
+    /// How many read from it in all (`readers` keeps the first ones).
+    #[serde(default)]
+    pub reader_count: u32,
 }
 
 /// The keys of a Secret or a ConfigMap.
@@ -618,7 +676,7 @@ pub struct KeysSummary {
 pub enum KeyList {
     /// The key names, sorted.
     Known(Vec<String>),
-    /// `managedFields` gives no key name: "clés inconnues".
+    /// `managedFields` gives no key name.
     Unknown,
 }
 
@@ -772,12 +830,16 @@ pub enum LogState {
     Cut {
         /// Time of the last line received before the cut.
         at: Option<UnixMillis>,
-        /// What cut it (`watch.unreachable`, `watch.error`).
+        /// What cut it (`watch.unreachable`, `read.failed`).
         code: Code,
+        /// What the cluster answered, when it did: its HTTP status and its sentence.
+        #[serde(default, skip_serializing_if = "Params::is_empty")]
+        params: Params,
     },
     /// The logs cannot be read: 403 (`rbac.forbidden` with the verb `get` and the
     /// resource `pods/log`), no previous container (`logs.no_previous_container`),
-    /// no connection (`detail.offline`), the Pod is gone (`detail.not_found`).
+    /// no connection (`detail.offline`), the Pod is gone (`detail.not_found`), or another
+    /// answer (`read.failed`, with its HTTP status and the sentence of the cluster).
     Failed {
         /// The code.
         code: Code,
@@ -1134,6 +1196,7 @@ mod tests {
         let state = LogState::Cut {
             at: Some(5),
             code: Code::WatchUnreachable,
+            params: Params::new(),
         };
         let json = serde_json::to_string(&state).unwrap_or_default();
         assert_eq!(json, r#"{"state":"cut","at":5,"code":"watch.unreachable"}"#);

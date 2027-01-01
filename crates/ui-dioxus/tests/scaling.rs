@@ -5,6 +5,7 @@
 use dioxus::prelude::*;
 use kd_api::chain::ChainDocument;
 use kd_api::detail::{DetailStatus, DetailSummary, DetailTab};
+use kd_api::resources::SummaryField;
 use kd_api::rows::{ReadyCount, Severity};
 use kd_api::scaling::{NewNodes, NodeCause, NodeScaler, Scaling, ScalingState, may_scale};
 use kd_api::view::TableId;
@@ -238,7 +239,7 @@ fn pods_without_room_while_karpenter_is_full() {
     in_order(
         &html,
         &[
-            "Critique",
+            "À surveiller",
             "attendent : aucun Node n'a la place, et Karpenter est à sa limite",
             "NodePool",
             "default",
@@ -258,7 +259,9 @@ fn pods_without_room_while_karpenter_is_full() {
             "Ouvrir le NodePool",
         ],
     );
-    assert_eq!(marks(&html).last(), Some(&"crit"));
+    // The Pod is in "À surveiller" of the problems: nothing of it is red here.
+    hides(&html, &["Critique"]);
+    assert_eq!(marks(&html).last(), Some(&"warn"));
     assert!(html.contains("scl-cols wide"), "beside the road");
 }
 
@@ -319,7 +322,7 @@ fn a_quota_that_is_used_up() {
             "Pas atteint",
             "Quota",
             "requests.cpu",
-            "8 utilisés sur 8",
+            "8 pris sur 8",
         ],
     );
     assert_eq!(marks(&html)[5..], ["crit cut", "off"]);
@@ -331,7 +334,7 @@ fn a_pod_that_waits_for_a_node() {
     in_order(
         &html,
         &[
-            "Critique",
+            "À surveiller",
             "attend : aucun Node n'a la place, et Karpenter est à sa limite",
             "NodePool",
             "attend un Node de",
@@ -422,6 +425,9 @@ fn a_road_that_could_not_be_read_says_the_right_to_ask_for() {
     let html = chain(&page("scaling-refused", fixture, on_why(&start)));
     assert!(html.contains("horizontalpodautoscalers.autoscaling"));
     assert!(marks(&html).is_empty());
+    // A title of several pieces has its whole sentence as its name.
+    let name = "aria-label=\"Pourquoi checkout scale ou ne scale pas\"";
+    assert!(html.contains(name), "{html}");
     // Before the first answer.
     let html = chain(&page(
         "scaling-reading",
@@ -435,6 +441,31 @@ fn overview(name: &str, key: &ObjectKey, state: Option<ScalingState>) -> String 
     let mut ui = detail_ui(key.clone(), DetailTab::Overview);
     ui.detail.as_mut().expect("a detail").failing = false;
     page(name, detail(key, state), ui)
+}
+
+/// One replica now, three asked for: each word agrees with its own number.
+#[test]
+fn the_replicas_of_an_autoscaler_agree_with_their_numbers() {
+    let key = at_maximum().start;
+    let mut fixture = detail(&key, None);
+    let shown = fixture.data.detail.as_mut().expect("a detail");
+    if let DetailSummary::Resource(summary) = &mut shown.summary {
+        let numbers = [
+            ("min", "1"),
+            ("max", "5"),
+            ("current", "1"),
+            ("desired", "3"),
+        ];
+        summary.fields = numbers
+            .map(|(name, value)| SummaryField {
+                label: format!("kinds.field.hpa_{name}_replicas"),
+                value: value.to_string(),
+            })
+            .into();
+    }
+    let ui = detail_ui(key, DetailTab::Overview);
+    let html = page("scaling-replicas", fixture, ui);
+    in_order(&html, &["1 actuel, 3 voulus (entre 1 et 5)"]);
 }
 
 fn has_tab(html: &str) -> bool {
@@ -475,7 +506,7 @@ fn the_tab_and_its_dot() {
             full.start.clone(),
             Some(read(full.clone())),
             true,
-            true,
+            false,
         ),
         (
             "quiet",
@@ -490,7 +521,7 @@ fn the_tab_and_its_dot() {
             waits.start.clone(),
             Some(read(waits.clone())),
             true,
-            true,
+            false,
         ),
         (
             "pod-coming",
@@ -565,7 +596,7 @@ fn the_keys_ask_for_nothing() {
     let mut ui = UiState::default();
     let start = at_maximum().start;
     let table = TableId::Pods;
-    let effects = open_drawer(&mut ui, table, start.clone(), DetailTab::Why, true);
+    let effects = open_drawer(&mut ui, table, start.clone(), DetailTab::Why);
     let sent: Vec<&Command> = (effects.iter())
         .filter_map(|effect| match effect {
             Effect::Send { command, .. } => Some(command),

@@ -25,7 +25,6 @@
 //!   [`WAIT_RETRY`]; a resumed stream drops the lines already received.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 use std::time::Duration;
 
 use crossbeam_channel::Sender;
@@ -38,7 +37,8 @@ use kd_core::watch::{GetOutcome, get_object};
 use kd_core::yaml::{MAX_YAML_SOURCE_BYTES, yaml_tab_with_base};
 use tokio::task::AbortHandle;
 
-use super::{EngineInput, StreamNews};
+use super::protected_io::add_can_i;
+use super::{ClusterSession, EngineInput, StreamNews};
 use crate::detail::{DetailAction, DetailInput, StreamRequest, StreamUpdate, YamlOutcome};
 
 /// How often a container that has not started is asked again.
@@ -46,7 +46,7 @@ const WAIT_RETRY: Duration = Duration::from_secs(2);
 
 /// The detail requests of one connected session.
 pub(super) struct DetailTasks {
-    transport: Arc<dyn ApiTransport>,
+    session: ClusterSession,
     inputs: Sender<EngineInput>,
     /// The bounded channel of the log stream news.
     stream_news: tokio::sync::mpsc::Sender<StreamNews>,
@@ -60,13 +60,13 @@ pub(super) struct DetailTasks {
 impl DetailTasks {
     /// No request yet.
     pub(super) fn new(
-        transport: Arc<dyn ApiTransport>,
+        session: ClusterSession,
         inputs: Sender<EngineInput>,
         stream_news: tokio::sync::mpsc::Sender<StreamNews>,
         eso_version: Option<String>,
     ) -> Self {
         DetailTasks {
-            transport,
+            session,
             inputs,
             stream_news,
             eso_version,
@@ -75,17 +75,27 @@ impl DetailTasks {
         }
     }
 
+    /// Takes the ESO version served, found after the session started.
+    pub(super) fn set_eso_version(&mut self, version: Option<String>) {
+        self.eso_version = version;
+    }
+
     /// Does one action of the engine thread.
     pub(super) fn execute(&mut self, action: DetailAction) {
         match action {
             DetailAction::FetchYaml { request, key } => {
                 self.abort_yaml();
-                let transport = Arc::clone(&self.transport);
+                let session = self.session.clone();
                 let inputs = self.inputs.clone();
                 let eso_version = self.eso_version.clone();
                 let task_key = key.clone();
                 let task = tokio::spawn(async move {
-                    let outcome = fetch_yaml(&*transport, &task_key, eso_version.as_deref()).await;
+                    let version = eso_version.as_deref();
+                    let mut outcome = fetch_yaml(&*session.transport, &task_key, version).await;
+                    if let Some(resource) = resource_of(task_key.kind, version) {
+                        let (group, plural) = (&resource.group, &resource.plural);
+                        add_yaml_check(&mut outcome, group, plural, &task_key, &session);
+                    }
                     let _ = inputs.send(EngineInput::Detail(DetailInput::Yaml {
                         request,
                         key: task_key,
@@ -98,9 +108,8 @@ impl DetailTasks {
             DetailAction::OpenStream(request) => {
                 self.streams.retain(|_, task| !task.is_finished());
                 let stream = request.stream;
-                let transport = Arc::clone(&self.transport);
                 let news = self.stream_news.clone();
-                let task = tokio::spawn(run_stream(transport, request, news));
+                let task = tokio::spawn(run_stream(self.session.clone(), request, news));
                 self.streams.insert(stream, task.abort_handle());
             }
             DetailAction::CancelStream { stream } => {
@@ -146,7 +155,10 @@ impl DetailTasks {
                 continue;
             }
             task.abort();
-            let update = StreamUpdate::Cut { code };
+            let update = StreamUpdate::Cut {
+                code,
+                params: Params::new(),
+            };
             let _ = self
                 .inputs
                 .send(EngineInput::Detail(DetailInput::Stream { stream, update }));
@@ -217,16 +229,10 @@ async fn fetch_yaml(
     key: &ObjectKey,
     eso_version: Option<&str>,
 ) -> YamlOutcome {
-    let scope_params = || {
-        params_of([
-            (param::KIND, Some(key.kind.as_str().to_string())),
-            (param::NAMESPACE, key.namespace.clone()),
-        ])
-    };
     let Some(resource) = resource_of(key.kind, eso_version) else {
         return YamlOutcome::Failed {
-            code: Code::WatchError,
-            params: scope_params(),
+            code: Code::ReadFailed,
+            params: object_params(key),
         };
     };
     if key.kind == Kind::Secret {
@@ -252,8 +258,8 @@ async fn fetch_yaml(
                     base: Some(base),
                 },
                 None => YamlOutcome::Failed {
-                    code: Code::WatchError,
-                    params: scope_params(),
+                    code: Code::ReadFailed,
+                    params: object_params(key),
                 },
             }
         }
@@ -272,11 +278,7 @@ pub(super) async fn secret_yaml(transport: &dyn ApiTransport, key: &ObjectKey) -
     let Some(read) = SecretRead::of(key) else {
         return YamlOutcome::Failed {
             code: Code::ProtectedInvalidTarget,
-            params: params_of([
-                (param::KIND, Some(key.kind.as_str().to_string())),
-                (param::NAMESPACE, key.namespace.clone()),
-                (param::NAME, Some(key.name.clone())),
-            ]),
+            params: object_params(key),
         };
     };
     match read_secret_yaml(transport, &read).await {
@@ -293,39 +295,62 @@ pub(super) async fn secret_yaml(transport: &dyn ApiTransport, key: &ObjectKey) -
     }
 }
 
+/// Adds to a refused YAML GET of `key` the command that checks the right.
+pub(super) fn add_yaml_check(
+    outcome: &mut YamlOutcome,
+    group: &str,
+    plural: &str,
+    key: &ObjectKey,
+    session: &ClusterSession,
+) {
+    if let YamlOutcome::Failed {
+        code: Code::RbacForbidden,
+        params,
+    } = outcome
+    {
+        let namespace = key.namespace.as_deref();
+        add_can_i(params, "get", group, plural, namespace, session);
+    }
+}
+
+/// The object `key` in the parameters of a code: its kind, its namespace and its name.
+fn object_params(key: &ObjectKey) -> Params {
+    params_of([
+        (param::KIND, Some(key.kind.as_str().to_string())),
+        (param::NAMESPACE, key.namespace.clone()),
+        (param::NAME, Some(key.name.clone())),
+    ])
+}
+
 /// The failure of a YAML GET of `key` on `resource` (`outcome` is not `Found`).
 fn yaml_failure(key: &ObjectKey, resource: &ResourceSpec, outcome: GetOutcome) -> YamlOutcome {
-    let scope_params = || {
-        params_of([
-            (param::KIND, Some(key.kind.as_str().to_string())),
-            (param::NAMESPACE, key.namespace.clone()),
-        ])
-    };
     match outcome {
         GetOutcome::Absent => YamlOutcome::Failed {
             code: Code::DetailNotFound,
+            params: object_params(key),
+        },
+        GetOutcome::Forbidden => YamlOutcome::Failed {
+            code: Code::RbacForbidden,
             params: params_of([
                 (param::KIND, Some(key.kind.as_str().to_string())),
                 (param::NAMESPACE, key.namespace.clone()),
-                (param::NAME, Some(key.name.clone())),
+                (param::VERB, Some("get".to_string())),
+                (param::RESOURCE, Some(resource.plural.clone())),
             ]),
         },
-        GetOutcome::Forbidden => {
-            let mut params = scope_params();
-            params.insert(param::VERB.to_string(), "get".to_string());
-            params.insert(param::RESOURCE.to_string(), resource.plural.clone());
+        GetOutcome::Failed(failure) => {
+            let mut params = object_params(key);
+            if let Some(status) = failure.http_status {
+                params.insert(param::STATUS.to_string(), status.to_string());
+            }
             YamlOutcome::Failed {
-                code: Code::RbacForbidden,
+                code: failure.code,
                 params,
             }
         }
-        GetOutcome::Failed(failure) => YamlOutcome::Failed {
-            code: failure.code,
-            params: scope_params(),
-        },
         GetOutcome::Found(_) => YamlOutcome::Failed {
-            code: Code::WatchError,
-            params: scope_params(),
+            code: Code::ReadFailed,
+            params: object_params(key),
         },
     }
 }
@@ -333,7 +358,7 @@ fn yaml_failure(key: &ObjectKey, resource: &ResourceSpec, outcome: GetOutcome) -
 /// Runs one log stream until it ends, fails or is aborted. Each piece of news waits for
 /// room in the bounded `news` channel.
 async fn run_stream(
-    transport: Arc<dyn ApiTransport>,
+    session: ClusterSession,
     request: StreamRequest,
     news: tokio::sync::mpsc::Sender<StreamNews>,
 ) {
@@ -355,7 +380,7 @@ async fn run_stream(
     };
     let mut filter = request.resume.map(ResumeFilter::new);
     loop {
-        match open_logs(&*transport, &log_request).await {
+        match open_logs(&*session.transport, &log_request).await {
             LogOpen::Streaming(mut reader) => {
                 send(StreamUpdate::Streaming).await;
                 loop {
@@ -372,7 +397,11 @@ async fn run_stream(
                             }
                         }
                         Some(Err(error)) => {
-                            send(StreamUpdate::Cut { code: error.code() }).await;
+                            let cut = StreamUpdate::Cut {
+                                code: error.code(),
+                                params: Params::new(),
+                            };
+                            send(cut).await;
                             return;
                         }
                         None => {
@@ -386,12 +415,20 @@ async fn run_stream(
                 send(StreamUpdate::Waiting { reason }).await;
                 tokio::time::sleep(WAIT_RETRY).await;
             }
-            LogOpen::Failed { code, params } => {
+            LogOpen::Failed { code, mut params } => {
+                if code == Code::RbacForbidden {
+                    let namespace = Some(log_request.namespace.as_str());
+                    add_can_i(&mut params, "get", "", "pods", namespace, &session);
+                    // `kubectl auth can-i` takes `pods/log` for a Pod named "log".
+                    if let Some(command) = params.get_mut(param::COMMAND) {
+                        command.push_str(" --subresource=log");
+                    }
+                }
                 send(StreamUpdate::Failed { code, params }).await;
                 return;
             }
-            LogOpen::Interrupted { code } => {
-                send(StreamUpdate::Cut { code }).await;
+            LogOpen::Interrupted { code, params } => {
+                send(StreamUpdate::Cut { code, params }).await;
                 return;
             }
         }
@@ -400,6 +437,8 @@ async fn run_stream(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use kd_api::detail::LogTarget;
     use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 
@@ -429,7 +468,12 @@ mod tests {
         };
         let capacity = 2;
         let (news, mut received) = tokio::sync::mpsc::channel(capacity);
-        let task = tokio::spawn(run_stream(Arc::new(server), request, news));
+        let session = ClusterSession {
+            transport: Arc::new(server),
+            context: "kind-one".to_string(),
+            user: None,
+        };
+        let task = tokio::spawn(run_stream(session, request, news));
         // The engine thread is busy: the task fills the channel, then waits.
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         while received.len() < capacity && tokio::time::Instant::now() < deadline {

@@ -77,9 +77,10 @@ use crate::argo_rollout::RolloutStage;
 use crate::keys::{Effect, FocusTarget, open_detail, select_tab};
 use crate::protected::{
     ActionKind, ProtectedData, block_reason, delete_block, drain_block, edit_block, exec_block,
-    write_block,
+    gone_block, write_block,
 };
 use crate::release_changes::{Wanted, start};
+use crate::shortcuts::Stroke;
 use crate::source::Frame;
 use crate::state::{Region, UiState};
 
@@ -223,15 +224,15 @@ impl ObjectAction {
         }
     }
 
-    /// The keycap of its key, where it has one.
-    pub fn keycap(self) -> Option<&'static str> {
+    /// Its key, where it has one.
+    pub fn stroke(self) -> Option<Stroke> {
         match self {
-            ObjectAction::Logs => Some("l"),
-            ObjectAction::Shell => Some("s"),
-            ObjectAction::PortForward => Some("⇧F"),
-            ObjectAction::Edit => Some("⌘E"),
-            ObjectAction::Delete => Some("⌘⌫"),
-            ObjectAction::CopyChain => Some("y"),
+            ObjectAction::Logs => Some(Stroke::Char("l")),
+            ObjectAction::Shell => Some(Stroke::Char("s")),
+            ObjectAction::PortForward => Some(Stroke::Shift("F")),
+            ObjectAction::Edit => Some(Stroke::Command("E")),
+            ObjectAction::Delete => Some(Stroke::CommandBackspace),
+            ObjectAction::CopyChain => Some(Stroke::Char("y")),
             ObjectAction::Scale
             | ObjectAction::Restart
             | ObjectAction::Rollback
@@ -441,8 +442,8 @@ pub fn has(key: &ObjectKey, action: ObjectAction) -> bool {
     of(key).contains(&action) || of_in(key, changed).contains(&action)
 }
 
-/// Why `action` of `key` is disabled: an identity not confirmed, offline (any action
-/// but the shell and the drain), a refusal of the host for this object (a shell, a
+/// Why `action` of `key` is disabled: the object is gone, an identity not confirmed, offline
+/// (any action but the shell and the drain), a refusal of the host for this object (a shell, a
 /// drain, a scale, a restart, a cordon, a suspend, a trigger, an edit or a delete: a
 /// kind it does not apply to, an unknown uid, kubectl missing…). `None`: enabled.
 pub fn block(
@@ -452,6 +453,9 @@ pub fn block(
     action: ObjectAction,
 ) -> Option<(Code, Params)> {
     let gate = action.gate()?;
+    if let Some(gone) = gone_block(frame, data, key) {
+        return Some(gone);
+    }
     if frame.changing.contains(key) {
         return Some((Code::ProtectedReleaseBusy, Params::new()));
     }
@@ -591,10 +595,12 @@ pub fn forward_port(ui: &mut UiState, key: &ObjectKey, port: u16) -> Vec<Effect>
 pub fn stop_forward(ui: &mut UiState, id: u64) -> Vec<Effect> {
     close_menus(ui);
     let table = ui.active_table();
-    vec![Effect::Send {
+    let mut effects = vec![Effect::Send {
         table,
         command: Command::StopPortForward { id },
-    }]
+    }];
+    effects.extend(crate::keys::focus_back(ui));
+    effects
 }
 
 /// Closes the "⋯" menus of the issue pane and of the drawer, and the menu of a row.
@@ -1137,10 +1143,13 @@ mod tests {
         );
         assert_eq!(
             stop_forward(&mut ui, 7),
-            vec![Effect::Send {
-                table,
-                command: Command::StopPortForward { id: 7 },
-            }]
+            vec![
+                Effect::Send {
+                    table,
+                    command: Command::StopPortForward { id: 7 },
+                },
+                Effect::Focus(FocusTarget::of_region(ui.focus)),
+            ]
         );
     }
 }

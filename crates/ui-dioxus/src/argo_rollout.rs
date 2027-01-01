@@ -18,6 +18,7 @@ use kd_api::rows::Severity;
 use kd_api::{Command, Event, ObjectKey, UnixMillis};
 use kd_catalog::Catalog;
 use kd_catalog::argo_rollout::{self as words, keys};
+use kd_catalog::format::chosen_duration;
 
 use crate::actions::ObjectAction;
 use crate::keys::{Effect, FocusTarget, select_tab};
@@ -315,15 +316,26 @@ pub fn said(
         Why::PostPromotion => catalog.text(keys::SAY_POST_PROMOTION),
         Why::Experiment { step } => step_text(keys::SAY_EXPERIMENT, *step),
         Why::Pods { step, ready, pods } => {
-            let (ready, pods) = (ready.to_string(), pods.to_string());
-            let mut params = vec![("ready", ready.as_str()), ("pods", pods.as_str())];
-            let (step, count) = (step.map(|step| step.to_string()), count.to_string());
-            match &step {
-                Some(step) => {
-                    params.extend([("step", step.as_str()), ("count", count.as_str())]);
-                    catalog.text_with(keys::SAY_PODS_STEP, &params)
+            let ready = u64::from(*ready);
+            let pods = catalog.count(u64::from(*pods));
+            match step {
+                Some(step) => catalog.text_count(
+                    keys::SAY_PODS_STEP,
+                    ready,
+                    &[
+                        ("step", &step.to_string()),
+                        ("steps", &count.to_string()),
+                        ("pods", &pods),
+                    ],
+                ),
+                None => {
+                    let said = if depth.in_progress {
+                        keys::SAY_PODS
+                    } else {
+                        keys::SAY_PODS_SAME
+                    };
+                    catalog.text_count(said, ready, &[("pods", &pods)])
                 }
-                None => catalog.text_with(keys::SAY_PODS, &params),
             }
         }
         Why::Aborted { by_analysis } => {
@@ -423,7 +435,7 @@ fn step_what(catalog: &Catalog, kind: &StepKind, whole: u32) -> String {
             seconds: Some(seconds),
         } => {
             let millis = i64::try_from(*seconds).unwrap_or(i64::MAX);
-            catalog.age(0, millis.saturating_mul(1_000))
+            chosen_duration(millis.saturating_mul(1_000))
         }
         StepKind::Pause { seconds: None } => catalog.text(keys::STEP_PAUSE_FOREVER),
         StepKind::Analysis { templates } => safe(&templates.join(", ")),

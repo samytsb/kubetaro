@@ -16,6 +16,7 @@ use kd_core::compliance::{gap, read_definitions};
 use kd_core::scans::{Missing, gap as report_gap, read_lists, read_rules};
 use tokio::task::AbortHandle;
 
+use super::cut::Line;
 use super::{ClusterSession, EngineInput};
 use crate::compliance::{ComplianceInput, ComplianceTask};
 
@@ -66,6 +67,8 @@ impl ComplianceTasks {
         let Some(session) = session.cloned() else {
             return;
         };
+        let line = Line::of(&session);
+        let reads = line.clone();
         match task {
             ComplianceTask::Cancel => {}
             ComplianceTask::Rules {
@@ -73,8 +76,8 @@ impl ComplianceTasks {
                 kinds,
                 namespaces,
             } => {
-                self.rules = Some(self.spawn(async move {
-                    let found = read_definitions(&*session.transport, &kinds, &namespaces).await;
+                self.rules = Some(self.spawn(line, async move {
+                    let found = read_definitions(&reads, &kinds, &namespaces).await;
                     tracing::debug!(
                         rules = found.len(),
                         missing = found.missing.len(),
@@ -97,8 +100,8 @@ impl ComplianceTasks {
                 kinds,
                 namespaces,
             } => {
-                let task = self.spawn(async move {
-                    let lists = read_lists(&*session.transport, &kinds, &namespaces).await;
+                let task = self.spawn(line, async move {
+                    let lists = read_lists(&reads, &kinds, &namespaces).await;
                     tracing::debug!(
                         reports = lists.rules.len(),
                         missing = lists.missing.len(),
@@ -118,11 +121,11 @@ impl ComplianceTasks {
                 self.reports.push(task);
             }
             ComplianceTask::Wholes { id, reports } => {
-                let task = self.spawn(async move {
-                    let session = &session;
+                let task = self.spawn(line, async move {
+                    let reads = &reads;
                     let reports: Vec<_> = stream::iter(reports)
                         .map(|at| async move {
-                            let read = read_rules(&*session.transport, &at).await;
+                            let read = read_rules(reads, &at).await;
                             (at, read)
                         })
                         .buffer_unordered(REPORTS_AT_ONCE)
@@ -137,11 +140,16 @@ impl ComplianceTasks {
         }
     }
 
-    /// Reads one part and sends it.
-    fn spawn(&self, read: impl Future<Output = ComplianceInput> + Send + 'static) -> AbortHandle {
+    /// Reads one part over `line` and sends it.
+    fn spawn(
+        &self,
+        line: Line,
+        read: impl Future<Output = ComplianceInput> + Send + 'static,
+    ) -> AbortHandle {
         let inputs = self.inputs.clone();
         tokio::spawn(async move {
-            let _ = inputs.send(EngineInput::Compliance(read.await));
+            let input = EngineInput::Compliance(read.await);
+            let _ = inputs.send(line.tells(input));
         })
         .abort_handle()
     }

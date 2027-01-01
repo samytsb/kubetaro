@@ -10,17 +10,18 @@ the sixty Pods of the cluster. The fixtures of tests/kind are only looked at.
 
 import json
 import re
-import subprocess
 import time
 
 from cluster import BUSYBOX
-from window import Failed, clipboard, flat, run
+from window import Failed, clipboard, flat, held, run
 
 NS = "kd-win-lists"
 # The order the app gives by itself (V1): the severity, then the name.
 FIRST = ["delta", "echo", "alpha", "bravo", "charlie"]
 MAPS = ["blue", "green", "kube-root-ca.crt"]
 CHECK_ALL = "Sélectionner toutes les lignes affichées"
+# Why an action on a row that was deleted is dimmed.
+GONE = "Cet objet n'existe plus"
 
 # What somebody clicks one after the other: a column, how the list then names its order, and its rows. A second click
 # on a column turns it over. Rows that are equal are in the order of their names, both ways.
@@ -33,7 +34,7 @@ BY_STATE = [
     ("Statut", "Tri : statut ↑", ["delta", "echo", "alpha", "bravo", "charlie"]),
     ("Statut", "Tri : statut ↓", ["alpha", "bravo", "charlie", "echo", "delta"]),
     # A Pod without a node comes first.
-    ("Nœud", "Tri : nœud ↑", ["echo", "alpha", "bravo", "charlie", "delta"]),
+    ("Node", "Tri : node ↑", ["echo", "alpha", "bravo", "charlie", "delta"]),
 ]
 BY_NUMBER = [
     # The restarts start with the largest number.
@@ -44,10 +45,10 @@ BY_NUMBER = [
     ("Âge", "Tri : âge ↓", ["charlie", "alpha", "echo", "delta", "bravo"]),
 ]
 
-# The keys of the shortcuts sheet (K6), group by group, without the modifiers: each system writes them its own way.
+# The keys of the shortcuts sheet (K6), group by group, as a PC keyboard names them in French.
 SHEET_KEYS = {
-    "Partout": "K O N J 5 G I G C G O G P G E G A [ b ?",
-    "Listes": "j k ↑ ↓ ↵ esc 1 4 / c F10 ≣ x ↑ ↓ A esc R",
+    "Partout": "Ctrl K Ctrl O Ctrl Maj N Ctrl J Ctrl 5 G I G C G O G P G E G A Ctrl [ Tab Maj Tab b ?",
+    "Listes": "j k ↑ ↓ Entrée esc 1 4 / c Maj F10 ≣ x Maj ↑ Maj ↓ Ctrl A esc Maj R",
 }
 # What these keys do, as the sheet says it. The steps of this file press the keys of each line.
 ANYWHERE = [
@@ -63,13 +64,13 @@ LISTS = [
 ]
 
 # A language, the end of the id of its line in the menu, then three texts of the page "Problèmes" in it: the title,
-# the search of the sidebar and the first tab.
+# the search of the sidebar (the title of the palette too) and the first tab. Last, the button of the palette.
 LANGUAGES = [
-    ("English", "en", "Issues", "Search or run…", "Open"),
-    ("Español", "es", "Incidencias", "Buscar o ejecutar…", "Abiertas"),
-    ("Deutsch", "de", "Probleme", "Suchen oder starten…", "Offen"),
-    ("Português", "pt", "Problemas", "Buscar ou executar…", "Abertos"),
-    ("Français", "fr", "Problèmes", "Rechercher ou lancer…", "Ouverts"),
+    ("English", "en", "Issues", "Search or run…", "Open", "All shortcuts"),
+    ("Español", "es", "Incidencias", "Buscar o ejecutar…", "Abiertas", "Todos los atajos"),
+    ("Deutsch", "de", "Probleme", "Suchen oder starten…", "Offen", "Alle Tastenkürzel"),
+    ("Português", "pt", "Problemas", "Buscar ou executar…", "Abertos", "Todos os atalhos"),
+    ("Français", "fr", "Problèmes", "Rechercher ou lancer…", "Ouverts", "Tous les raccourcis"),
 ]
 
 
@@ -140,7 +141,8 @@ def closed(window, menu):
 
 
 def names(window):
-    return [cells[0] for cells in window.rows() if cells]
+    """The first cell of each row. What an empty list says is a row of one cell, not an object."""
+    return [cells[0] for cells in window.rows() if len(cells) > 1]
 
 
 def shows(window, expected, timeout=15):
@@ -169,7 +171,7 @@ def columns(window):
 def cells(window):
     """Each row by its name: its cells by the name of their column."""
     titles = columns(window)
-    return {row[0]: dict(zip(titles, row)) for row in window.rows() if row}
+    return {row[0]: dict(zip(titles, row)) for row in window.rows() if len(row) > 1}
 
 
 def rows_that_are(window, state):
@@ -194,9 +196,8 @@ def checked(window, *expected):
 
 
 def opened(window, name):
-    """The detail of `name` has the place of the list (V4): its name is a title under the one of the page."""
-    window.wait_for(f"the detail of {name!r} is not open", lambda: any(
-        node.role == "heading" and node.name == name for node in window.nodes()))
+    """The detail of `name` has the place of the list (V4)."""
+    window.wait_for(f"the detail of {name!r} is not open", lambda: window.object() == name)
 
 
 def tab_is(window, name):
@@ -217,13 +218,7 @@ def on_page(window, title):
 
 def copied(window, text):
     """The clipboard holds `text`: it comes a moment after the click."""
-    def look():
-        try:
-            return clipboard().strip() == text
-        except subprocess.SubprocessError:
-            # Nothing was ever copied.
-            return False
-    window.wait_for(f"the clipboard does not hold {text!r}", look, 10)
+    window.wait_for(f"the clipboard does not hold {text!r}", lambda: clipboard().strip() == text, 10)
 
 
 def brightness():
@@ -237,16 +232,7 @@ def brightness():
 
 def rest():
     """The mouse waits on the top bar: a line of a menu that opens under it would take the place of the keyboard."""
-    run("xdotool", "mousemove", "--sync", "1000", "24")
-
-
-def held(window, key, node):
-    """A click on `node` with `key` down."""
-    run("xdotool", "keydown", key)
-    try:
-        window.click(node)
-    finally:
-        run("xdotool", "keyup", key)
+    run("xdotool", "mousemove", "1000", "24")
 
 
 def token_of(namespaces):
@@ -360,13 +346,13 @@ def issues(window):
 
 
 def sheet_group(window, title):
-    """What the sheet says under `title`, up to the next title: the name of each element."""
+    """What the sheet says under `title`, up to the next title: the words of each line."""
     said, inside = [], False
     for node in window.nodes():
         if node.role == "heading":
             inside = node.name == title
-        elif inside:
-            said.append(node.name)
+        elif inside and node.role == "list item":
+            said.append(node.words())
     return said
 
 
@@ -377,7 +363,7 @@ def play(window, cluster):
     the_list(window, cluster)
     the_filters(window, cluster)
     the_rows(window, cluster)
-    the_namespaces(window)
+    the_namespaces(window, cluster)
     the_custom_resources(window)
     the_keys(window)
     the_palette(window)
@@ -400,7 +386,7 @@ def the_list(window, cluster):
         states = [found[name]["Statut"] for name in FIRST]
         assert states == ["ErrImageNeverPull", "Pending", "Running", "Running", "Running"], states
         assert found["charlie"]["Redémarrages"] == "1", found["charlie"]
-        assert found["echo"]["Nœud"] == "—", found["echo"]
+        assert found["echo"]["Node"] == "—", found["echo"]
         assert found["delta"]["Ready"] == "0/1" and found["alpha"]["Ready"] == "1/1", found
         # The count of the title: what is shown, over all there is (V1).
         everyone = len(json.loads(cluster.kubectl("get", "pods", "-A", "-o", "json"))["items"])
@@ -429,11 +415,11 @@ def the_list(window, cluster):
         assert rows_that_are(window, "selected") == [], "a row is chosen before any key"
         window.key("j")
         chosen(window, "blue")
-        sort(window, "Data", "Data ↑")
+        sort(window, "Data", "Tri : Data ↑")
         shows(window, ["kube-root-ca.crt", "green", "blue"])
-        sort(window, "Data", "Data ↓")
+        sort(window, "Data", "Tri : Data ↓")
         shows(window, ["blue", "green", "kube-root-ca.crt"])
-        sort(window, "Name", "Name ↑")
+        sort(window, "Name", "Tri : Name ↑")
         shows(window, MAPS)
 
     with window.step("hide a column with the mouse: the filter still reads it"):
@@ -441,8 +427,8 @@ def the_list(window, cluster):
         before = columns(window)
         window.click("Colonnes", "combo box", whole=False)
         window.shot("the menu of the columns")
-        window.click(option(window, "cols-menu", "Nœud"))
-        without = [column for column in before if column != "Nœud"]
+        window.click(option(window, "cols-menu", "Node"))
+        without = [column for column in before if column != "Node"]
         window.wait_for("the column is still there", lambda: columns(window) == without)
         window.key("Escape")
         closed(window, "cols-menu")
@@ -453,7 +439,7 @@ def the_list(window, cluster):
         window.click("Colonnes", "combo box", whole=False)
         window.click(option(window, "cols-menu", "Colonnes par défaut"))
         window.key("Escape")
-        window.wait_for("the columns are not back", lambda: "Nœud" in before and columns(window) == before)
+        window.wait_for("the columns are not back", lambda: "Node" in before and columns(window) == before)
 
     with window.step("hide two columns from the keyboard (`c`), and take them back"):
         pods(window)
@@ -597,7 +583,6 @@ def the_rows(window, cluster):
         window.gone("Pods sélectionnés")
         shows(window, FIRST)
 
-    # Alone in its step: on Linux the page says that it copied, and nothing was.
     with window.step("copy the names of the checked rows"):
         pods(window)
         window.key("Home", "ctrl+a")
@@ -610,9 +595,11 @@ def the_rows(window, cluster):
         pods(window)
         window.click("Sélectionner echo", "check box")
         checked(window, "echo")
-        held(window, "shift", window.row("charlie"))
+        with held("shift"):
+            window.click(window.row("charlie"))
         checked(window, "echo", "alpha", "bravo", "charlie")
-        held(window, "ctrl", window.row("bravo"))
+        with held("ctrl"):
+            window.click(window.row("bravo"))
         checked(window, "echo", "alpha", "charlie")
         window.click(CHECK_ALL, "check box")
         checked(window, *FIRST)
@@ -635,8 +622,8 @@ def the_rows(window, cluster):
         option(window, "row-menu-item", "Logs")
         window.key("Escape")
         closed(window, "row-menu")
-        # Escape closed the menu alone, and the rows have the keys.
-        window.key("shift+F10", "Down", "Return")
+        # Escape closed the menu alone, and the rows have the keys. Opened with them, the menu starts on its first line.
+        window.key("shift+F10", "Down", "Up", "Return")
         opened(window, "alpha")
         tab_is(window, "Logs")
 
@@ -684,13 +671,27 @@ def the_rows(window, cluster):
             window.wait_for("the row can still be checked",
                             lambda: window.find("Sélectionner able", "check box") is None)
             assert "able" in names(window), "the row went away by itself"
+            # Its menu keeps what the app still holds, and says why the rest is dimmed (V9). So do the keys.
+            window.click(window.row("able"), button=3)
+            for label in ("Éditer", "Supprimer…"):
+                line = option(window, "row-menu-item", label)
+                assert "disabled" in line.states and GONE in f"{line.tip} {line.parent.tip}", line
+            assert "disabled" not in option(window, "row-menu-item", "Copier le nom").states, "nothing can be copied"
+            window.shot("the menu of a row whose Pod is gone")
+            window.key("Escape")
+            closed(window, "row-menu")
+            window.key("j", "j")
+            chosen(window, "able")
+            window.key("ctrl+BackSpace")
+            window.see(GONE)
+            assert window.dialog("Action protégée sur kind-kd-it") is None, "the popup of a delete opens"
             window.key("shift+r")
             shows(window, FIRST)
         finally:
             cluster.kubectl("-n", NS, "delete", "pod", "able", "--ignore-not-found")
 
 
-def the_namespaces(window):
+def the_namespaces(window, cluster):
     with window.step("a second namespace with the mouse, the sort by namespace, then all of them"):
         pods(window)
         window.click(token_of([NS]), "combo box")
@@ -753,6 +754,19 @@ def the_namespaces(window):
         window.wait_for("a problem is left", lambda: not issues(window))
         window.key("Escape")
         window.wait_for("the problems are not back", lambda: issues(window))
+        # A namespace without a problem speaks for itself, not for the ones it hides (I2).
+        pick(window, "kube-system")
+        window.see("Rien dans le namespace kube-system")
+        assert "Rien ne requiert votre attention" not in window.said(), "it says that the cluster has no problem"
+        # It may have warnings all the same: the page has some when kubectl has, and only then (I2).
+        warned = bool(json.loads(cluster.kubectl(
+            "-n", "kube-system", "get", "events", "--field-selector", "type=Warning", "-o", "json"))["items"])
+        window.wait_for(f"kubectl gives warnings: {warned}, and the page says the contrary", lambda: warned == any(
+            node.role == "list item" and " kube-system/" in node.words() for node in window.nodes())
+            and warned != ("Aucun avertissement récent" in window.said()))
+        window.shot("the problems of a namespace that has none")
+        pick(window, NS)
+        window.wait_for("the problems are not back", lambda: issues(window))
 
 
 def the_custom_resources(window):
@@ -772,7 +786,6 @@ def the_custom_resources(window):
         shows(window, ["db", "api-keys"])
         tab_is(window, "Tous")
 
-    # Alone in its step: on Linux a screen reader has nothing of an empty list, neither its words nor its button.
     with window.step("the button of an empty list clears the text, then the view, and gives the keys back"):
         window.go("External Secrets")
         tidy(window)
@@ -807,17 +820,19 @@ def the_custom_resources(window):
         window.go("CRD")
         window.click(window.row("secretstores.external-secrets.io"))
         opened(window, "secretstores.external-secrets.io")
-        window.click("Ouvrir le tableau des SecretStore", "push button")
-        on_page(window, "SecretStore")
-        window.wait_for("the SecretStores are not there", lambda: sorted(names(window)) == ["source", "vault"])
+        window.click("Ouvrir le tableau des SecretStores", "push button")
+        on_page(window, "SecretStores")
+        # The store that is not ready comes first, and has its view (V2).
+        shows(window, ["source", "vault"])
+        window.tab("En échec")
+        shows(window, ["source"])
+        window.tab("Tous")
         window.click(window.row("vault"))
         opened(window, "vault")
 
     with window.step("a kind of the CRDs from its group in the sidebar"):
-        # The group is folded until somebody opens it; the step before may have done it.
-        if entry(window, "ClusterSecretStore") is None:
-            window.click(re.compile(r"^external-secrets\.io"), "push button")
-        window.go("ClusterSecretStore")
+        # The group is folded until somebody opens it: `go` does.
+        window.go("ClusterSecretStores")
         shows(window, ["shared"])
 
 
@@ -909,6 +924,13 @@ def the_palette(window):
         ask(window, "StatefulSets", "StatefulSets")
         window.key("Return")
         on_page(window, "StatefulSets")
+
+    with window.step("the palette finds the pages that have accents, typed without them"):
+        for typed, page in (("problemes", "Problèmes"), ("evenements", "Événements")):
+            ask(window, typed, page)
+            window.shot(f"the answers to {typed}")
+            window.key("Return")
+            on_page(window, page)
 
     with window.step("the palette opens an object, or shows its row (Ctrl+Enter)"):
         pods(window)
@@ -1009,6 +1031,19 @@ def the_picker(window, cluster):
         closed(window, "picker-heading")
         on_page(window, "Nodes")
 
+    with window.step("the field of the picker has the keys again after its button for a file"):
+        window.go("Nodes")
+        rest()
+        window.key("ctrl+o")
+        # The runner has nothing to choose a file with: it is as if somebody cancelled.
+        window.click("Ouvrir un fichier kubeconfig…", "push button", whole=False)
+        window.type("zzqqxx")
+        window.see("Aucun contexte trouvé pour « zzqqxx »")
+        window.shot("the picker, typed in after its button for a file")
+        window.key("Escape")
+        closed(window, "picker-heading")
+        on_page(window, "Nodes")
+
     with window.step("the picker from the sidebar: the context that is open changes nothing"):
         window.go("Nodes")
         window.click(f"{cluster.context} cluster", "combo box")
@@ -1103,7 +1138,7 @@ def the_sheet(window):
         window.key("question")
         window.see("Raccourcis clavier")
         for title, keys in SHEET_KEYS.items():
-            said = [name for name in sheet_group(window, title) if name in keys.split()]
+            said = [word for line in sheet_group(window, title) for word in line.split() if word in keys.split()]
             assert said == keys.split(), f"the keys of {title} are {said}"
         window.shot("the shortcuts sheet")
         window.key("question")
@@ -1113,34 +1148,42 @@ def the_sheet(window):
         window.key("Escape")
         window.gone("Raccourcis clavier")
 
-    # Alone in its step: on Linux a screen reader gets the keys of the sheet, and not what they do.
     with window.step("the shortcuts sheet says what each key does"):
         window.go("Nodes")
         window.key("question")
         window.see("Raccourcis clavier")
-        try:
-            for title, lines in (("Partout", ANYWHERE), ("Listes", LISTS)):
-                said = flat(" ".join(sheet_group(window, title)))
-                missing = [line for line in lines if line not in said]
-                assert not missing, f"{title} does not say {missing}: {said}"
-        finally:
-            window.key("Escape")
+        for title, lines in (("Partout", ANYWHERE), ("Listes", LISTS)):
+            said = flat(" ".join(sheet_group(window, title)))
+            missing = [line for line in lines if line not in said]
+            assert not missing, f"{title} does not say {missing}: {said}"
+        window.key("Escape")
 
-    # Alone in its step: today the sheet says "Aller à Pods" twice.
     with window.step("the shortcuts sheet says where G then A goes"):
         window.go("Nodes")
         window.key("question")
         window.see("Raccourcis clavier")
-        try:
-            said = flat(" ".join(sheet_group(window, "Partout")))
-            assert "Aller à Tous mes clusters" in said, said
-        finally:
-            window.key("Escape")
+        said = flat(" ".join(sheet_group(window, "Partout")))
+        assert "Aller à Tous mes clusters" in said, said
+        window.key("Escape")
+
+
+def foot_is_whole(window, title, button):
+    """The palette `title` with its answers: `button` ends its foot, and nothing there is cut (K2)."""
+    palette = window.dialog(title)
+    last = window.find(button, "push button", within=palette)
+    assert last, f"no {button!r} in the palette"
+    x, y, width, height = last.box
+    assert x + width <= palette.box[0] + palette.box[2], f"{last} goes out of {palette}"
+    # A hint without room leaves whole, under the foot: those of its line end before the button.
+    hints = [node for node in palette.all() if node.role == "section" and y <= node.centre()[1] < y + height]
+    assert hints, "the foot has no hint"
+    over = [node for node in hints if node.box[0] + node.box[2] > x]
+    assert not over, f"under the button {last}: {over}"
 
 
 def the_languages(window):
     button = re.compile("^(Langue|Language|Idioma|Sprache)$")
-    for language, code, title, sidebar, tab in LANGUAGES:
+    for language, code, title, sidebar, tab, shortcuts in LANGUAGES:
         with window.step(f"read the app in {language}"):
             # The first time only: the entries have other names afterwards.
             if entry(window, "Vue d'ensemble"):
@@ -1151,6 +1194,12 @@ def the_languages(window):
             closed(window, "kd-language-menu")
             assert window.find(sidebar, "push button", whole=False), f"no {sidebar!r}"
             assert window.find(re.compile(rf"^{tab} \d+$"), "page tab"), f"no tab {tab!r}"
+            # The answers have an object: the foot of the palette then has its four hints.
+            ask(window, "alpha", "alpha")
+            window.shot(f"the palette in {language}")
+            foot_is_whole(window, sidebar, shortcuts)
+            window.key("Escape")
+            closed(window, "palette-list")
     with window.step("change the language from the keyboard"):
         # The button has the focus after a choice. English is the first line, French the second one.
         try:

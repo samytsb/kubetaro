@@ -9,10 +9,12 @@ import json
 import os
 import pathlib
 import re
+import time
 
-from capacity import answer, clear, line, open_object, why
+from capacity import FILTER, answer, line, open_object, why
 from cluster import BUSYBOX
-from window import clipboard
+from second import app_behind_relay
+from window import Failed, clipboard
 
 NS = "kd-win-keda"
 LOGS = pathlib.Path(os.environ["XDG_STATE_HOME"], "kubetaro", "logs")
@@ -45,8 +47,25 @@ NEW_YEAR = {
     "type": "cron",
     "metadata": {"timezone": "Etc/UTC", "start": "0 0 1 1 *", "end": "1 0 1 1 *", "desiredReplicas": "3"},
 }
+# What tells the app that a cluster has Argo CD.
+APPLICATIONS = {
+    "apiVersion": "apiextensions.k8s.io/v1",
+    "kind": "CustomResourceDefinition",
+    "metadata": {"name": "applications.argoproj.io"},
+    "spec": {
+        "group": "argoproj.io",
+        "names": {"kind": "Application", "plural": "applications", "singular": "application"},
+        "scope": "Namespaced",
+        "versions": [{
+            "name": "v1alpha1",
+            "served": True,
+            "storage": True,
+            "schema": {"openAPIV3Schema": {"type": "object", "x-kubernetes-preserve-unknown-fields": True}},
+        }],
+    },
+}
 IDLE = r"KEDA ne voit rien à faire : {name} reste à \d Pods?"
-# KEDA says one or the other, by where the connection of the trigger fails.
+# KEDA says one or the other of a ScaledJob, by where the connection of its trigger fails.
 FAILS = (r"(KEDA ne lit plus un déclencheur de {name}"
          r"|KEDA ne peut pas s'occuper de {name} : son {kind} n'est pas prêt)")
 
@@ -99,11 +118,26 @@ OBJECTS = [
 ]
 
 
-def group(window):
-    """The kinds of KEDA are under the name of their group, which starts folded."""
-    clear(window)
-    if not window.find(re.compile(r"^ScaledObject( [\d\s]+)?$"), role="link"):
-        window.click(re.compile(r"^keda\.sh( [\d\s]+)?$"), role="push button")
+# What an account needs to follow a ScaledObject, but for the autoscaler that KEDA makes.
+READER = "kd-win-keda-reader"
+ACCOUNT = f"""
+apiVersion: v1
+kind: ServiceAccount
+metadata: {{name: {READER}, namespace: {NS}}}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {{name: {READER}}}
+rules:
+  - {{apiGroups: [""], resources: [pods, nodes, namespaces, events, services], verbs: [get, list, watch]}}
+  - {{apiGroups: [apps, keda.sh], resources: ["*"], verbs: [get, list, watch]}}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {{name: {READER}}}
+roleRef: {{apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {READER}}}
+subjects: [{{kind: ServiceAccount, name: {READER}, namespace: {NS}}}]
+"""
 
 
 def hidden(text):
@@ -117,12 +151,80 @@ def road(window):
     return [node.words() for node in window.nodes() if node.role == "list item" and node.shown()]
 
 
+def without_the_autoscaler(window, cluster):
+    """A2: the autoscaler that KEDA made is there, and the account may not read it."""
+    token = None
+    try:
+        with window.step("make an account that may not read the autoscalers"):
+            cluster.apply(ACCOUNT)
+            token = cluster.kubectl("-n", NS, "create", "token", READER).strip()
+        if not token:
+            return
+        with app_behind_relay(window, cluster, "small-account", "open the app with that account",
+                              token) as (second, _):
+            with second.step("the steps of an autoscaler that is not read are not known, and not missed (A2)"):
+                why(second, "ScaledObject", "idle", IDLE.format(name="idle"))
+                second.see("Pas vérifié : get est refusé sur horizontalpodautoscalers.")
+                steps = road(second)
+                for name in ("Métrique", "Demande", "Bornes", "Rythme"):
+                    [step] = [words for words in steps if name in words]
+                    assert "Pas connu" in step and "Pas atteint" not in step, step
+    finally:
+        for kind in ("clusterrolebinding", "clusterrole"):
+            cluster.kubectl("delete", kind, READER, "--ignore-not-found", check=False)
+
+
+def an_add_on(window, cluster):
+    """The cluster of KEDA has no Argo CD: the definition of its Applications alone is what the app looks for."""
+    with window.step("an add-on that comes while the app is open: the overview waits for it a moment only (O1)"):
+        window.go("Vue d'ensemble")
+        window.see("Tout va bien", timeout=60)
+        cluster.kubectl("create", "-f", "-", text=json.dumps(APPLICATIONS))
+        try:
+            cluster.wait("it does not serve the Applications",
+                         lambda: "argoproj.io" in cluster.kubectl("get", "--raw", "/apis"))
+            window.go("Droits d'accès")
+
+            def found():
+                """This page has a button to read again, which asks what the cluster serves too, every 30 s at most."""
+                window.click("Actualiser", role="push button")
+                time.sleep(2)
+                return window.find(re.compile(r"^argoproj\.io\b"), role="push button")
+
+            window.wait_for("the app does not find the add-on", found, timeout=90)
+            window.go("Vue d'ensemble")
+            # Its first reading comes a second after it was found: the turn of the others is 15 s long.
+            window.see("Tout va bien", timeout=8)
+            window.shot("the overview, a moment after an add-on came")
+        finally:
+            cluster.kubectl("delete", "crd", APPLICATIONS["metadata"]["name"], "--ignore-not-found", "--wait=false",
+                            check=False)
+
+
 def play(window, cluster):
     def replicas(name):
         return cluster.get("deployment", name, NS)["spec"]["replicas"]
 
     def annotate(kind, name, annotation):
         cluster.kubectl("-n", NS, "annotate", kind, name, annotation, "--overwrite")
+
+    def paused_condition():
+        """The conditions of the ScaledJob, and the one of its pause."""
+        conditions = cluster.get("scaledjob", "orders", NS)["status"]["conditions"]
+        return conditions, next(one for one in conditions if one["type"] == "Paused")
+
+    def condition_is(status, reason, message):
+        """Writes the condition of its pause until it holds: the next write of KEDA may put it back."""
+        def written():
+            conditions, paused = paused_condition()
+            if paused["status"] == status:
+                return True
+            paused |= {"status": status, "reason": reason, "message": message}
+            cluster.kubectl("-n", NS, "patch", "scaledjob", "orders", "--subresource=status", "--type=merge",
+                            "-p", json.dumps({"status": {"conditions": conditions}}))
+            return False
+
+        cluster.wait(f"KEDA does not let its pause be {status}", written)
 
     with window.step("make ScaledObjects whose triggers fail, one with nothing to do, and a ScaledJob"):
         items = {"apiVersion": "v1", "kind": "List", "items": OBJECTS}
@@ -135,18 +237,18 @@ def play(window, cluster):
         cluster.wait("KEDA does not take the one that has nothing to do", lambda: ready("idle") == "True")
 
     with window.step("find the ScaledObjects under the name of their group"):
-        group(window)
+        # The group starts folded. After this step it stays open.
+        window.click(re.compile(r"^keda\.sh( [\d\s]+)?$"), role="push button")
         window.go("ScaledObject")
         window.row("silent")
-        names = {row[0] for row in window.rows() if row}
+        names = {row[0] for row in window.rows()}
         assert names == {"silent", "held", "closed", "idle"}, names
 
     with window.step("press w on a ScaledObject whose trigger fails"):
-        group(window)
         window.go("ScaledObject")
-        window.fill(re.compile(r"^Filtrer"), "silent", role="entry")
+        window.fill(FILTER, "silent", role="entry")
         window.wait_for("the list is not filtered",
-                        lambda: [row[0] for row in window.rows() if row] == ["silent"])
+                        lambda: [row[0] for row in window.rows()] == ["silent"])
         # Return leaves the field, `j` takes the row.
         window.key("Return")
         window.key("j")
@@ -164,14 +266,12 @@ def play(window, cluster):
             return next((one["status"] for one in found if one["type"] == "ScalingActive"), None)
         cluster.wait("the autoscaler does not say that it reads no metric",
                      lambda: reads_the_metric() == "False", timeout=120)
-        group(window)
         why(window, "ScaledObject", "silent", "KEDA ne lit plus un déclencheur de silent")
         metric = window.wait_for("no step of the metric",
                                  lambda: next((words for words in road(window) if "Métrique" in words), None))
         assert not metric.startswith("Passé"), metric
 
     with window.step("copy that answer: the password of the trigger is not in it"):
-        group(window)
         why(window, "ScaledObject", "silent", "KEDA ne lit plus un déclencheur de silent")
         window.click("Copier la chaîne", role="push button", whole=False)
         window.see("Copié dans le presse-papiers")
@@ -186,7 +286,6 @@ def play(window, cluster):
 
     with window.step("read a ScaledObject in its fallback"):
         cluster.wait("KEDA does not set the Pods of the fallback", lambda: replicas("held") == 2)
-        group(window)
         why(window, "ScaledObject", "held",
             "(KEDA ne lit plus un déclencheur : held reste à 2 Pods, son nombre de secours"
             "|KEDA est en secours : held reste à 2 Pods)")
@@ -195,20 +294,17 @@ def play(window, cluster):
         window.shot("a fallback")
 
     with window.step("read a ScaledObject that cannot open its queue"):
-        group(window)
-        why(window, "ScaledObject", "closed", FAILS.format(name="closed", kind="ScaledObject"))
-        window.see("Bloque ici", "rabbitmq")
+        why(window, "ScaledObject", "closed", "KEDA ne lit plus un déclencheur de closed")
+        window.see("Bloque ici", "1 déclencheur sur 1 échoue", "rabbitmq")
         hidden(window.said())
 
     with window.step("read a ScaledObject that has nothing to do"):
-        group(window)
         why(window, "ScaledObject", "idle", IDLE.format(name="idle"))
         window.see("Rien ne bloque sur le chemin vérifié. L'app montre ce que dit KEDA, "
                    "elle n'interroge pas ses déclencheurs.", "Aucun travail à faire")
         assert "Bloque ici" not in window.said(), window.said()
 
     with window.step("somebody pauses it, then lets it go: the page that is open follows"):
-        group(window)
         why(window, "ScaledObject", "idle", IDLE.format(name="idle"))
         annotate("scaledobject", "idle", "autoscaling.keda.sh/paused-replicas=1")
         cluster.wait("KEDA does not hold one Pod", lambda: replicas("idle") == 1)
@@ -218,8 +314,9 @@ def play(window, cluster):
         annotate("scaledobject", "idle", "autoscaling.keda.sh/paused-replicas-")
         answer(window, IDLE.format(name="idle"), timeout=120)
 
+    without_the_autoscaler(window, cluster)
+
     with window.step("read a ScaledJob whose trigger fails: its road ends at KEDA"):
-        group(window)
         why(window, "ScaledJob", "orders", FAILS.format(name="orders", kind="ScaledJob"))
         window.see("Le chemin", "Bloque ici", "Déclencheurs", "prometheus")
         hidden(window.said())
@@ -230,35 +327,42 @@ def play(window, cluster):
         window.shot("a ScaledJob")
 
     with window.step("somebody pauses the ScaledJob, then lets it go"):
-        group(window)
         open_object(window, "ScaledJob", "orders", "Pourquoi")
         annotate("scaledjob", "orders", "autoscaling.keda.sh/paused=true")
         answer(window, "KEDA est en pause : orders reste comme il est", timeout=120)
         annotate("scaledjob", "orders", "autoscaling.keda.sh/paused-")
-        answer(window, FAILS.format(name="orders", kind="ScaledJob"), timeout=120)
+        # KEDA may leave its condition as it was, or not. A page that is read beside it proves that it does not count.
+        for _ in range(5):
+            condition_is("True", "ScaledJobPaused", "ScaledJob is paused")
+            why(window, "ScaledJob", "orders", FAILS.format(name="orders", kind="ScaledJob"))
+            if paused_condition()[1]["status"] == "True":
+                break
+        else:
+            raise Failed("KEDA takes its condition back each time")
+        annotations = cluster.get("scaledjob", "orders", NS)["metadata"].get("annotations", {})
+        assert "autoscaling.keda.sh/paused" not in annotations, annotations
 
     with window.step("a ScaledJob that is not paused any more: its conditions do not say it as a failure"):
-        group(window)
+        condition_is("False", "ScaledJobUnpaused", "ScaledJob is unpaused")
         open_object(window, "ScaledJob", "orders", "Vue d'ensemble")
         paused = window.wait_for("no condition 'Paused'", lambda: line(window, "Paused non"))
         # The message of a condition is written under it in its bad state, and in its tooltip else.
         assert "is unpaused" not in paused.words(), paused.words()
 
     with window.step("the page follows a trigger that somebody repairs"):
-        group(window)
         why(window, "ScaledObject", "silent", "KEDA ne lit plus un déclencheur de silent")
         cluster.kubectl("-n", NS, "patch", "scaledobject", "silent", "--type=merge",
                         "-p", json.dumps({"spec": {"triggers": [NEW_YEAR]}}))
         answer(window, IDLE.format(name="silent"), timeout=120)
 
     with window.step("no password of a trigger is in the page of an object, the diagnostic report nor a log"):
-        group(window)
         for page, name in (("ScaledObject", "closed"), ("ScaledJob", "orders")):
             open_object(window, page, name)
             window.see(NS)
             hidden(window.said())
         window.click("Plus", role="combo box")
         window.click("Rapport de diagnostic…", role="menu item")
+        window.popup("Rapport de diagnostic")
         window.click("Copier le rapport", role="push button")
         window.see("Copié dans le presse-papiers")
         report = clipboard()
@@ -270,4 +374,6 @@ def play(window, cluster):
         for path in logs:
             hidden(path.read_text(errors="replace"))
         window.click("Fermer", role="push button")
-        window.gone("Rapport de diagnostic")
+        window.closed("Rapport de diagnostic")
+
+    an_add_on(window, cluster)

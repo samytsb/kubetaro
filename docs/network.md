@@ -98,7 +98,7 @@ was tried.
   releases does the same for the Secrets labelled `owner=helm`, in the metadata list form.
   Opening one Secret from elsewhere (a chain, a related object, a link, an issue, the palette, the
   assistant) does not open that page: its drawer opens over the screen shown and GETs
-  that Secret alone, in metadata form. A namespace picked
+  that Secret alone, in metadata form, then again every 10 s while it is open. A namespace picked
   only filters those rows in the app; only when that list is refused (403) or too big
   to watch does the app list each namespace picked instead, still metadata only.
 - **These reads are visible to your cluster's administrators.** `list`, `watch` and `get`
@@ -132,7 +132,9 @@ The app sends these requests for as long as a context is connected, on any scree
   connected. Each refused try is a 403 in the API server audit log.
 - **The overview readings.** These are cluster-wide `LIST`s, one at a time, one every
   15 s. The first pass over the twelve kinds goes one second apart, right after
-  connecting.
+  connecting. The two extra readings below come in it after the Nodes, the Deployments and
+  the PersistentVolumeClaims, when the cluster serves them. When their kind appears later, its
+  first reading comes about a second after the app found it.
   - **What is read for each kind:**
     - Nodes: `Table` pages. Every minute with cells only
       (`limit=500&includeObject=None`). With the full object (`includeObject=Object`) at
@@ -161,14 +163,17 @@ The app sends these requests for as long as a context is connected, on any scree
       other. Only the revisions, the times and the results of its syncs, whether each was
       automatic, and the namespace it deploys to are kept: not who started them, nor a
       message;
-    - cert-manager Certificates (`includeObject=Object`; only the metadata, `notAfter`
-      and `renewalTime` are kept).
+    - cert-manager Certificates (`includeObject=Object`; only the metadata, `notBefore`,
+      `notAfter`, `renewalTime` and whether there is a `revision` are kept).
   - **When the server says no:**
     - A refused kind (403) is asked again only after skipping ten of its turns.
     - A count the server cannot answer in metadata form is not asked again until the
       next connection.
-    - A server that pushes back (429, 5xx, no answer) gets its `Retry-After` and a pause
-      that doubles, up to 5 minutes.
+    - A kind that gets a 429 or a 5xx is asked again after the `Retry-After`, and a pause
+      that doubles, up to 5 minutes. The other kinds keep their turns: one that always fails
+      does not empty the Overview of the others. A server in trouble gets one failing request
+      per kind and per pause at most, twelve of them one second apart after a connection.
+    - Without any answer, no kind is asked before a pause that doubles the same way.
   - **The page "What changed" sends nothing.** It reads what the app recorded on this
     computer. The new versions come from the Pods that the app watches, never from a list
     or a watch of the ReplicaSets.
@@ -185,17 +190,28 @@ The app sends these requests for as long as a context is connected, on any scree
     app watches, one GET each (`/apis/metrics.k8s.io/v1beta1/namespaces/<ns>/pods`), at
     most about twelve requests a minute. A refused read is asked again after skipping ten
     of its turns.
-  - A server that pushes back gets the same pauses as for the overview readings.
+  - A 429, a 5xx or no answer: the same pauses as for the overview readings, for the two
+    lists together.
   - The numbers stay in memory, for an hour at most.
   - The past before that comes from your Prometheus, only if you pick one ([below](#what-you-start-yourself)).
 - **Discovery and identity.** GETs for discovery and the server version, and one `POST`
   of a `SelfSubjectReview` per connection attempt, and one after each renewal of the
   credentials (every 5 s until the server answers), to learn who you are. The API server
   stores nothing for it.
+  - Discovery is read again after you refresh a list or a page (`r`), once every 30 s at most;
+    1, 5, 15 and 30 s after you created or deleted a CustomResourceDefinition, a ConstraintTemplate
+    or an APIService in the app; and after a failure, 2 s later, then twice as long each time, 5
+    minutes at most. It is one or two GETs (`/api` and `/apis`), or one per API group on a cluster
+    older than Kubernetes 1.26. The CustomResourceDefinitions are never watched for it.
+  - `/apis/external-secrets.io` is read once per connection, and at that same pace after a failure,
+    until the cluster answers.
 - **The ESO version, for the diagnostic report.** One metadata LIST per connection of
   the Deployments labelled `app.kubernetes.io/name=external-secrets`. It is
   cluster-wide, or in the `external-secrets` namespace when that is refused, with
   `limit=20` and labels only. It is skipped when discovery found no ESO API.
+- **What the network cut.** When the network goes while an open page or an open object is being
+  read, the same requests are sent again: every 30 s, three times at most, and once when the
+  network is back.
 
 ## What you start yourself
 
@@ -206,8 +222,14 @@ The app sends these requests for as long as a context is connected, on any scree
   namespace picked instead, one list per namespace, the same way. It keeps running 30 s after you leave
   the page. That includes the generic **Secrets** page, which lists and watches Secret
   **metadata** cluster-wide, never their values.
-- **Opening an object.** The app GETs it (a Secret in metadata form only) and lists its
-  Events. The Logs tab streams the logs of a Pod (`GET` of `pods/log`). For a
+- **Opening an object.** The app GETs it (a Secret in metadata form only), unless it already
+  watches it (a Pod, an ExternalSecret, a store, a Secret or a ConfigMap of a namespace it
+  follows), and lists its Events
+  (`fieldSelector=involvedObject.uid=…&limit=500`, then the next pages; a static Pod is named by its
+  annotation `kubernetes.io/config.mirror`, as kubectl does; those of a Node are asked by
+  `involvedObject.kind=Node,involvedObject.name=…`). Those of an object it
+  watches are listed once the object has been open for 250 ms, and again when a watch brings one
+  about it, 2 s apart at least. The Logs tab streams the logs of a Pod (`GET` of `pods/log`). For a
   Deployment, StatefulSet, DaemonSet, ReplicaSet, Job or Rollout it opens one such stream per Pod,
   20 at once at most, and one more for each Pod that joins or container that restarts
   while the tab reads; the Pods are those the app already watches, with no request to
@@ -217,6 +239,13 @@ The app sends these requests for as long as a context is connected, on any scree
   object shows over its own list, so the app also lists and watches that kind as its
   page does (above), unless that page is already shown. A Secret is the exception: it
   opens over the screen shown, so no list of Secrets starts.
+- **While the object is open.** The same two requests (the `GET` and the list of its Events) are
+  sent again when the watch of its list says that it changed, 2 s apart at least. When no such
+  watch runs (a Secret opened over another screen, a kind that has no list, or whose list is
+  refused or too big to watch), or when the `GET` failed, they are sent every 10 s instead: about
+  12 a minute, one after the other, and still in metadata form for a Secret. They stop when you
+  leave the object, when it is gone (404), when it is refused (403) or too large, and while the app
+  is offline.
 - **Opening a Deployment** also reads its versions: one `GET` of the Deployment, then one
   `LIST` of the ReplicaSets of its namespace that match its own selector
   (`labelSelector=…&limit=100`, then the next pages). Both are sent again when the
@@ -457,8 +486,8 @@ The app sends these requests for as long as a context is connected, on any scree
   nothing. "Read", "Read again", "Retry" and "Read them all" contact the clusters they name, once each:
   - the app runs the exec plugin of the context, if you approved it as for any context, one login at a
     time, and sends one `SelfSubjectReview` (`POST`, which creates nothing) for the name of your account;
-  - then GETs only: `/version`, `/apis/external-secrets.io`, `/apis/argoproj.io/v1alpha1` and
-    `/apis/cert-manager.io/v1`; a LIST of the Pods, of the ExternalSecrets and their stores, of the
+  - then GETs only: `/version`, `/apis/external-secrets.io` and the version of it that the app reads,
+    `/apis/argoproj.io/v1alpha1` and `/apis/cert-manager.io/v1`; a LIST of the Pods, of the ExternalSecrets and their stores, of the
     Events with `involvedObject.kind=ExternalSecret` and of those with `type=Warning`; the metadata of the
     Namespaces; the Nodes, the Deployments, the PersistentVolumeClaims, the Applications and the
     Certificates as a `Table`. Those that are refused in the whole cluster are asked for in a few

@@ -250,8 +250,13 @@ impl<'a> World<'a> {
         let open = frame.open_context().map(|context| Open {
             context: &context.name,
             reading: data.issues.as_deref().and_then(|issues| {
-                let nodes = data.overview_summary.as_deref();
-                let nodes = nodes.and_then(|summary| summary.kinds.nodes.value());
+                let summary = data.overview_summary.as_deref();
+                if issues.counts.open() == 0
+                    && !crate::issues::answered(Some(issues), summary, &frame.kinds)
+                {
+                    return None;
+                }
+                let nodes = summary.and_then(|summary| summary.kinds.nodes.value());
                 let nodes = nodes.map(|nodes| kd_api::clusters::ClusterNodes {
                     total: nodes.total(),
                     not_ready: u32::try_from(nodes.not_ready_nodes.len())
@@ -261,7 +266,7 @@ impl<'a> World<'a> {
                 live_reading(issues, nodes, connection.server_version.clone())
             }),
             user: connection.identity.user(),
-            connection: &connection.state,
+            connection: connection.shown_state(),
         });
         World {
             contexts: &frame.contexts,
@@ -281,14 +286,20 @@ fn live_reading(
     nodes: Option<kd_api::clusters::ClusterNodes>,
     version: Option<String>,
 ) -> Option<ClusterReading> {
-    let gaps: Vec<_> = issues
-        .unreadable
-        .iter()
-        .map(|source| kd_api::clusters::ClusterGap {
-            part: part_of(*source),
-            why: GapWhy::Forbidden,
-            within: Vec::new(),
-        })
+    let gap = |source: &IssueSource, why| kd_api::clusters::ClusterGap {
+        part: part_of(*source),
+        why,
+        within: Vec::new(),
+    };
+    let refused = issues.unreadable.iter();
+    let gaps: Vec<_> = refused
+        .map(|source| gap(source, GapWhy::Forbidden))
+        .chain(
+            issues
+                .failed
+                .iter()
+                .map(|source| gap(source, GapWhy::Failed)),
+        )
         .collect();
     if issues.pods == Freshness::Untracked && gaps.is_empty() {
         return None;
@@ -790,13 +801,13 @@ fn part_names(parts: impl Iterator<Item = ClusterPart>) -> String {
 
 /// What is missing in a reading, and why.
 fn gaps(catalog: &Catalog, user: Option<&str>, reading: &ClusterReading) -> String {
-    let of = |why: GapWhy| {
-        let own = reading.gaps.iter().filter(move |gap| gap.why == why);
+    let of = |whys: &[GapWhy]| {
+        let own = reading.gaps.iter().filter(|gap| whys.contains(&gap.why));
         let names = part_names(own.map(|gap| gap.part));
         (!names.is_empty()).then_some(names)
     };
     let mut parts = Vec::new();
-    if let Some(names) = of(GapWhy::Forbidden) {
+    if let Some(names) = of(&[GapWhy::Forbidden]) {
         parts.push(match user {
             Some(user) => {
                 let user = display_safe(user);
@@ -814,12 +825,12 @@ fn gaps(catalog: &Catalog, user: Option<&str>, reading: &ClusterReading) -> Stri
         let values = [("namespaces", namespaces.as_str()), ("parts", &names)];
         parts.push(catalog.text_with(keys::GAP_WITHIN, &values));
     }
-    for (why, key) in [
-        (GapWhy::Timeout, keys::GAP_TIMEOUT),
-        (GapWhy::TooMuch, keys::GAP_TOO_MUCH),
-        (GapWhy::Failed, keys::GAP_FAILED),
+    for (whys, key) in [
+        (&[GapWhy::Timeout][..], keys::GAP_TIMEOUT),
+        (&[GapWhy::TooMuch], keys::GAP_TOO_MUCH),
+        (&[GapWhy::Failed, GapWhy::Unreachable], keys::GAP_FAILED),
     ] {
-        if let Some(names) = of(why) {
+        if let Some(names) = of(whys) {
             parts.push(catalog.text_with(key, &[("parts", &names)]));
         }
     }
@@ -1258,6 +1269,8 @@ pub fn show_awaited(ui: &mut UiState, list: Option<&IssueList>) -> Option<String
     let id = list?.open.iter().find(own)?.id.clone();
     // It waits no more ([`crate::issues::select`]): the user goes where they like.
     crate::issues::select(ui, id.clone());
+    // The list may not be drawn yet.
+    ui.issues.reveal = true;
     Some(id.as_str().to_string())
 }
 

@@ -124,13 +124,21 @@ fn old_targets(rules: &[&Value]) -> PolicyTargets {
             };
             add_names(&mut targets.kinds, said("/resources/kinds"));
             let own = said("/resources/namespaces");
-            everywhere |= own.is_empty();
+            let labels = parts
+                .iter()
+                .any(|part| says_something(part, "/resources/namespaceSelector"));
+            match (own.is_empty(), labels) {
+                (true, true) => targets.by_labels = true,
+                (true, false) => everywhere = true,
+                // Those of these names that have the labels.
+                (false, true) => targets.narrowed = true,
+                (false, false) => {}
+            }
             add_names(&mut targets.namespaces, own);
             let narrow = [
                 "/resources/name",
                 "/resources/names",
                 "/resources/selector",
-                "/resources/namespaceSelector",
                 "/resources/annotations",
                 "/resources/operations",
                 "/subjects",
@@ -165,6 +173,7 @@ fn old_targets(rules: &[&Value]) -> PolicyTargets {
     // One rule of all the namespaces is enough for the policy to reach them all.
     if everywhere {
         targets.namespaces.clear();
+        targets.by_labels = false;
     }
     targets
 }
@@ -187,6 +196,21 @@ fn old_health(policy: &Value) -> PolicyHealth {
         Some("True") => PolicyHealth::Ready,
         Some("False") => PolicyHealth::NotReady(engine_words(ready, "/message")),
         _ => PolicyHealth::Silent,
+    }
+}
+
+/// The description of a rule, or else the message of its parts when those that have one say the
+/// same: the message of one part says nothing of who breaks another one.
+fn says_or_all(description: String, messages: impl Iterator<Item = String>) -> String {
+    if !description.is_empty() {
+        return description;
+    }
+    let mut messages = messages.filter(|message| !message.is_empty());
+    let first = messages.next().unwrap_or_default();
+    if messages.all(|message| message == first) {
+        first
+    } else {
+        String::new()
     }
 }
 
@@ -252,13 +276,7 @@ pub(super) fn read_old(policy: &Value, kind: &str) -> Option<Definition> {
         None => PolicyMode::ALL.to_vec(),
     };
     let (title, says, severity) = described(policy);
-    let says = Some(says)
-        .filter(|says| !says.is_empty())
-        .or_else(|| {
-            let mut said = parts.iter().map(|part| &part.says);
-            said.find(|says| !says.is_empty()).cloned()
-        })
-        .unwrap_or_default();
+    let says = says_or_all(says, parts.iter().map(|part| part.says.clone()));
     let tolerates = rules
         .iter()
         .filter(|rule| rule.get("validate").is_some())
@@ -337,8 +355,8 @@ fn new_targets(policy: &Value) -> PolicyTargets {
         add_names(&mut targets.kinds, names(rule, "/resources"));
         targets.narrowed |= says_something(rule, "/resourceNames");
     }
+    targets.by_labels = says_something(policy, &format!("{place}/namespaceSelector"));
     targets.narrowed |= excluded
-        || says_something(policy, &format!("{place}/namespaceSelector"))
         || says_something(policy, &format!("{place}/objectSelector"))
         || says_something(policy, "/spec/matchConditions");
     targets
@@ -377,14 +395,8 @@ pub(super) fn read_new(policy: &Value, kind: &str) -> Option<Definition> {
         is_on(policy, &format!("{evaluation}/admission/enabled")),
     );
     let (title, says, severity) = described(policy);
-    let said = |says: String| (!says.is_empty()).then_some(says);
-    let says = said(says)
-        .or_else(|| {
-            list(policy, "/spec/validations")
-                .map(|validation| words(validation, "/message"))
-                .find_map(said)
-        })
-        .unwrap_or_default();
+    let messages = list(policy, "/spec/validations").map(|own| words(own, "/message"));
+    let says = says_or_all(says, messages);
     // Another engine evaluates it, on what is not an object of the cluster.
     let elsewhere = raw(policy, &format!("{evaluation}/mode"))
         .is_some_and(|mode| !mode.eq_ignore_ascii_case("kubernetes"));

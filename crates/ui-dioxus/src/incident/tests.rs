@@ -7,9 +7,11 @@ use kd_api::{Code, Params};
 use kd_shell::testkit::with_text_everywhere;
 
 use super::*;
-use crate::fixture::incident::{ago, crash, crash_pod, denied, incident_ui, incident_view};
+use crate::fixture::incident::{
+    ago, crash, crash_pod, denied, incident_ui, incident_view, subject,
+};
 use crate::fixture::usage_history::prometheus;
-use crate::fixture::{ESO_NOW, issue_list};
+use crate::fixture::{ESO_NOW, issue_list, lone_issue, unsure_issue, workload_issue};
 use crate::usage_history::HistoryData;
 
 fn french() -> Catalog {
@@ -100,7 +102,7 @@ fn a_container_that_crashes_is_told_from_its_cause_to_what_was_not_seen() {
             ```\n\n\
          ### Ce qui a changé juste avant\n\
          - 18:57 · checkout-api passe à la version 12, image `2.4.0`, avant `2.3.9`\n\
-         - 18:56 · checkout synchronisée, révision `4f1c2a4`, automatique\n\n\
+         - 18:56 · checkout synchronisée, révision `4f1c2a4d0b7e`, automatique\n\n\
          ### Événements\n\
          - 21:43 · BackOff ×148 · Pod `checkout-api-5b7d9f-k2x9p` et 3 autres : \
            Back-off restarting failed container api\n\
@@ -142,7 +144,8 @@ fn a_container_that_never_started_says_why_there_is_no_log() {
         "### Logs\nAucun : le conteneur `api` n'a pas démarré (`CreateContainerConfigError`)\n",
         "### CPU et mémoire\nRien de mesuré : le conteneur n'a pas démarré\n",
         "### Ce que l'app n'a pas vu\n\
-         - Impossible de lire les Applications Argo CD : accès refusé\n",
+         - Impossible de lire les Applications Argo CD : accès refusé\n\
+         - Impossible de lire les Deployments\n",
     ] {
         let at = text[last..].find(piece);
         last +=
@@ -151,6 +154,35 @@ fn a_container_that_never_started_says_why_there_is_no_log() {
     // Nothing looked like a secret: nothing was hidden, and the footer does not say so.
     assert_eq!(write(&french(), &report).written.hidden, 0);
     assert!(text.ends_with("Rapport de Kubetaro, 2026-11-13 21:47 UTC.\n"));
+}
+
+/// The summary names the cause as the pane does, then the chain follows with its tag.
+#[test]
+fn the_summary_names_the_cause_that_the_chain_tags() {
+    let report = |issue: &Issue| {
+        text(&IncidentUi::new(subject(
+            &french(),
+            issue,
+            Vec::new(),
+            Vec::new(),
+        )))
+    };
+    let store = "SecretStore `checkout/aws-sm-checkout`";
+    let sure = report(&lone_issue());
+    assert!(
+        sure.contains(&format!("- Cause racine : {store}\n")),
+        "{sure}"
+    );
+    let unsure = report(&unsure_issue());
+    assert!(
+        unsure.contains(&format!("- Cause probable : {store}\n")),
+        "{unsure}"
+    );
+    let own = report(&workload_issue());
+    assert!(
+        own.contains("- Cause racine : Deployment `checkout/checkout-api`\n"),
+        "{own}"
+    );
 }
 
 #[test]
@@ -321,6 +353,17 @@ fn a_problem_without_a_warning_says_so() {
     let report = with_facts(&crash(&french()), |facts| facts.events.clear());
     assert_eq!(part(&report, "events").line, "aucun");
     assert!(text(&report).contains("Le cluster n'a gardé aucun avertissement sur ces objets"));
+
+    // Refused, or not read: the reader must not take it for a cluster without a warning.
+    let refused = with_facts(&report, |facts| facts.events_refused = true);
+    let failed = with_facts(&report, |facts| facts.events_failed = true);
+    for (report, denied) in [(refused, true), (failed, false)] {
+        assert!(part(&report, "events").missing);
+        let said = text(&report);
+        assert!(said.contains("Impossible de lire les Events"), "{said}");
+        assert_eq!(said.contains("accès refusé"), denied, "{said}");
+        assert!(!said.contains("aucun avertissement"), "{said}");
+    }
 }
 
 #[test]
@@ -392,7 +435,8 @@ fn hostile(text: &str) -> [IncidentUi; 2] {
     ]
     .map(|(report, name)| {
         let issue = with_text_everywhere(&crate::fixture::incident::problem(name), text);
-        let mut subject = crate::fixture::incident::subject(&catalog, &issue, Vec::new());
+        let mut subject =
+            crate::fixture::incident::subject(&catalog, &issue, Vec::new(), Vec::new());
         subject.context = subject.context.map(|context| format!("{context}{text}"));
         IncidentUi {
             subject: Arc::new(subject),

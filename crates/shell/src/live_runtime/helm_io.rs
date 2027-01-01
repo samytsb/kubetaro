@@ -13,7 +13,7 @@ use kd_api::helm::ReleaseSummary;
 use kd_api::helm_change::{
     ChangeGoal, ChangeProblem, ChangeReview, ChartSource, ChartVersion, KeptChart, OperationState,
 };
-use kd_api::{ObjectKey, Params};
+use kd_api::{Code, ObjectKey, Params};
 use kd_core::helm::{
     Call, Helm, HelmEnd, HelmVersion, Output, Place, PrivateFolder, Remote, Upgradable,
 };
@@ -22,6 +22,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
 use super::ClusterSession;
+use super::protected_io::add_can_i;
 use super::setup::{self, Target};
 use crate::exec_run::{ExecEnvironment, find_helm};
 use crate::helm_changes::{Changes, Confirmed, Draft, HelmTask, Upgrade, log_start};
@@ -192,11 +193,35 @@ impl Work {
         Ok((helm, version, place))
     }
 
+    /// Why the Secrets of `release` could not be read. A refusal has the command that checks the
+    /// right to `verb` them.
+    fn unread(
+        &self,
+        verb: &str,
+        release: &ObjectKey,
+        (code, mut params): (Code, Params),
+    ) -> ChangeProblem {
+        if matches!(code, Code::RevealForbidden | Code::RbacForbidden)
+            && let Some(session) = &self.session
+        {
+            let namespace = release.namespace.as_deref();
+            add_can_i(
+                &mut params,
+                verb,
+                "",
+                "secrets",
+                namespace,
+                &session.cluster,
+            );
+        }
+        ChangeProblem::Unread { code, params }
+    }
+
     async fn edit(&self, release: &ObjectKey, from: u32) -> Result<Upgradable, ChangeProblem> {
         let transport = &*self.session()?.cluster.transport;
         kd_core::helm::read_upgradable(transport, release, from)
             .await
-            .map_err(|(code, params)| ChangeProblem::Unread { code, params })
+            .map_err(|failure| self.unread("get", release, failure))
     }
 
     async fn compare(
@@ -210,7 +235,7 @@ impl Work {
             kd_core::helm::read_revision(transport, release, from),
             kd_core::helm::read_revision(transport, release, to),
         )
-        .map_err(|(code, params)| ChangeProblem::Unread { code, params })?;
+        .map_err(|failure| self.unread("get", release, failure))?;
         let namespace = release.namespace.clone().unwrap_or_default();
         let goal = ChangeGoal::Rollback { to };
         aside(move || kd_core::helm::review(&before, &after, goal, &namespace)).await
@@ -299,6 +324,7 @@ impl Work {
         latest_is(
             kd_core::helm::fetch_release(transport, &confirmed.release).await,
             confirmed.from,
+            |failure| self.unread("list", &confirmed.release, failure),
         )?;
         let call = match (&confirmed.upgrade, confirmed.goal) {
             (Some(upgrade), ChangeGoal::Upgrade) => {
@@ -385,15 +411,17 @@ fn failed(problem: ChangeProblem) -> OperationState {
 }
 
 /// Whether the latest revision of a release is still `from`, with no operation under way.
-fn latest_is(read: ObjectOutcome, from: u32) -> Result<(), ChangeProblem> {
-    let unread = |code, params| Err(ChangeProblem::Unread { code, params });
+/// `unread`: what a read that failed is.
+fn latest_is(
+    read: ObjectOutcome,
+    from: u32,
+    unread: impl Fn((Code, Params)) -> ChangeProblem,
+) -> Result<(), ChangeProblem> {
     let release: Option<ReleaseSummary> = match read {
         ObjectOutcome::Found(object) => kd_core::helm::summary_of(&object),
         ObjectOutcome::Absent => return Err(ChangeProblem::Changed),
-        ObjectOutcome::Forbidden(params) => {
-            return unread(kd_api::Code::RevealForbidden, params);
-        }
-        ObjectOutcome::Failed(code) => return unread(code, Params::new()),
+        ObjectOutcome::Forbidden(params) => return Err(unread((Code::RbacForbidden, params))),
+        ObjectOutcome::Failed(code, params) => return Err(unread((code, params))),
     };
     let release = release.ok_or(ChangeProblem::BadAnswer)?;
     let latest = release.history.first().ok_or(ChangeProblem::Changed)?;

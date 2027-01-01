@@ -168,11 +168,11 @@
   -webkit-user-select: text; user-select: text;
 }
 .as-field input:focus-visible { outline: none; box-shadow: 0 0 0 var(--focus-ring-width) var(--r-focus); }
-.as-help { font-size: 12px; color: var(--text-3); overflow-wrap: anywhere; }
+.as-help { font-size: 12px; color: var(--text-3); overflow-wrap: anywhere; font-kerning: none; }
 .as-help.bad { color: var(--critical-text); }
-.as-key-saved { min-height: var(--control-h); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--text); }
+.as-key-saved { min-height: var(--control-h); display: flex; align-items: center; gap: var(--space-2); color: var(--text); }
 .as-saved-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--good); }
-.as-saved-text { margin-right: auto; }
+.as-saved-text { flex: 1; min-width: 0; }
 .as-key-memory { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); }
 .as-info {
   display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-3);

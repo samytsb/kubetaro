@@ -265,6 +265,31 @@ async fn the_pods_that_use_a_claim_keep_it_and_nothing_more_is_asked() {
     );
 }
 
+/// What rests on a list of Pods that is old is less sure, and keeps its place (B6).
+#[tokio::test]
+async fn offline_the_pods_that_keep_an_object_stay_its_cause() {
+    let claim_held = deleted(
+        "data",
+        Some("shop"),
+        &["example.com/keep", "kubernetes.io/pvc-protection"],
+        &json!({}),
+    );
+    let server = server(vec![(CLAIM, ok(&claim_held))]);
+    let pods = [using("web-0", &json!({}))];
+    let old = Freshness::PossiblyStale { last_proof: 1 };
+    for (freshness, certain) in [(Freshness::Live, true), (old, false)] {
+        let deletion = why(&server, &claim(), &state_with(&pods, freshness)).await;
+        let block = first(&deletion);
+        assert!(
+            matches!(block.what, BlockKind::PodsUseClaim { .. }),
+            "{:?}",
+            deletion.blocks
+        );
+        assert_eq!(block.certain, certain);
+        assert_eq!(deletion.blocks[1].what, BlockKind::Finalizer);
+    }
+}
+
 #[tokio::test]
 async fn a_claim_no_pod_uses_only_says_its_finalizer() {
     let deletion = why(&claim_server(), &claim(), &state(&[])).await;
@@ -521,6 +546,26 @@ async fn a_list_that_is_refused_is_named_and_not_asked_again() {
     assert_eq!(deletion.unread.len(), 1, "said again without asking");
 }
 
+/// Neither a watch nor the list of a table.
+#[tokio::test]
+async fn an_object_or_a_list_the_server_fails_to_give_was_not_read() {
+    let down = || FakeResponse::kube_status(500, "InternalError", "etcd is gone");
+    let failed = ChainRead::Failed {
+        code: Code::ReadFailed,
+    };
+    let cluster = server(vec![(NAMESPACE, down())]);
+    assert_eq!(
+        outcome(&cluster, &shop(), &Refusals::default()).await,
+        ReadOutcome::Unread(failed.clone())
+    );
+    let message = "Some resources are remaining: secrets. has 4 resource instances";
+    let cluster = server(vec![
+        (NAMESPACE, ok(&namespace(&remaining(message)))),
+        ("/api/v1/namespaces/shop/secrets", down()),
+    ]);
+    assert_eq!(why(&cluster, &shop(), &state(&[])).await.unread, [failed]);
+}
+
 // ------------------------------------------------------------------ the definition
 
 #[tokio::test]
@@ -676,13 +721,14 @@ async fn a_volume_still_bound_or_whose_disk_stays_says_so() {
     let failed = volume(
         &["external-provisioner.volume.kubernetes.io/finalizer"],
         json!({"phase": "Failed", "reason": "VolumeFailedDelete",
-            "message": "VolumeInUse: vol-0a1 is still attached"}),
+            "message": "Delete \"https://bot:kd-witness@disks.test/vol-0a1?key=kd-witness\": in use"}),
     );
     let deletion = why(&failed, &pv, &state(&[])).await;
     let block = first(&deletion);
     assert!(
         matches!(&block.what, BlockKind::DeletionFailed { said }
-            if said.reason == "VolumeFailedDelete"),
+            if said.reason == "VolumeFailedDelete"
+                && said.message == "Delete \"https://disks.test/vol-0a1?…\": in use"),
         "{block:?}"
     );
     assert_eq!(block.finalizers, [0]);
@@ -780,6 +826,10 @@ async fn a_controller_that_runs_or_cannot_be_seen_is_not_blamed() {
         .map(|hop| hop.seen.clone());
     assert_eq!(seen, Some(ControllerSeen::Unknown));
     assert!(!deletion.fails());
+    // Offline, what its list said last stays.
+    let old = Freshness::PossiblyStale { last_proof: 1 };
+    let deletion = why(&server, &checkout(), &state_with(&[controller(false)], old)).await;
+    assert!(deletion.fails(), "{:?}", deletion.blocks);
 }
 
 #[tokio::test]
@@ -872,7 +922,8 @@ async fn an_unknown_object_says_its_failing_condition_and_the_newest_event() {
         &json!({"status": {"conditions": [
             {"type": "Ready", "status": "True", "message": "fine"},
             {"type": "Synced", "status": "False", "reason": "ReconcileError",
-                "message": "cannot delete the bucket", "lastTransitionTime": DELETED}]}}),
+                "message": "cannot delete https://bot:kd-witness@s3.test/bucket",
+                "lastTransitionTime": DELETED}]}}),
     );
     let server = server(vec![(WIDGET, ok(&object))]);
     let ReadOutcome::Read(facts) = outcome(&server, &blue(), &Refusals::default()).await else {
@@ -888,6 +939,9 @@ async fn an_unknown_object_says_its_failing_condition_and_the_newest_event() {
         let said = explain(&facts, warning, &state(&[]), NOW).said;
         said.map(|said| said.reason)
     };
+    let own = explain(&facts, None, &state(&[]), NOW).said;
+    let own = own.map(|said| said.message);
+    assert_eq!(own.as_deref(), Some("cannot delete https://s3.test/bucket"));
     assert_eq!(reason(None).as_deref(), Some("ReconcileError"));
     assert_eq!(
         reason(Some(&event(DUE + 1))).as_deref(),

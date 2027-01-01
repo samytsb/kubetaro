@@ -8,8 +8,9 @@
 use std::time::Duration;
 
 use dioxus::prelude::*;
+use kd_api::resources::{CellValue, ColumnDef, ColumnType, KindMode, KindStatus};
 use kd_api::rows::{PodRow, ReadyCount, Severity};
-use kd_api::view::{NamespaceFilter, TableSnapshot};
+use kd_api::view::{NamespaceFilter, SortColumn, SortDirection, SortSpec, TableId, TableSnapshot};
 use kd_api::{Kind, ObjectKey};
 use kd_catalog::Catalog;
 use kd_shell::{AuthKind, HostPhase};
@@ -89,6 +90,11 @@ fn count(html: &str, needle: &str) -> usize {
 /// The width of the columns of the list but the name: the pixels of the grid template of
 /// its header row (the box, then the name, `minmax(0, 1fr)`, then the others).
 fn other_columns_width(html: &str) -> f64 {
+    column_widths(html).iter().sum()
+}
+
+/// The widths [`other_columns_width`] adds, the one of the box first.
+fn column_widths(html: &str) -> Vec<f64> {
     let thead = html.find("class=\"thead grid\"").expect("the header row");
     let style = &html[thead..];
     let start = style.find("grid-template-columns:").expect("a template") + 22;
@@ -105,7 +111,7 @@ fn other_columns_width(html: &str) -> f64 {
         .split_whitespace()
         .filter_map(|track| track.strip_suffix("px"))
         .map(|pixels| pixels.parse::<f64>().expect("a width in pixels"))
-        .sum()
+        .collect()
 }
 
 /// The Why tab of the drawer of a page, from its opening tag to the end of the page.
@@ -174,7 +180,7 @@ fn screen_two_shows_the_pods_table_like_the_reference() {
         "Ready",
         "Statut",
         "Redémarrages",
-        "Nœud",
+        "Node",
         "Âge",
     ];
     let mut last = 0;
@@ -298,7 +304,7 @@ fn the_column_chooser_hides_columns_of_the_pods_table() {
     ui.columns.menu = Some(2);
     let html = render(fixture::screen_two(), ui, "pods-columns");
     let table = &html[html.find("class=\"table\"").expect("the table")..];
-    assert!(!table.contains("title=\"Nœud\""));
+    assert!(!table.contains("title=\"Node\""));
     assert!(!table.contains("title=\"Redémarrages\""));
     assert!(!table.contains("ip-10-0-12-41"), "no Node cell");
     for header in ["Nom", "Namespace", "Ready", "Statut", "Âge"] {
@@ -331,7 +337,7 @@ fn the_column_chooser_hides_columns_of_the_pods_table() {
     };
     assert!(row("Nom").contains("aria-selected=\"true\""));
     assert!(row("Nom").contains("aria-disabled=\"true\""));
-    assert!(row("Nœud").contains("aria-selected=\"false\""));
+    assert!(row("Node").contains("aria-selected=\"false\""));
     assert!(row("Statut").contains("aria-selected=\"true\""));
     assert!(row("Colonnes par défaut").contains("aria-selected=\"false\""));
 }
@@ -648,6 +654,10 @@ fn an_empty_table_shows_why() {
         "<p class=\"empty-title\">Aucun résultat pour «{NBSP}zzzz{NBSP}»</p><p class=\"empty-note\">"
     )));
     assert!(html.contains(">Effacer le filtre</button>") && !html.contains("ghosts"));
+    // In a row and a cell: a screen reader is given nothing else of a grid.
+    let in_a_cell =
+        "<div role=\"row\"><div role=\"gridcell\"><div class=\"empty\" role=\"status\">";
+    assert!(html.contains(in_a_cell));
     // The count is in the main bar only: the rows shown over the total while the
     // filter hides rows, the whole sentence in its tooltip (the views count the scope).
     assert!(html.contains(&format!(
@@ -1164,6 +1174,598 @@ fn the_certificates_table_counts_expiries_and_tones_the_certificates() {
     );
 }
 
+/// The table of the Certificates with these columns and rows instead of its own.
+fn list_of(columns: &[(&str, ColumnType)], rows: &[(&str, &[CellValue])]) -> Fixture {
+    let mut fixture = cert_manager_fixture();
+    let view = std::sync::Arc::make_mut(&mut fixture.kind_view);
+    let row = view.table.rows.first().expect("a row").clone();
+    view.columns = columns
+        .iter()
+        .map(|(name, column_type)| ColumnDef {
+            name: name.to_string(),
+            column_type: *column_type,
+            format: String::new(),
+            priority: 0,
+        })
+        .collect();
+    view.primary_columns = columns.len();
+    view.table = TableSnapshot::empty(TableId::Resources);
+    view.table.unfiltered_count = u32::try_from(rows.len()).expect("a few rows");
+    for (name, cells) in rows {
+        let mut row = row.clone();
+        row.key.name = name.to_string();
+        row.cells = cells.to_vec();
+        row.primary_cells = u16::try_from(cells.len()).expect("a few cells");
+        view.table.rows.push_back_mut(row);
+    }
+    fixture
+}
+
+fn certificates_ui() -> UiState {
+    UiState {
+        screen: certificates_screen(),
+        ..UiState::default()
+    }
+}
+
+fn cell(text: &str) -> CellValue {
+    CellValue::Text(text.to_string())
+}
+
+/// The row of `name`, from its box to the menu at its end.
+fn row_of<'h>(html: &'h str, name: &str) -> &'h str {
+    let start = html
+        .find(&format!("Sélectionner {name}"))
+        .unwrap_or_else(|| panic!("no row {name}"));
+    let end = html[start..].find("aria-haspopup=\"menu\"");
+    &html[start..start + end.expect("the menu of the row")]
+}
+
+/// The strip over a list has the padlock of a refusal, the exclamation mark of a failure and
+/// the clock of what was read once: the arrows are for what is being read.
+#[test]
+fn a_refused_list_has_the_icon_of_a_refusal() {
+    let icon = |status: KindStatus, name: &str| {
+        let html = render(first_list(status, 2), certificates_ui(), name);
+        let strip = html.split("kind-banner\" role=\"status\">").nth(1);
+        let strip = strip.expect("the strip of the list");
+        strip[..strip.find("</svg>").expect("its icon")].to_string()
+    };
+    let lock = "<rect x=\"3.5\" y=\"7\"";
+    assert!(icon(refused(), "strip-refused").contains(lock));
+    let loading = icon(KindStatus::Ok, "strip-loading");
+    assert!(!loading.contains(lock));
+    let failed = KindStatus::Failed {
+        code: kd_api::Code::DetailTooLarge,
+    };
+    for (status, name) in [
+        (KindStatus::Offline, "strip-offline"),
+        (failed, "strip-failed"),
+    ] {
+        let icon = icon(status, name);
+        assert!(!icon.contains(lock), "{name}");
+        assert_ne!(icon, loading, "{name}: nothing is being read");
+    }
+    // Offline the list is not read again: the button is dimmed, with the reason.
+    for lost in [false, true] {
+        let mut taken = first_list(KindStatus::Ok, 2);
+        std::sync::Arc::make_mut(&mut taken.kind_view).mode = KindMode::Snapshot {
+            taken_at: fixture::NOW,
+            truncated: false,
+        };
+        taken.status.connection.unreachable = lost;
+        let html = render(taken, certificates_ui(), "strip-snapshot");
+        let end = html.find("Rafraîchir</button>").expect("the button");
+        let button = &html[html[..end].rfind("<button").expect("its tag")..end];
+        assert_eq!(button.contains("aria-disabled"), lost, "{button}");
+        assert_eq!(button.contains("title=\"Hors ligne"), lost, "{button}");
+        assert!(!html.contains(&loading), "a snapshot is not being read");
+    }
+}
+
+/// The table of `list_of` for another kind: the one of `plural` in `group`.
+fn list_of_kind(
+    (group, plural): (&str, &str),
+    columns: &[(&str, ColumnType)],
+    rows: &[(&str, &[CellValue])],
+) -> (Fixture, UiState) {
+    let id = kd_api::ResourceId::of(group, plural);
+    let mut fixture = list_of(columns, rows);
+    let kinds = std::sync::Arc::make_mut(&mut fixture.kinds);
+    let kind = kinds.kinds.first_mut().expect("a kind");
+    (kind.id, kind.kind) = (id, Kind::Resource(id));
+    (kind.group, kind.plural) = (group.to_string(), plural.to_string());
+    std::sync::Arc::make_mut(&mut fixture.kind_view).kind = Some(id);
+    let ui = UiState {
+        screen: kd_ui_dioxus::state::Screen::Kind(id),
+        ..UiState::default()
+    };
+    (fixture, ui)
+}
+
+/// The row `name` of a list of `kind` whose column `column` holds `text`, for a row this
+/// severe.
+fn status_row(kind: (&str, &str), column: &str, text: &str, severity: Severity) -> String {
+    let columns = [("Name", ColumnType::String), (column, ColumnType::String)];
+    let (mut fixture, ui) = list_of_kind(kind, &columns, &[("one", &[cell("one"), cell(text)])]);
+    let view = std::sync::Arc::make_mut(&mut fixture.kind_view);
+    let mut row = view.table.rows.first().expect("a row").clone();
+    row.severity = severity;
+    view.table.rows = std::iter::once(row).collect();
+    let html = render(fixture, ui, &format!("list-status-{}-{text}", kind.1));
+    row_of(&html, "one").to_string()
+}
+
+/// The status of a row has the colour of its dot, whatever the kind the word comes from.
+#[test]
+fn a_status_has_the_colour_of_its_row() {
+    let rollouts = ("argoproj.io", "rollouts");
+    let sets = ("argoproj.io", "applicationsets");
+    let orders = ("acme.cert-manager.io", "orders");
+    for (kind, column, text, severity, class) in [
+        (sets, "Status", "Error", Severity::Failing, "st crit"),
+        (sets, "Status", "Empty", Severity::Warning, "st warn"),
+        (rollouts, "Phase", "Degraded", Severity::Failing, "st crit"),
+        (orders, "State", "invalid", Severity::Failing, "st crit"),
+        (
+            ("", "nodes"),
+            "Status",
+            "NotReady",
+            Severity::Failing,
+            "st crit",
+        ),
+    ] {
+        let row = status_row(kind, column, text, severity);
+        let toned = format!("<span class=\"{class}\"><span>{text}</span></span>");
+        assert!(row.contains(&toned), "{text} of {}", kind.1);
+    }
+    for (kind, column, text) in [
+        (rollouts, "Phase", "Healthy"),
+        (sets, "Status", "Up to date"),
+    ] {
+        let row = status_row(kind, column, text, Severity::Healthy);
+        assert!(!row.contains("class=\"st "), "{text} of {}", kind.1);
+    }
+    // The colour of another word than the one the row fails by would be a guess.
+    let columns = [
+        ("Name", ColumnType::String),
+        ("Ready", ColumnType::String),
+        ("Status", ColumnType::String),
+    ];
+    let said = "secret not found";
+    let rows: [(&str, &[CellValue]); 1] = [("one", &[cell("one"), cell("False"), cell(said)])];
+    let html = render(
+        list_of(&columns, &rows),
+        certificates_ui(),
+        "list-ready-status",
+    );
+    let row = row_of(&html, "one");
+    assert!(row.contains(">False</span>") && row.contains("class=\"st crit\""));
+    assert!(row.contains(&format!("title=\"{said}\"><span>{said}</span>")));
+}
+
+/// A sentence in the "Status" of a custom kind says nothing of its rows: it gives way, and the
+/// names stay whole.
+#[test]
+fn a_long_status_of_a_custom_kind_leaves_the_name_its_room() {
+    const SAID: &str = "waiting for the upstream registry to accept the credentials of the mirror";
+    const NAME: &str = "payments-api-mirror-eu-west-3-primary";
+    let columns = [
+        ("Name", ColumnType::String),
+        ("Status", ColumnType::String),
+        ("Class", ColumnType::String),
+    ];
+    let cells = [cell(NAME), cell(SAID), cell("standard")];
+    let mirrors = ("example.com", "mirrors");
+    let (fixture, mut ui) = list_of_kind(mirrors, &columns, &[(NAME, &cells)]);
+    let table = ui.table_mut(TableId::Resources);
+    table.resized = true;
+    table.viewport_width = 700.0;
+    let html = render(fixture, ui, "list-long-status");
+    assert!(html.contains(&format!(">{NAME}<")), "the name is whole");
+    // The box, the namespace, the status, the class, then the menu.
+    let widths = column_widths(&html);
+    assert_eq!(widths.len(), 5, "no column left: {widths:?}");
+    assert!(widths[2] < 300.0, "{widths:?}");
+}
+
+/// The commit an Application runs has the 12 characters it has on its page, and is whole in
+/// the tooltip.
+#[test]
+fn a_commit_of_the_applications_is_cut_as_on_their_page() {
+    const COMMIT: &str = "d9e5c9fde7821723ca7da4899e5032fd5837fcdc";
+    let columns = [
+        ("Name", ColumnType::String),
+        ("Revision", ColumnType::String),
+    ];
+    let rows: [(&str, &[CellValue]); 2] = [
+        ("git", &[cell("git"), cell(COMMIT)]),
+        ("chart", &[cell("chart"), cell("1.42.0")]),
+    ];
+    let (fixture, ui) = list_of_kind(("argoproj.io", "applications"), &columns, &rows);
+    let html = render(fixture, ui, "list-revisions");
+    let shown =
+        |whole: &str, text: &str| html.contains(&format!("title=\"{whole}\"><span>{text}</span>"));
+    assert!(shown(COMMIT, "d9e5c9fde782"));
+    assert!(shown("1.42.0", "1.42.0"));
+}
+
+/// The first list of the Certificates in `status`, `received` rows in.
+fn first_list(status: KindStatus, received: usize) -> Fixture {
+    let mut fixture = cert_manager_fixture();
+    fixture.status.connection.context = Some("it's prod".to_string());
+    let view = std::sync::Arc::make_mut(&mut fixture.kind_view);
+    if received == 0 {
+        view.table = TableSnapshot::empty(TableId::Resources);
+    }
+    view.mode = KindMode::Loading {
+        received: u32::try_from(received).expect("a few rows"),
+    };
+    view.status = status;
+    fixture
+}
+
+fn refused() -> KindStatus {
+    KindStatus::Forbidden {
+        verb: "list".to_string(),
+    }
+}
+
+/// The head of a table.
+const TABLE_HEAD: &str = "class=\"thead grid\"";
+
+/// Nothing was read and nothing comes: no word of loading, no row on its way, no head over rows
+/// that are not there, and no zero for what is not known.
+#[test]
+fn a_refused_list_does_not_say_that_it_is_loading() {
+    let counted = "<h1>Certificates</h1><span class=\"count\">";
+    let html = render(
+        first_list(KindStatus::Ok, 0),
+        certificates_ui(),
+        "list-first",
+    );
+    assert!(html.contains("Chargement… 0 ligne<") && html.contains("class=\"ghosts"));
+    assert!(
+        html.contains(TABLE_HEAD),
+        "a list on its way has its columns"
+    );
+    for (name, status) in [
+        ("list-refused", refused()),
+        ("list-offline", KindStatus::Offline),
+    ] {
+        let html = render(first_list(status, 0), certificates_ui(), name);
+        assert!(
+            html.contains("<span class=\"n\">Pas prêts</span>"),
+            "{name}"
+        );
+        for wrong in [
+            "Chargement…",
+            "class=\"ghosts",
+            counted,
+            "<span class=\"c\">0</span>",
+            "Aucun objet",
+            TABLE_HEAD,
+            "Sélectionner toutes les lignes affichées",
+        ] {
+            assert!(!html.contains(wrong), "{name}: {wrong}");
+        }
+    }
+    // One namespace refused among those picked: what the others gave is there.
+    let html = render(first_list(refused(), 4), certificates_ui(), "list-partly");
+    assert!(html.contains(&format!("{counted}4</span>")));
+    assert!(html.contains("Chargement… 4 lignes"));
+    assert!(html.contains(TABLE_HEAD));
+}
+
+/// As the refusal of the Pods (L6): the command names the context, and can be taken away.
+#[test]
+fn the_command_of_a_refused_list_is_copied_and_names_the_context() {
+    let command = |html: &str| -> String {
+        let code = html.split("id=\"kd-kind-command\" class=\"mono selectable\">");
+        let text = code.last().and_then(|rest| rest.split("</code>").next());
+        text.unwrap_or_default().replace("&#39;", "'")
+    };
+    let html = render(
+        first_list(refused(), 0),
+        certificates_ui(),
+        "list-refused-command",
+    );
+    assert_eq!(
+        command(&html),
+        r"kubectl auth can-i list certificates --all-namespaces --context='it'\''s prod'"
+    );
+    assert_eq!(count(&html, ">Copier la commande</button>"), 1);
+    // The strip wraps: the command and its button go to the next line together.
+    let together = html.split("<span class=\"can-i\">").nth(1);
+    let together = together.and_then(|rest| rest.split("</span>").next());
+    let together = together.expect("the command and its button");
+    assert!(together.contains("id=\"kd-kind-command\""));
+    assert!(together.contains(">Copier la commande</button>"));
+
+    let mut picked = first_list(refused(), 0);
+    let view = std::sync::Arc::make_mut(&mut picked.kind_view);
+    view.namespace = NamespaceFilter::one("web");
+    let html = render(picked, certificates_ui(), "list-refused-namespace");
+    assert_eq!(
+        command(&html),
+        r"kubectl auth can-i list certificates --namespace web --context='it'\''s prod'"
+    );
+}
+
+/// The first column of the Events is one word: the room goes to the message.
+#[test]
+fn the_message_of_an_event_has_the_room_its_type_does_not_need() {
+    const MESSAGE: &str =
+        "Error: couldn't find key password in Secret kd-it-app/api-keys, back-off";
+    let event = |kind: &str| {
+        [
+            cell(kind),
+            cell("ErrImageNeverPull"),
+            cell("pod/payments-api-7d9f8b6c5-x2v4q"),
+            cell(MESSAGE),
+            CellValue::Integer(7),
+            cell("5s"),
+        ]
+    };
+    let columns = ["Type", "Reason", "Object", "Message", "Count", "Last Seen"];
+    let columns = columns.map(|name| (name, ColumnType::String));
+    let fixture = list_of(
+        &columns,
+        &[
+            (
+                "payments-api-7d9f8b6c5-x2v4q.18f4ec12bd9ed995",
+                &event("Warning"),
+            ),
+            (
+                "payments-api-7d9f8b6c5-x2v4q.18f4ec12c58ba6bc",
+                &event("Normal"),
+            ),
+        ],
+    );
+    let mut ui = certificates_ui();
+    let table = ui.table_mut(TableId::Resources);
+    table.resized = true;
+    table.viewport_width = 1_150.0;
+    let html = render(fixture, ui, "events-columns");
+    let widths = column_widths(&html);
+    // The box, then the type, its namespace, its reason, the object, the message.
+    let first = 1_150.0 - 2.0 * ROW_INSET - widths.iter().sum::<f64>();
+    let message = widths[4];
+    assert!(first < 100.0, "the type has {first} px");
+    let others = widths.iter().enumerate().filter(|(index, _)| *index != 4);
+    for (index, width) in others {
+        assert!(
+            *width < message,
+            "{index}: {width} px, the message {message}"
+        );
+    }
+}
+
+/// The API server says "string" of columns that hold numbers: what they hold decides, for the
+/// header and the cells alike.
+#[test]
+fn a_column_of_numbers_is_at_the_right_whatever_its_type() {
+    let fixture = list_of(
+        &[
+            ("Name", ColumnType::String),
+            ("Ready", ColumnType::String),
+            ("Data", ColumnType::String),
+            ("Mixed", ColumnType::String),
+            ("Unset", ColumnType::String),
+            ("Shares", ColumnType::String),
+            ("Nothing", ColumnType::String),
+        ],
+        &[
+            (
+                "one",
+                &[
+                    cell("one"),
+                    cell("1/1"),
+                    CellValue::Integer(12),
+                    CellValue::Integer(5),
+                    CellValue::Empty,
+                    cell("128"),
+                    cell("<none>"),
+                ],
+            ),
+            (
+                "two",
+                &[
+                    cell("two"),
+                    cell("0/1"),
+                    CellValue::Empty,
+                    cell("50%"),
+                    CellValue::Empty,
+                    cell("<none>"),
+                    cell("<none>"),
+                ],
+            ),
+        ],
+    );
+    let html = render(fixture, certificates_ui(), "list-numbers");
+    for (name, numeric) in [
+        ("Ready", false),
+        ("Data", true),
+        ("Mixed", false),
+        ("Unset", false),
+        ("Shares", true),
+        ("Nothing", false),
+    ] {
+        assert_eq!(header_is_numeric(&html, name), numeric, "{name}");
+    }
+    assert!(html.contains("class=\"cell num\" role=\"gridcell\" title=\"12\""));
+    assert!(html.contains("class=\"cell\" role=\"gridcell\" title=\"1/1\""));
+    assert!(html.contains("class=\"cell\" role=\"gridcell\" title=\"5\""));
+
+    // A port is a name: its column does not jump to the left once a row has two of them.
+    let ports = [
+        ("Ports", ColumnType::String, cell("80")),
+        ("PORT(S)", ColumnType::String, cell("443")),
+        ("Port", ColumnType::Integer, CellValue::Integer(8080)),
+    ];
+    for (name, column_type, port) in ports {
+        let columns = [("Name", ColumnType::String), (name, column_type)];
+        let rows: [(&str, &[CellValue]); 1] = [("one", &[cell("one"), port])];
+        let html = render(list_of(&columns, &rows), certificates_ui(), "list-ports");
+        assert!(!header_is_numeric(&html, name), "{name}");
+        assert!(!html.contains("class=\"cell num"), "{name}");
+    }
+
+    // A name is a name, also when it is made of digits.
+    let columns = [("Type", ColumnType::String), ("Object", ColumnType::String)];
+    let rows: [(&str, &[CellValue]); 1] = [("one", &[cell("Normal"), cell("123")])];
+    let mut fixture = list_of(&columns, &rows);
+    std::sync::Arc::make_mut(&mut fixture.kind_view).columns[1].format = "name".to_string();
+    let html = render(fixture, certificates_ui(), "list-name-digits");
+    assert!(!header_is_numeric(&html, "Object"));
+}
+
+/// Whether the header `name` of the list is at the right, over numbers.
+fn header_is_numeric(html: &str, name: &str) -> bool {
+    let label = format!("<span class=\"label\" title=\"{name}\">");
+    let (before, _) = html.split_once(&label).expect("the header");
+    let class = before.rsplit("class=\"").next().unwrap_or_default();
+    class.split('"').next().unwrap_or_default().contains("num")
+}
+
+/// The first row of a list does not move the headers: the numbers the API server calls text
+/// are known before they come.
+#[test]
+fn the_headers_of_an_empty_list_are_where_its_rows_put_them() {
+    let columns = [
+        ("Name", ColumnType::String),
+        ("Ready", ColumnType::String),
+        ("Up-to-date", ColumnType::String),
+        ("Available", ColumnType::String),
+    ];
+    let rows: [(&str, &[CellValue]); 1] =
+        [("one", &[cell("one"), cell("1/1"), cell("1"), cell("1")])];
+    let deployments = ("apps", "deployments");
+    let (full, ui) = list_of_kind(deployments, &columns, &rows);
+    let (empty, _) = list_of_kind(deployments, &columns, &[]);
+    let (mut hidden, _) = list_of_kind(deployments, &columns, &[]);
+    let view = std::sync::Arc::make_mut(&mut hidden.kind_view);
+    view.table.filter = "zzzz".to_string();
+    view.table.unfiltered_count = 4;
+    for (name, fixture) in [("full", full), ("empty", empty), ("hidden", hidden)] {
+        let html = render(fixture, ui.clone(), &format!("list-headers-{name}"));
+        for (header, numeric) in [("Ready", false), ("Up-to-date", true), ("Available", true)] {
+            assert_eq!(
+                header_is_numeric(&html, header),
+                numeric,
+                "{name}: {header}"
+            );
+        }
+    }
+}
+
+/// An age that gets one letter longer moves no column.
+#[test]
+fn the_columns_stay_while_the_ages_grow() {
+    let ages = [94_000, 128_000, 133_000, 7 * 3_600_000 + 59 * 60_000];
+    let kinds = ages.map(|age| {
+        let columns = [
+            ("Name", ColumnType::String),
+            ("Data", ColumnType::Integer),
+            ("Age", ColumnType::Date),
+        ];
+        let at = CellValue::Date(fixture::NOW - age);
+        let rows: [(&str, &[CellValue]); 1] = [("one", &[cell("one"), CellValue::Integer(3), at])];
+        column_widths(&render(
+            list_of(&columns, &rows),
+            certificates_ui(),
+            "list-ages",
+        ))
+    });
+    let pods = ages.map(|age| {
+        let mut fixture = fixture::screen_two();
+        let mut pods = TableSnapshot::clone(&fixture.pods);
+        let mut pod = pods.rows.first().expect("a Pod").clone();
+        pod.created_at = fixture::NOW - age;
+        pods.rows = std::iter::once(pod).collect();
+        fixture.pods = pods.into();
+        column_widths(&render(fixture, UiState::default(), "pods-ages"))
+    });
+    for widths in [kinds, pods] {
+        for (width, age) in widths.iter().zip(ages) {
+            assert_eq!(width, &widths[0], "{age}");
+        }
+    }
+}
+
+/// A list says that a namespace, a view or a filter hides its rows when it has some; without
+/// any, there is no such object.
+#[test]
+fn a_list_that_holds_nothing_does_not_blame_what_is_picked() {
+    let page = |held: u32, scoped: bool, name: &str| {
+        let mut fixture = list_of(&[("Name", ColumnType::String)], &[]);
+        let view = std::sync::Arc::make_mut(&mut fixture.kind_view);
+        view.namespace = NamespaceFilter::one("web");
+        view.table.unfiltered_count = held;
+        if scoped {
+            view.scope = NamespaceFilter::one("web");
+        }
+        render(fixture, certificates_ui(), name)
+    };
+    let nowhere = page(0, false, "list-none-held");
+    assert!(nowhere.contains("<p class=\"empty-title\">Aucun objet</p>"));
+    assert!(!nowhere.contains("Effacer le filtre</button>"));
+    // Rows in another namespace, or the other namespaces not read at all.
+    for html in [
+        page(3, false, "list-elsewhere"),
+        page(0, true, "list-one-namespace-read"),
+    ] {
+        assert!(html.contains("Rien dans le namespace web"));
+        assert!(html.contains(">Effacer le filtre</button>"));
+    }
+    let mut fixture = fixture::screen_two();
+    let mut pods = TableSnapshot::empty(TableId::Pods);
+    pods.namespace = NamespaceFilter::one("web");
+    fixture.pods = pods.into();
+    fixture.status.phase = HostPhase::Live;
+    fixture.status.lists.clear();
+    let html = render(fixture, UiState::default(), "pods-none-held");
+    assert!(
+        html.contains("<p class=\"empty-title\">Aucun Pod"),
+        "no Pod"
+    );
+    assert!(!html.contains("Effacer le filtre</button>"));
+}
+
+/// The tone of a date that comes close does not move it out of its column.
+#[test]
+fn every_expiry_of_the_certificates_is_on_the_same_side() {
+    let html = render(cert_manager_fixture(), certificates_ui(), "cert-expires");
+    for (name, text, toned) in [
+        ("shop-tls", "dans 5d", true),
+        ("www-tls", "dans 70d", false),
+    ] {
+        let row = row_of(&html, name);
+        let before = row.split(&format!("title=\"{text}\"")).next();
+        let class = before.and_then(|before| before.rsplit("class=\"").next());
+        assert!(
+            class.is_some_and(|class| class.starts_with("cell num")),
+            "{name}"
+        );
+        assert_eq!(row.contains("class=\"st crit\""), toned, "{name}");
+    }
+}
+
+/// The sort by a column of the server has the words of the other lists.
+#[test]
+fn a_sort_by_a_column_of_the_server_says_that_it_is_a_sort() {
+    let mut fixture = cert_manager_fixture();
+    let view = std::sync::Arc::make_mut(&mut fixture.kind_view);
+    view.table.sort = SortSpec {
+        column: SortColumn::Cell(2),
+        direction: SortDirection::Ascending,
+    };
+    let html = render(fixture, certificates_ui(), "list-sorted");
+    let label = format!("Tri{NBSP}: Issuer ↑");
+    assert!(html.contains(&format!(">{label}<")));
+    assert!(html.contains(&format!("title=\"{label}\"")));
+}
+
 /// The API server sends the columns as the CRD declares them: two may have one name (the name
 /// of a report and the one of what it is about), or the name of the column of the app.
 #[test]
@@ -1189,7 +1791,7 @@ fn the_why_tab_of_a_certificate_draws_its_issuance_chain() {
     use kd_api::Freshness;
     use kd_api::detail::{
         DetailHeader, DetailPresence, DetailStatus, DetailSummary, DetailTab, DetailView,
-        MetadataView,
+        EventsRead, MetadataView,
     };
     use kd_api::resources::cert_manager::{
         self, ChainRead, ChallengeStep, IssuanceChain, OrderStep, RequestStep, fields,
@@ -1274,6 +1876,7 @@ fn the_why_tab_of_a_certificate_draws_its_issuance_chain() {
         metadata: MetadataView::default(),
         summary: summary(issuance),
         events: Vec::new(),
+        events_read: EventsRead::Done,
         tabs: vec![DetailTab::Overview],
         computed_at: now,
     };
@@ -2093,6 +2696,125 @@ fn a_certificate_badge_reads_its_ready_state() {
     }
 }
 
+/// The page of a Certificate opened from its list, then over another one: the same two badges.
+#[test]
+fn a_certificate_that_ends_soon_looks_the_same_without_its_row() {
+    use kd_api::detail::{ConditionState, ConditionView, DetailSummary, DetailTab};
+    use kd_api::resources::{KindView, SummaryField, cert_manager};
+    let key = ObjectKey::namespaced(
+        Kind::Resource(cert_manager::certificates()),
+        "web",
+        "search-tls",
+    );
+    // 21 days after the clock of the fixtures.
+    let ends = SummaryField {
+        label: cert_manager::fields::NOT_AFTER.to_string(),
+        value: "2026-12-05 09:12:00 UTC".to_string(),
+    };
+    let mut detail = fixture::resource_detail(key.clone(), vec![ends], None);
+    if let DetailSummary::Resource(summary) = &mut detail.summary {
+        // What kd-core gives to one that ends within 30 days.
+        summary.severity = Severity::Warning;
+        summary.conditions = vec![ConditionView {
+            condition_type: "Ready".to_string(),
+            status: ConditionState::True,
+            reason: None,
+            message: None,
+            last_transition_at: None,
+        }];
+    }
+    for listed in [true, false] {
+        let mut fixture = cert_manager_fixture();
+        fixture.data.detail = Some(Box::new(detail.clone()));
+        if !listed {
+            fixture.kind_view = std::sync::Arc::new(KindView::closed());
+        }
+        let ui = UiState {
+            screen: certificates_screen(),
+            ..fixture::detail_ui(key.clone(), DetailTab::Overview)
+        };
+        let html = render(fixture, ui, &format!("cert-manager-badges-{listed}"));
+        for badge in [
+            "<span class=\"pbadge ok\"><i></i>Prêt</span>",
+            "<span class=\"pbadge warn\"><i></i>Expire dans 21d</span>",
+        ] {
+            assert!(html.contains(badge), "listed: {listed}, {badge}");
+        }
+    }
+    // The page opens before the cluster gave the Certificate: nobody knows when it ends.
+    if let DetailSummary::Resource(summary) = &mut detail.summary {
+        summary.conditions.clear();
+        summary.fields.clear();
+    }
+    let mut fixture = cert_manager_fixture();
+    fixture.data.detail = Some(Box::new(detail));
+    fixture.kind_view = std::sync::Arc::new(KindView::closed());
+    let ui = UiState {
+        screen: certificates_screen(),
+        ..fixture::detail_ui(key, DetailTab::Overview)
+    };
+    let html = render(fixture, ui, "cert-manager-badges-loading");
+    assert!(!html.contains("class=\"pbadge"), "a badge before the read");
+}
+
+/// One whose Ready is unknown or absent is critical, in its header as in its row.
+#[test]
+fn a_certificate_that_nobody_knows_ready_is_critical_in_its_header() {
+    use kd_api::detail::{ConditionState, ConditionView, DetailSummary, DetailTab};
+    use kd_api::resources::{CellValue, KindView, SummaryField, cert_manager};
+    let certificates = Kind::Resource(cert_manager::certificates());
+    let key = ObjectKey::namespaced(certificates, "web", "search-tls");
+    let unknown = ConditionView {
+        condition_type: "Ready".to_string(),
+        status: ConditionState::Unknown,
+        reason: None,
+        message: None,
+        last_transition_at: None,
+    };
+    for (cell, conditions) in [("", Vec::new()), ("Unknown", vec![unknown])] {
+        // Every one that was read names its Secret.
+        let secret = SummaryField {
+            label: cert_manager::fields::SECRET.to_string(),
+            value: "search-tls".to_string(),
+        };
+        let mut detail = fixture::resource_detail(key.clone(), vec![secret], None);
+        if let DetailSummary::Resource(summary) = &mut detail.summary {
+            // What kd-core gives to one that is not known to be ready.
+            summary.severity = Severity::Failing;
+            summary.conditions = conditions;
+        }
+        for listed in [true, false] {
+            let mut fixture = cert_manager_fixture();
+            fixture.data.detail = Some(Box::new(detail.clone()));
+            if listed {
+                let view = std::sync::Arc::make_mut(&mut fixture.kind_view);
+                let ready = view
+                    .columns
+                    .iter()
+                    .position(|column| column.name == "Ready");
+                let ready = ready.expect("a column");
+                let rows = view.table.rows.iter().cloned().map(|mut row| {
+                    if row.key == key {
+                        row.severity = Severity::Failing;
+                        row.cells[ready] = CellValue::Text(cell.to_string());
+                    }
+                    row
+                });
+                view.table.rows = rows.collect();
+            } else {
+                fixture.kind_view = std::sync::Arc::new(KindView::closed());
+            }
+            let ui = UiState {
+                screen: certificates_screen(),
+                ..fixture::detail_ui(key.clone(), DetailTab::Overview)
+            };
+            let html = render(fixture, ui, "cert-manager-unknown");
+            let badge = "<span class=\"pbadge bad\"><i></i>Prêt · inconnu</span>";
+            assert!(html.contains(badge), "listed: {listed}, {cell:?}");
+        }
+    }
+}
+
 /// The delete pages (spec "Delete a resource", section 14): the dialog of a bare Pod,
 /// of a Pod managed by a ReplicaSet and of a Namespace (French, and German for the
 /// last two), the banners of a refused (403) and of a conflicting (409) delete, and the
@@ -2180,7 +2902,8 @@ fn the_delete_pages_render() {
     let html = render(forbidden, UiState::default(), "delete-banner-403");
     assert!(html.contains("Suppression de Pod payments/api-0 refusée (403) pour"));
     assert!(html.contains("Réponse du cluster"));
-    assert!(html.contains("kubectl auth can-i delete pods"));
+    assert!(html.contains(&command));
+    assert_eq!(count(&html, "can-i delete"), 1, "the whole command, once");
     let conflict = banner(
         Code::DeleteConflict,
         &[(
@@ -2190,6 +2913,7 @@ fn the_delete_pages_render() {
     );
     let html = render(conflict, UiState::default(), "delete-banner-409");
     assert!(html.contains("a changé depuis l&#39;affichage (409)"));
+    assert!(html.contains(" <code class=\"banner-code\">delete.conflict<"));
 
     // A long dotted name (no hyphen): it wraps inside the dialog.
     let crd =
@@ -2646,7 +3370,6 @@ Pour vérifier :\n```\nkubectl --context=kind-kwok-bench get externalsecret db -
         kd_api::view::TableId::Pods,
         fixture::screen_two_pods().selected.expect("a selected Pod"),
         kd_api::detail::DetailTab::Overview,
-        true,
     );
     let html = render_with(
         fixture::screen_two(),
@@ -2834,6 +3557,39 @@ Pour vérifier :\n```\nkubectl --context=kind-kwok-bench get externalsecret db -
     let html = render_with(fixture, ui, "assistant-settings-de", german(), configured());
     assert!(html.contains(">Assistent-Einstellungen<"));
 
+    // The test runs: its button is dimmed and keeps the focus, or Escape would reach nothing.
+    let (mut fixture, ui) = settings();
+    fixture.data.assistant.tested = None;
+    let html = render_with(
+        fixture,
+        ui,
+        "assistant-settings-test",
+        Catalog::french_utc(),
+        configured(),
+    );
+    let tag = &html[html.find("class=\"btn as-test\"").expect("the button")..];
+    let tag = &tag[..tag.find('>').expect("its end")];
+    assert!(
+        tag.contains("aria-disabled=\"true\"") && !tag.contains(" disabled"),
+        "{tag}"
+    );
+
+    // The key store answers: the buttons that asked it keep the focus too.
+    let (fixture, mut ui) = settings();
+    if let Some(draft) = ui.assistant.settings.as_mut() {
+        draft.busy = true;
+    }
+    let page = "assistant-settings-busy";
+    let html = render_with(fixture, ui, page, Catalog::french_utc(), configured());
+    for label in [">Remplacer<", ">Oublier<"] {
+        let end = html.find(label).expect("the button");
+        let tag = &html[html[..end].rfind("<button").expect("its tag")..end];
+        assert!(
+            tag.contains("aria-disabled=\"true\"") && !tag.contains(" disabled"),
+            "{tag}"
+        );
+    }
+
     // The place of the key is named as each system names it: beside a saved key, then
     // under the field that takes a new one.
     for (page, place, saved, goes_to) in [
@@ -2884,6 +3640,46 @@ Pour vérifier :\n```\nkubectl --context=kind-kwok-bench get externalsecret db -
     assert!(html.contains(">Ce système n&#39;offre aucun endroit sûr où enregistrer la clé"));
     assert!(html.contains(">Garder jusqu&#39;à la fermeture<"));
     assert!(!html.contains("kd-witness-llm-key"));
+
+    // Each field has its help as its description, and says when it is refused.
+    let (fixture, mut ui) = settings();
+    ui.assistant.settings = Some(SettingsDraft {
+        base_url: "llm.example.internal".to_string(),
+        model: "deepseek-chat".to_string(),
+        url_problem: true,
+        key_problem: Some(KeyFieldProblem::Needed),
+        ..SettingsDraft::default()
+    });
+    let html = render_with(
+        fixture,
+        ui,
+        "assistant-refused-fields",
+        Catalog::french_utc(),
+        configured(),
+    );
+    for (field, refused, help) in [
+        ("kd-as-url", true, "Utilisez https"),
+        ("kd-as-model", false, ""),
+        ("kd-as-key", true, "Saisissez la clé d&#39;API."),
+    ] {
+        let at = html.find(&format!("id=\"{field}\"")).expect("the field");
+        let input = &html[at..at + html[at..].find('>').expect("its end")];
+        assert!(
+            input.contains(&format!("aria-invalid=\"{refused}\"")),
+            "{input}"
+        );
+        assert!(
+            input.contains(&format!("aria-describedby=\"{field}-help\"")),
+            "{input}"
+        );
+        let class = if refused { "as-help bad" } else { "as-help" };
+        assert!(
+            html.contains(&format!(
+                "<span class=\"{class}\" role=\"status\"><span id=\"{field}-help\">{help}"
+            )),
+            "{field}"
+        );
+    }
 
     // The key kept in memory: the dialog says so, and the assistant is on though the
     // preferences say that no key is saved.

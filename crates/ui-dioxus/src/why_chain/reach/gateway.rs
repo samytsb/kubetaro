@@ -275,7 +275,7 @@ impl Way<'_> {
     pub(super) fn unread_gateways(&self) -> Vec<Option<WhyNote>> {
         let gateways = self.reach.route.iter().flat_map(|route| &route.gateways);
         let note = |step: &str, read: &ChainRead, namespace: Option<&str>| {
-            unread_note(self.catalog, step, read, Where::of(namespace))
+            unread_note(self.catalog, step, read, Where::of(namespace), self.context)
         };
         gateways
             .flat_map(|hop| {

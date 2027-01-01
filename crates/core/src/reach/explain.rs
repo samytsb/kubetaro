@@ -11,7 +11,7 @@ use kd_api::reach::{
 };
 use kd_api::resources::cert_manager::ChainRead;
 use kd_api::time::UnixMillis;
-use kd_api::{Kind, ObjectKey};
+use kd_api::{Code, Kind, ObjectKey};
 
 use super::gateway_breaks::{backend_breaks, route_breaks};
 use super::read::{
@@ -20,7 +20,7 @@ use super::read::{
 };
 use crate::model::pod::ContainerPort;
 use crate::model::pod_status::display_status;
-use crate::model::{Pod, State};
+use crate::model::{FirstList, Pod, State};
 
 /// The way of a request and its breaks, the one where it stops first.
 ///
@@ -112,6 +112,7 @@ pub fn pods_mark(facts: &ReachFacts, state: &State) -> u64 {
         let pods = pods_hop(&service.key, &found.selector, state).0;
         // Not the number of Pods of the namespace: those of others come and go.
         (pods.live, pods.selected, pods.ready, pods.ended).hash(&mut hasher);
+        std::mem::discriminant(&pods.read).hash(&mut hasher);
         (&pods.ready_pods, &pods.declared).hash(&mut hasher);
         for pod in &pods.not_ready {
             (&pod.key, &pod.status).hash(&mut hasher);
@@ -126,7 +127,7 @@ pub fn pods_mark(facts: &ReachFacts, state: &State) -> u64 {
 /// Certain before leads, what stops a request before what bothers it, a workload scaled to 0
 /// on purpose after what is wrong.
 fn rank(found: &ReachBreak) -> u8 {
-    match (found.gravity, found.certain) {
+    match (found.gravity, found.was_proven()) {
         (BreakGravity::Critical, true) => 0,
         (BreakGravity::Critical, false) => 1,
         (BreakGravity::Attention, true) => 2,
@@ -140,6 +141,7 @@ pub(super) fn found(what: BreakKind, gravity: BreakGravity, certain: bool) -> Re
         what,
         gravity,
         certain,
+        dated: false,
         service: None,
         gateway: None,
     }
@@ -147,6 +149,14 @@ pub(super) fn found(what: BreakKind, gravity: BreakGravity, certain: bool) -> Re
 
 pub(super) fn certain(what: BreakKind, gravity: BreakGravity) -> ReachBreak {
     found(what, gravity, true)
+}
+
+/// What a list of Pods says, `proven` when it is live or when something just read says it too.
+fn listed(what: BreakKind, gravity: BreakGravity, proven: bool) -> ReachBreak {
+    ReachBreak {
+        dated: !proven,
+        ..found(what, gravity, proven)
+    }
 }
 
 pub(super) fn lead(what: BreakKind) -> ReachBreak {
@@ -401,13 +411,17 @@ impl ServiceView {
                 Some(workload) => (BreakKind::NoPodCreated { workload }, BreakGravity::Critical),
                 None => (BreakKind::NoPodSelected, BreakGravity::Critical),
             };
-            breaks.push(found(what, gravity, pods.live || no_target));
+            breaks.push(listed(what, gravity, pods.live || no_target));
             return;
         }
         let unknown = self.port_breaks(breaks);
         if pods.ready == 0 && !self.hop.publishes_not_ready && !ready_address {
             let proven = pods.live || self.no_ready_address();
-            breaks.push(found(BreakKind::NoPodReady, BreakGravity::Critical, proven));
+            breaks.push(listed(
+                BreakKind::NoPodReady,
+                BreakGravity::Critical,
+                proven,
+            ));
         } else if !unknown && self.no_ready_address() {
             breaks.push(no_endpoint);
         }
@@ -445,7 +459,7 @@ impl ServiceView {
             breaks.push(if hop.headless && !self.from_outside {
                 lead(what)
             } else {
-                found(what, gravity, hop.pods.live)
+                listed(what, gravity, hop.pods.live)
             });
         }
         // `containerPort` is informative: a lead, and only when the Pods declare ports.
@@ -531,6 +545,13 @@ fn declared_text(port: &ContainerPort) -> String {
 pub(crate) fn pods_read(state: &State, namespace: Option<&str>) -> ChainRead {
     match state.freshness_for(Kind::Pod, namespace) {
         Freshness::Forbidden { .. } => forbidden("list", "pods"),
+        Freshness::Untracked
+            if state.first_list(Kind::Pod, namespace) == Some(FirstList::Failed) =>
+        {
+            ChainRead::Failed {
+                code: Code::ReadFailed,
+            }
+        }
         Freshness::Untracked => ChainRead::Loading,
         _ => ChainRead::Listed,
     }

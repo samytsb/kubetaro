@@ -35,6 +35,7 @@ mod debug_io;
 pub(crate) mod delete_target;
 mod deletion_io;
 mod detail_io;
+mod discovery;
 pub(crate) mod edit_target;
 mod engine_loop;
 mod eso_release;
@@ -65,6 +66,7 @@ pub(crate) use self::overview_io::serve_overview_probes;
 mod compliance_io;
 mod create_io;
 pub(crate) mod create_target;
+mod cut;
 mod layout;
 pub(crate) mod login_kubeconfig;
 mod news;
@@ -165,7 +167,7 @@ use std::sync::{Arc, Mutex};
 use crossbeam_channel::unbounded;
 use kd_api::connection::{AccessLimit, ConnectionState, IdentityStatus, PluginApprovalRequest};
 use kd_api::{Code, ConnectionCommand, Params};
-use kd_core::engine::{Engine, EngineChannels, EngineConfig};
+use kd_core::engine::{Engine, EngineChannels, EngineConfig, WarningList};
 use kd_core::live::ApiTransport;
 use kd_core::model::Delta;
 use tokio::sync::mpsc;
@@ -187,11 +189,19 @@ pub(crate) enum Backend {
 
 /// What the I/O side sends to the engine thread, in order.
 pub(crate) enum EngineInput {
+    /// What the network left of the reading of a page.
+    Cut(Box<EngineInput>),
     /// One watch event, as an engine delta.
     Delta(Delta),
-    /// A per-namespace watch left the plan (its namespace is no longer of interest, or
-    /// its kind left its per-namespace fallback) and was stopped: the engine forgets its
-    /// scope (see `Engine::unwatch`).
+    /// The watch of this scope starts. Its first word may be long to come.
+    Watched(kd_api::Scope),
+    /// What became of the list of the Warning Events of the whole cluster, which has no list
+    /// semantics (see `Engine::note_warnings`).
+    Warnings(WarningList),
+    /// A watch left the plan and was stopped: the engine forgets its scope (see
+    /// `Engine::unwatch`). For a per-namespace one, its namespace is no longer of interest or
+    /// its kind left its per-namespace fallback; for a cluster-wide one, the cluster does not
+    /// have the kind.
     Unwatched {
         /// The scope of the stopped watch.
         scope: kd_api::Scope,
@@ -219,6 +229,13 @@ pub(crate) enum EngineInput {
     Detail(crate::detail::DetailInput),
     /// What discovery, a table or a detail of the generic browser read.
     Kinds(crate::kinds::KindInput),
+    /// The Events of the object of the open detail, as the engine asked for them.
+    DetailEvents {
+        /// What it asked.
+        ask: kd_core::engine::EventsAsk,
+        /// What was read.
+        read: kd_core::resources::ObjectEvents,
+    },
     /// The environment of the session was read: whether kubectl is on its PATH, and
     /// how the PATH was read (for exec).
     ExecReady {

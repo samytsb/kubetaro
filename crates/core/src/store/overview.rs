@@ -273,11 +273,13 @@ impl OverviewHistory {
         }
     }
 
-    /// The start of the oldest row ("Collecte depuis …").
+    /// When the history begins ("Collecte depuis …"): the oldest minute, or the oldest hour once
+    /// its minutes are gone. The row of an hour starts before the first minute it counts.
     pub fn oldest(&self) -> Option<UnixMillis> {
         let minute = self.minutes.keys().next().copied();
         let hour = self.hours.keys().next().copied();
         match (minute, hour) {
+            (Some(minute), Some(hour)) if hour_start(minute) == hour => Some(minute),
             (Some(minute), Some(hour)) => Some(minute.min(hour)),
             (minute, hour) => minute.or(hour),
         }
@@ -477,6 +479,21 @@ mod tests {
         assert!(oldest_hour >= now - HOUR_RETENTION_MS);
         assert!(history.hours.values().all(|hour| hour.restarts == 60));
         assert_eq!(history.oldest(), Some(oldest_hour));
+    }
+
+    /// The row of an hour starts with the hour, before the first minute of a first run.
+    #[test]
+    fn a_first_run_is_dated_from_its_first_minute() {
+        let mut history = OverviewHistory::new();
+        let first = START + 49 * MINUTE_MS;
+        for minute in [first, first + MINUTE_MS, first + 30 * MINUTE_MS] {
+            history.record_minute(minute, sample(0, None), minute + MINUTE_MS);
+        }
+        assert_eq!(history.oldest(), Some(first));
+        // Its minutes gone, the hour is all that is left of it.
+        let later = START + 2 * DAY;
+        history.record_minute(later, sample(0, None), later + MINUTE_MS);
+        assert_eq!(history.oldest(), Some(START));
     }
 
     #[test]

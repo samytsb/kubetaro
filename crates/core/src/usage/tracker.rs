@@ -20,6 +20,7 @@ use kd_api::usage::{
 use kd_api::{Kind, ObjectKey, UnixMillis};
 
 use super::read::{MeasuredPod, UsageRead, UsageReading};
+use crate::live::asked_again;
 use crate::model::{Pod, State};
 
 /// Turns without an answer after which the last numbers are too old to be shown.
@@ -48,7 +49,7 @@ impl Side {
             }
             UsageRead::NotServed => UsageState::NotServed,
             UsageRead::Forbidden => UsageState::Forbidden,
-            UsageRead::Failed(code) => UsageState::Failed(*code),
+            UsageRead::Failed(code) => UsageState::Failed(asked_again(*code)),
         };
         match (self.state, self.at) {
             (UsageState::Ready, _) => false,
@@ -162,6 +163,18 @@ impl UsageTracker {
         self.revision = self.revision.wrapping_add(1).max(1);
     }
 
+    /// Adds up the last reading again: it came before the list of the Pods, which say what
+    /// each asks for, before the new size of one, or before the Nodes. Returns whether there is a
+    /// reading.
+    pub fn recount(&mut self, state: &State) -> bool {
+        if self.since.is_none() {
+            return false;
+        }
+        self.add_up(state);
+        self.revision = self.revision.wrapping_add(1).max(1);
+        true
+    }
+
     fn read_pods(&mut self, pods: &[MeasuredPod], state: &State, at: UnixMillis) {
         self.measured = pods
             .iter()
@@ -206,7 +219,7 @@ impl UsageTracker {
         self.measured.get(key).map(MeasuredPod::used)
     }
 
-    /// Grows by one at each reading.
+    /// Grows by one at each reading, and when the last one is added up again.
     pub fn revision(&self) -> u32 {
         self.revision
     }
@@ -490,6 +503,15 @@ mod tests {
         assert_eq!(
             snapshot.pods_state,
             UsageState::Failed(Code::WatchUnreachable)
+        );
+        tracker.read(
+            &reading(10 * TURN, UsageRead::Failed(Code::ReadFailed)),
+            &state,
+        );
+        assert_eq!(
+            self::snapshot(&tracker, &state).pods_state,
+            UsageState::Failed(Code::WatchError),
+            "asked again by itself"
         );
         assert_eq!(snapshot.pods[&key].points.len(), 1, "no point was made up");
     }

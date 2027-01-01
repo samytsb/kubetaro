@@ -46,7 +46,7 @@ use kd_core::assistant::{
     Sealed, ToolCall, WireMessage, hide_typed_values, kept_calls, seal, seal_at_most,
     seal_question, system_prompt,
 };
-use kd_core::live::{ApiTransport, ProxyEnv};
+use kd_core::live::{ApiTransport, ProxyEnv, params_of};
 use kd_core::pod_logs::{LogOpen, LogRequest, LogStart, open_logs};
 use kd_core::port_forward::CancellationToken;
 use kd_core::resources::{ObjectOutcome, fetch_events, fetch_object};
@@ -440,6 +440,18 @@ fn stopped_refusal() -> Refusal {
 
 fn offline_refusal() -> Refusal {
     Refusal::new(OFFLINE, Code::AssistantOffline)
+}
+
+/// A read of an object, or of its Events, that the cluster failed: `params` says of what, and
+/// the HTTP status when there is one.
+fn read_failed(code: Code, params: Params) -> Refusal {
+    let status = params.get(param::STATUS);
+    let status = status.map_or(String::new(), |status| format!(", HTTP {status}"));
+    Refusal {
+        sentence: format!("the read failed ({}{status}).", code.as_str()),
+        code,
+        params,
+    }
 }
 
 /// The tool line of parsed arguments (`None` for the proposals).
@@ -856,10 +868,7 @@ impl Question<'_> {
                 code: Code::RbacForbidden,
                 params,
             }),
-            Ok(ObjectOutcome::Failed(code)) => Err(Refusal::new(
-                format!("the read failed ({}).", code.as_str()),
-                code,
-            )),
+            Ok(ObjectOutcome::Failed(code, params)) => Err(read_failed(code, params)),
         };
         Executed {
             kind_name,
@@ -881,12 +890,27 @@ impl Question<'_> {
                 let Some(transport) = self.session_transport() else {
                     return Executed::refused(offline_refusal(), kind_name);
                 };
-                let read = fetch_events(&*transport, uid, resolved.key.namespace.as_deref());
-                let mut events = match self.cluster(read).await {
+                let namespace = resolved.key.namespace.as_deref();
+                let read = self.cluster(fetch_events(&*transport, &resolved.key, uid));
+                let read = read.await.and_then(|events| {
+                    events.map_err(|failed| match failed {
+                        (Code::RbacForbidden, _) => Refusal::events(namespace),
+                        (code, status) => read_failed(
+                            code,
+                            params_of([
+                                (param::KIND, Some(resolved.kind_name.clone())),
+                                (param::NAMESPACE, resolved.key.namespace.clone()),
+                                (param::NAME, Some(resolved.key.name.clone())),
+                                (param::STATUS, status.map(|status| status.to_string())),
+                            ]),
+                        ),
+                    })
+                });
+                // The newest first.
+                let events = match read {
                     Ok(events) => events,
                     Err(refusal) => return Executed::refused(refusal, kind_name),
                 };
-                events.sort_by_key(|event| std::cmp::Reverse(event.last_at.or(event.first_at)));
                 events
                     .iter()
                     .take(Caps::SCOPE_EVENTS)
@@ -989,10 +1013,11 @@ impl Question<'_> {
                 code,
                 params,
             }),
-            LogOpen::Interrupted { code } => Err(Refusal::new(
-                format!("the log read was interrupted ({}).", code.as_str()),
+            LogOpen::Interrupted { code, params } => Err(Refusal {
+                sentence: format!("the log read was interrupted ({}).", code.as_str()),
                 code,
-            )),
+                params,
+            }),
         };
         executed(result)
     }

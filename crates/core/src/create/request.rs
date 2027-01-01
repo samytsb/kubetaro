@@ -31,7 +31,7 @@ use serde_json::{Map, Value};
 
 use crate::delete::{MAX_STATUS_BODY_BYTES, path_part};
 use crate::edit::{refusal_status, status_answer};
-use crate::live::{ApiRequest, ApiTransport, HasCode, ResourceSpec, code_for_status, params_of};
+use crate::live::{ApiRequest, ApiTransport, ResourceSpec, code_for_status, params_of};
 
 /// The whole request has this deadline.
 pub const CREATE_DEADLINE: Duration = Duration::from_secs(30);
@@ -196,7 +196,7 @@ async fn send_unbounded(transport: &dyn ApiTransport, request: &CreateRequest) -
             let code = if !request.dry_run && error.may_have_reached_server() {
                 Code::CreateNoAnswer
             } else {
-                error.code()
+                error.code_of_change(Code::CreateFailed)
             };
             return failed(code, request, None, Params::new(), Vec::new());
         }

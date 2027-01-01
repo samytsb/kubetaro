@@ -516,6 +516,15 @@ pub fn picker_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> Ke
     KeyOutcome::ignored()
 }
 
+/// "Open a kubeconfig file…" of the open picker. Its field takes the keys: the button had
+/// them, and the panel of the system may be closed without a file.
+pub fn open_file() -> Vec<Effect> {
+    vec![
+        Effect::Focus(FocusTarget::PickerSearch),
+        Effect::OpenKubeconfigFile,
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -540,6 +549,13 @@ mod tests {
             kubeconfig_current: false,
             short_name: name.to_string(),
         }
+    }
+
+    /// The panel of the system may be closed without a file: nothing says so afterwards.
+    #[test]
+    fn the_field_has_the_keys_once_the_panel_of_the_files_is_closed() {
+        let focus = Effect::Focus(FocusTarget::PickerSearch);
+        assert_eq!(open_file(), [focus, Effect::OpenKubeconfigFile]);
     }
 
     /// The welcome contexts and one more, `name`.

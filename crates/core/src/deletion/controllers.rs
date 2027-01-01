@@ -5,7 +5,7 @@
 //! cluster.
 
 use kd_api::deletion::{ControllerHop, ControllerSeen, KnownFinalizer};
-use kd_api::{Kind, ObjectKey};
+use kd_api::{Freshness, Kind, ObjectKey};
 
 use crate::model::pod_status::display_status;
 use crate::model::{Pod, State};
@@ -88,9 +88,11 @@ fn named(finalizer: KnownFinalizer, group: &str) -> (&'static str, Runs) {
     }
 }
 
-/// What the Pods that have `labels` say, when those of every namespace are followed.
+/// What the Pods that have `labels` say, when those of every namespace are followed. Offline,
+/// what they said last stays.
 fn seen(labels: &[(&str, &str)], state: &State) -> ControllerSeen {
-    if !state.freshness_for(Kind::Pod, None).is_live() {
+    let followed = state.freshness_for(Kind::Pod, None);
+    if !matches!(followed, Freshness::Live | Freshness::PossiblyStale { .. }) {
         return ControllerSeen::Unknown;
     }
     let has = |pod: &Pod| {

@@ -205,6 +205,13 @@ fn an_unfolded_image_says_what_to_update_and_links_to_known_sites_only() {
     }
     assert!(page.contains("rel=\"noreferrer\""));
     quiet(page);
+    // The keyboard on a workload: its line has the ring, whole. It cuts what goes out of it.
+    let mut ui = unfolded(Unfolded::Image(CHECKOUT.to_string()));
+    let image = ui.scans.selected.clone().expect("the image");
+    ui.scans.selected = Some(format!("{image}/Deployment/checkout/checkout-worker"));
+    let html = both_lights("scans-image-run", || scans_fixture(report()), &ui);
+    let lines = html.matches("<p class=\"on\"").count();
+    assert_eq!(lines, 1, "the line of the workload");
 }
 
 #[test]
@@ -306,6 +313,28 @@ fn what_is_being_read_and_what_was_refused_are_said() {
     assert!(!html.contains("class=\"scn-side\""));
 }
 
+/// "Lu à" is the moment of an answer: when nothing could be read, the page was only tried.
+#[test]
+fn a_page_that_read_nothing_says_when_it_was_tried() {
+    for (nothing_read, word, other) in [(true, "Essayé à", "Lu à"), (false, "Lu à", "Essayé à")]
+    {
+        let mut own = report();
+        own.gaps = vec![refused()];
+        own.nothing_read = nothing_read;
+        let html = page("scans-tried", &own, &scans_ui());
+        let said = text(center(&html));
+        assert!(said.contains(word) && !said.contains(other), "{said}");
+
+        let mut own = workload_scans();
+        own.gaps = vec![refused()];
+        own.nothing_read = nothing_read;
+        let make = || tab_fixture(Some(own.clone()));
+        let html = both_lights("scans-tab-tried", make, &tab_ui());
+        let said = text(drawer(&html));
+        assert!(said.contains(word) && !said.contains(other), "{said}");
+    }
+}
+
 #[test]
 fn the_filters_say_what_they_keep() {
     let mut ui = scans_ui();
@@ -319,6 +348,23 @@ fn the_filters_say_what_they_keep() {
     );
     assert!(!said.contains("Rien trouvé"));
     assert_eq!(center(&html).matches("aria-pressed=\"true\"").count(), 2);
+}
+
+/// "View" is the word of a saved view of a list.
+#[test]
+fn a_button_says_its_name_then_its_key() {
+    let html = page("scans-buttons", &report(), &scans_ui());
+    for title in ["Relire les rapports (r)", "Avec un correctif (f)"] {
+        assert!(html.contains(&format!("title=\"{title}\"")), "{title}");
+    }
+    assert!(!html.contains("Vue «"));
+    let tab = both_lights(
+        "scans-tab-buttons",
+        || tab_fixture(Some(workload_scans())),
+        &tab_ui(),
+    );
+    assert!(drawer(&tab).contains("title=\"Relire les rapports (r)\""));
+    assert!(!drawer(&tab).contains("Vue «"));
 }
 
 #[test]
@@ -426,5 +472,23 @@ fn a_cluster_without_a_scanner_has_no_tab() {
         });
         let html = render_in("scans-tab-none", fixture, ui.clone(), Locale::Fr, WINDOW);
         assert_eq!(text(drawer(&html)).contains("Scans"), there);
+    }
+}
+
+/// What a screen reader has of `html`: its text, with nothing put between two pieces.
+fn read(html: &str) -> String {
+    let pieces = html.split('<');
+    let pieces = pieces.map(|piece| piece.split_once('>').map_or(piece, |(_, text)| text));
+    let text = pieces.collect::<String>();
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A margin is no space: read aloud, "Avec un correctif8" is one word.
+#[test]
+fn a_title_and_its_count_are_two_words() {
+    let html = page("scans-read", &report(), &scans_ui());
+    let page = read(center(&html));
+    for words in ["Avec un correctif 8", "Sans rapport 2", "9d ancien"] {
+        assert!(page.contains(words), "{words} in {page}");
     }
 }

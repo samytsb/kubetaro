@@ -1027,8 +1027,8 @@ detail drawn is `HostData::detail` only when its key is the one opened.
   Pod, an ExternalSecret, an Application or a Certificate; `DetailUi::tabs` keeps it
   while it is the tab shown): Résumé (phase and node, conditions, containers with
   their role, state, restarts, last termination and kubelet message; ExternalSecret
-  store, target, refresh, keys written; store provider; Secret key names with
-  "Afficher les valeurs", ConfigMap key names, or "clés inconnues"; then created, owner, labels and annotations of the allowlist),
+  store, target, refresh, keys requested; store provider; Secret key names with
+  "Afficher les valeurs", ConfigMap key names, or "Noms des clés non lus"; then created, owner, labels and annotations of the allowlist),
   Événements (newest first, Warning in amber), Pourquoi (the chain content for
   the object: `select_tab` asks for its chain and keeps the list's to put back; the
   relations of a generic kind are in "Liés", never in a tab), YAML
@@ -1234,9 +1234,9 @@ and sends its action button once. Plain data in `protected.rs`, components in
   object and what the action does (a plain well), the Job of a trigger ("Nouveau
   Job"), the Argo CD note of a suspend, the command of a drain ("Commande", the danger
   button). `WriteApplied` is a toast ("Cordonné : Node worker-1", "Job … créé depuis
-  CronJob backup"); after a trigger, the drawer of the CronJob opens the new Job
-  (`protected::open_triggered_job`, at the next wake-up), unless its YAML is being
-  edited. A drain answers with the
+  CronJob backup"); after a trigger, the new Job opens over the list of the Jobs when the
+  drawer still shows its CronJob (`protected::open_triggered_job`, at the next wake-up),
+  unless its YAML is being edited. A drain answers with the
   exec events: `ExecLaunched` of a Node is "Drainage ouvert dans Terminal".
 - **Disabled.** While the identity is not confirmed, and offline for any action but
   the shell and the drain, every button is drawn disabled with the reason; `s`, `⌘E` and `⌘⌫` say the

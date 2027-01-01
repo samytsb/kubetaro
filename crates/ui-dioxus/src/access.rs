@@ -1998,6 +1998,8 @@ pub fn set_tab(ui: &mut UiState, tab: AccessTab) {
     if ui.access.tab != tab {
         ui.access.tab = tab;
         ui.access.new_rows();
+        // "Copied" was about the other tab.
+        ui.live.copied = None;
     }
 }
 
@@ -2116,7 +2118,7 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
     }
     if let Some(tab) = tab_key(input) {
         set_tab(ui, tab);
-        return KeyOutcome::handled(Vec::new());
+        return KeyOutcome::handled(crate::keys::focus_after_pick(ui));
     }
     if input.is_char("/") {
         let field = match ui.access.tab {
@@ -2129,11 +2131,12 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
         return KeyOutcome::handled(open_menu(ui, field));
     }
     if input.is_char("n") {
-        if ui.access.tab == AccessTab::Who {
-            let next = ui.access.asked.next();
-            ask(ui, next);
+        if ui.access.tab != AccessTab::Who {
+            return KeyOutcome::handled(Vec::new());
         }
-        return KeyOutcome::handled(Vec::new());
+        let next = ui.access.asked.next();
+        ask(ui, next);
+        return KeyOutcome::handled(crate::keys::focus_after_pick(ui));
     }
     if input.is_char("r") {
         return KeyOutcome::handled(refresh());

@@ -166,6 +166,61 @@ fn the_logs_of_a_workload_start_on_every_pod_then_on_the_one_chosen() {
     );
 }
 
+/// After an engine rebuild the first view of the detail is empty: the object is not read again
+/// yet. A log that was open does not wait for it, nor one that has no container yet give up.
+#[test]
+fn a_log_still_opens_when_the_first_view_does_not_find_its_pod() {
+    use kd_api::detail::{DetailPresence, DetailSummary};
+    let mut not_found = pod_detail();
+    not_found.presence = DetailPresence::NotFound;
+    not_found.summary = DetailSummary::Empty;
+    let waits = |ui: &UiState| ui.detail.as_ref().map(|detail| detail.logs.start_pending);
+    let pending = |container: Option<&str>| {
+        let mut ui = fixture::detail_ui(fixture::detail_pod(), DetailTab::Logs);
+        let detail = ui.detail.as_mut().expect("a detail");
+        detail.logs.container = container.map(str::to_string);
+        detail.logs.previous = false;
+        detail.logs.start_pending = true;
+        ui
+    };
+    let start = |container: &str, previous: bool| {
+        Some(Command::StartLogs {
+            object: fixture::detail_pod(),
+            container: container.to_string(),
+            previous,
+            follow: true,
+        })
+    };
+
+    // Its container is chosen: nothing of the view is needed.
+    for view in [Some(&not_found), None] {
+        let mut ui = pending(Some("envoy"));
+        assert_eq!(start_pending_logs(&mut ui, view), start("envoy", false));
+        assert_eq!(waits(&ui), Some(false));
+        assert_eq!(start_pending_logs(&mut ui, view), None, "sent once");
+    }
+
+    // The default container comes with the Pod.
+    let mut ui = pending(None);
+    assert_eq!(start_pending_logs(&mut ui, Some(&not_found)), None);
+    assert_eq!(waits(&ui), Some(true));
+    let app = fixture::DETAIL_APP_CONTAINER;
+    assert_eq!(
+        start_pending_logs(&mut ui, Some(&pod_detail())),
+        start(app, true)
+    );
+
+    // What is found and has no Pod opens no log.
+    let secret = ObjectKey::namespaced(Kind::Secret, "payments", "tls");
+    let mut ui = pending(None);
+    ui.detail.as_mut().expect("a detail").key = secret.clone();
+    let mut found = pod_detail();
+    found.key = secret;
+    found.summary = DetailSummary::Other;
+    assert_eq!(start_pending_logs(&mut ui, Some(&found)), None);
+    assert_eq!(waits(&ui), Some(false));
+}
+
 #[test]
 fn l_opens_a_pod_on_its_logs_and_waits_for_its_default_container() {
     let mut ui = UiState::default();
@@ -724,9 +779,12 @@ fn shift_e_shows_the_errors_only_then_every_line_and_moves_to_the_first_match() 
     assert!(outcome.handled);
     assert_eq!(level(&ui), LevelFilter::Error);
     assert_eq!(ui.detail.as_ref().unwrap().logs.search.current, 0);
-    // As a click on the level control: the view goes to the first match of the lines
-    // now shown, once the buffer follows the filter.
-    assert_eq!(outcome.effects, vec![Effect::ShowLogMatch]);
+    // As a click on the level control: the view goes to the end it follows, then to the first
+    // match of the lines now shown, once the buffer follows the filter. The lines have the
+    // keyboard: no ring is left on the level that was clicked before.
+    let end = Effect::ScrollLogs(kd_ui_dioxus::logs::FOLLOW_END_SCROLL);
+    let lines = Effect::Focus(FocusTarget::Detail);
+    assert_eq!(outcome.effects, vec![end, Effect::ShowLogMatch, lines]);
     press(&mut ui, KeyInput::char("E"));
     assert_eq!(level(&ui), LevelFilter::All);
 }
@@ -896,6 +954,35 @@ fn with_wrap_on_the_matches_land_in_their_rows_whatever_the_rows_before() {
     assert!(!logs.wrap);
     assert_eq!(effects, vec![Effect::ScrollLogs(logs.scroll_top)]);
     assert_eq!(read as f64 * LINE_HEIGHT - logs.scroll_top, offset);
+}
+
+/// The webview keeps its offset when the lines change: past the end of fewer or lower rows,
+/// the page is empty.
+#[test]
+fn what_changes_the_rows_of_a_followed_log_goes_back_to_its_end() {
+    use kd_ui_dioxus::keys::{
+        log_area_resized, log_text_measured, set_log_level, toggle_errors_only, toggle_wrap,
+    };
+    use kd_ui_dioxus::logs::{FOLLOW_END_SCROLL, LevelFilter, WrapMeasure};
+    let buffer = needle_lines(145..160, 500);
+    let end = vec![Effect::ScrollLogs(FOLLOW_END_SCROLL)];
+    let mut ui = detail_ui(detail_pod(), DetailTab::Logs);
+    let ui = &mut ui;
+    assert_eq!(log_area_resized(ui, 669.0), end, "the area has its height");
+    assert_eq!(log_area_resized(ui, 669.0), [], "the same one");
+    assert_eq!(toggle_wrap(ui, &buffer), end, "\"Wrap\" on");
+    let _ = log_text_measured(ui, WrapMeasure::TextWidth(1_040.0), &buffer);
+    let measured = log_text_measured(ui, WrapMeasure::Advance(7.42), &buffer);
+    assert_eq!(measured, end, "the rows have their height");
+    assert_eq!(set_log_level(ui, LevelFilter::Warn), end, "fewer lines");
+    assert_eq!(set_log_level(ui, LevelFilter::Warn), [], "the same ones");
+    assert_eq!(toggle_errors_only(ui), end, "the errors only");
+    assert_eq!(toggle_wrap(ui, &buffer), end, "\"Wrap\" off");
+    let logs = &mut ui.detail.as_mut().expect("a detail").logs;
+    assert!(logs.following(), "none of these stops it");
+    // Somebody who scrolled up reads: a new height moves nothing.
+    logs.scrolled_up_at = Some(300);
+    assert_eq!(log_area_resized(ui, 500.0), []);
 }
 
 /// `1` `2` `3` pick the period of the charts of the CPU and memory once they go back in

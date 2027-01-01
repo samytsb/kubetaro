@@ -44,6 +44,7 @@ mod apply;
 mod chain_request;
 mod changes_request;
 pub(crate) mod decode;
+mod detail_events;
 mod detail_request;
 mod eso_history_request;
 mod fleet_request;
@@ -57,6 +58,7 @@ mod usage_request;
 mod views;
 pub mod watches;
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
@@ -75,6 +77,7 @@ use thiserror::Error;
 
 use crate::decode_meta::RecentEvents;
 use crate::model::{Delta, Interner, PodIndex, State};
+use crate::resources::ObjectEvents;
 use crate::store::{SnapshotStore, StoreError, open_or_recover};
 use crate::table::{
     CommandOutcome, command_table, eso_kpis, eso_segments, external_secret_row, pod_row,
@@ -89,6 +92,9 @@ use self::relist::Relists;
 use self::views::PublishedTable;
 use self::watches::Watches;
 
+pub use self::detail_events::{DETAIL_READ_AGAIN_MS, DETAIL_REST_MS, EventsAsk};
+pub use self::detail_request::{deleted_view, same_content};
+pub use self::issues_request::WarningList;
 pub use self::outbox::MAX_RESYNC_NAMESPACES_PER_KIND;
 
 /// Default capacity of the core to UI event channel.
@@ -258,12 +264,17 @@ pub enum ApplyOutcome {
 pub struct Engine {
     interner: Interner,
     state: State,
+    /// Increases each time the state changes.
+    state_revision: u64,
     /// The single gate of [`State::events`] (dedupe and caps).
     recent_events: RecentEvents,
     /// The Pods by node, service account and claim (generic browser).
     pod_index: PodIndex,
     watches: Watches,
     relists: Relists,
+    /// The Warning Events held that their list in progress did not give yet
+    /// ([`Engine::note_warnings`]).
+    unlisted_warnings: BTreeSet<ObjectKey>,
     pods: PublishedTable<PodRow>,
     external_secrets: PublishedTable<ExternalSecretRow>,
     /// The ESO KPIs and segments must be computed again.
@@ -274,6 +285,8 @@ pub struct Engine {
     chain: Option<ChainRequest>,
     /// The detail the UI opened.
     detail: Option<DetailRequest>,
+    /// How many times the Events of a detail were asked for.
+    event_reads: u64,
     /// The overview sampler and the UI subscription.
     overview: Overview,
     /// The 24 h history of the ExternalSecrets.
@@ -332,10 +345,12 @@ impl Engine {
         let mut engine = Engine {
             interner: Interner::new(),
             state: State::new(),
+            state_revision: 0,
             recent_events: RecentEvents::new(),
             pod_index: PodIndex::new(),
             watches: Watches::new(),
             relists: Relists::new(),
+            unlisted_warnings: BTreeSet::new(),
             pods: PublishedTable::new(TableId::Pods, Kind::Pod, channels.pods.clone()),
             external_secrets: PublishedTable::new(
                 TableId::ExternalSecrets,
@@ -347,6 +362,7 @@ impl Engine {
             last_eso_refresh_at: None,
             chain: None,
             detail: None,
+            event_reads: 0,
             overview,
             eso_history,
             issues: issues_request::Issues::new(now),
@@ -516,6 +532,37 @@ impl Engine {
         self.detail.as_ref().map(DetailRequest::key)
     }
 
+    /// The Events of the open detail to read now, if any: the host asks while it can read the
+    /// cluster, and answers with [`Engine::apply_detail_events`].
+    pub fn detail_events_to_read(&mut self, now: UnixMillis) -> Option<EventsAsk> {
+        let number = self.event_reads + 1;
+        let (uid, namespace) = (self.detail.as_mut()?).events_to_read(&self.state, number, now)?;
+        self.event_reads = number;
+        Some(EventsAsk {
+            context_gen: self.context_gen,
+            number,
+            uid,
+            namespace,
+        })
+    }
+
+    /// The Events `ask` asked for; dropped when they are those of another engine or of a detail
+    /// that is closed.
+    pub fn apply_detail_events(&mut self, ask: &EventsAsk, read: ObjectEvents) {
+        if ask.context_gen == self.context_gen
+            && let Some(detail) = self.detail.as_mut()
+        {
+            detail.note_events_read(ask.number, read);
+        }
+    }
+
+    /// The session ended: the Events asked for will not come, and are asked for again.
+    pub fn detail_events_lost(&mut self) {
+        if let Some(detail) = self.detail.as_mut() {
+            detail.events_lost();
+        }
+    }
+
     /// Handles every command waiting in the channel.
     pub fn drain_commands(&mut self) {
         while let Ok(message) = self.commands.try_recv() {
@@ -535,9 +582,11 @@ impl Engine {
         self.publish_views(now, false);
         self.flush_store(now, false);
         self.maintain_store(now);
+        self.tick_events_answered(now);
+        // Before the summary, which says what was read.
+        self.tick_issues(now);
         self.tick_overview(now);
         self.tick_eso_history(now);
-        self.tick_issues(now);
         self.tick_changes(now);
         self.tick_fleet(now);
         self.outbox.flush(self.generation());
@@ -577,6 +626,12 @@ impl Engine {
     /// The current state (tests, diagnostics).
     pub fn state(&self) -> &State {
         &self.state
+    }
+
+    /// A number that increases each time an object of the state, or the freshness of a scope,
+    /// changes.
+    pub fn state_revision(&self) -> u64 {
+        self.state_revision
     }
 
     /// The Pods of the state by node, service account and PersistentVolumeClaim (the
@@ -656,6 +711,7 @@ impl Engine {
     /// Replaces the state with a loaded one and rebuilds what derives from it.
     fn install_state(&mut self, state: State, now: UnixMillis) {
         self.state = state;
+        self.state_revision += 1;
         for key in self.recent_events.rebuild(&mut self.state) {
             self.persistence.delete(&key);
         }
@@ -665,7 +721,7 @@ impl Engine {
         for (key, pod) in &self.state.pods {
             let row = pod_row(key, pod);
             self.overview.sampler.pods_mut().load(key, pod, &row);
-            self.fleet.tracker.observe(key, pod, &row, now);
+            self.fleet.tracker.observe(&self.state, key, pod, &row, now);
             self.changes.recorder.restore_pod(key, pod, now);
             // The first rows of the table: none is checked yet.
             self.pods.upsert(row, &scope_of(key), false);

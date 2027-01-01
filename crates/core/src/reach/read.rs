@@ -515,7 +515,7 @@ impl Reader<'_> {
                 serde_json::from_str(raw.json())
                     .map(Some)
                     .map_err(|_| ChainRead::Failed {
-                        code: Code::WatchError,
+                        code: Code::ReadFailed,
                     })
             }
             GetOutcome::Absent => Ok(None),
@@ -689,7 +689,7 @@ impl Reader<'_> {
             .collection_path(namespace)
             .ok()
             .and_then(|collection| Request::new(collection).list(&params).ok())
-            .ok_or_else(|| failed(Code::WatchError))?;
+            .ok_or_else(|| failed(Code::ReadFailed))?;
         request
             .headers_mut()
             .insert(header::ACCEPT, HeaderValue::from_static("application/json"));
@@ -710,7 +710,7 @@ impl Reader<'_> {
                 });
             }
             if !status.is_success() {
-                return Err(failed(code_for_status(status).unwrap_or(Code::WatchError)));
+                return Err(failed(code_for_status(status).unwrap_or(Code::ReadFailed)));
             }
             response
                 .into_body()
@@ -722,7 +722,7 @@ impl Reader<'_> {
             .await
             .unwrap_or(Err(failed(Code::WatchUnreachable)))?;
         let list: WireList<T> =
-            serde_json::from_slice(&body).map_err(|_| failed(Code::WatchError))?;
+            serde_json::from_slice(&body).map_err(|_| failed(Code::ReadFailed))?;
         let cut = list
             .metadata
             .continue_token

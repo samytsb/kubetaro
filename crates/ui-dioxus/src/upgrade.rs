@@ -22,11 +22,11 @@ use kd_api::upgrade::{
     UpgradeAnswer, UpgradeGap, UpgradeRead, UpgradeReport,
 };
 use kd_api::view::TableId;
-use kd_api::{Command, Kind, ObjectKey, UnixMillis};
+use kd_api::{Code, Command, Kind, ObjectKey, Params, UnixMillis};
 use kd_catalog::upgrade::{keys, markdown_code, markdown_text};
 use kd_catalog::{Catalog, TextSegment};
 
-use crate::keys::{Effect, KeyContext, KeyInput, KeyName, KeyOutcome};
+use crate::keys::{Effect, FocusTarget, KeyContext, KeyInput, KeyName, KeyOutcome};
 use crate::state::{Screen, UiState};
 use crate::text::display_safe;
 
@@ -375,6 +375,12 @@ fn safe(text: &str) -> String {
     display_safe(text).into_owned()
 }
 
+/// Why nothing was read when the network is the reason.
+pub(crate) fn out_of_reach(catalog: &Catalog) -> String {
+    let said = catalog.message(Code::WatchUnreachable, &Params::new(), 0);
+    format!("{said}.")
+}
+
 /// `segments` with the value `strong` in bold.
 fn toned(segments: Vec<TextSegment>, strong: &str) -> Vec<Part> {
     let mut parts: Vec<Part> = Vec::new();
@@ -578,6 +584,7 @@ impl Words<'_> {
             (GapWhy::Forbidden, None) => self.text(keys::WHY_NO_RIGHT),
             (GapWhy::TooMuch, _) => self.text(keys::WHY_TOO_MUCH),
             (GapWhy::Timeout, _) => self.text(keys::WHY_TIMEOUT),
+            (GapWhy::Unreachable, _) => out_of_reach(self.catalog),
             (GapWhy::Failed, _) => self.text(keys::WHY_FAILED),
         };
         GapText {
@@ -594,7 +601,12 @@ impl Words<'_> {
             self.text(keys::LIMIT_HOST),
             self.with(keys::LIMIT_TABLE, &[("known", &known)]),
         ];
-        if !answer.apis.reading_calls && self.was_read(&UpgradeRead::Calls) {
+        // What was counted is said of the APIs the cluster serves.
+        let counted = self.ui.tab.shows(UpgradeTab::Apis)
+            && answer.apis.apis.iter().any(|api| api.served)
+            && !answer.apis.reading_calls
+            && self.was_read(&UpgradeRead::Calls);
+        if counted {
             limits.push(self.text(keys::LIMIT_COUNTER));
         }
         limits
@@ -1487,6 +1499,8 @@ pub fn set_tab(ui: &mut UiState, tab: UpgradeTab) {
     if ui.upgrade.tab != tab {
         ui.upgrade.tab = tab;
         ui.upgrade.selected = None;
+        // "Copied" was about the other tab.
+        ui.live.copied = None;
     }
 }
 
@@ -1522,9 +1536,12 @@ pub fn refresh() -> Vec<Effect> {
     send(Command::RefreshUpgrade)
 }
 
-/// Reads the manifests of the Helm releases.
+/// Reads the manifests of the Helm releases. The page gets the focus: the button that asks for
+/// them goes away with its line once they are read.
 pub fn read_manifests() -> Vec<Effect> {
-    send(Command::ReadUpgradeManifests)
+    let mut effects = send(Command::ReadUpgradeManifests);
+    effects.push(Effect::Focus(FocusTarget::Table));
+    effects
 }
 
 /// Does what Enter, or a click, does on the row `id`.
@@ -1566,7 +1583,7 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
     }
     if let Some(tab) = tab_key(input) {
         set_tab(ui, tab);
-        return KeyOutcome::handled(Vec::new());
+        return KeyOutcome::handled(crate::keys::focus_after_pick(ui));
     }
     if input.is_char("r") {
         return KeyOutcome::handled(refresh());
@@ -1580,7 +1597,7 @@ pub fn list_key(ui: &mut UiState, input: &KeyInput, cx: &KeyContext<'_>) -> KeyO
         if let Some(next) = shown.targets.get(next) {
             set_target(ui, *next);
         }
-        return KeyOutcome::handled(Vec::new());
+        return KeyOutcome::handled(crate::keys::focus_after_pick(ui));
     }
     if input.is_char("y") {
         return KeyOutcome::handled(vec![Effect::CopyUpgrade]);

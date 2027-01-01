@@ -168,6 +168,18 @@ pub struct Block {
     pub finalizers: Vec<usize>,
 }
 
+impl Block {
+    /// Whether it is proven, or was when the list of Pods was last read: the Pods that keep the
+    /// object are a lead only because that list is old, and keep their place (rule B6).
+    pub fn was_proven(&self) -> bool {
+        let of_the_list = matches!(
+            self.what,
+            BlockKind::PodsUseClaim { .. } | BlockKind::ObjectsLeft { .. }
+        );
+        self.certain || of_the_list
+    }
+}
+
 /// What keeps an object.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "block", rename_all = "snake_case")]

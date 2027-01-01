@@ -2,17 +2,19 @@
 //! (Deployments, Nodes, claims, Argo CD Applications, cert-manager Certificates).
 
 use kd_api::issues::{
-    IssueArea, IssueObject, IssueReason, IssueSeverity, IssueSource, ReplicaCount,
+    IssueArea, IssueList, IssueObject, IssueReason, IssueSeverity, IssueSource, ReplicaCount,
 };
-use kd_api::overview::{ApplicationState, CertificateState, KindReadings, Reading};
+use kd_api::overview::{
+    ApplicationState, CertificateState, KindReadings, Reading, certificate_fails,
+};
 use kd_api::resources::cert_manager::{SOON_MILLIS, URGENT_MILLIS};
 use kd_api::rows::EsoSyncState;
-use kd_api::{Freshness, Kind, ObjectKey, UnixMillis};
+use kd_api::{Code, Freshness, Kind, ObjectKey, Scope, UnixMillis};
 
-use super::{Draft, issue_message, resource_key};
+use super::{Draft, issue_message, pod_freshness, resource_key};
 use crate::model::condition::find_condition;
 use crate::model::eso::StoreKind;
-use crate::model::{ExternalSecret, SecretStore, State, sync_state};
+use crate::model::{ExternalSecret, FirstList, SecretStore, State, sync_state};
 
 /// Words of a store message that tell an access denial.
 const DENIAL_WORDS: &[&str] = &[
@@ -321,17 +323,25 @@ fn application_issue(application: &ApplicationState) -> Option<Draft> {
 /// 7 days needs attention ("cannot renew" when its renewal time passed); ending within
 /// 30 days is watched.
 fn certificate_issue(certificate: &CertificateState, now: UnixMillis) -> Option<Draft> {
-    let ready = certificate.ready.as_deref() == Some("True");
     let left = certificate.not_after.map(|end| end - now);
     let renewal_due = certificate.renewal_at.is_some_and(|at| at <= now);
+    // One that lives less than `before` its end was not there to expire.
+    let expires_since = |before: i64| {
+        let from = certificate.not_after.map(|end| end - before);
+        from.map(|from| from.max(certificate.not_before.unwrap_or(from)))
+    };
     let (reason, severity, since) = match left {
         Some(left) if left <= 0 => (
             IssueReason::CertificateExpired,
             IssueSeverity::Critical,
             certificate.not_after,
         ),
-        _ if !ready => (
-            IssueReason::CertificateNotReady,
+        _ if certificate_fails(certificate.ready.as_deref(), left) => (
+            if certificate.never_issued {
+                IssueReason::CertificateNeverIssued
+            } else {
+                IssueReason::CertificateNotReady
+            },
             IssueSeverity::Critical,
             None,
         ),
@@ -346,14 +356,14 @@ fn certificate_issue(certificate: &CertificateState, now: UnixMillis) -> Option<
                 (
                     IssueReason::CertificateExpiring,
                     IssueSeverity::NeedsAttention,
-                    certificate.not_after.map(|end| end - URGENT_MILLIS),
+                    expires_since(URGENT_MILLIS),
                 )
             }
         }
         Some(left) if left < SOON_MILLIS => (
             IssueReason::CertificateExpiring,
             IssueSeverity::Watching,
-            certificate.not_after.map(|end| end - SOON_MILLIS),
+            expires_since(SOON_MILLIS),
         ),
         _ => return None,
     };
@@ -381,43 +391,104 @@ fn certificate_issue(certificate: &CertificateState, now: UnixMillis) -> Option<
     Some(draft)
 }
 
-/// The sources refused with a 403: the cluster-wide watches of Pods, ExternalSecrets and
-/// SecretStores (refused everywhere), and the readings.
-pub(crate) fn unreadable(state: &State, readings: &KindReadings) -> Vec<IssueSource> {
-    let mut sources = Vec::new();
-    let refused = |kind: Kind| {
-        matches!(state.freshness_for(kind, None), Freshness::Forbidden { .. })
-            && !state.freshness.iter().any(|(scope, freshness)| {
-                scope.kind == kind && scope.namespace.is_some() && freshness.is_live()
-            })
-    };
-    for (kind, source) in [
-        (Kind::Pod, IssueSource::Pods),
-        (Kind::ExternalSecret, IssueSource::ExternalSecrets),
-        (Kind::SecretStore, IssueSource::SecretStores),
-    ] {
-        if refused(kind) {
-            sources.push(source);
+/// What the sources of a list answered, beside their issues.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Answers {
+    /// [`IssueList::unreadable`]: the cluster-wide watches of Pods, ExternalSecrets and
+    /// SecretStores (refused everywhere), and the readings.
+    pub(crate) unreadable: Vec<IssueSource>,
+    /// [`IssueList::failed`].
+    pub(crate) failed: Vec<IssueSource>,
+    /// [`IssueList::unanswered`].
+    pub(crate) unanswered: Vec<IssueSource>,
+    /// The Pods are the ones of the cache, or of a watch that fell silent ([`IssueList::pods`]).
+    pub(crate) pods_dated: bool,
+}
+
+impl Answers {
+    /// Those `list` was made from.
+    pub(crate) fn of(list: &IssueList) -> Answers {
+        Answers {
+            unreadable: list.unreadable.clone(),
+            failed: list.failed.clone(),
+            unanswered: list.unanswered.clone(),
+            pods_dated: list.pods.dated_at().is_some(),
         }
     }
-    fn forbidden<T>(reading: &Reading<T>) -> bool {
-        matches!(reading, Reading::Forbidden { .. })
+
+    /// What the watches and the readings answered so far.
+    pub(crate) fn now(state: &State, readings: &KindReadings) -> Answers {
+        let mut answers = Answers::default();
+        answers.note_watches(state);
+        answers.note_reading(&readings.deployments, IssueSource::Deployments);
+        answers.note_reading(&readings.nodes, IssueSource::Nodes);
+        let claims = &readings.persistent_volume_claims;
+        answers.note_reading(claims, IssueSource::PersistentVolumeClaims);
+        answers.note_reading(&readings.applications, IssueSource::Applications);
+        answers.note_reading(&readings.certificates, IssueSource::Certificates);
+        answers
     }
-    let readings_refused = [
-        (forbidden(&readings.deployments), IssueSource::Deployments),
-        (forbidden(&readings.nodes), IssueSource::Nodes),
-        (
-            forbidden(&readings.persistent_volume_claims),
-            IssueSource::PersistentVolumeClaims,
-        ),
-        (forbidden(&readings.applications), IssueSource::Applications),
-        (forbidden(&readings.certificates), IssueSource::Certificates),
-    ];
-    sources.extend(
-        readings_refused
-            .into_iter()
-            .filter(|(refused, _)| *refused)
-            .map(|(_, source)| source),
-    );
-    sources
+
+    fn note_reading<T>(&mut self, reading: &Reading<T>, source: IssueSource) {
+        match reading {
+            Reading::Ready { .. } => {}
+            Reading::Pending => self.unanswered.push(source),
+            Reading::Forbidden { .. } => self.unreadable.push(source),
+            // The cluster does not serve the kind: there is nothing to read.
+            Reading::Failed { code, .. } if *code == Code::DetailNotFound => {}
+            Reading::Failed { .. } => self.failed.push(source),
+        }
+    }
+
+    fn note_watches(&mut self, state: &State) {
+        let is_served = |kind: Kind| {
+            kind == Kind::Pod
+                || !(state.unserved.contains(&kind)
+                    || state.unserved.contains(&Kind::ExternalSecret))
+        };
+        // A namespace that is read, or that may be, makes a refusal of the whole cluster one part
+        // of it.
+        let refused = |kind: Kind| {
+            let is_within = |scope: &Scope| scope.kind == kind && scope.namespace.is_some();
+            matches!(state.freshness_for(kind, None), Freshness::Forbidden { .. })
+                && !state.awaited.keys().any(is_within)
+                && !state
+                    .freshness
+                    .iter()
+                    .any(|(scope, freshness)| is_within(scope) && freshness.is_live())
+        };
+        for (kind, source) in [
+            (Kind::Pod, IssueSource::Pods),
+            (Kind::ExternalSecret, IssueSource::ExternalSecrets),
+            (Kind::SecretStore, IssueSource::SecretStores),
+        ] {
+            if is_served(kind) && refused(kind) {
+                self.unreadable.push(source);
+            }
+        }
+        for (scope, first) in &state.awaited {
+            let source = match scope.kind {
+                Kind::Pod => IssueSource::Pods,
+                kind if !is_served(kind) => continue,
+                Kind::ExternalSecret => IssueSource::ExternalSecrets,
+                Kind::SecretStore | Kind::ClusterSecretStore => IssueSource::SecretStores,
+                _ => continue,
+            };
+            let sources = match first {
+                FirstList::Reading => &mut self.unanswered,
+                FirstList::Failed => &mut self.failed,
+            };
+            if !sources.contains(&source) {
+                sources.push(source);
+            }
+        }
+        let pods = pod_freshness(state);
+        self.pods_dated = pods.dated_at().is_some();
+        // No watch of them started.
+        let told = self.unanswered.contains(&IssueSource::Pods)
+            || self.failed.contains(&IssueSource::Pods);
+        if pods == Freshness::Untracked && !told {
+            self.unanswered.push(IssueSource::Pods);
+        }
+    }
 }

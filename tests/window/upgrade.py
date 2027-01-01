@@ -3,8 +3,8 @@ assistant that nobody has set up.
 
 Rules U1 to U9, N1, C1 and C2 of docs/behaviour.md. The cluster of the runner is one version away from
 the last one the app knows, so it has one target only. The choice of a target is played in a second
-window, on the same cluster behind a small server that gives it an older version. That window has no
-way out to GitHub either: what it asks for is counted there.
+window, on the same cluster behind a small server that gives it an older version, and that goes away
+for a moment. That window has no way out to GitHub either: what it asks for is counted there.
 """
 
 import base64
@@ -12,7 +12,6 @@ import contextlib
 import datetime
 import gzip
 import json
-import os
 import pathlib
 import re
 import socket
@@ -21,11 +20,13 @@ import subprocess
 import tempfile
 import threading
 import time
-from unittest import mock
 
-from capacity import claim, clear, deployment, kept, tab_named, titled
+from capacity import another_minute, claim, deployment, kept, read_at, tab_named
 from cluster import BUSYBOX
-from window import clipboard, flat, open_app
+from network import never_well, not_well, without_a_count
+from rights import every_namespace, only_namespace
+from second import Relay, second_app
+from window import FIELDS, clipboard, flat, says
 
 NS = "kd-win-upgrade"
 NODE = "kd-it-control-plane"
@@ -34,6 +35,8 @@ SWITCH = re.compile(r"^Signaler les nouvelles versions")
 OLD_DEVICES = "resource.k8s.io/v1beta1"
 # In the values and in the manifest of a release: the page keeps neither.
 WITNESS = "kd-win-witness-release-90ce"
+# A request about the objects, not about the kinds that the cluster serves.
+OBJECTS = re.compile(rb"GET (/api/v1|/apis/[^/ ]+/[^/ ]+)/[^ ]")
 
 
 # --- the objects --------------------------------------------------------------------------------
@@ -155,7 +158,6 @@ def opened(window):
 def page(window, tab="Tout", again=False):
     """Opens the page from the list of the Nodes, on one of its tabs. `again`: the cluster is read
     again; an answer holds for five minutes."""
-    clear(window)
     window.go("Nodes")
     window.click(TITLE, role="push button")
     opened(window)
@@ -256,12 +258,10 @@ def before_an_upgrade(window, cluster):
         page(window)
         shows(window, "^Ce que cette page ne vérifie pas$", role="heading")
         for text in ("Argo CD, External Secrets, cert-manager et les autres contrôleurs",
-                     "Les retraits viennent de la documentation de Kubernetes, jusqu'à la 1.38.",
-                     "Le compteur est celui d'une seule API server, depuis son démarrage."):
+                     "Les retraits viennent de la documentation de Kubernetes, jusqu'à la 1.38."):
             shows(window, "^" + re.escape(text))
 
     with window.step("open it from the palette"):
-        clear(window)
         window.go("Pods")
         window.palette("Avant une mise")
         opened(window)
@@ -316,7 +316,7 @@ def before_an_upgrade(window, cluster):
         if window.find("Lire les manifestes", role="push button"):
             window.click("Lire les manifestes", role="push button")
         window.click(listed(window, "old-policy", "La révision 1 la nomme", timeout=60))
-        window.wait_for("the release is not open", lambda: titled(window, "old-policy"))
+        window.wait_for("the release is not open", lambda: window.object() == "old-policy")
         window.key("ctrl+bracketleft")
         opened(window)
 
@@ -327,7 +327,7 @@ def before_an_upgrade(window, cluster):
         listed(window, "never", "Exige 1 Pod prêt sur 1 : n'autorise jamais d'en arrêter un",
                "PodDisruptionBudget", NS, NODE)
         listed(window, "waits", "Exige 2 Pods prêts, 2 pour l'instant : débloqué quand 1 Pod de plus sera prêt")
-        listed(window, "2 Pods", "Choisi par 2 budgets, twice-a et twice-b : Kubernetes refuse l'éviction")
+        listed(window, "2 Pods", "Dans 2 budgets, twice-a et twice-b : Kubernetes refuse l'éviction")
         listed(window, "alone", "Sans contrôleur : le drain s'arrête, et rien ne le recrée si on le supprime")
         listed(window, "tied-", "Son volume est sur ce Node : il ne peut pas repartir ailleurs")
         listed(window, "2 budgets laissent chacun partir au moins 1 Pod")
@@ -336,11 +336,11 @@ def before_an_upgrade(window, cluster):
 
     with window.step("unfold the Pods of two budgets with a click, then fold them"):
         page(window, "Drain")
-        assert not under(window, "twice-", but="Choisi par"), "it is unfolded already"
-        window.click(listed(window, "2 Pods", "Choisi par 2 budgets"))
-        window.wait_for("the two Pods do not show", lambda: len(under(window, "twice-", but="Choisi par")) == 2)
-        window.click(listed(window, "2 Pods", "Choisi par 2 budgets"))
-        window.wait_for("the two Pods still show", lambda: not under(window, "twice-", but="Choisi par"))
+        assert not under(window, "twice-", but="Dans 2 budgets"), "it is unfolded already"
+        window.click(listed(window, "2 Pods", "Dans 2 budgets"))
+        window.wait_for("the two Pods do not show", lambda: len(under(window, "twice-", but="Dans 2 budgets")) == 2)
+        window.click(listed(window, "2 Pods", "Dans 2 budgets"))
+        window.wait_for("the two Pods still show", lambda: not under(window, "twice-", but="Dans 2 budgets"))
 
     with window.step("with the keyboard: the last line unfolds with the right arrow and folds with the left"):
         page(window, "Drain")
@@ -356,12 +356,9 @@ def before_an_upgrade(window, cluster):
     with window.step("open a budget from its line, and come back to the same tab"):
         page(window, "Drain")
         window.click(listed(window, "never", "n'autorise jamais d'en arrêter un"))
-        window.wait_for("the budget is not open", lambda: titled(window, "never"))
+        window.wait_for("the budget is not open", lambda: window.object() == "never")
         window.key("ctrl+bracketleft")
-        window.wait_for("the budget is still open", lambda: not titled(window, "never"))
-        # The step with the release asks that one press is enough: this one is about the tab.
-        if window.heading() != TITLE:
-            window.key("ctrl+bracketleft")
+        window.wait_for("the budget is still open", lambda: window.object() != "never")
         opened(window)
         parts(window, "Drain des Nodes")
 
@@ -382,6 +379,15 @@ def before_an_upgrade(window, cluster):
                      "- [ ] **alone** (Pod", "- [x] **2 budgets**", "## Ce que cette page ne vérifie pas"):
             assert text in copied, f"{text!r} is not in {copied}"
         assert WITNESS not in copied, "a value of a release is in the copy"
+
+    with window.step("the word of a copy goes away with its tab"):
+        page(window, "Webhooks")
+        window.key("y")
+        window.see("Copié dans le presse-papiers")
+        # Nothing else takes it away: it would stay for as long as the page does.
+        for tab in ("4", "5"):
+            window.key(tab)
+            window.gone("Copié dans le presse-papiers", timeout=2)
 
     with window.step("settle two of them: the answer stays until the cluster is read again"):
         page(window, "Drain", again=True)
@@ -416,16 +422,14 @@ def before_an_upgrade(window, cluster):
 
 
 def diagnostic_report(window, cluster):
-    def shown():
-        return next((node for node in window.nodes() if node.id == "diagnostic-report"), None)
+    title = "Rapport de diagnostic"
 
     with window.step("read the diagnostic report, then copy it: it names nothing of the cluster"):
-        clear(window)
         window.go("Pods")
         window.click(menu(window, "Rapport de diagnostic…"))
-        window.see("À joindre à un signalement de problème.", "[last panic]")
+        window.popup(title, "À joindre à un signalement de problème.", "[last panic]")
         window.shot("the diagnostic report")
-        read = shown().words()
+        read = next(node for node in window.nodes() if node.id == "diagnostic-report").words()
         window.click("Copier le rapport", role="push button")
         window.see("Copié dans le presse-papiers")
         copied = clipboard()
@@ -436,27 +440,26 @@ def diagnostic_report(window, cluster):
             assert text in copied, f"{text!r} is not in {copied}"
         for name in (cluster.context, "kubernetes-admin", "127.0.0.1", "kd-win", NODE):
             assert name not in copied, f"{name!r} is in the report"
+        window.click("Fermer", role="push button")
+        window.closed(title)
 
     with window.step("open the report from the palette, and close it with Escape"):
-        clear(window)
         window.go("Pods")
-        window.palette("Rapport de diagnostic")
-        window.wait_for("the report is not open", shown)
+        window.palette(title)
+        window.popup(title)
         window.key("Escape")
-        window.wait_for("the report is still open", lambda: not shown())
+        window.closed(title)
 
 
 def assistant(window):
     """Not set up. A key is never typed, and a question is never sent."""
-    off = "L'assistant est désactivé"
-
-    def settings():
-        return window.find("Réglages de l'assistant", role="heading")
+    off, settings = "L'assistant est désactivé", "Réglages de l'assistant"
 
     def closed():
-        """The page of the Pods, with neither the panel nor its settings."""
-        clear(window)
+        """The page of the Pods, without the panel: `window.clear` may leave it after a step that failed."""
         window.go("Pods")
+        if window.find(off, role="heading"):
+            window.click("Fermer", role="push button")
         window.gone(off)
 
     def saved():
@@ -482,10 +485,10 @@ def assistant(window):
         window.key("ctrl+j")
         window.see(off)
         window.key("Return")
-        window.wait_for("the settings are not open", settings)
+        window.popup(settings)
         # Escape closes the settings, then the panel.
         window.key("Escape")
-        window.wait_for("the settings are still open", lambda: not settings())
+        window.closed(settings)
         window.see(off)
         window.key("Escape")
         window.gone(off)
@@ -496,12 +499,12 @@ def assistant(window):
     def open_settings():
         closed()
         window.click(menu(window, "Réglages de l'assistant…"))
-        window.wait_for("the settings are not open", settings)
+        window.popup(settings)
 
     def dropped():
         """"Annuler" closes the settings, nothing of them is kept, and the assistant is still off."""
         window.click("Annuler", role="push button")
-        window.wait_for("the settings are still open", lambda: not settings())
+        window.closed(settings)
         assert not saved(), saved()
         window.key("ctrl+j")
         window.see(off)
@@ -514,7 +517,7 @@ def assistant(window):
         for address in ("http://assistant.invalid/v1", "https://reader@assistant.invalid/v1"):
             window.fill("URL de base", address, role="entry")
             window.click("Enregistrer", role="push button")
-            assert settings(), f"the settings closed with {address}"
+            assert window.dialog(settings), f"the settings closed with {address}"
             assert not saved(), saved()
         window.shot("the settings of the assistant refuse")
         dropped()
@@ -537,9 +540,11 @@ def assistant(window):
         window.fill("URL de base", "https://assistant.invalid/v1", role="entry")
         window.fill("Modèle", "witness-model", role="entry")
         window.click("Enregistrer et tester", role="push button")
-        assert settings(), "the settings closed without a key"
-        # A test that is on its way, then its result, have a line of their own there.
-        assert not window.find(re.compile(r"\S"), role="status bar"), "a test was sent"
+        assert window.dialog(settings), "the settings closed without a key"
+        window.see(no_key)
+        # A test that is on its way says so, then what the server answered.
+        said = window.said()
+        assert "Test en cours" not in said and "a répondu" not in said, said
         dropped()
 
 
@@ -547,7 +552,7 @@ def assistant(window):
 
 
 class Server(socketserver.ThreadingTCPServer):
-    daemon_threads = True
+    daemon_threads, request_queue_size = True, 128
 
     def __init__(self, handler):
         super().__init__(("127.0.0.1", 0), handler)
@@ -576,10 +581,22 @@ class OlderCluster(socketserver.StreamRequestHandler):
                 head.append(self.rfile.readline())
             if len(head) < 2:
                 return
-            if head[0].split()[1].split(b"?")[0] == b"/version":
-                body = json.dumps(self.server.version).encode()
-                self.wfile.write(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n"
-                                 b"Content-Length: %d\r\n\r\n%s" % (len(body), body))
+            path = head[0].split()[1].split(b"?")[0]
+            failure = self.server.broken.get(path)
+            if failure is not None:
+                self.answer(b"500 Internal Server Error", failure)
+                return
+            if path == b"/metrics":
+                # It has the counter of the calls to the deprecated APIs, which a step holds back.
+                self.server.counter.wait(120)
+            if OBJECTS.match(head[0]):
+                # A step holds them back, then the Warning Events, which are asked for once the first list of
+                # Events has come. The app gives an answer 30 s to begin.
+                self.server.lists.wait(25)
+                if b"type%3DWarning" in head[0]:
+                    self.server.warnings.wait(25)
+            if path == b"/version":
+                self.answer(b"200 OK", self.server.version)
                 return
             lines = [line for line in head[:-1] if not line.lower().startswith(b"connection:")]
             with socket.create_connection(self.server.behind) as there:
@@ -587,8 +604,16 @@ class OlderCluster(socketserver.StreamRequestHandler):
                 threading.Thread(target=self.send, args=[there], daemon=True).start()
                 while data := there.recv(65536):
                     self.wfile.write(data)
+            self.server.given.add(path)
             # It wakes `send`, which holds the reader that is closed after this.
             self.connection.shutdown(socket.SHUT_RDWR)
+
+    def answer(self, status, value):
+        """An answer that is not the one of the cluster: an object, or a plain text as the kubelet writes it."""
+        plain = isinstance(value, str)
+        kind, body = b"text/plain" if plain else b"application/json", (value if plain else json.dumps(value)).encode()
+        self.wfile.write(b"HTTP/1.1 %s\r\nContent-Type: %s\r\nConnection: close\r\n"
+                         b"Content-Length: %d\r\n\r\n%s" % (status, kind, len(body), body))
 
     def send(self, there):
         """The body of the request; then the app went away, and the answer stops too."""
@@ -600,64 +625,97 @@ class OlderCluster(socketserver.StreamRequestHandler):
 
 @contextlib.contextmanager
 def older_cluster(cluster):
-    """The kubeconfig of the same cluster, that says it is in version 1.34."""
+    """The kubeconfig of the same cluster, that says it is in version 1.34, the relay that is its network, and
+    its server: events let its metrics, its objects and its Warning Events through, it fails the paths of
+    `broken` with what they hold, and `given` has those that it answered."""
     proxy = subprocess.Popen(
         ["kubectl", "--kubeconfig", cluster.kubeconfig, "--context", cluster.context, "proxy", "--port=0"],
         stdout=subprocess.PIPE, text=True,
     )
-    try:
+    with contextlib.ExitStack() as held:
+        held.callback(proxy.wait, timeout=20)
+        held.callback(proxy.terminate)
         # "Starting to serve on 127.0.0.1:41234"
         port = int(proxy.stdout.readline().rsplit(":", 1)[1])
-        server = Server(OlderCluster)
+        server = held.enter_context(Server(OlderCluster))
+        held.callback(server.shutdown)
         server.behind = ("127.0.0.1", port)
+        server.counter, server.lists, server.warnings = (threading.Event() for _ in range(3))
+        for held_back in (server.counter, server.lists, server.warnings):
+            held_back.set()
+        server.broken, server.given = {}, set()
         server.version = json.loads(cluster.kubectl("get", "--raw", "/version"))
         server.version.update(minor="34", gitVersion="v1.34.0")
-        with tempfile.TemporaryDirectory() as folder:
-            config = pathlib.Path(folder, "config.json")
-            config.write_text(json.dumps({
-                "apiVersion": "v1", "kind": "Config", "current-context": "older",
-                "clusters": [{"name": "older", "cluster": {"server": f"http://127.0.0.1:{server.port}"}}],
-                "users": [{"name": "nobody", "user": {}}],
-                "contexts": [{"name": "older", "context": {"cluster": "older", "user": "nobody"}}],
-            }))
-            yield str(config)
-        server.shutdown()
-    finally:
-        proxy.terminate()
-        proxy.wait(timeout=20)
+        relay = Relay("127.0.0.1", server.port)
+        held.callback(relay.cut)
+        config = pathlib.Path(held.enter_context(tempfile.TemporaryDirectory()), "config.json")
+        config.write_text(json.dumps({
+            "apiVersion": "v1", "kind": "Config", "current-context": "older",
+            "clusters": [{"name": "older", "cluster": {"server": f"http://127.0.0.1:{relay.port}"}}],
+            "users": [{"name": "nobody", "user": {}}],
+            "contexts": [{"name": "older", "context": {"cluster": "older", "user": "nobody"}}],
+        }))
+        yield config, relay, server
 
 
 @contextlib.contextmanager
-def second_window(window, name, config, pictures, saved=""):
-    """The app a second time, with folders of its own, its settings `saved`, and a proxy that refuses
-    everything. Its steps go in the report of the first. Gives the window, what it asked the proxy
-    for, and its settings."""
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-        home = pathlib.Path(folder)
-        door = Server(ClosedDoor)
+def without_github(window, name, title, config, saved=""):
+    """`second_app` with its settings `saved`, and a proxy that refuses everything. Gives the window, what
+    it asked the proxy for, and its settings."""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home, Server(ClosedDoor) as door:
         door.asked = []
-        told = {f"XDG_{what}_HOME": str(home / what.lower()) for what in ("CONFIG", "DATA", "STATE", "CACHE")}
-        told |= {"HTTPS_PROXY": f"http://127.0.0.1:{door.port}", "NO_PROXY": "127.0.0.1,localhost"}
-        settings = home / "config" / "kubetaro" / "preferences.toml"
+        settings = pathlib.Path(home, "config", "kubetaro", "preferences.toml")
         if saved:
             settings.parent.mkdir(mode=0o700, parents=True)
             settings.write_text(saved)
-        with mock.patch.dict(os.environ, told):
-            other = open_app(window.app.args[0], window.out / name, "--kubeconfig", config, "--context", "older",
-                             "--lang", "fr", "--window-bounds", "0,0,1440,900")
-        # The numbers of the pictures of the windows must not meet.
-        other.out, other.steps, other.pictures = window.out, window.steps, pictures
+        way_out = {"HTTPS_PROXY": f"http://127.0.0.1:{door.port}", "NO_PROXY": "127.0.0.1,localhost"}
         try:
-            yield other, door.asked, lambda: settings.read_text() if settings.exists() else ""
+            with second_app(window, name, title, config, "older", home=home, more=way_out) as other:
+                yield other, door.asked, lambda: settings.read_text() if settings.exists() else ""
         finally:
-            other.app.terminate()
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                other.app.wait(20)
             door.shutdown()
-            window.front()
 
 
 GITHUB = "CONNECT github.com:443"
+
+
+def first_page(other, server):
+    """What the first pages say before the cluster gave any object: the overview, on which the app opens,
+    then "Problèmes". Then all but the Warning Events are read."""
+    try:
+        with other.step("nothing is read yet: neither the overview nor Problèmes says that all is well (O1, I2)"):
+            other.see("Lecture du cluster…")
+            not_well(other)
+            without_a_count(other, timeout=2)
+            other.shot("the overview, before the cluster has answered")
+            other.go("Problèmes")
+            other.see("Dans tout le cluster", "Nodes prêts —")
+            not_well(other)
+            # A number after one of these names would be a count of what nobody read.
+            other.wait_for("a view counts its problems", lambda: all(other.find(name, role="page tab") for name in (
+                "Ouverts", "En observation", "Résolus aujourd'hui")), timeout=2)
+    finally:
+        server.lists.set()
+
+    try:
+        with other.step("the cluster answers: until its problem is there, nothing says that all is well (I2)"):
+            never_well(other, "late a 1 réplica indisponible")
+
+        with other.step("its Warning Events are still on their way: nothing says that the rest is well (I2)"):
+            # The last of what the problems are read from, but for them.
+            other.wait_for("the claims are not read", lambda: b"/api/v1/persistentvolumeclaims" in server.given)
+            end = time.time() + 5
+            while time.time() < end:
+                not_well(other)
+            # They are held back up to here: before them it could have said it.
+            other.see(re.compile(r"Événements récents (Tous les événements )?Lecture en cours…"), timeout=2)
+            other.shot("Problèmes, before the Warning Events")
+    finally:
+        server.warnings.set()
+
+    with other.step("the Warning Events have come: the rest is well"):
+        other.see("Tout le reste va bien", timeout=60)
+        other.gone("Lecture en cours…")
 
 
 def older(other, asked, settings):
@@ -689,9 +747,11 @@ def older(other, asked, settings):
         for target in ("1.36", "1.37", "1.35"):
             other.key("p")
             picked(other, *offered, target=target)
+            # The keys left the button that was clicked: its ring does not stay on another version.
+            at = other.focused()
+            assert at and at.role != "toggle button", at
 
     with other.step("ask for the newer versions of the app without a network: one request, and no message"):
-        clear(other)
         other.go("Pods")
         assert not asked, f"something left before anybody asked: {asked}"
         assert "[new_version]" not in settings().splitlines(), settings()
@@ -710,7 +770,6 @@ def older(other, asked, settings):
         other.wait_for("the menu is still open", lambda: not other.find(SWITCH))
 
     with other.step("turn it off, then on again the same day: nothing more is asked"):
-        clear(other)
         other.go("Pods")
         for on in (False, True):
             other.click(menu(other, SWITCH))
@@ -721,6 +780,133 @@ def older(other, asked, settings):
         for name in ("Deployments", "Nodes", "Pods"):
             other.go(name)
         assert asked == [GITHUB], asked
+
+
+def offline(other, relay, counter):
+    """The API server of this window goes away, then comes back. `objects.py` plays what is dimmed
+    meanwhile, and why."""
+    words = "Hors ligne · cache local"
+
+    def is_offline():
+        """The foot of the sidebar says it. The top bar has these words among others."""
+        return other.find(words, role="section") is not None
+
+    def without_a_server():
+        relay.cut()
+        other.wait_for("the foot does not say that the app is offline", is_offline, timeout=60)
+
+    def is_back():
+        return not is_offline() and other.find(re.compile("^Connecté"), role="section") is not None
+
+    def shown():
+        return {row[0] for row in other.rows() if len(row) > 1}
+
+    def unreachable():
+        """The foot says that a server does not answer. It is in the sidebar, which `see` leaves out."""
+        return "Serveur injoignable" in other.said(sidebar=True)
+
+    reason = "Hors ligne : cette action demande une connexion à older"
+    uncounted = "Appels aux API dépréciées non lus."
+    counting = "Lecture du compteur des appels aux API dépréciées…"
+
+    with other.step("the network goes before the calls to the deprecated APIs are counted: the page says so (U3)"):
+        page(other)
+        other.gone(counting)
+        try:
+            counter.clear()
+            other.click("Relire le cluster", role="push button")
+            # The two at once: the cluster is read again, and its counter is not.
+            other.wait_for("the counter is not waited for", lambda: (said := other.said())
+                           and "Lu à " in said and says(said, counting), timeout=60)
+            before = read_at(other)
+            without_a_server()
+        finally:
+            counter.set()
+        other.see(uncounted)
+        # The network is what is missing, not an answer of the cluster.
+        other.gone("Le cluster ne l'a pas donné", timeout=5)
+        other.shot("offline, the calls that nobody counted")
+        # The answer stays with its time, and the button says why it cannot be read again.
+        another_minute()
+        other.see(uncounted, "Drain des Nodes")
+        assert read_at(other) == before, f"read at {before}, and offline at {read_at(other)}"
+        button = other.find("Relire le cluster", role="push button")
+        assert "disabled" in button.states and says(button.tip, reason), repr(button)
+        other.key("r")
+        other.see(reason)
+
+    with other.step("the network is back: that page reads the cluster again by itself (L3)"):
+        assert other.heading() == TITLE, f"the page {TITLE!r} is not open"
+        before = read_at(other)
+        relay.open()
+        other.wait_for("the foot does not say that the app is connected", is_back, timeout=90)
+        other.gone(uncounted, timeout=60)
+        opened(other)
+        assert read_at(other) != before, "the page has the answer from before"
+        button = other.find("Relire le cluster", role="push button")
+        assert "disabled" not in button.states, repr(button)
+
+    with other.step("the network goes away under an open list: its rows stay, and the window says offline"):
+        other.go("Pods")
+        before = other.wait_for("no Pod in the list", shown)
+        without_a_server()
+        other.see(words, "watches périmées")
+        other.wait_for("the foot does not say what is out of reach", unreachable)
+        assert shown() == before, f"the rows changed: {before ^ shown()}"
+
+    with other.step("offline, a namespace that is picked and a Pod that is opened do not say connected"):
+        without_a_server()
+        other.go("Pods")
+        only_namespace(other, NS)
+        other.wait_for("the Pods of the other namespaces stay",
+                       lambda: (found := shown()) and f"kube-apiserver-{NODE}" not in found)
+        assert is_offline(), "a namespace that is picked says that the app is connected"
+        other.shot("offline, a namespace is picked")
+        other.open_object("Pods", min(shown()))
+        other.see(words)
+        assert is_offline(), "a Pod that is opened says that the app is connected"
+        other.shot("offline, a Pod is open")
+        other.tab("YAML")
+        again = other.wait_for("a YAML that nobody read has no button to ask again",
+                               lambda: other.find("Réessayer", role="push button"), timeout=60)
+        assert "disabled" in again.states and says(again.tip, reason), repr(again)
+        # Nothing asks again by itself for what is read once.
+        assert "Nouvelle tentative automatique" not in other.said(), "it promises a new try"
+        other.shot("offline, a YAML that nobody read")
+        other.go("Pods")
+        every_namespace(other)
+
+    with other.step("offline, the diagnostic report says it too"):
+        without_a_server()
+        other.go("Pods")
+        other.click(menu(other, "Rapport de diagnostic…"))
+        report = other.popup("Rapport de diagnostic", "[connection]", "state: offline")
+        assert "state: connected" not in report.said(), "the report says that the app is connected"
+        other.shot("offline, the diagnostic report")
+        other.press("Fermer", within=report)
+
+    with other.step("offline, a list that nobody has read says why it is empty, and not that it is loading"):
+        without_a_server()
+        # The first time that this window opens it.
+        other.go("DaemonSets")
+        other.see(re.compile(r"Lecture impossible \(\S+\), nouvel essai|Hors ligne : ce tableau se lit sur le cluster"),
+                  timeout=60)
+        other.gone("Chargement…", timeout=5)
+        assert not shown(), shown()
+
+    with other.step("the network is back: the window says so by itself, and the list comes"):
+        without_a_server()
+        other.go("DaemonSets")
+        every_namespace(other)
+        relay.open()
+        # Nobody asks for it: the app tries again every 30 s at most.
+        other.wait_for("the foot does not say that the app is connected", is_back, timeout=90)
+        other.see(re.compile(r"live · \d\d:\d\d"), timeout=60)
+        other.gone("Hors ligne")
+        other.row("kube-proxy", timeout=60)
+        # What was said of the watches that were lost goes with the cut: in the top bar, and in the foot.
+        other.gone("watches périmées", timeout=60)
+        other.wait_for("the foot still says that a server does not answer", lambda: not unreachable(), timeout=60)
 
 
 def told_before(other, asked, settings, old):
@@ -743,6 +929,165 @@ def told_before(other, asked, settings, old):
         assert asked == [GITHUB], asked
 
 
+def key_of_the_assistant(other, asked, settings):
+    """The runner has no keyring. The key is none, its address is nobody's, and no question is sent as long as
+    this window is there."""
+    title, field, key = "Réglages de l'assistant", "Clé d'API", "witness-of-nobody"
+
+    def open_settings():
+        other.go("Pods")
+        other.click(menu(other, "Réglages de l'assistant…"))
+        return other.popup(title)
+
+    def types_a_key():
+        at = other.focused()
+        return at is not None and at.role == "password text"
+
+    with other.step("a key that cannot be saved: keep it until the app closes, replace it, forget it"):
+        open_settings()
+        other.fill("URL de base", "https://assistant.invalid/v1", role="entry")
+        other.fill("Modèle", "witness-model", role="entry")
+        other.fill(field, key, role="password text")
+        other.press("Enregistrer")
+        # A keyring that does not answer has 20 s.
+        other.see(re.compile("n'offre aucun endroit sûr où enregistrer la clé|Le trousseau n'a pas donné accès"),
+                  timeout=40)
+        other.shot("a key that the system cannot save")
+        other.press("Garder jusqu'à la fermeture")
+        other.closed(title)
+        # The button went away with the dialog: the page has the keys at once.
+        other.key("slash")
+        other.wait_for("the keys of the page do nothing", lambda: (at := other.focused()) and at.role in FIELDS)
+        other.key("Escape")
+        other.wait_for("the model is not saved", lambda: 'model = "witness-model"' in settings())
+        for button in ("Remplacer", "Oublier"):
+            open_settings()
+            # Under the two buttons. The words beside them ("Gardée en mémoire…") have no element of their own.
+            shown = other.popup(title, "Elle n'est écrite nulle part")
+            other.shot(f"a key that is kept until the app closes, before {button}")
+            tops = {name: other.find(name, role="push button", within=shown).box[1]
+                    for name in ("Remplacer", "Oublier")}
+            assert len(set(tops.values())) == 1, f"the two buttons are not on one line: {tops}"
+            other.press(button)
+            # Both buttons go away for the field of the key, which has the keys then.
+            other.wait_for(f"after {button!r} the field of the key does not have the keys", types_a_key)
+            other.press("Annuler", within=other.popup(title))
+            other.closed(title)
+        shown = open_settings()
+        assert other.find(field, role="password text", within=shown), "the key is not forgotten"
+        other.press("Annuler", within=shown)
+        other.closed(title)
+        assert key not in settings(), "the key is in a file"
+        assert asked == [GITHUB], f"something was sent: {asked}"
+
+
+# What the API server fails in the last window: two readings of the overview, and the Events of a Pod.
+EVENTS = b"/api/v1/namespaces/%s/events" % NS.encode()
+NOT_READ = dict.fromkeys((b"/api/v1/nodes", b"/api/v1/services", EVENTS), {
+    "apiVersion": "v1", "kind": "Status", "status": "Failure", "reason": "InternalError",
+    "message": "etcd is gone", "code": 500,
+})
+# What it says when the tunnel to the Nodes is down. A runtime has the same last words for an image without a shell.
+NO_WAY = "error dialing backend: dial unix /run/tunnel.sock: connect: no such file or directory"
+
+
+def not_read(other):
+    """An API server that is there and fails: neither a right that misses nor the network."""
+    with other.step("a reading that the API server fails: the overview names what it could not read (O3)"):
+        other.go("Vue d'ensemble")
+        services = re.compile(r"Lecture impossible \(services\), nouvel essai", re.I)
+        # What fails is asked for again after a pause, 30 s at most.
+        other.see("Nodes non lus (La surveillance des objets nodes a échoué)", services, timeout=90)
+        other.shot("the overview without its Nodes and its Services")
+        # The tree has the whole sentence when the page cuts it: then its "…" is at the end of its column.
+        left, _, width, _ = other.find(re.compile(r"\d namespaces?$"), role="heading").box
+        # The reason is its tooltip, which takes the place of its name.
+        _, top, _, height = next(node.box for node in other.nodes()
+                                 if node.role == "status bar" and services.search(f"{node.name} {node.text}"))
+        end = other.colours(left + width - 24, top, 24, height)
+        assert len(end) == 1, f"the sentence of the Services is cut: {len(end)} colours at the end of its column"
+
+    with other.step("Problèmes and the report of a problem name what the API server failed too (I2, Y4)"):
+        unread = "Impossible de lire les Nodes"
+        other.go("Problèmes")
+        other.see(unread, "Rien d'autre dans ce qui a pu être lu", timeout=60)
+        not_well(other)
+        assert "accès refusé" not in other.said(), "it says that a right misses"
+        other.point(other.find(re.compile("^Nodes prêts"), role="push button"))
+        other.see(f"Nodes prêts — {unread}")
+        other.shot("Problèmes without the Nodes")
+        late = "late a 1 réplica indisponible"
+        other.click(re.compile(f"^{late}"), role="list item")
+        other.wait_for("the problem is not open", lambda: other.find(late, role="heading"))
+        other.key("shift+y")
+        report = other.popup("Rapport d'incident", re.compile(rf"### Ce que l'app n'a pas vu\b[^#]*{unread}"))
+        assert not says(report.said(), "rien ne manque"), report.said()
+        other.shot("a report that names the Nodes")
+        other.key("Escape")
+        other.closed("Rapport d'incident")
+
+
+def pod_not_reached(other, broken):
+    """What the API server fails about one Pod: its Events, then the way to its Node."""
+    def never():
+        other.go("Pods")
+        return other.wait_for("no Pod of `never` in the list", lambda: next(
+            (row[0] for row in other.rows() if row[0].startswith("never-")), None), timeout=60)
+
+    def without_a_way():
+        """The same Pod, whose Node the API server does not reach."""
+        name = never()
+        broken[f"/api/v1/namespaces/{NS}/pods/{name}/exec".encode()] = NO_WAY
+        return name
+
+    def not_the_image(sentence):
+        """The page has the words of the cluster, and blames neither the image nor the rights."""
+        other.see(f"{sentence} (HTTP 500)", NO_WAY, timeout=60)
+        wrong = re.search("Cette image n'a pas|Le cluster a refusé|Ce compte ne peut pas", other.said())
+        assert not wrong, f"the page says {wrong[0]!r}"
+
+    with other.step("the Events of a Pod that the API server fails: the tab says so, and Réessayer reads them"):
+        other.open_object("Pods", never(), "Événements")
+        other.see("Impossible de lire les Events (read.failed)", timeout=60)
+        other.shot("the Events of a Pod that could not be read")
+        broken.pop(EVENTS)
+        other.click("Réessayer", role="push button")
+        other.see("Scheduled", timeout=60)
+        other.gone("Impossible de lire les Events")
+        assert other.find("Réessayer", role="push button") is None, "it still offers to read them again"
+
+    with other.step("a shell while the API server does not reach the Node: neither the image nor a refusal (T5)"):
+        name = without_a_way()
+        other.open_object("Pods", name)
+        other.click("Shell", role="push button", whole=False)
+        other.click("never", role="list item", within=other.popup(f"Shell {NS}/{name}"))
+        protected = "Action protégée sur older"
+        other.press("Ouvrir le shell", within=other.popup(protected, "Ouvrir un shell sh dans le conteneur never"))
+        other.closed(protected)
+        not_the_image("Le cluster n'a pas pu faire tourner le shell")
+        other.shot("a shell without a way to the Node")
+        other.click(re.compile(f"^Fermer {name}"), role="push button")
+        other.gone(NO_WAY)
+
+    with other.step("the files of that Pod: neither the image nor a refusal either (F5)"):
+        other.open_object("Pods", without_a_way(), "Fichiers")
+        not_the_image("Le cluster n'a pas pu lancer la commande")
+
+
+def nothing_but_unread(other):
+    """The last problem is gone, and the Nodes are still not read."""
+    with other.step("nothing is wrong in what was read, and a reading fails: not all is well (O1, I2)"):
+        partly = ("Rien ne requiert votre attention dans ce qui a pu être lu", "Impossible de lire les Nodes")
+        other.go("Vue d'ensemble")
+        # The Deployments are read every two minutes.
+        other.see(*partly, timeout=200)
+        not_well(other)
+        other.shot("the overview, when only the Nodes are not read")
+        other.go("Problèmes")
+        other.see(*partly)
+        not_well(other)
+
+
 def play(window, cluster):
     try:
         before_an_upgrade(window, cluster)
@@ -752,12 +1097,30 @@ def play(window, cluster):
     diagnostic_report(window, cluster)
     assistant(window)
 
-    with window.step("the same app on an older cluster, without a network"):
-        with older_cluster(cluster) as config:
-            with second_window(window, "older", config, 500) as (other, asked, settings):
-                older(other, asked, settings)
-            two_days = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=2)
-            old = two_days.strftime("%Y-%m-%dT%H:%M:%SZ")
-            saved = f'[new_version]\non = true\nchecked = "{old}"\nlatest = "9.9.9"\n'
-            with second_window(window, "newer", config, 600, saved) as (other, asked, settings):
-                told_before(other, asked, settings, old)
+    with contextlib.ExitStack() as held:
+        config = None
+        with window.step("a way to the cluster that says it is in 1.34"):
+            config, relay, server = held.enter_context(older_cluster(cluster))
+        if config is None:
+            return
+        server.lists.clear()
+        server.warnings.clear()
+        with without_github(window, "older", "open the app on the older cluster", config) as (other, asked, settings):
+            first_page(other, server)
+            older(other, asked, settings)
+            offline(other, relay, server.counter)
+        relay.open()
+        # Before this window is there: a reading that fails later keeps the figures it had.
+        server.broken.update(NOT_READ)
+        two_days = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=2)
+        old = two_days.strftime("%Y-%m-%dT%H:%M:%SZ")
+        saved = f'[new_version]\non = true\nchecked = "{old}"\nlatest = "9.9.9"\n'
+        with without_github(window, "newer", "open the app that already knows a newer version", config,
+                            saved) as (other, asked, settings):
+            told_before(other, asked, settings, old)
+            not_read(other)
+            # Its problem goes away during the next steps.
+            cluster.kubectl("-n", NS, "delete", "deployment", "late", "--wait=false", check=False)
+            key_of_the_assistant(other, asked, settings)
+            pod_not_reached(other, server.broken)
+            nothing_but_unread(other)

@@ -9,7 +9,7 @@ use kd_api::view::SortColumn;
 use kd_catalog::lists::keys as list_keys;
 use kd_catalog::sizing::keys;
 
-use super::{Handles, View, icons};
+use super::{Handles, View, icons, read_again};
 use crate::sizing::{
     Cells, ContainerRow, End, Group, Line, Note, Page, Panel, Proposed, Row, Side, SizingTab, Stop,
     StopOn, Tone, Trouble, Use,
@@ -280,8 +280,9 @@ fn read_at(view: &View) -> Element {
     let service = target.map(ToString::to_string).unwrap_or_default();
     let source = catalog.text_with(keys::SOURCE_TITLE, &[("service", &service)]);
     let label = catalog.text(keys::REFRESH);
-    let title = catalog.text_with(list_keys::VIEW_TITLE, &[("view", &label), ("key", "r")]);
-    let click_view = view.clone();
+    let again = read_again(view, "rsz-again", 14, &label, reading, |view| {
+        view.update(|ui| crate::sizing::refresh(ui));
+    });
     let source_view = view.clone();
     rsx! {
         div { class: "rsz-read",
@@ -293,15 +294,7 @@ fn read_at(view: &View) -> Element {
                 "Prometheus"
             }
             span { role: "status", "{text}" }
-            button {
-                class: "rsz-again",
-                r#type: "button",
-                title: "{title}",
-                "aria-label": "{label}",
-                disabled: reading,
-                onclick: move |_| click_view.update(|ui| crate::sizing::refresh(ui)),
-                {icons::sync(14)}
-            }
+            {again}
         }
     }
 }
@@ -453,7 +446,7 @@ fn draw_line(view: &View, index: usize, line: &Line, current: Option<&str>) -> E
             rsx! {
                 div { key: "section-{index}", class: "rsz-sec rsz-grid",
                     h2 {
-                        "{title}"
+                        "{title} "
                         span { class: "c", "{count}" }
                     }
                     span { class: if *end { "rsz-num" } else { "" }, "{column}" }
@@ -511,8 +504,10 @@ fn row(view: &View, row: &Row, on: bool) -> Element {
             span { class: "rsz-chev", {icons::chevron_right(13)} }
             span { class: "rsz-name", title: "{title}",
                 b { "{row.name}" }
+                " "
                 span { class: "k", "{row.kind}" }
                 if row.scaled {
+                    " "
                     span { class: "rsz-tag", title: "HorizontalPodAutoscaler", "HPA" }
                 }
             }
@@ -716,6 +711,7 @@ fn draw_container(view: &View, container: &ContainerRow) -> Element {
                 th { class: "n", scope: "rowgroup", rowspan: "2", title: "{container.name}",
                     span { "{container.name}" }
                     if let Some(added) = added {
+                        " "
                         span { class: "rsz-tag", "{added}" }
                     }
                 }
@@ -833,9 +829,12 @@ fn edit(view: &View, row: &Row) -> Element {
         button {
             class: "btn small",
             r#type: "button",
-            disabled: disabled,
+            "aria-disabled": if disabled { "true" },
             title: reason,
             onclick: move |_| {
+                if disabled {
+                    return;
+                }
                 let Some(workload) = workload.clone() else {
                     return;
                 };

@@ -19,20 +19,23 @@
 //! - the result list diffs in place while the query changes (keyed items only), and
 //!   only the highlighted row shows ↵.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use dioxus::dioxus_core::ScopeId;
 use dioxus::prelude::*;
 use dioxus::prelude::{Code as KeyCode, Key, Modifiers};
 use kd_api::detail::DetailTab;
-use kd_api::rows::{EsoSyncState, ExternalSecretRow, Severity, StoreRefRow};
-use kd_api::view::{NamespaceFilter, TableId};
+use kd_api::resources::{KindView, ResourceId};
+use kd_api::rows::{EsoSyncState, ExternalSecretRow, PodRow, Severity, StoreRefRow};
+use kd_api::view::{NamespaceFilter, TableId, TableSnapshot};
 use kd_api::{Code, Command, Kind, ObjectKey, Params};
-use kd_catalog::{Catalog, Locale};
+use kd_catalog::{Catalog, Locale, keys};
 use kd_shell::palette::{PaletteCell, PaletteEntry, PaletteIndex};
-use kd_tokens::room::Light;
+use kd_tokens::room::{Light, size};
 use kd_ui_dioxus::access::AccessTab;
 use kd_ui_dioxus::actions::ObjectAction;
+use kd_ui_dioxus::drawer::open_object;
 use kd_ui_dioxus::fixture::fleet::dump_page;
 use kd_ui_dioxus::fixture::{detail_pod, detail_ui, pod_detail, screen_two_pods};
 use kd_ui_dioxus::keys::{
@@ -41,12 +44,13 @@ use kd_ui_dioxus::keys::{
 use kd_ui_dioxus::matcher;
 use kd_ui_dioxus::palette::{
     ActionItem, GoToItem, Group, NamespaceTarget, PaletteMode, PaletteRow, RESOURCE_LIMIT,
-    RowAction, RowId, RowSources, cursor, highlight, resolve_show_pending, rows,
+    RowAction, RowId, RowSources, cursor, highlight, resolve_in_frame, resolve_show_pending, rows,
 };
 use kd_ui_dioxus::protected::fixture::{FAKE_VALUE, secret_fixture, secret_key};
 use kd_ui_dioxus::protected::{ActionKind, exec_request, open_pending_exec};
-use kd_ui_dioxus::source::Source;
+use kd_ui_dioxus::source::{Fixture, Source};
 use kd_ui_dioxus::state::{Clock, HISTORY_LIMIT, Region, Screen, UiState};
+use kd_ui_dioxus::text::{Weight, ui_text_width};
 use kd_ui_dioxus::ui::{App, AppContext};
 
 // ------------------------------------------------------------------ helpers
@@ -1057,14 +1061,14 @@ fn palette_keys_move_jump_to_the_actions_run_and_show_in_list() {
     );
     let mut view = kd_ui_dioxus::fixture::screen_two_external_secrets();
     // Not in the list yet (filtered out): the filter and the namespace are cleared once.
-    let effects = resolve_show_pending(&mut ui, &view, true);
+    let effects = resolve_show_pending(&mut ui, &view, true, false);
     assert!(sent(&effects).contains(&Command::SetFilter {
         table: TableId::ExternalSecrets,
         text: String::new(),
         words: Default::default(),
     }));
     assert!(
-        resolve_show_pending(&mut ui, &view, true).is_empty(),
+        resolve_show_pending(&mut ui, &view, true, false).is_empty(),
         "once"
     );
     // The row arrives: it is selected and its chain asked for, as a click does.
@@ -1081,7 +1085,7 @@ fn palette_keys_move_jump_to_the_actions_run_and_show_in_list() {
         labels: Default::default(),
         deleted: false,
     });
-    let effects = resolve_show_pending(&mut ui, &view, false);
+    let effects = resolve_show_pending(&mut ui, &view, false, false);
     assert!(ui.show_pending.is_none());
     let commands = sent(&effects);
     assert!(commands.contains(&Command::Select {
@@ -1104,6 +1108,166 @@ fn palette_keys_move_jump_to_the_actions_run_and_show_in_list() {
     let outcome = press_palette(&mut ui, cmd_enter, &none);
     assert!(outcome.effects.is_empty() && ui.palette.open);
     assert_eq!(ui.screen, Screen::Pods);
+}
+
+/// A Pods list that `text` leaves without a row.
+fn hidden_by(text: &str) -> TableSnapshot<PodRow> {
+    TableSnapshot {
+        rows: Default::default(),
+        unfiltered_count: 62,
+        filter: text.to_string(),
+        ..screen_two_pods()
+    }
+}
+
+/// What the window sends once `view` is the Pods list under the page of an object.
+fn settle(ui: &mut UiState, view: TableSnapshot<PodRow>) -> Vec<Effect> {
+    let fixture = Fixture {
+        pods: Arc::new(view),
+        ..kd_ui_dioxus::fixture::screen_two()
+    };
+    resolve_in_frame(ui, &Source::fixture(fixture).frame())
+}
+
+/// The namespace that `effects` picks for the Pods list, and whether the preferences keep one.
+fn namespace_in(effects: &[Effect]) -> (Option<NamespaceFilter>, bool) {
+    let picked = sent(effects).into_iter().find_map(|command| match command {
+        Command::SetNamespace {
+            table: TableId::Pods,
+            namespace,
+        } => Some(namespace),
+        _ => None,
+    });
+    let saved = |effect: &Effect| matches!(effect, Effect::SaveNamespaces(_));
+    (picked, effects.iter().any(saved))
+}
+
+/// The list under the page of an object that a link opened has its row: what the user had typed
+/// goes once when it hides it, and only that.
+#[test]
+fn an_object_opened_by_a_link_is_in_the_list_under_it() {
+    let pod = screen_two_pods().rows[0].key.clone();
+    let namespace = pod.namespace.clone();
+    let open = |picked: Option<String>| {
+        let mut ui = with_clock(UiState::default(), Instant::now());
+        ui.namespace = NamespaceFilter::from_names(picked);
+        open_object(
+            &mut ui,
+            Some(Screen::Pods),
+            pod.clone(),
+            DetailTab::Overview,
+        );
+        ui
+    };
+    let empty = Command::SetFilter {
+        table: TableId::Pods,
+        text: String::new(),
+        words: Default::default(),
+    };
+
+    // In the namespace picked: only the text goes.
+    let mut ui = open(namespace.clone());
+    let effects = settle(&mut ui, hidden_by("between"));
+    assert!(sent(&effects).contains(&empty), "{effects:?}");
+    assert_eq!(namespace_in(&effects), (None, false));
+    assert_eq!(ui.namespace, NamespaceFilter::from_names(namespace));
+    assert_eq!(settle(&mut ui, hidden_by("between")), [], "once");
+    let effects = settle(&mut ui, screen_two_pods());
+    assert!(sent(&effects).contains(&Command::Select {
+        table: TableId::Pods,
+        key: Some(pod.clone()),
+    }));
+    assert!(ui.show_pending.is_none());
+    assert_eq!(ui.detail.as_ref().map(|detail| &detail.key), Some(&pod));
+
+    // Another namespace hides it.
+    let mut ui = open(Some("elsewhere".to_string()));
+    let hidden = TableSnapshot {
+        namespace: ui.namespace.clone(),
+        ..hidden_by("")
+    };
+    let effects = settle(&mut ui, hidden);
+    assert_eq!(namespace_in(&effects), (Some(NamespaceFilter::all()), true));
+    assert!(ui.namespace.is_all());
+
+    // A list that is not read yet hides nothing.
+    let mut ui = open(Some("elsewhere".to_string()));
+    let unread = TableSnapshot {
+        unfiltered_count: 0,
+        namespace: ui.namespace.clone(),
+        ..hidden_by("between")
+    };
+    assert_eq!(settle(&mut ui, unread), []);
+    assert!(!ui.namespace.is_all() && ui.show_pending.is_some());
+}
+
+/// A Secret opens over the list shown, whose filters do not speak of it: they stay when ⌘[ comes
+/// back to it.
+#[test]
+fn the_way_back_to_a_secret_leaves_the_list_under_it_alone() {
+    let mut ui = with_clock(UiState::default(), Instant::now());
+    open_object(&mut ui, None, secret_key(), DetailTab::Overview);
+    let pod = screen_two_pods().rows[0].key.clone();
+    open_object(&mut ui, Some(Screen::Pods), pod, DetailTab::Overview);
+    press(&mut ui, command("["));
+    assert_eq!(
+        ui.detail.as_ref().map(|detail| &detail.key),
+        Some(&secret_key())
+    );
+    assert_eq!(settle(&mut ui, hidden_by("between")), []);
+}
+
+/// No namespace hides an object that is in none.
+#[test]
+fn a_node_opened_by_a_link_keeps_the_namespace_picked() {
+    let nodes = ResourceId::of("", "nodes");
+    let mut fixture = kd_ui_dioxus::fixture::screen_two();
+    fixture.kinds = Arc::new(kd_ui_dioxus::fixture::upgrade::kinds());
+    let mut view = KindView::closed();
+    view.kind = Some(nodes);
+    view.table.filter = "worker".to_string();
+    view.table.unfiltered_count = 3;
+    fixture.kind_view = Arc::new(view);
+
+    let mut ui = with_clock(UiState::default(), Instant::now());
+    ui.namespace = NamespaceFilter::from_names(["web".to_string()]);
+    let node = ObjectKey::cluster(Kind::Resource(nodes), "control-plane");
+    let list = Some(Screen::Kind(nodes));
+    open_object(&mut ui, list, node, DetailTab::Overview);
+    let effects = resolve_in_frame(&mut ui, &Source::fixture(fixture).frame());
+    let cleared =
+        |command: &Command| matches!(command, Command::SetFilter { text, .. } if text.is_empty());
+    assert!(sent(&effects).iter().any(cleared), "{effects:?}");
+    assert_eq!(ui.namespace.single(), Some("web"));
+}
+
+/// A kind listed in the namespaces picked alone does not count what the others hold: the one of
+/// the object comes beside them. Every namespace may be refused.
+#[test]
+fn a_list_read_in_the_namespaces_picked_takes_the_one_of_the_object() {
+    let deployments = ResourceId::of("apps", "deployments");
+    let web = NamespaceFilter::one("web");
+    let mut fixture = kd_ui_dioxus::fixture::screen_two();
+    let deployment = kd_ui_dioxus::fixture::upgrade::kinds();
+    assert!(deployment.get(deployments).is_some());
+    fixture.kinds = Arc::new(deployment);
+    let mut view = KindView::closed();
+    view.kind = Some(deployments);
+    view.scope = web.clone();
+    view.table.namespace = web.clone();
+    fixture.kind_view = Arc::new(view);
+
+    let mut ui = with_clock(UiState::default(), Instant::now());
+    ui.namespace = web;
+    let own = ObjectKey::namespaced(Kind::Resource(deployments), "payments", "api");
+    let list = Some(Screen::Kind(deployments));
+    open_object(&mut ui, list, own, DetailTab::Overview);
+    let frame = Source::fixture(fixture).frame();
+    let effects = resolve_in_frame(&mut ui, &frame);
+    let both = NamespaceFilter::from_names(["payments".to_string(), "web".to_string()]);
+    assert_eq!(namespace_in(&effects), (Some(both.clone()), true));
+    assert_eq!(ui.namespace, both);
+    assert_eq!(resolve_in_frame(&mut ui, &frame), [], "once");
 }
 
 #[test]
@@ -1175,6 +1339,25 @@ fn the_sheet_from_the_palette_gives_the_focus_back_where_the_palette_was_opened(
             .as_ref()
             .is_some_and(|detail| detail.logs.search.focused)
     );
+}
+
+/// The field always has the focus, and a web view may cut its placeholder there without an
+/// ellipsis.
+#[test]
+fn the_placeholder_is_narrower_than_the_field_in_every_language() {
+    // The palette less its paddings, its icon, the two spaces beside the field and two chips.
+    let field = f64::from(size::PALETTE_WIDTH) - 30.0 - 17.0 - 20.0 - 200.0;
+    for locale in Locale::ALL {
+        let catalog = Catalog::french_utc().with_locale(locale);
+        for key in [
+            keys::PALETTE_PLACEHOLDER,
+            keys::PALETTE_NAMESPACE_PLACEHOLDER,
+        ] {
+            let text = catalog.text(key);
+            let width = ui_text_width(&text, 18.0, Weight::Medium);
+            assert!(width < field, "{text}: {width} px in {field}");
+        }
+    }
 }
 
 /// The three choices of the mode (O7), in the palette only for "automatic": the one in
@@ -1394,6 +1577,77 @@ fn show_values_of_the_palette_opens_the_secret_then_asks_its_values() {
     assert!(!html.contains("kd-secret-value-"));
 }
 
+/// The number of "Problèmes" counts its open problems, some of which only need attention, and
+/// the one of the port-forwards those that run: the palette and the rail say so, not the words
+/// of their colour.
+#[test]
+fn a_count_that_is_not_of_failing_objects_has_its_own_words() {
+    use kd_api::port_forward::{ForwardKind, ForwardState, PortForward};
+    use kd_ui_dioxus::fixture;
+    let mut fixture = fixture::issues_view();
+    let issues = fixture.data.issues.as_mut().expect("the issues");
+    issues.counts.critical = 26;
+    issues.counts.needs_attention = 1;
+    let (summary, _) = fixture::overview::fixture(fixture.now, kd_api::OverviewRange::Day);
+    let failing = Catalog::french_utc().count(u64::from(summary.pods.counts.failing()));
+    fixture.data.overview_summary = Some(Box::new(summary));
+    let forward = |id: u64, state: ForwardState| PortForward {
+        id,
+        object: detail_pod(),
+        kind: ForwardKind::Pod,
+        local_port: 8080,
+        remote_port: 8080,
+        state,
+    };
+    fixture.status.forwards = vec![
+        forward(1, ForwardState::Active),
+        forward(
+            2,
+            ForwardState::Reconnecting {
+                since: fixture.now,
+                code: Code::PortForwardPodGone,
+                params: Params::new(),
+                stderr: Vec::new(),
+            },
+        ),
+    ];
+    let mut ui = UiState {
+        fold: kd_ui_dioxus::frame::SidebarFold::Folded,
+        ..UiState::default()
+    };
+    let _ = kd_ui_dioxus::palette::open_palette(&mut ui, PaletteMode::Search);
+    let context = AppContext {
+        source: Source::fixture(fixture),
+        catalog: Catalog::french_utc(),
+        preferences: None,
+        initial: ui,
+        downloads: None,
+    };
+    let mut dom = VirtualDom::new(App).with_root_context(context);
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom).replace('\u{a0}', " ");
+    let row = |name: &str| {
+        html.split("role=\"option\"")
+            .skip(1)
+            .find(|row| row.contains(&format!(">{name}<")))
+            .unwrap_or_else(|| panic!("no row {name}: {html}"))
+    };
+    assert!(row("Problèmes").contains(">27 ouverts<"), "{html}");
+    assert!(html.contains("<span class=\"nl\">Problèmes : 27 ouverts</span>"));
+    assert!(!html.contains("27 en échec"), "{html}");
+    let lost = "1 redirection se reconnecte";
+    assert!(row("Redirections de port").contains(&format!(">{lost}<")));
+    assert!(html.contains(&format!(
+        "<span class=\"nl\">Redirections de port : {lost}</span>"
+    )));
+    // The Pods are what fails.
+    let failing = failing.replace('\u{a0}', " ");
+    assert!(
+        row("Pods").contains(&format!(">{failing} en échec<")),
+        "{html}"
+    );
+}
+
 // ------------------------------------------------------------------ re-render
 
 /// The rows of the palette in `html` (role "option"), each with whether it is the
@@ -1525,6 +1779,40 @@ fn go_to_finds_every_listable_kind_by_its_name() {
     press_with(&mut ui, key(KeyName::Enter), &around);
     assert_eq!(ui.screen, Screen::Kind(services));
     assert!(!ui.palette.open);
+}
+
+/// The state of a result is in the words of its page, whatever the index of the host holds.
+#[test]
+fn a_result_has_the_word_of_its_page() {
+    let requests = kd_api::resources::ResourceId::of("cert-manager.io", "certificaterequests");
+    let mut fixture = kd_ui_dioxus::fixture::screen_two();
+    let state = |name, state| {
+        let kind = Kind::Resource(requests);
+        entry(kind, "payments", name, state, Severity::Warning)
+    };
+    fixture.palette = PaletteCell::with_index(PaletteIndex {
+        revision: 1,
+        entries: vec![
+            state("later-1", "Ready=False"),
+            state("later-2", "Ready=Unknown"),
+            state("later-3", "NotReady"),
+        ],
+    });
+    let mut initial = UiState::default();
+    kd_ui_dioxus::palette::open_palette(&mut initial, PaletteMode::Search);
+    kd_ui_dioxus::palette::set_query(&mut initial, "later".to_string());
+    let context = AppContext {
+        source: Source::fixture(fixture),
+        catalog: Catalog::french_utc(),
+        preferences: None,
+        initial,
+        downloads: None,
+    };
+    let mut dom = VirtualDom::new(App).with_root_context(context);
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom);
+    assert!(!html.contains("Ready="), "{html}");
+    assert!(html.contains(">Pas prêt<") && html.contains(">NotReady<"));
 }
 
 /// The result list of the palette diffs in place while the query changes, the

@@ -20,7 +20,7 @@ use crate::overview::lead::{Ended, ended};
 use crate::overview::marks::Mark;
 use crate::overview::{Entry, Stop, Target};
 use crate::state::Screen;
-use crate::text::display_safe;
+use crate::text::{Face, display_safe, face_width, middle_fit};
 
 /// The highest a row of an open issue gets, and one of what ended.
 const ROW: (f32, f32) = (76.0, 62.0);
@@ -42,8 +42,9 @@ enum List<'a> {
         count: u64,
         still: bool,
     },
-    /// Nothing is open: what ended in the period, the newest first.
-    Calm(Vec<Ended>),
+    /// Nothing is open: what ended in the period, the newest first, and whether every source
+    /// was read: without one, "0" would be said of what nobody knows.
+    Calm { runs: Vec<Ended>, whole: bool },
 }
 
 impl<'a> List<'a> {
@@ -75,12 +76,16 @@ impl<'a> List<'a> {
             _ if page.view.data.issues.is_none() => List::Waiting,
             None => List::Waiting,
             Some(now) if now.failing() > 0 => List::Unnamed,
+            Some(_) if !page.answered() => List::Waiting,
             // At a moment too: the row that is pointed at stays under the pointer.
             Some(_) => {
                 let mut runs = ended(&page.points);
                 runs.reverse();
                 runs.truncate(NUMBERED);
-                List::Calm(runs)
+                List::Calm {
+                    runs,
+                    whole: page.unread_sources().is_empty(),
+                }
             }
         }
     }
@@ -116,7 +121,7 @@ pub(super) fn render(page: &Page<'_>) -> Element {
             };
             (Some((key, count)), open(page, &rows, count, still))
         }
-        List::Calm(runs) => (Some((keys::PROBLEMS, 0)), calm(page, &runs)),
+        List::Calm { runs, whole } => (whole.then_some((keys::PROBLEMS, 0)), calm(page, &runs)),
     };
     let title = match title {
         Some((key, count)) => {
@@ -154,6 +159,10 @@ fn open(page: &Page<'_>, rows: &[(usize, &Issue)], count: u64, still: bool) -> E
     let other = if more { button } else { 0.0 };
     let height = row_height(&page.deck, rows.len(), other, ROW.0);
     let at = page.marked(Stop::Problems);
+    let (big, small) = page.deck.size.pick((13.0, 12.0), (14.0, 12.5));
+    // Less the column of the number, and what the letters are wider here than in the tables
+    // of the widths: they are drawn at 91 % of the width axis, the tables hold 89 %.
+    let room = f64::from(page.deck.problems.w - 30.0) * 0.97;
     let lines = rows.iter().enumerate().map(|(place, (index, issue))| {
         let row = Row::of(page, *index, issue);
         let mark = of_issue(issue);
@@ -167,12 +176,23 @@ fn open(page: &Page<'_>, rows: &[(usize, &Issue)], count: u64, still: bool) -> E
         let say = row.say();
         let Row {
             rank,
-            title,
             object,
             since,
             lasted,
             ..
         } = row;
+        let title = crate::issues::cut_title(page.catalog(), issue, page.view.frame.now, room, big);
+        let beside = since.as_ref().map_or(0.0, |since| {
+            let since = face_width(since, small, Face::Cell);
+            since + face_width(&lasted, small, Face::Strong) + 20.0
+        });
+        let object = crate::issues::cut_object(
+            &object,
+            room - beside,
+            // The pixel that a width has more is counted once for the two parts.
+            |text| face_width(text, small, Face::Cell) - 1.0,
+            |text, room| middle_fit(text, room, small, Face::Cell).into_owned(),
+        );
         rsx! {
             li { key: "{index}", height: "{height}px",
                 button {
@@ -382,7 +402,7 @@ pub(super) fn entries(page: &Page<'_>) -> Vec<Entry> {
                 .chain(all)
                 .collect()
         }
-        List::Calm(runs) => runs
+        List::Calm { runs, .. } => runs
             .iter()
             .map(|run| Entry {
                 mark: of_run(run),

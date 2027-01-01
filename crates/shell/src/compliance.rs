@@ -26,7 +26,7 @@ use kd_core::compliance::{ComplianceBoard, Definitions, Listed, PolicyKinds};
 use kd_core::scans::{Board, Lists, ReportKinds, ReportRef, RuleReport, Wholes};
 
 use crate::detail::EventSink;
-use crate::scans::{Sees, is_old};
+use crate::scans::{Sees, cut_of, is_old};
 
 /// The reports with broken rules read by themselves, and at each click; those of the policies
 /// and those of the checks of Trivy count apart.
@@ -127,6 +127,8 @@ struct Kept<T> {
     namespaces: Vec<String>,
     read: Box<T>,
     gaps: Vec<ComplianceGap>,
+    /// The network cut it.
+    cut: bool,
 }
 
 impl<T> Default for Side<T> {
@@ -152,8 +154,14 @@ impl<T> Side<T> {
         self.kept.as_ref().is_none_or(|kept| is_old(kept.at, now))
     }
 
-    fn waits(&self) -> bool {
-        self.due || self.reading.is_some()
+    /// Whether a reading is due over what is on screen.
+    fn holds(&self) -> bool {
+        self.due && self.kept.is_some()
+    }
+
+    /// Whether it is being read. What was read stays while the host is not `connected`.
+    fn is_read(&self, connected: bool) -> bool {
+        self.reading.is_some() || (self.due && (connected || self.kept.is_none()))
     }
 
     /// Reads it again, unless it is being read.
@@ -191,8 +199,28 @@ impl<T> Side<T> {
             namespaces,
             read,
             gaps,
+            cut: false,
         });
         true
+    }
+
+    /// The network cut its reading: what was read before stays, and it is to be read again.
+    fn keep(&mut self) {
+        self.reading = None;
+        self.due = true;
+    }
+
+    /// The same, for what was read of a first reading.
+    fn note_cut(&mut self) {
+        if let Some(kept) = &mut self.kept {
+            kept.cut = true;
+        }
+        self.due = true;
+    }
+
+    /// The page closes: what was cut answers nothing when it opens again.
+    fn forget_cut(&mut self) {
+        self.kept.take_if(|kept| kept.cut);
     }
 }
 
@@ -206,6 +234,9 @@ pub(crate) struct ComplianceHost {
     reports: Side<Lists>,
     /// The kinds the rules were read of: they give an object its key.
     kinds: PolicyKinds,
+    /// The kinds of the reports read, and when the cluster said the kinds seen last.
+    report_kinds: ReportKinds,
+    kinds_at: Option<UnixMillis>,
     wholes: Wholes,
     board: Option<Board>,
     /// The board was made when the Pods were known.
@@ -215,10 +246,14 @@ pub(crate) struct ComplianceHost {
     /// The whole reports to read, and those being read.
     queue: VecDeque<ReportRef>,
     reading_wholes: Option<(u64, Vec<ReportRef>)>,
+    /// Those the network cut: they are to be read again.
+    cut_wholes: Vec<ReportRef>,
     /// The page must be told again.
     changed: bool,
     outbox: Option<Box<ComplianceReport>>,
 }
+
+crate::host::forgets!(ComplianceHost);
 
 impl ComplianceHost {
     /// Nothing asked.
@@ -261,6 +296,8 @@ impl ComplianceHost {
                 self.outbox = None;
                 self.changed = false;
                 self.board = None;
+                self.rules.forget_cut();
+                self.reports.forget_cut();
                 return self.stop();
             }
             _ => {}
@@ -310,7 +347,12 @@ impl ComplianceHost {
             board.rules_to_read(&self.wholes, BROKEN),
             board.clean_to_read(&self.wholes, CLEAN),
         ];
-        for at in next.concat() {
+        self.enqueue(next.concat());
+    }
+
+    /// Adds `more` to what is read, each report once.
+    fn enqueue(&mut self, more: Vec<ReportRef>) {
+        for at in more {
             let runs = self
                 .reading_wholes
                 .as_ref()
@@ -326,15 +368,29 @@ impl ComplianceHost {
     fn stop(&mut self) -> Option<ComplianceTask> {
         self.place = false;
         self.queue.clear();
+        self.forget_cut();
         let rules = self.rules.stop();
         let reports = self.reports.stop();
         let wholes = self.reading_wholes.take().is_some();
         (rules || reports || wholes).then_some(ComplianceTask::Cancel)
     }
 
+    /// Nothing says any more why the reports that the network cut are not there.
+    fn forget_cut(&mut self) -> Vec<ReportRef> {
+        for at in &self.cut_wholes {
+            self.wholes.rules.remove(at);
+        }
+        std::mem::take(&mut self.cut_wholes)
+    }
+
     fn next_id(&mut self) -> u64 {
         self.last_id += 1;
         self.last_id
+    }
+
+    /// Whether a reading is due over what is on screen.
+    pub(crate) fn holds(&self) -> bool {
+        self.rules.holds() || self.reports.holds() || !self.cut_wholes.is_empty()
     }
 
     /// The readings to start now, when some are due and the host is `connected`. Then works out
@@ -349,12 +405,24 @@ impl ComplianceHost {
         let Some(asked) = self.asked.clone() else {
             return tasks;
         };
+        if connected && !self.cut_wholes.is_empty() {
+            let again = self.forget_cut();
+            self.enqueue(again);
+        }
         let known = connected && sees.knows_kinds();
         let ready = known && sees.settled();
+        let served = sees.kinds.kinds();
+        // A tool that was installed, or the first rule of a new kind.
+        if known && self.kinds_at != served.discovered_at {
+            self.kinds_at = served.discovered_at;
+            self.rules.due |= self.kinds != PolicyKinds::of(served);
+            self.reports.due |= self.report_kinds != ReportKinds::of(served).about_rules();
+            self.changed = true;
+        }
         if self.rules.due && known && self.rules.reading.is_none() {
             self.rules.due = false;
             self.changed = true;
-            self.kinds = PolicyKinds::of(sees.kinds.kinds());
+            self.kinds = PolicyKinds::of(served);
             if !self.kinds.is_empty() {
                 let id = self.next_id();
                 self.rules.reading = Some(id);
@@ -368,13 +436,13 @@ impl ComplianceHost {
         if self.reports.due && ready && self.reports.reading.is_none() {
             self.reports.due = false;
             self.changed = true;
-            let kinds = ReportKinds::of(sees.kinds.kinds()).about_rules();
-            if kinds.tools().any() {
+            self.report_kinds = ReportKinds::of(served).about_rules();
+            if self.report_kinds.tools().any() {
                 let id = self.next_id();
                 self.reports.reading = Some(id);
                 tasks.push(ComplianceTask::Reports {
                     id,
-                    kinds,
+                    kinds: self.report_kinds.clone(),
                     namespaces: asked.clone(),
                 });
             }
@@ -399,7 +467,7 @@ impl ComplianceHost {
             tasks.push(ComplianceTask::Wholes { id, reports });
         }
         if std::mem::take(&mut self.changed) {
-            self.outbox = Some(Box::new(self.report(sees, &asked, now)));
+            self.outbox = Some(Box::new(self.report(sees, &asked, connected, now)));
         }
         tasks
     }
@@ -433,6 +501,45 @@ impl ComplianceHost {
         }
     }
 
+    /// Takes a reading that the network cut: it says nothing of the cluster. What was read
+    /// before stays, and the page is to be read again. Returns whether it was waited for.
+    pub(crate) fn cut(&mut self, input: ComplianceInput, now: UnixMillis) -> bool {
+        match &input {
+            ComplianceInput::Rules { id, .. } => {
+                if self.rules.reading != Some(*id) {
+                    return false;
+                }
+                if self.rules.kept.is_some() {
+                    self.rules.keep();
+                } else {
+                    self.apply(input, now);
+                    self.rules.note_cut();
+                }
+            }
+            ComplianceInput::Reports { id, .. } => {
+                if self.reports.reading != Some(*id) {
+                    return false;
+                }
+                if self.reports.kept.is_some() {
+                    self.reports.keep();
+                } else {
+                    self.apply(input, now);
+                    self.reports.note_cut();
+                }
+            }
+            ComplianceInput::Wholes { id, reports } => {
+                if (self.reading_wholes.as_ref()).is_none_or(|(own, _)| own != id) {
+                    return false;
+                }
+                let cut: Vec<ReportRef> = cut_of(reports).collect();
+                self.apply(input, now);
+                self.cut_wholes.extend(cut);
+            }
+        }
+        self.changed = true;
+        true
+    }
+
     /// The session ended: what is in flight never answers. The next one reads again.
     pub(crate) fn session_ended(&mut self) {
         self.changed |= self.rules.lost();
@@ -445,9 +552,16 @@ impl ComplianceHost {
         }
     }
 
-    fn report(&self, sees: Sees<'_>, asked: &[String], now: UnixMillis) -> ComplianceReport {
+    fn report(
+        &self,
+        sees: Sees<'_>,
+        asked: &[String],
+        connected: bool,
+        now: UnixMillis,
+    ) -> ComplianceReport {
         let kinds = sees.kinds.kinds();
-        let reading_whole = self.reading_wholes.is_some() || !self.queue.is_empty();
+        let waits = !connected && self.holds();
+        let reading_whole = self.reading_wholes.is_some() || (!self.queue.is_empty() && !waits);
         let tools = ComplianceTools::of(kinds);
         // Before the rules are there, what the reports name is not the rule of another tool.
         let known = self.rules.kept.is_some() || !tools.manages();
@@ -468,7 +582,7 @@ impl ComplianceHost {
         };
         report.tools = tools;
         report.tools_unknown = kinds.failure.is_some() && kinds.discovered_at.is_none();
-        report.reading = self.rules.waits() || self.reports.waits();
+        report.reading = self.rules.is_read(connected) || self.reports.is_read(connected);
         report.reading_whole = reading_whole;
         let rules = self.rules.kept.as_ref().map(|kept| (kept.at, &kept.gaps));
         let reports = self.reports.kept.as_ref().map(|kept| (kept.at, &kept.gaps));
@@ -485,6 +599,9 @@ impl ComplianceHost {
             .flat_map(|(_, gaps)| gaps)
             .cloned()
             .collect();
+        let answered = (self.rules.kept.as_ref()).is_some_and(|kept| kept.read.answered)
+            || (self.reports.kept.as_ref()).is_some_and(|kept| kept.read.answered);
+        report.nothing_read = !answered && !report.gaps.is_empty();
         report
     }
 

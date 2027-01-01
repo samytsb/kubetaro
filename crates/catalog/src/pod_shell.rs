@@ -47,6 +47,10 @@ pub mod keys {
     pub const END_UNREACHABLE: &str = "pod_shell.end.unreachable";
     /// "The cluster refused the shell."
     pub const END_REFUSED: &str = "pod_shell.end.refused";
+    /// "The shell could not open."
+    pub const END_FAILED: &str = "pod_shell.end.failed";
+    /// "The cluster could not run the shell (HTTP {status})."
+    pub const END_FAILED_STATUS: &str = "pod_shell.end.failed_status";
     /// "Open again…": asks for the same shell.
     pub const REOPEN: &str = "pod_shell.reopen";
     /// "Another way in…": the same popup, after a refusal the terminal of the user may not
@@ -96,6 +100,8 @@ pub const ALL_KEYS: &[&str] = &[
     keys::END_NOT_RUNNING,
     keys::END_UNREACHABLE,
     keys::END_REFUSED,
+    keys::END_FAILED,
+    keys::END_FAILED_STATUS,
     keys::REOPEN,
     keys::OTHER_WAY,
     keys::IN_TERMINAL,

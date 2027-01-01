@@ -44,6 +44,7 @@ use dioxus::prelude::*;
 use kd_api::overview::OverviewBucket;
 use kd_api::resources::{KindCategory, ResourceId, argo, cert_manager};
 use kd_api::rows::EsoSyncState;
+use kd_catalog::issues::keys as is_keys;
 use kd_catalog::keys;
 use kd_catalog::overview::keys as ov_keys;
 use kd_catalog::room::keys as room_keys;
@@ -53,18 +54,20 @@ use super::kinds::Entry;
 use super::{View, icons, picker};
 use crate::keys::{Effect, FocusTarget, close_picker, focus_region, open_picker};
 use crate::picker::default_highlight;
+use crate::shortcuts::Stroke;
 use crate::state::{Region, Screen, SidebarStop};
 use crate::text::display_safe;
 
 /// The sidebar.
 pub fn render(view: &View) -> Element {
-    let has_focus = view.ui.focus == Region::Sidebar;
+    let inert = super::behind_inert(view);
+    // Behind a dialog, the focus of the window is on a button of the dialog.
+    let has_focus = view.ui.focus == Region::Sidebar && inert.is_none();
     let class = if has_focus {
         "side on-air has-focus"
     } else {
         "side on-air"
     };
-    let inert = super::behind_inert(view);
     let focus_view = view.clone();
     let mut handle = view.handles.sidebar;
     let items = entries(view);
@@ -213,7 +216,8 @@ fn no_context_switcher(view: &View) -> Element {
 /// keeps focusing the filter of the list shown).
 fn search_row(view: &View, inert: Option<&'static str>) -> Element {
     let label = view.catalog().text(keys::SIDEBAR_SEARCH);
-    let title = rail(view).then(|| format!("{label} (⌘K)"));
+    let keycap = view.cap(Stroke::Command("K"));
+    let title = rail(view).then(|| format!("{label} ({keycap})"));
     let search_view = view.clone();
     rsx! {
         button {
@@ -224,7 +228,7 @@ fn search_row(view: &View, inert: Option<&'static str>) -> Element {
             onclick: move |_| open_palette(&search_view),
             {FrameIcon::Search.draw(14)}
             span { class: "ph", "{label}" }
-            span { class: "kbd", "⌘K" }
+            span { class: "kbd", "{keycap}" }
         }
     }
 }
@@ -281,6 +285,9 @@ pub(crate) struct Count {
     pub(crate) tone: &'static str,
     /// What it counts, in its tooltip.
     pub(crate) title: Option<String>,
+    /// What the rail and the palette say of it when the words of its colour ("failing", "to
+    /// watch") are not what it counts.
+    pub(crate) words: Option<String>,
     /// It counts port-forwards and some reconnect: the sync sign stands before it.
     pub(crate) reconnecting: bool,
 }
@@ -295,6 +302,7 @@ fn status_count(view: &View, failing: u64, watch: u64) -> Option<Count> {
             value: failing,
             tone: "bad",
             title: Some(title),
+            words: None,
             reconnecting: false,
         });
     }
@@ -302,6 +310,7 @@ fn status_count(view: &View, failing: u64, watch: u64) -> Option<Count> {
         value: watch,
         tone: "warn",
         title: Some(catalog.text_count(ov_keys::HEALTH_WATCH, watch, &[])),
+        words: None,
         reconnecting: false,
     })
 }
@@ -357,7 +366,7 @@ pub(crate) fn screen_count(view: &View, screen: Screen) -> Option<Count> {
                 .issues
                 .as_deref()
                 .filter(|_| view.data.issues_sent.is_some())?;
-            if list.pods == kd_api::Freshness::Untracked {
+            if list.awaits_pods() {
                 return None;
             }
             let open = u64::from(list.counts.open());
@@ -366,11 +375,15 @@ pub(crate) fn screen_count(view: &View, screen: Screen) -> Option<Count> {
             } else {
                 "warn"
             };
-            (open > 0).then_some(Count {
-                value: open,
-                tone,
-                title: None,
-                reconnecting: false,
+            (open > 0).then(|| {
+                let words = view.catalog().text_count(is_keys::OPEN_COUNT, open, &[]);
+                Count {
+                    value: open,
+                    tone,
+                    title: Some(words.clone()),
+                    words: Some(words),
+                    reconnecting: false,
+                }
             })
         }
         Screen::PortForwards => {
@@ -379,13 +392,15 @@ pub(crate) fn screen_count(view: &View, screen: Screen) -> Option<Count> {
             let running = number(crate::port_forward::running(forwards));
             let lost = number(crate::port_forward::reconnecting(forwards));
             let catalog = view.catalog();
+            let words = (lost > 0).then(|| {
+                let count = catalog.count(lost);
+                catalog.text_count(keys::PORT_FORWARD_RECONNECTING, lost, &[("count", &count)])
+            });
             (running > 0).then(|| Count {
                 value: running,
                 tone: if lost > 0 { "warn" } else { "" },
-                title: (lost > 0).then(|| {
-                    let count = catalog.count(lost);
-                    catalog.text_count(keys::PORT_FORWARD_RECONNECTING, lost, &[("count", &count)])
-                }),
+                title: words.clone(),
+                words,
                 reconnecting: lost > 0,
             })
         }
@@ -403,17 +418,20 @@ pub(crate) fn screen_count(view: &View, screen: Screen) -> Option<Count> {
     }
 }
 
-/// The count of the entry of a kind: the degraded Deployments (some replica
-/// unavailable, to watch, as the Deployments list tones them), the NotReady nodes and
-/// the pending claims (to watch), from the dashboard summary; the Applications and
-/// Certificates from their periodic readings, else from the rows of their table while
-/// it is open.
+/// The count of the entry of a kind: the Deployments with no replica available, else those
+/// that lack some (to watch), as their list tones them, the NotReady nodes and the pending
+/// claims (to watch), from the dashboard summary; the Applications and Certificates from their
+/// periodic readings, else from the rows of their table while it is open.
 fn kind_count(view: &View, id: ResourceId) -> Option<Count> {
     let summary = view.data.overview_summary.as_deref();
     let kinds = summary.map(|summary| &summary.kinds);
     if id == crate::overview::kinds::deployments() {
         let deployments = kinds?.deployments.value()?;
-        return status_count(view, 0, u64::from(deployments.degraded));
+        return status_count(
+            view,
+            u64::from(deployments.none_available),
+            u64::from(deployments.degraded),
+        );
     }
     if id == crate::overview::kinds::nodes() {
         let nodes = kinds?.nodes.value()?;
@@ -524,15 +542,14 @@ fn count_element(view: &View, count: Option<Count>) -> Element {
 }
 
 /// The name of an entry as it is drawn: alone in the open sidebar, with its count in the
-/// rail ("Pods: 280 failing"), where the dot does not say it; how many forwards reconnect
-/// rather than how many run.
+/// rail ("Pods: 280 failing"), where the dot does not say it.
 fn told(view: &View, name: &str, count: Option<&Count>) -> String {
     let Some(count) = count.filter(|_| rail(view)) else {
         return name.to_string();
     };
     let catalog = view.catalog();
-    if let Some(lost) = count.title.as_deref().filter(|_| count.reconnecting) {
-        return catalog.text_with(room_keys::RAIL_COUNT, &[("name", name), ("count", lost)]);
+    if let Some(words) = &count.words {
+        return catalog.text_with(room_keys::RAIL_COUNT, &[("name", name), ("count", words)]);
     }
     let key = match count.tone {
         "bad" => room_keys::RAIL_FAILING,
@@ -757,10 +774,16 @@ fn section(view: &View, tree_section: &super::kinds::Section<'_>) -> Element {
         }
     }
     let title = section_title(view, category, folded, count);
+    // The custom resources are the ones that miss, or are not up to date.
+    let unread = category == KindCategory::Custom && !folded && kinds.failure.is_some();
+    let note = unread.then(|| view.catalog().text(keys::SIDEBAR_KINDS_UNREAD));
     rsx! {
         div { key: "{key}", class: "nav-section",
             {title}
             {entries.into_iter()}
+            if let Some(note) = note {
+                p { class: "nav-note", "{note}" }
+            }
         }
     }
 }
@@ -1149,6 +1172,32 @@ mod tests {
         }
     }
 
+    /// The custom resources that are missing are not said to be none.
+    #[test]
+    fn the_custom_resources_say_that_the_kinds_could_not_be_read() {
+        const NOTE: &str = "Le cluster n&#39;a pas dit quels types il sert. Nouvel essai bientôt.";
+        let (mut dom, shown, change) = harness();
+        let mut kinds = every_section();
+        *shown.0.borrow_mut() = kinds.clone();
+        assert!(!rerender(&mut dom).contains(NOTE));
+        kinds.failure = Some(kd_api::Code::WatchUnreachable);
+        *shown.0.borrow_mut() = kinds;
+        let page = rerender(&mut dom);
+        order(
+            &page,
+            &[
+                ">Ressources personnalisées<",
+                ">external-secrets.io<",
+                NOTE,
+                ">Assistant<",
+            ],
+        );
+        *change.0.borrow_mut() = Some(Box::new(|ui: &mut UiState| {
+            ui.kinds.folded.insert(KindCategory::Custom);
+        }));
+        assert!(!rerender(&mut dom).contains(NOTE));
+    }
+
     /// Fails unless every part shows in `html`, in that order.
     fn order(html: &str, parts: &[&str]) {
         let mut last = 0;
@@ -1470,6 +1519,35 @@ mod tests {
         let html = rerender(&mut dom);
         assert!(html.contains("class=\"nav custom cursor\""), "{html}");
         assert!(html.contains("<span class=\"nl\">argoproj.io</span>"));
+    }
+
+    /// As in its list and in the Issues: a Deployment with no replica available fails, one that
+    /// lacks some is to watch.
+    #[test]
+    fn a_deployment_with_no_replica_available_counts_as_failing() {
+        let (mut dom, shown, _, summary) = harness_with_summary();
+        *shown.0.borrow_mut() = every_section();
+        let base = with_counts(&summary);
+        let entry = "<span class=\"nl\">Deployments</span>";
+        for (degraded, none_available, count) in [
+            (3, 2, "<span class=\"n bad\" title=\"En échec\u{a0}: 2\">2<"),
+            (3, 0, "<span class=\"n warn\" title=\"3 à surveiller\">3<"),
+        ] {
+            let mut next = base.clone();
+            next.kinds.deployments = kd_api::overview::Reading::Ready {
+                value: kd_api::overview::DeploymentCounts {
+                    total: 14,
+                    degraded,
+                    none_available,
+                    ..Default::default()
+                },
+                at: fixture::NOW,
+                truncated: false,
+            };
+            *summary.0.borrow_mut() = Some(Box::new(next));
+            let html = rerender(&mut dom);
+            assert!(html.contains(&format!("{entry}{count}")), "{html}");
+        }
     }
 
     /// While the Overview shows a past moment the counts are those of that moment, and one

@@ -2,7 +2,6 @@
 
 use std::cell::RefCell;
 
-use kd_api::upgrade::UpgradeRead;
 use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 use kd_core::upgrade::{read, read_calls, read_manifests};
 
@@ -237,6 +236,36 @@ fn a_session_that_ends_reads_again_once_connected() {
     assert_eq!(host.tick(true), Some(UpgradeTask::Read { id: 2 }));
 }
 
+/// "Nobody calls it" is only said of a counter that was read.
+#[test]
+fn a_counter_cut_by_the_network_says_that_it_was_not_read() {
+    let mut host = UpgradeHost::new();
+    host.handle(&ask(None), false, NOW);
+    host.tick(true);
+    host.apply(cluster(1), NOW);
+    host.session_ended();
+    assert_eq!(host.tick(false), None);
+    let report = told(&mut host).expect("told");
+    assert_eq!((report.reading, report.read_at), (false, Some(NOW)));
+    assert_eq!(report.gaps, [refused(GapWhy::Unreachable)]);
+    assert!(!report.answer.expect("it stays").apis.reading_calls);
+
+    assert_eq!(host.tick(true), Some(UpgradeTask::Read { id: 2 }));
+    let report = told(&mut host).expect("told");
+    assert_eq!(report.gaps, []);
+    assert!(report.answer.expect("it stays").apis.reading_calls);
+
+    // Nothing of the new reading came: the counter shown is the one of the cluster shown.
+    let mut host = read_once();
+    host.handle(&Command::RefreshUpgrade, false, NOW + 1);
+    host.tick(true);
+    host.session_ended();
+    assert_eq!(host.tick(false), None);
+    let report = told(&mut host).expect("told");
+    assert_eq!((report.reading, report.read_at), (false, Some(NOW)));
+    assert_eq!(report.gaps, [refused(GapWhy::Forbidden)]);
+}
+
 #[test]
 fn a_command_of_another_context_asks_nothing() {
     let mut host = UpgradeHost::new();
@@ -262,4 +291,124 @@ fn a_counter_without_an_error_has_no_gap() {
     host.apply(UpgradeInput { id: 1, part }, NOW);
     host.tick(true);
     assert_eq!(told(&mut host).expect("told").gaps, []);
+}
+
+fn cluster_cut(id: u64) -> UpgradeInput {
+    UpgradeInput {
+        id,
+        part: UpgradePart::Cluster(Box::default(), vec![refused(GapWhy::Failed)]),
+    }
+}
+
+fn calls_cut(id: u64) -> UpgradeInput {
+    UpgradeInput {
+        id,
+        part: UpgradePart::Calls(Err(refused(GapWhy::Failed))),
+    }
+}
+
+#[test]
+fn a_reading_that_the_network_cuts_leaves_the_answer_on_the_page() {
+    // Whichever part says it first: the counter is of no use without its cluster.
+    for (first, second) in [
+        (cluster_cut(2), calls_cut(2)),
+        (calls_cut(2), cluster_cut(2)),
+    ] {
+        let mut host = read_once();
+        host.handle(&Command::ReadUpgradeManifests, false, NOW);
+        assert!(host.tick(true).is_some());
+        let part = UpgradePart::Manifests(Vec::new());
+        host.apply(UpgradeInput { id: 1, part }, NOW);
+        host.tick(true);
+        let before = told(&mut host).expect("a report");
+
+        let later = NOW + 60_000;
+        host.handle(&Command::RefreshUpgrade, false, later);
+        assert_eq!(host.tick(true), Some(UpgradeTask::Read { id: 2 }));
+        let calls_first = matches!(first.part, UpgradePart::Calls(_));
+        assert!(host.cut(first, later));
+        assert_eq!(host.cut(second, later), calls_first);
+        assert!(host.holds());
+        assert_eq!(host.tick(false), None);
+        assert_eq!(told(&mut host), Some(before));
+        assert_eq!(host.tick(true), Some(UpgradeTask::Read { id: 3 }));
+    }
+}
+
+/// The counter is the longest answer: a proxy can cut it each time and let the others go.
+#[test]
+fn a_counter_that_the_network_cuts_does_not_lose_the_cluster_read_beside_it() {
+    let mut host = read_once();
+    let later = NOW + 60_000;
+    host.handle(&Command::RefreshUpgrade, false, later);
+    assert_eq!(host.tick(true), Some(UpgradeTask::Read { id: 2 }));
+    assert!(host.cut(calls_cut(2), later));
+    assert_eq!(host.tick(false), None);
+    let report = told(&mut host).expect("a report");
+    assert_eq!((report.reading, report.read_at), (true, Some(NOW)));
+    assert_eq!(report.gaps, [refused(GapWhy::Forbidden)]);
+    assert_eq!(host.tick(true), None, "the cluster is still being read");
+
+    host.apply(cluster(2), later);
+    assert_eq!(host.tick(false), None);
+    let report = told(&mut host).expect("a report");
+    assert_eq!((report.reading, report.read_at), (false, Some(later)));
+    assert_eq!(report.gaps, [refused(GapWhy::Failed)]);
+    assert_eq!(host.tick(true), Some(UpgradeTask::Read { id: 3 }));
+
+    // What was cut of one reading does not speak of the next one.
+    host.apply(calls(3), later);
+    host.apply(cluster(3), later);
+    host.tick(true);
+    let report = told(&mut host).expect("a report");
+    assert_eq!(report.gaps, [refused(GapWhy::Forbidden)]);
+}
+
+#[test]
+fn what_the_network_cuts_of_a_first_reading_is_said_and_read_again() {
+    // The whole reading, then its counter alone, before the cluster answered or after.
+    for order in [
+        ["cluster cut", "calls cut"],
+        ["calls cut", "cluster"],
+        ["cluster", "calls cut"],
+    ] {
+        let mut host = UpgradeHost::new();
+        host.handle(&ask(None), false, NOW);
+        host.tick(true);
+        for part in order {
+            match part {
+                "cluster" => host.apply(cluster(1), NOW),
+                "cluster cut" => assert!(host.cut(cluster_cut(1), NOW)),
+                _ => assert!(host.cut(calls_cut(1), NOW)),
+            }
+        }
+        assert!(
+            host.holds(),
+            "{order:?}: or it would be read again and again"
+        );
+        assert_eq!(host.tick(false), None);
+        let said = told(&mut host).expect("a report");
+        assert!(!said.reading && !said.gaps.is_empty(), "{order:?}");
+        assert_eq!(host.tick(true), Some(UpgradeTask::Read { id: 2 }));
+
+        // The page opened again soon does not take it for an answer.
+        host.handle(&Command::LeaveUpgrade, false, NOW);
+        host.handle(&ask(None), false, NOW + 1_000);
+        assert!(host.tick(true).is_some(), "{order:?}");
+    }
+}
+
+#[test]
+fn manifests_that_the_network_cuts_are_read_again() {
+    let mut host = read_once();
+    host.handle(&Command::ReadUpgradeManifests, false, NOW);
+    assert!(host.tick(true).is_some());
+    let part = UpgradePart::Manifests(Vec::new());
+    assert!(host.cut(UpgradeInput { id: 1, part }, NOW));
+    assert!(host.holds());
+    assert_eq!(host.tick(false), None);
+    assert!(matches!(
+        host.tick(true),
+        Some(UpgradeTask::Manifests { .. })
+    ));
 }

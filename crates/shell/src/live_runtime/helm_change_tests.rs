@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
+use kd_api::codes::param;
 use kd_api::helm::release_key;
 use kd_api::helm_change::{
     ChangeGoal, ChangeProblem, ChangeStep, ChangeView, ChartSource, HelmProgram, KeptChart,
@@ -506,6 +507,46 @@ fn nothing_is_sent_when_the_release_changed_or_is_locked() {
         // The number of the popup is no longer the one prepared.
         assert_eq!(cluster.releases().prepared(view.id), None);
     }
+}
+
+/// Preparing a change reads Secrets, and so does its last check. A refusal gives the whole
+/// command that checks the right that lacks.
+#[test]
+fn a_refused_secret_gives_the_command_that_checks_the_right() {
+    let mut cluster = Cluster::deployed("");
+    let releases = cluster.releases();
+    let refused = |cluster: &Cluster, path: &str| {
+        let body = FakeResponse::kube_status(403, "Forbidden", "secrets is forbidden");
+        cluster.server.always(RouteMatch::get(path), body);
+    };
+    let unread = |problem: ChangeProblem| match problem {
+        ChangeProblem::Unread { code, params } => (code, params[param::COMMAND].clone()),
+        other => panic!("{other:?}"),
+    };
+    let check = |verb: &str| {
+        format!("kubectl auth can-i {verb} secrets --namespace=shop --context={CONTEXT}")
+    };
+
+    refused(&cluster, &format!("{HISTORY}/sh.helm.release.v1.web.v1"));
+    releases.compare(&cluster.web, 2, 1);
+    let to_compare = unread(cluster.problem());
+    assert_eq!(to_compare, (Code::RevealForbidden, check("get")));
+
+    let view = cluster.check();
+    refused(&cluster, HISTORY);
+    cluster.go(cluster.upgrade(view.id));
+    assert_eq!(
+        unread(cluster.problem()),
+        (Code::RbacForbidden, check("list"))
+    );
+    assert_eq!(cluster.file("real"), "", "nothing was sent");
+
+    refused(&cluster, &format!("{HISTORY}/sh.helm.release.v1.web.v2"));
+    cluster.edit();
+    assert_eq!(
+        unread(cluster.problem()),
+        (Code::RevealForbidden, check("get"))
+    );
 }
 
 #[test]

@@ -18,9 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use kd_api::changes::{ChangeFocus, ChangeList, ChangeQuery};
 use kd_api::codes::{Code, Params};
 use kd_api::incident::{IncidentFacts, IncidentObject, IncidentRequest};
-use kd_api::issues::{
-    Affected, Issue, IssueList, IssueObject, IssueSeverity, IssueSource, ResolvedIssue,
-};
+use kd_api::issues::{Affected, Issue, IssueList, IssueObject, IssueSeverity, ResolvedIssue};
 use kd_api::overview::OverviewRange;
 use kd_api::time::DurationMillis;
 use kd_api::usage::{Meters, UsageSnapshot, UsageState};
@@ -29,6 +27,7 @@ use kd_api::{Command, Kind, ObjectKey, UnixMillis};
 use kd_catalog::incident::{Length, Report, Section, Written};
 use kd_catalog::{Catalog, CopyChain, Locale};
 
+use crate::issues::{RootCause, Unread};
 use crate::source::HostData;
 use crate::state::UiState;
 use crate::usage_history::{Asked, Series};
@@ -65,14 +64,16 @@ pub struct Subject {
     pub context: Option<String>,
     /// The host and port of the server: hidden wherever the cluster wrote it.
     pub server: Option<String>,
-    /// The object at the root of the problem, or the one that fails.
+    /// The object of the problem, or the one that fails.
     pub cause: IssueObject,
+    /// The cause that its "Why?" ends on, as the pane of the problem names it.
+    pub root: RootCause,
     /// The objects it touches; `None` for an object that fails without a problem of its own.
     pub affected: Option<Affected>,
     /// Its "Why?", as "Copy chain" writes it; `None` when the app does not hold it.
     pub chain: Option<Chain>,
-    /// The sources of the problems this account may not read.
-    pub unreadable: Vec<IssueSource>,
+    /// The sources of the problems that were refused or could not be read.
+    pub unread: Vec<Unread>,
     /// The failure whose changes are asked for.
     pub focus: ChangeFocus,
     /// The objects whose warnings and logs are asked for.
@@ -139,9 +140,10 @@ impl Subject {
             context: around.context_name(),
             server: around.context.map(|context| context.server.clone()),
             cause: issue.cause.clone(),
+            root: crate::issues::root_cause(issue),
             affected: Some(issue.affected.clone()),
             chain,
-            unreadable: around.unreadable(),
+            unread: crate::issues::unread(around.issues, None),
             focus: crate::changes::failure_of_issue(issue, around.now),
             objects,
         }
@@ -181,6 +183,11 @@ impl Subject {
             ended: None,
             context: around.context_name(),
             server: around.context.map(|context| context.server.clone()),
+            root: RootCause {
+                key: key.clone(),
+                kind: kind.clone(),
+                probable: false,
+            },
             cause: IssueObject {
                 key: key.clone(),
                 kind,
@@ -190,7 +197,7 @@ impl Subject {
             },
             affected: None,
             chain,
-            unreadable: around.unreadable(),
+            unread: crate::issues::unread(around.issues, None),
             focus,
             objects,
         }
@@ -201,12 +208,6 @@ impl Around<'_> {
     fn context_name(&self) -> Option<String> {
         self.context
             .map(|context| without_account(&context.short_name).to_string())
-    }
-
-    fn unreadable(&self) -> Vec<IssueSource> {
-        self.issues
-            .map(|issues| issues.unreadable.clone())
-            .unwrap_or_default()
     }
 }
 

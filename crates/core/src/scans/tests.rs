@@ -224,7 +224,11 @@ fn flaw(id: &str, package: &str, fixed: &str, severity: &str) -> Value {
 }
 
 fn image_report(tag: &str, flaws: &[Value]) -> FakeResponse {
-    let body = json!({
+    FakeResponse::json(200, &image_body(tag, flaws).to_string())
+}
+
+fn image_body(tag: &str, flaws: &[Value]) -> Value {
+    json!({
         "kind": "VulnerabilityReport",
         "metadata": {"name": "r", "namespace": "shop"},
         "report": {
@@ -233,8 +237,7 @@ fn image_report(tag: &str, flaws: &[Value]) -> FakeResponse {
             "updateTimestamp": "2026-07-19T12:00:00Z",
             "vulnerabilities": flaws,
         },
-    });
-    FakeResponse::json(200, &body.to_string())
+    })
 }
 
 const POLICY_COLUMNS: [&str; 8] = [
@@ -393,7 +396,7 @@ async fn the_kind_that_quotes_the_secrets_is_not_offered_and_not_fetched() {
     let outcome = crate::resources::fetch_object(&server, &kind, &key).await;
     assert!(matches!(
         outcome,
-        crate::resources::ObjectOutcome::Failed(_)
+        crate::resources::ObjectOutcome::Failed(..)
     ));
     assert!(server.requests().is_empty());
 }
@@ -453,6 +456,34 @@ async fn an_answer_that_is_not_the_columns_is_not_an_empty_list() {
         let lists = read_lists(&server, &ReportKinds::of(&kinds(true, false)), &[]).await;
         assert_eq!(lists.missing.len(), 1);
         assert_eq!(lists.missing[0].why, GapWhy::Failed);
+    }
+}
+
+/// An empty list was read, one that fails was not.
+#[tokio::test(start_paused = true)]
+async fn the_lists_say_whether_one_of_them_was_read() {
+    let broken = || FakeResponse::kube_status(500, "InternalError", "etcd is gone");
+    let lost = |paths: &[&str]| {
+        let answers = paths.iter().map(|path| (path.to_string(), broken()));
+        server(answers.collect())
+    };
+    let reports = [
+        format!("{TRIVY}/namespaces/shop/vulnerabilityreports"),
+        format!("{TRIVY}/namespaces/shop/configauditreports"),
+        format!("{POLICY}/namespaces/shop/policyreports"),
+    ];
+    let reports = reports.each_ref().map(String::as_str);
+    let served = ReportKinds::of(&kinds(true, true));
+    let key = deployment("api");
+    let state = shop();
+    for (missing, nothing_read) in [(3, true), (2, false), (0, false)] {
+        let server = lost(&reports[..missing]);
+        let lists = read_lists(&server, &served, &["shop".to_string()]).await;
+        assert_eq!(lists.missing.len(), missing);
+        assert_eq!(lists.answered, !nothing_read, "{missing}");
+        let subject = Subject::of(&state, &key, "Deployment").expect("it is in a namespace");
+        let (scans, _) = read_workload(&server, &served, &subject, now()).await;
+        assert_eq!(scans.nothing_read, nothing_read, "{missing}");
     }
 }
 
@@ -647,9 +678,53 @@ async fn the_worst_are_read_whole_and_say_what_a_new_version_settles() {
         "a package without a fix is no update"
     );
     let openssl = &fixes.updates[0];
-    assert_eq!(openssl.fixed, ["3.0.14", "3.0.15"]);
+    assert_eq!(openssl.fixed, ["3.0.15", "3.0.14"]);
     assert_eq!(openssl.worst.id, "CVE-1");
     assert_eq!(openssl.place, FlawPlace::System);
+}
+
+/// The first one is always seen: it settles them all.
+#[test]
+fn the_versions_that_settle_a_package_come_the_highest_first() {
+    let flaws: Vec<Value> = ["1.36.1-r1", "1.36.1-r7", "1.9.0", "1.36.0", "1.36.1-r10"]
+        .iter()
+        .zip(["CRITICAL", "CRITICAL", "HIGH", "HIGH", "LOW"])
+        .enumerate()
+        .map(|(id, (fixed, severity))| flaw(&format!("CVE-{id}"), "busybox", fixed, severity))
+        .collect();
+    let body = image_body("2.4", &flaws).to_string();
+    let report = wire::ImageReport::read(body.as_bytes()).expect("a report");
+    assert_eq!(
+        report.fixes().updates[0].fixed,
+        ["1.36.1-r10", "1.36.1-r7", "1.36.1-r1", "1.36.0"]
+    );
+}
+
+/// Trivy writes one version for each branch in one text, and the constraint of some tools.
+#[test]
+fn the_versions_of_every_branch_are_told_apart_and_a_release_is_after_its_candidates() {
+    let versions = |written: &[&str]| {
+        let flaws: Vec<Value> = written
+            .iter()
+            .enumerate()
+            .map(|(id, fixed)| flaw(&format!("CVE-{id}"), "stdlib", fixed, "HIGH"))
+            .collect();
+        let body = image_body("2.4", &flaws).to_string();
+        let report = wire::ImageReport::read(body.as_bytes()).expect("a report");
+        report.fixes().updates[0].fixed.clone()
+    };
+    assert_eq!(
+        versions(&["1.24.4", "1.23.12, 1.24.6", "1.23.12,1.24.4"]),
+        ["1.24.6", "1.24.4", "1.23.12"]
+    );
+    assert_eq!(
+        versions(&["2.0.0-rc.1", "2.0.0", "2.0.0-beta.2", "1.9.9"]),
+        ["2.0.0", "2.0.0-rc.1", "2.0.0-beta.2", "1.9.9"]
+    );
+    assert_eq!(
+        versions(&["~> 7.0.8, >= 7.0.8.7", ">= 7.1.3", "1.2.0-r1", "1.2.0"]),
+        [">= 7.1.3", "~> 7.0.8, >= 7.0.8.7", "1.2.0-r1", "1.2.0"]
+    );
 }
 
 #[tokio::test(start_paused = true)]

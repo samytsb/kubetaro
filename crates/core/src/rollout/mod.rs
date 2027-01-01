@@ -83,7 +83,7 @@ const MAX_PAGE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_SHOWN_CHARS: usize = 200;
 
 /// The annotation that numbers the versions.
-const REVISION: &str = "deployment.kubernetes.io/revision";
+pub(crate) const REVISION: &str = "deployment.kubernetes.io/revision";
 
 /// Why the version was made, when somebody wrote it (`kubectl annotate`).
 const CHANGE_CAUSE: &str = "kubernetes.io/change-cause";
@@ -195,10 +195,7 @@ async fn replica_sets(
         );
         let mut page = read_json(transport, object, &path, MAX_PAGE_BYTES)
             .await
-            .map_err(|refused| Refused {
-                step: WriteStep::List,
-                ..refused
-            })?;
+            .map_err(|refused| refused.of_the_list("ReplicaSets"))?;
         if let Some(Value::Array(items)) = page.get_mut("items").map(Value::take) {
             kept.extend(items.into_iter().filter(|item| controlled_by(item, uid)));
         }

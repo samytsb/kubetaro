@@ -1,6 +1,7 @@
 use kd_api::Code;
 use kd_api::scaling::{
-    Amount, DownNote, KedaPause, NodeCause, Step, StepState, autoscalers, scaled_objects,
+    Amount, BlockGravity, CutList, DownNote, KedaPause, NodeCause, Step, StepState, autoscalers,
+    scaled_objects,
 };
 
 use super::*;
@@ -200,15 +201,58 @@ fn what_is_not_known_is_said_as_not_known() {
     assert_eq!(step_of(&scaling, Step::Bounds).0, Mark::Passed);
 }
 
+/// The reason can be in the part of a list that was not read: the page never says that nothing
+/// blocks, and names the list.
+#[test]
+fn a_list_that_was_cut_is_named_and_nothing_is_said_to_be_fine() {
+    let mut scaling = enough();
+    scaling.verdict = Verdict::NotKnown;
+    scaling.cut = vec![CutList {
+        kinds: "ReplicaSets".to_string(),
+        read: 500,
+    }];
+    let chain = draw(scaling.clone());
+    let name = scaling.start.name.clone();
+    assert_eq!(
+        title(&chain),
+        format!("Ce qui bloque {name} n'a peut-être pas été lu")
+    );
+    let outcome = plain_spaces(chain.outcome.as_deref().expect("what was checked"));
+    assert_eq!(
+        outcome,
+        "Une liste n'a été lue qu'en partie : cette réponse n'est pas complète."
+    );
+    let copied = plain_spaces(&chain.markdown());
+    let cut =
+        "Seuls les 500 premiers ReplicaSets ont été lus : la raison est peut-être dans un autre.";
+    assert!(copied.contains(cut), "{copied}");
+    assert!(!copied.contains("Rien ne bloque"), "{copied}");
+    // Pods are missing: the headline says so, and what is not explained.
+    let hop = scaling.target.as_mut().expect("the workload");
+    (hop.wanted, hop.ready) = (5, 2);
+    let missing = title(&draw(scaling));
+    assert!(missing.starts_with("Il manque des Pods à "), "{missing}");
+}
+
 /// What adds Nodes says its state in a ConfigMap of `kube-system`, wherever the Pod is.
 #[test]
 fn a_refused_step_says_the_right_with_the_namespace_that_was_read() {
     let mut scaling = pod_waits_full();
     scaling.unread = vec![refused("events"), refused("configmaps")];
-    let copied = plain_spaces(&draw(scaling).markdown());
+    let chain = draw(scaling);
+    // What was refused is said once.
+    let notes = chain.notes.iter().map(|note| plain_spaces(&note.text));
+    assert_eq!(
+        notes.collect::<Vec<_>>(),
+        [
+            "Pas vérifié : get est refusé sur events.",
+            "Pas vérifié : get est refusé sur configmaps."
+        ]
+    );
+    let copied = plain_spaces(&chain.markdown());
     for command in [
-        "kubectl auth can-i get events --namespace shop",
-        "kubectl auth can-i get configmaps --namespace kube-system",
+        "`kubectl auth can-i get events --namespace shop --context=kind-dev`",
+        "`kubectl auth can-i get configmaps --namespace kube-system --context=kind-dev`",
     ] {
         assert!(copied.contains(command), "{command} in {copied}");
     }
@@ -250,13 +294,14 @@ fn pods_without_room_wait_for_the_pool_that_is_full() {
             "Deployment shop/orders",
         ]
     );
-    assert_eq!(chain.header.gravity, Some(Gravity::Critical));
+    // As in "Problèmes": the Pods wait, nothing is broken.
+    assert_eq!(chain.header.gravity, Some(Gravity::Attention));
     assert_eq!(chain.header.affected.as_deref(), Some("3 Pods"));
     let open = chain.open.as_ref().expect("the NodePool opens");
     assert_eq!(open.label, "Ouvrir le NodePool");
     assert_eq!(open.target.name, "default");
     let (mark, text) = step_of(&scaling, Step::Room);
-    assert_eq!(mark, Mark::Broken);
+    assert_eq!(mark, Mark::Held);
     assert_eq!(
         text,
         "Place · 3 Pods sans Node · Aucun nouveau Node : les NodePools de Karpenter sont à leur limite"
@@ -276,6 +321,132 @@ fn pods_without_room_wait_for_the_pool_that_is_full() {
     let unfolded = way(&draw_with(no_room(), true));
     let pods = unfolded.iter().filter(|line| line.starts_with("Pod "));
     assert_eq!(pods.count(), 3);
+}
+
+/// A workload without one Pod that serves is critical, whatever it waits for (I3, A5).
+#[test]
+fn no_room_is_a_failure_when_no_pod_is_ready() {
+    let at = |ready| {
+        let mut scaling = no_room();
+        scaling.target.as_mut().expect("the workload").ready = ready;
+        let start = scaling.start.clone();
+        let data = Some(crate::fixture::scaling::data(scaling.clone()));
+        let chain = draw(scaling.clone());
+        let pod = chain.nodes().find(|node| node.kind == "Pod");
+        (
+            chain.header.gravity,
+            pod.expect("the Pod").tone,
+            step_of(&scaling, Step::Room).0,
+            crate::scaling::fails(&data, &start),
+        )
+    };
+    let critical = Some(Gravity::Critical);
+    assert_eq!(at(0), (critical, Tone::Critical, Mark::Broken, true));
+    let attention = Some(Gravity::Attention);
+    assert_eq!(at(1), (attention, Tone::Warning, Mark::Held, false));
+    // The page of the Pod knows nothing of its workload.
+    let own = draw(pod_waits_full());
+    assert_eq!(own.header.gravity, attention);
+}
+
+/// What an old list of Pods says is less sure, and as serious as when it was read (A8).
+#[test]
+fn no_room_keeps_its_gravity_when_the_list_of_pods_gets_old() {
+    let old = |ready| {
+        let mut scaling = no_room();
+        scaling.target.as_mut().expect("the workload").ready = ready;
+        scaling.blocks[0].certain = false;
+        let data = Some(crate::fixture::scaling::data(scaling.clone()));
+        let fails = crate::scaling::fails(&data, &scaling.start);
+        let chain = draw(scaling.clone());
+        let cause = chain.cause().expect("the cause");
+        assert!(chain.header.probable);
+        assert_eq!((cause.tone, cause.tags[0].class), (Tone::Probable, "prob"));
+        let mark = step_of(&scaling, Step::Room).0;
+        (chain.header.gravity, mark, fails)
+    };
+    assert_eq!(old(0), (Some(Gravity::Critical), Mark::Broken, true));
+    assert_eq!(old(1), (Some(Gravity::Attention), Mark::Held, false));
+}
+
+/// A word agrees with the number before it: with the maximum in "1/5 Pods".
+#[test]
+fn one_pod_is_never_written_in_the_plural() {
+    let said = |maximum: u32, wanted: u32| {
+        let mut scaling = at_maximum();
+        let hop = scaling.autoscaler.as_mut().expect("the autoscaler");
+        (hop.minimum, hop.current, hop.maximum) = (1, 1, maximum);
+        let hop = scaling.target.as_mut().expect("the workload");
+        (hop.wanted, hop.ready) = (wanted, 1);
+        let (_, workload) = step_of(&scaling, Step::Target);
+        let (_, bounds) = step_of(&scaling, Step::Bounds);
+        let cause = draw(scaling).cause().expect("the cause").clone();
+        let state = plain_spaces(&cause.state_parts[0].text);
+        let last = |said: String, at: usize| said.split(" · ").nth(at).map(str::to_string);
+        (state, last(workload, 1), last(bounds, 2))
+    };
+    let expected = |state: &str, workload: &str, bounds: &str| {
+        let [workload, bounds] = [workload, bounds].map(|said| Some(said.to_string()));
+        (state.to_string(), workload, bounds)
+    };
+    let one = expected("1/1 Pod", "1 Pod demandé, 1 prêt", "Entre 1 et 1 Pod");
+    assert_eq!(said(1, 1), one);
+    let five = expected("1/5 Pods", "3 Pods demandés, 1 prêt", "Entre 1 et 5 Pods");
+    assert_eq!(said(5, 3), five);
+}
+
+/// The number of Pods of a cause is not what is wrong with it when they are all ready.
+#[test]
+fn a_count_that_is_whole_is_never_red() {
+    let state = |what: Stops, gravity, pods: u32| {
+        let mut scaling = stopped(Step::Metric, what, gravity);
+        let hop = scaling.target.as_mut().expect("the workload");
+        (hop.wanted, hop.created, hop.ready) = (pods, pods, pods);
+        let cause = draw(scaling).cause().expect("the cause").clone();
+        let part = cause.state_parts[0].clone();
+        (cause.tone, plain_spaces(&part.text), part.tone)
+    };
+    let request = Stops::RequestMissing {
+        resource: "cpu".to_string(),
+        container: "app".to_string(),
+        pod: None,
+    };
+    assert_eq!(
+        state(request, BlockGravity::Broken, 1),
+        (Tone::Critical, "1/1 Pod prêt".to_string(), Tone::Good)
+    );
+    // That it has none is what turns its autoscaler off.
+    assert_eq!(
+        state(Stops::TurnedOff, BlockGravity::Choice, 0),
+        (Tone::Warning, "0/0 Pod prêt".to_string(), Tone::Warning)
+    );
+}
+
+/// "1 Pod manque": what refuses it refuses one.
+#[test]
+fn who_refuses_the_pods_agrees_with_their_number() {
+    let said = |missing: u32, refusal: Refusal| {
+        let what = Stops::CreationRefused { refusal };
+        let mut scaling = stopped(Step::Create, what, BlockGravity::Broken);
+        let hop = scaling.target.as_mut().expect("the workload");
+        (hop.wanted, hop.created, hop.ready) = (missing, 0, 0);
+        step_of(&scaling, Step::Create).1
+    };
+    let rule = || refused_by(&["require-owner"]);
+    let one = said(1, rule());
+    assert!(
+        one.ends_with(" · Refusé par Kyverno require-owner"),
+        "{one}"
+    );
+    let two = said(2, rule());
+    assert!(
+        two.ends_with(" · Refusés par Kyverno require-owner"),
+        "{two}"
+    );
+    let one = said(1, Refusal::Other);
+    assert!(one.ends_with(" · Le cluster le refuse"), "{one}");
+    let two = said(2, Refusal::Other);
+    assert!(two.ends_with(" · Le cluster les refuse"), "{two}");
 }
 
 /// Nothing says "nothing will add a Node" when the app only sees none.
@@ -349,7 +520,7 @@ fn a_pod_that_waits_has_its_own_words() {
     let raw = cause.raw.as_ref().expect("the scheduler");
     assert!(raw.message.starts_with("0/6 nodes are available"));
     let classes: Vec<&str> = cause.tags.iter().map(|tag| tag.class).collect();
-    assert_eq!(classes, ["root", "start"]);
+    assert_eq!(classes, [HELD_CAUSE, "start"]);
     // A Node on its way is no failure.
     let by = NodeScaler::Karpenter;
     let coming = draw(pod_waits(NewNodes::Coming { by, name: None }));
@@ -555,6 +726,7 @@ fn each_step_that_blocks_says_what_and_where() {
             "ServiceAccount shop/runner",
         ),
         (Step::Create, refusal(Refusal::Other), Broken, target),
+        (Step::Create, Stops::PausedFromStart, Choice, target),
         (
             Step::Create,
             Stops::WaitsForPod { pod },
@@ -600,6 +772,30 @@ fn each_step_that_blocks_says_what_and_where() {
     }
 }
 
+/// A paused workload still gets Pods of the version it has: one without a version gets none.
+#[test]
+fn a_workload_paused_from_the_start_never_says_that_it_gets_pods() {
+    let gets = "il reçoit quand même de nouveaux Pods";
+    let mut scaling = stopped(Step::Create, Stops::PausedFromStart, BlockGravity::Choice);
+    let hop = scaling.target.as_mut().expect("the workload");
+    (hop.paused, hop.wanted, hop.created, hop.ready) = (true, 2, 0, 0);
+    let chain = draw(scaling.clone());
+    assert_eq!(
+        title(&chain),
+        "checkout est en pause depuis sa création : aucun Pod n'est créé avant sa reprise"
+    );
+    assert_eq!(chain.header.gravity, Some(Gravity::Attention));
+    assert!(chain.notes.iter().all(|note| !note.text.contains(gets)));
+    assert_eq!(
+        step_of(&scaling, Step::Create).1,
+        "Création · 2 Pods manquent sur 2 · En pause depuis sa création"
+    );
+    let refusal = refused_by(&["require-owner"]);
+    scaling.blocks[0].what = Stops::CreationRefused { refusal };
+    let notes = draw(scaling).notes;
+    assert!(notes.iter().any(|note| note.text.contains(gets)));
+}
+
 /// A lead is never red, whatever it is about.
 #[test]
 fn a_lead_is_probable_and_amber() {
@@ -612,8 +808,8 @@ fn a_lead_is_probable_and_amber() {
     assert!(chain.header.probable);
     assert_eq!(chain.header.gravity, Some(Gravity::Attention));
     assert_eq!(step_of(&scaling, Step::Metric).0, Mark::Held);
-    let tags = &chain.cause().expect("the lead").tags;
-    assert_eq!(tags[0].class, "prob");
+    let lead = chain.cause().expect("the lead");
+    assert_eq!((lead.tone, lead.tags[0].class), (Tone::Probable, "prob"));
 }
 
 /// The other things that block are "Autres pistes", each with its object.
@@ -662,6 +858,20 @@ fn several_metrics_are_listed_and_the_one_that_asks_for_the_most_is_named() {
     );
 }
 
+/// The word follows the number of the Pods that are ready.
+#[test]
+fn a_scale_up_under_way_counts_its_pods() {
+    let title_at = |ready| {
+        let mut scaling = enough();
+        scaling.verdict = Verdict::Growing;
+        let hop = scaling.target.as_mut().expect("the workload");
+        (hop.ready, hop.wanted) = (ready, 4);
+        title(&draw(scaling))
+    };
+    assert!(title_at(1).ends_with("monte : 1 Pod prêt sur 4"));
+    assert!(title_at(2).ends_with("monte : 2 Pods prêts sur 4"));
+}
+
 /// Why it does not go down either.
 #[test]
 fn a_low_metric_says_what_keeps_the_pods() {
@@ -671,8 +881,8 @@ fn a_low_metric_says_what_keeps_the_pods() {
         let (_, pace) = step_of(&scaling, Step::Pace);
         pace
     };
-    let window = down(DownNote::Window { seconds: 300 });
-    assert!(window.contains("5m"), "{window}");
+    let window = down(DownNote::Window { seconds: 3_600 });
+    assert!(window.contains("1h"), "{window}");
     assert_ne!(down(DownNote::Off), window);
 }
 
@@ -703,6 +913,21 @@ fn a_full_pool_that_says_no_limit_has_no_empty_words() {
     room.groups = vec![full_pool("default", Vec::new())];
     let rows = sections(&scaling);
     assert_eq!(rows.last().map(String::as_str), Some("NodePool | default"));
+}
+
+/// The word follows the number of the Nodes of a group.
+#[test]
+fn a_group_counts_its_nodes() {
+    let row_at = |nodes| {
+        let mut scaling = no_room();
+        let room = scaling.room.as_mut().expect("the room");
+        let mut group = full_pool("workers", Vec::new());
+        (group.key, group.nodes, group.maximum) = (None, Some(nodes), Some(5));
+        room.groups = vec![group];
+        sections(&scaling).pop().expect("the row of the group")
+    };
+    assert_eq!(row_at(1), "Groupe | workers | 1 Node sur 5");
+    assert_eq!(row_at(5), "Groupe | workers | 5 Nodes sur 5");
 }
 
 /// Two leads on two kinds of objects: the names of the start are never the ones of another
@@ -743,7 +968,7 @@ fn a_message_of_the_cluster_is_cleaned() {
 fn a_step_that_failed_is_a_note() {
     let mut scaling = keda_fails();
     scaling.unread = vec![ChainRead::Failed {
-        code: Code::WatchError,
+        code: Code::ReadFailed,
     }];
     let chain = draw(scaling);
     assert_eq!(chain.notes.len(), 1);

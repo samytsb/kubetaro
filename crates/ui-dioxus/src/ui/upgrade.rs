@@ -11,7 +11,7 @@ use kd_catalog::lists::keys as list_keys;
 use kd_catalog::upgrade::keys;
 
 use super::icons::frame::FrameIcon;
-use super::{View, icons};
+use super::{View, icons, read_again, with_key};
 use crate::clipboard;
 use crate::keys::{Effect, focus_region};
 use crate::state::{Region, UiState};
@@ -211,7 +211,7 @@ fn target_control(view: &View) -> Option<Element> {
     let current = answer.current.to_string();
     let from = catalog.text_with(keys::FROM, &[("current", &current)]);
     let label = catalog.text(keys::TARGET);
-    let title = catalog.text_with(list_keys::VIEW_TITLE, &[("view", &label), ("key", "p")]);
+    let title = with_key(&label, "p");
     let buttons: Vec<Element> = answer
         .targets
         .iter()
@@ -268,7 +268,7 @@ fn copy_button(view: &View) -> Option<Element> {
             span { class: "kbd", "y" }
         }
         if let Some(source) = source {
-            pre { id: MARKDOWN_ID, class: "vh", "aria-hidden": "true", "{source}" }
+            pre { id: MARKDOWN_ID, class: "copy-source selectable", "aria-hidden": "true", "{source}" }
         }
     })
 }
@@ -285,12 +285,9 @@ fn markdown(view: &View) -> Option<String> {
 
 /// Copies the page in Markdown, then says so.
 pub fn copy(view: &View) {
-    if clipboard::COPIES_IN_WEBVIEW {
-        super::banner::copy_element_text(MARKDOWN_ID);
-    } else if !markdown(view).is_some_and(|text| clipboard::copy_text(&text)) {
-        return;
+    if let Some(text) = markdown(view) {
+        super::banner::copy_text(view, MARKDOWN_ID, &text, note_copy);
     }
-    note_copy(view);
 }
 
 /// The page is in the clipboard: its button says so.
@@ -312,28 +309,19 @@ fn read_at(view: &View) -> Element {
     let catalog = view.catalog();
     let report = report(view);
     let reading = report.is_none_or(|report| report.reading);
-    let text = match report.and_then(|report| report.read_at) {
-        Some(at) if !reading => {
-            let time = catalog.date_time(at, view.frame.now);
-            catalog.text_with(kd_catalog::rights::keys::READ_AT, &[("time", &time)])
-        }
+    // Without an answer the page shows nothing of what was read.
+    let text = match report.and_then(|report| Some((report.read_at?, report.answer.is_none()))) {
+        Some((at, nothing_read)) if !reading => super::read_at(view, at, nothing_read),
         _ => catalog.text(keys::READING),
     };
     let label = catalog.text(keys::REFRESH);
-    let title = catalog.text_with(list_keys::VIEW_TITLE, &[("view", &label), ("key", "r")]);
-    let click_view = view.clone();
+    let again = read_again(view, "upg-again", 15, &label, reading, |view| {
+        view.update(|_| crate::upgrade::refresh());
+    });
     rsx! {
         div { class: "upg-read", role: "status",
             span { "{text}" }
-            button {
-                class: "upg-again",
-                r#type: "button",
-                title: "{title}",
-                "aria-label": "{label}",
-                disabled: reading,
-                onclick: move |_| click_view.update(|_| crate::upgrade::refresh()),
-                {icons::sync(15)}
-            }
+            {again}
         }
     }
 }
@@ -694,6 +682,7 @@ fn object(view: &View, object: &Object, on: bool) -> Element {
 /// in Secrets, so nothing reads them before a click.
 fn ask(view: &View, index: usize, ask: &Ask) -> Element {
     let click_view = view.clone();
+    let reading = ask.reading;
     rsx! {
         div { key: "ask-{index}", class: "upg-ask", role: "listitem",
             div {
@@ -703,8 +692,12 @@ fn ask(view: &View, index: usize, ask: &Ask) -> Element {
             button {
                 class: "btn small",
                 r#type: "button",
-                disabled: ask.reading,
-                onclick: move |_| click_view.update(|_| crate::upgrade::read_manifests()),
+                "aria-disabled": if reading { "true" },
+                onclick: move |_| {
+                    if !reading {
+                        click_view.update(|_| crate::upgrade::read_manifests());
+                    }
+                },
                 "{ask.button}"
             }
         }

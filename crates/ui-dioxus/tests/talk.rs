@@ -217,6 +217,18 @@ fn an_answer_the_app_cannot_be_sure_of_says_what_it_does_not_read() {
     );
 }
 
+/// "Lu à" is the moment of an answer: when nothing could be read, the page was only tried.
+#[test]
+fn a_page_that_read_nothing_says_when_it_was_tried() {
+    for (nothing_read, word, other) in [(true, "Essayé à", "Lu à"), (false, "Lu à", "Essayé à")]
+    {
+        let mut own = blocked();
+        own.nothing_read = nothing_read;
+        let said = text(center(&page("talk-tried", &own, &talk_ui())));
+        assert!(said.contains(word) && !said.contains(other), "{said}");
+    }
+}
+
 #[test]
 fn a_policy_of_cilium_that_refuses_wins_over_one_that_opens() {
     let html = page("talk-cilium", &refused(), &ui_of(&refused()));
@@ -321,6 +333,16 @@ fn a_popover_offers_the_workloads_and_the_ports() {
     );
 }
 
+/// "View" is the word of a tab of the page, not of its buttons and its fields.
+#[test]
+fn a_button_or_a_field_says_its_name_then_its_key() {
+    let html = page("talk-buttons", &blocked(), &talk_ui());
+    for title in ["Échanger les deux (x)", "Port (p)", "Actualiser (r)"] {
+        assert!(html.contains(&format!("title=\"{title}\"")), "{title}");
+    }
+    assert!(!center(&html).contains("Vue «"));
+}
+
 #[test]
 fn it_holds_in_a_small_window_in_every_language_and_with_many_rules() {
     for locale in Locale::ALL {
@@ -405,4 +427,21 @@ fn the_detail_of_a_pod_and_of_a_workload_lead_to_the_page() {
             "Réseau Qui peut lui parler",
         ],
     );
+}
+
+/// What a screen reader has of `html`: its text, with nothing put between two pieces.
+fn read(html: &str) -> String {
+    let pieces = html.split('<');
+    let pieces = pieces.map(|piece| piece.split_once('>').map_or(piece, |(_, text)| text));
+    let text = pieces.collect::<String>();
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The title of a notice and its text are two pieces of one line.
+#[test]
+fn the_title_of_a_notice_ends_before_its_text() {
+    let html = page("talk-read", &allowed(), &ui_of(&allowed()));
+    let page = read(center(&html));
+    let words = "à api Aucune règle ne le laisse joindre CoreDNS";
+    assert!(page.contains(words), "{page}");
 }

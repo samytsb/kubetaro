@@ -1,0 +1,15 @@
+start: {kind: Pod, namespace: payments, name: api-0}
+outcome: anomaly
+tracks:
+  - rule: rule.cause_untracked
+    severity: error
+    certainty: certain
+    path: [Pod payments/api-0]
+fixes: []
+nodes:
+  - object: Pod payments/api-0
+    reason: reason.pod_failing
+    rule: rule.cause_untracked
+    role: start
+    params: {container: api, state: OOMKilled, status: OOMKilled, reason: OOMKilled, exit_code: "137"}
+    condition_reason: OOMKilled

@@ -17,11 +17,13 @@ use kd_api::{Command, ObjectKey};
 use kd_catalog::keys as text;
 use kd_catalog::pod_files::keys;
 
+use super::protected::reason_text;
 use super::{View, icons};
-use crate::keys::Effect;
+use crate::keys::{Effect, focus_back, focus_region};
 use crate::logs::line_window;
 use crate::pod_files::{self as tab, Field, FilesUi, NoCopy, ROW, shown_name};
-use crate::state::DetailUi;
+use crate::protected::gone_block;
+use crate::state::{DetailUi, Region};
 use crate::text::display_safe;
 
 /// The most folders of a path the bar names: the first, then the last ones.
@@ -58,6 +60,14 @@ fn bar(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Element {
     let up = parent_path(&files.path).is_some() && files.open;
     let up_label = catalog.text(keys::PARENT);
     let again_label = catalog.text(keys::AGAIN);
+    // The error would take the place of what was read.
+    let reach = Reach::of(view);
+    let away = files.open && reach.is_out();
+    let again_title = if files.open {
+        reach.says(None, &again_label)
+    } else {
+        again_label.clone()
+    };
     let up_view = view.clone();
     let again_view = view.clone();
     let tools = files.folder().map(|folder| tools(view, state, folder));
@@ -74,7 +84,7 @@ fn bar(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Element {
                     up_view
                         .update(|ui| {
                             tab::open_parent(ui);
-                            Vec::new()
+                            focus_region(ui, Region::Detail)
                         })
                 },
                 {icons::arrow_up(14)}
@@ -84,15 +94,14 @@ fn bar(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Element {
                 button {
                     class: "tog",
                     r#type: "button",
-                    title: "{again_label}",
+                    title: "{again_title}",
                     "aria-label": "{again_label}",
+                    "aria-disabled": if away { "true" },
                     disabled: !files.open,
                     onclick: move |_| {
-                        again_view
-                            .update(|ui| {
-                                tab::read_again(ui);
-                                Vec::new()
-                            })
+                        if !away {
+                            again_view.update(|_| vec![Effect::ReadFolder]);
+                        }
                     },
                     {icons::restart(14)}
                 }
@@ -115,14 +124,9 @@ fn containers(view: &View, files: &FilesUi, detail: Option<&DetailView>) -> Elem
             .collect(),
         _ => Vec::new(),
     };
-    let current = match (&files.container, detail.map(|view| &view.summary)) {
-        (Some(name), _) => name.clone(),
-        (None, Some(DetailSummary::Pod(pod))) => pod
-            .default_container
-            .clone()
-            .or_else(|| list.first().map(|(name, _)| name.clone()))
-            .unwrap_or_default(),
-        _ => return rsx! {},
+    let first = || detail.and_then(tab::first_container);
+    let Some(current) = files.container.clone().or_else(first) else {
+        return rsx! {};
     };
     let shown = list
         .iter()
@@ -277,7 +281,8 @@ fn path(view: &View, files: &FilesUi) -> Element {
     }
 }
 
-/// "Download the folder" and "Send a file…"; disabled, each says why.
+/// "Download the folder" and "Send a file…"; disabled, or dimmed while the Pod is out of reach,
+/// each says why.
 fn tools(view: &View, state: &DetailUi, folder: &Folder) -> Element {
     let catalog = view.catalog();
     let busy = copy_runs(view).then(|| catalog.text(keys::BUSY));
@@ -295,20 +300,25 @@ fn tools(view: &View, state: &DetailUi, folder: &Folder) -> Element {
     let send_view = view.clone();
     let pod = state.key.clone();
     let container = state.files.container.clone().unwrap_or_default();
-    let get_title = get_why.clone().unwrap_or_else(|| get_label.clone());
-    let send_title = send_why.clone().unwrap_or_else(|| send_label.clone());
+    let reach = Reach::of(view);
+    let dimmed = reach.is_out();
+    let get_title = reach.says(get_why.as_deref(), &get_label);
+    let send_title = reach.says(send_why.as_deref(), &send_label);
     rsx! {
         button {
             class: "tog",
             r#type: "button",
             title: "{get_title}",
+            "aria-disabled": if dimmed { "true" },
             disabled: get_why.is_some(),
             onclick: move |_| {
-                get_view
-                    .update(|ui| {
-                        tab::get_folder(ui);
-                        Vec::new()
-                    })
+                if !dimmed {
+                    get_view
+                        .update(|ui| {
+                            tab::get_folder(ui);
+                            focus_region(ui, Region::Detail)
+                        });
+                }
             },
             {icons::download(14)}
             span { class: "t", "{get_label}" }
@@ -317,11 +327,50 @@ fn tools(view: &View, state: &DetailUi, folder: &Folder) -> Element {
             class: "tog",
             r#type: "button",
             title: "{send_title}",
+            "aria-disabled": if dimmed { "true" },
             disabled: send_why.is_some(),
-            onclick: move |_| choose_file(&send_view, pod.clone(), container.clone()),
+            onclick: move |_| {
+                if !dimmed {
+                    choose_file(&send_view, pod.clone(), container.clone());
+                }
+            },
             {icons::upload(14)}
             span { class: "t", "{send_label}" }
         }
+    }
+}
+
+/// Why nothing goes to the Pod of the detail nor comes from it. A button is dimmed for it, and
+/// never `disabled`: it can go off under the focus.
+struct Reach {
+    /// The Pod left the cluster.
+    gone: Option<String>,
+    /// The cluster does not answer.
+    offline: Option<String>,
+}
+
+impl Reach {
+    fn of(view: &View) -> Reach {
+        let gone = view.ui.detail.as_ref().and_then(|detail| {
+            let (code, params) = gone_block(&view.frame, &view.data.protected, &detail.key)?;
+            Some(reason_text(view, code, &params))
+        });
+        Reach {
+            gone,
+            offline: super::offline_reason(view),
+        }
+    }
+
+    fn is_out(&self) -> bool {
+        self.gone.is_some() || self.offline.is_some()
+    }
+
+    /// The tooltip of the button `label`, that `why` can turn off too: what no wait changes is
+    /// said first.
+    fn says(&self, why: Option<&str>, label: &str) -> String {
+        let gone = self.gone.as_deref();
+        let said = gone.or(why).or(self.offline.as_deref());
+        said.unwrap_or(label).to_string()
     }
 }
 
@@ -391,7 +440,7 @@ fn prompt(view: &View) -> Element {
                     ask_view
                         .update(|ui| {
                             tab::ask(ui);
-                            Vec::new()
+                            focus_region(ui, Region::Detail)
                         })
                 },
                 "{label}"
@@ -431,7 +480,7 @@ fn failed(view: &View, files: &FilesUi, end: &FilesEnd) -> Element {
                     again_view
                         .update(|ui| {
                             tab::read_again(ui);
-                            Vec::new()
+                            focus_region(ui, Region::Detail)
                         })
                 },
                 "{label}"
@@ -466,13 +515,15 @@ fn rows(view: &View, files: &FilesUi, folder: &Folder) -> Element {
         ROW,
     );
     let blocked = no_downloads(view).or_else(|| copy_runs(view).then(|| catalog.text(keys::BUSY)));
+    let reach = Reach::of(view);
+    let stops = (blocked.as_deref(), &reach);
     let list: Vec<Element> = folder
         .entries
         .iter()
         .enumerate()
         .skip(window.start)
         .take(window.len)
-        .map(|(index, entry)| row(view, files, folder, index, entry, blocked.as_deref()))
+        .map(|(index, entry)| row(view, files, folder, index, entry, stops))
         .collect();
     let (above, below) = (window.top_spacer(), window.bottom_spacer());
     let count = folder.entries.len() + 1;
@@ -534,14 +585,15 @@ fn rows(view: &View, files: &FilesUi, folder: &Folder) -> Element {
     }
 }
 
-/// One entry of the folder.
+/// One entry of the folder. Its button is `disabled` for the reason `blocked`, and dimmed while
+/// the Pod is out of `reach`.
 fn row(
     view: &View,
     files: &FilesUi,
     folder: &Folder,
     index: usize,
     entry: &FileEntry,
-    blocked: Option<&str>,
+    (blocked, reach): (Option<&str>, &Reach),
 ) -> Element {
     let catalog = view.catalog();
     let name = shown_name(&entry.name);
@@ -575,7 +627,8 @@ fn row(
         .map(|why| no_copy_text(view, why))
         .or_else(|| blocked.map(str::to_string));
     let get = catalog.text_with(keys::GET, &[("name", &name)]);
-    let get_title = why.clone().unwrap_or_else(|| get.clone());
+    let get_title = reach.says(why.as_deref(), &get);
+    let dimmed = reach.is_out();
     // What the row itself cannot do is said over its name too: a link to nothing, a name the
     // cluster cannot be asked for.
     let title = match copy {
@@ -630,14 +683,17 @@ fn row(
                     r#type: "button",
                     title: "{get_title}",
                     "aria-label": "{get}",
+                    "aria-disabled": if dimmed { "true" },
                     disabled: why.is_some(),
                     onclick: move |event| {
                         event.stop_propagation();
-                        get_view
-                            .update(move |ui| {
-                                tab::get_row(ui, index);
-                                Vec::new()
-                            })
+                        if !dimmed {
+                            get_view
+                                .update(move |ui| {
+                                    tab::get_row(ui, index);
+                                    focus_region(ui, Region::Detail)
+                                });
+                        }
                     },
                     {icons::download(14)}
                 }
@@ -718,7 +774,7 @@ fn strip(view: &View, files: &FilesUi, pod: &ObjectKey) -> Element {
                     close_view
                         .update(|ui| {
                             set_problem(ui, None);
-                            Vec::new()
+                            focus_region(ui, Region::Detail)
                         })
                 },
                 {icons::close(12)}
@@ -734,6 +790,7 @@ fn copy_strip(view: &View, copy: &FileCopy, here: Option<&ObjectKey>) -> Element
     let container = shown_name(&copy.container);
     let named = [("name", name.as_str()), ("container", container.as_str())];
     let place = view.app.source.files();
+    let stop_view = view.clone();
     let pod = (here != Some(&copy.pod)).then(|| shown_name(&copy.pod.name));
     match &copy.state {
         CopyState::Running => {
@@ -792,7 +849,10 @@ fn copy_strip(view: &View, copy: &FileCopy, here: Option<&ObjectKey>) -> Element
                     button {
                         class: "btn small",
                         r#type: "button",
-                        onclick: move |_| place.stop(),
+                        onclick: move |_| {
+                            place.stop();
+                            stop_view.update(|ui| focus_back(ui));
+                        },
                         "{stop}"
                     }
                 }
@@ -845,14 +905,20 @@ fn ended(
     } else {
         icons::alert_circle(15)
     };
+    // The name of the Pod is a part of the sentence: the stop comes after it.
+    let (said, stop) = match what.strip_suffix('.') {
+        Some(said) if pod.is_some() => (said, "."),
+        _ => (what.as_str(), ""),
+    };
     let files = view.app.source.files();
+    let close_view = view.clone();
     rsx! {
         div { class: "fl-copy{tone}", role: "status",
             {icon}
             p { class: "what", title: "{what}",
-                "{what}"
+                "{said}"
                 if let Some(pod) = pod {
-                    span { class: "of", " · {pod}" }
+                    span { class: "of", " · {pod}{stop}" }
                 }
                 if let Some(more) = more {
                     span { class: "more", " {more}" }
@@ -871,7 +937,10 @@ fn ended(
                 r#type: "button",
                 title: "{close}",
                 "aria-label": "{close}",
-                onclick: move |_| files.close(),
+                onclick: move |_| {
+                    files.close();
+                    close_view.update(|ui| focus_back(ui));
+                },
                 {icons::close(12)}
             }
         }
@@ -923,7 +992,8 @@ fn left_text(view: &View, left: LeftOut) -> String {
 
 // ------------------------------------------------------------------ the last line
 
-/// How much the folder holds, and how much a copy takes: said before the first one.
+/// How much the folder holds, and how much a copy takes, said before the first one, or why there
+/// is no copy to this computer.
 fn foot(view: &View, files: &FilesUi) -> Element {
     let Some(folder) = files.folder() else {
         return rsx! {};
@@ -935,13 +1005,16 @@ fn foot(view: &View, files: &FilesUi) -> Element {
     } else {
         catalog.text_count(keys::COUNT, count, &[])
     };
-    let limit = catalog.text_with(
-        keys::LIMIT,
-        &[
-            ("size", &catalog.file_size(MAX_COPY_BYTES)),
-            ("count", &catalog.count(MAX_COPY_ENTRIES)),
-        ],
-    );
+    let blocked = Reach::of(view).gone.or_else(|| no_downloads(view));
+    let limit = blocked.unwrap_or_else(|| {
+        catalog.text_with(
+            keys::LIMIT,
+            &[
+                ("size", &catalog.file_size(MAX_COPY_BYTES)),
+                ("count", &catalog.count(MAX_COPY_ENTRIES)),
+            ],
+        )
+    });
     let wrong = files.bad_path.then(|| catalog.text(keys::BAD_PATH));
     rsx! {
         div { class: "fl-foot",
@@ -1030,6 +1103,13 @@ fn end_text(view: &View, end: &FilesEnd, container: &str) -> String {
             ShellEnd::Killed => catalog.text_with(keys::END_KILLED, &named),
             ShellEnd::Unreachable => catalog.text(keys::END_UNREACHABLE),
             ShellEnd::Refused { .. } | ShellEnd::Debug(_) => catalog.text(keys::END_REFUSED),
+            ShellEnd::Failed { status, .. } => match status {
+                Some(status) => {
+                    let status = status.to_string();
+                    catalog.text_with(keys::END_FAILED_STATUS, &[("status", &status)])
+                }
+                None => catalog.text(keys::END_FAILED),
+            },
             ShellEnd::Exited { .. } => catalog.text(keys::END_PROGRAM),
         },
         FilesEnd::NoTool { name } => catalog.text_with(keys::END_NO_TOOL, &[("program", name)]),
@@ -1059,7 +1139,11 @@ fn end_text(view: &View, end: &FilesEnd, container: &str) -> String {
 /// What the cluster, or a program of the container, said of it.
 fn said_by_cluster(end: &FilesEnd) -> Option<String> {
     let said = match end {
-        FilesEnd::Cluster(ShellEnd::Forbidden { message } | ShellEnd::Refused { message })
+        FilesEnd::Cluster(
+            ShellEnd::Forbidden { message }
+            | ShellEnd::Refused { message }
+            | ShellEnd::Failed { message, .. },
+        )
         | FilesEnd::Program { message } => message,
         _ => return None,
     };

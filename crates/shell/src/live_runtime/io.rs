@@ -51,6 +51,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
 use futures_util::FutureExt;
+use futures_util::future::OptionFuture;
 use kd_api::codes::param;
 use kd_api::connection::{
     ConnectionFailure, ConnectionState, IdentityStatus, PluginApprovalRequest,
@@ -98,7 +99,7 @@ use super::talk_io::TalkTasks;
 use super::upgrade_io::UpgradeTasks;
 use super::usage_history_io::UsageHistoryTasks;
 use super::volume_usage_io::VolumeUsageTasks;
-use super::watches::{EsoApi, WatchSet, discover_eso};
+use super::watches::{EsoApi, WatchSet, discover_eso, discover_eso_again};
 use super::{Backend, ClusterSession, ConnectionUpdate, EngineInput, Interest, IoCommand};
 use crate::exec_run::{ExecEnvironment, find_kubectl, run_login};
 use crate::live::{LiveConfig, PluginEnv};
@@ -150,7 +151,7 @@ pub(crate) fn run_on_own_runtime(context: IoContext) {
                 .inputs
                 .send(EngineInput::Connection(ConnectionUpdate::State(
                     ConnectionState::Failed {
-                        failure: failure_code(Code::WatchError),
+                        failure: failure_code(Code::ReadFailed),
                     },
                 )));
         }
@@ -698,42 +699,7 @@ impl Io {
         let Some(eso) = self.while_idle(&source, discover_eso(&*transport)).await else {
             return Attempt::Shutdown;
         };
-        self.update(ConnectionUpdate::EsoApi(eso_state(&eso)));
-        // The release of the ESO controller, for the diagnostic report (best effort, in
-        // the background: the watches do not wait for it).
-        if eso == EsoApi::Absent {
-            self.update(ConnectionUpdate::EsoRelease(
-                kd_api::connection::EsoRelease::NotFound,
-            ));
-        } else {
-            let release_transport = Arc::clone(&transport);
-            let inputs = self.inputs.clone();
-            tokio::spawn(async move {
-                let read = super::eso_release::read_eso_release(&*release_transport);
-                let release = tokio::time::timeout(ESO_RELEASE_DEADLINE, read)
-                    .await
-                    .unwrap_or(kd_api::connection::EsoRelease::Failed {
-                        code: Code::WatchUnreachable,
-                    });
-                let update = ConnectionUpdate::EsoRelease(release);
-                let _ = inputs.send(EngineInput::Connection(update));
-            });
-        }
-        match &eso {
-            EsoApi::Absent => {
-                let _ = self.inputs.send(EngineInput::Notice {
-                    code: Code::WatchEsoAbsent,
-                    params: kd_core::live::params_of([(param::CONTEXT, Some(target.name.clone()))]),
-                });
-            }
-            EsoApi::Unsupported { version } => {
-                let _ = self.inputs.send(EngineInput::Notice {
-                    code: Code::WatchEsoVersionUnsupported,
-                    params: kd_core::live::params_of([(param::VERSION, Some(version.clone()))]),
-                });
-            }
-            EsoApi::Served { .. } | EsoApi::Unknown => {}
-        }
+        self.tell_eso(&eso, &transport, &target.name);
 
         self.update(ConnectionUpdate::State(ConnectionState::Connected));
         let identity = self
@@ -747,20 +713,28 @@ impl Io {
             self.inputs.clone(),
             REVIEW_AGAIN,
         );
-        let transport_for_session = Arc::clone(&transport);
+        let cluster_session = ClusterSession {
+            transport: Arc::clone(&transport),
+            context: target.name.clone(),
+            user: identity.as_ref().map(|identity| identity.username.clone()),
+        };
         let mut detail = DetailTasks::new(
-            Arc::clone(&transport),
+            cluster_session.clone(),
             self.inputs.clone(),
             self.stream_news.clone(),
             eso_version(&eso),
         );
+        let find_eso = (eso == EsoApi::Unknown).then(|| {
+            let transport = Arc::clone(&transport);
+            async move { discover_eso_again(&*transport).await }
+        });
         // The generic browser: discovery now, its tables when the engine thread asks.
         // Discovery tells the readings which CRDs the cluster serves.
         let served_crds = kd_core::overview::ServedCrds::new();
         let (metrics_found, metrics_served) =
             tokio::sync::watch::channel(kd_core::usage::MetricsServed::Unknown);
         let mut kinds = super::kinds_io::KindTasks::new(
-            Arc::clone(&transport),
+            cluster_session.clone(),
             self.inputs.clone(),
             served_crds.clone(),
             metrics_found,
@@ -799,24 +773,23 @@ impl Io {
             self.usage_namespaces.subscribe(),
             self.inputs.clone(),
         );
-        let assistant_transport = Arc::clone(&transport_for_session);
+        let assistant_transport = Arc::clone(&cluster_session.transport);
         self.assistant_session
             .send_modify(|session| session.transport = Some(assistant_transport));
-        self.cluster_session = Some(ClusterSession {
-            transport: Arc::clone(&transport_for_session),
-            context: target.name.clone(),
-            user: self
-                .decided
-                .as_ref()
-                .and_then(|decided| decided.identity.as_ref())
-                .map(|identity| identity.username.clone()),
-        });
+        self.cluster_session = Some(cluster_session);
         self.files_session
             .send_replace(self.cluster_session.clone());
         self.helm_session
             .send_replace(self.helm_session_of(&target));
         let ended = self
-            .session(&mut watches, &mut detail, &mut kinds, &source, another_user)
+            .session(
+                &mut watches,
+                &mut detail,
+                &mut kinds,
+                &source,
+                another_user,
+                find_eso,
+            )
             .await;
         for readings in [probes, usage].into_iter().flatten() {
             readings.abort();
@@ -850,6 +823,46 @@ impl Io {
         ended
     }
 
+    /// Says what the cluster serves of External Secrets, and reads its release.
+    fn tell_eso(&self, eso: &EsoApi, transport: &Arc<dyn ApiTransport>, context: &str) {
+        self.update(ConnectionUpdate::EsoApi(eso_state(eso)));
+        // The release of the ESO controller, for the diagnostic report (best effort, in
+        // the background: the watches do not wait for it).
+        if *eso == EsoApi::Absent {
+            self.update(ConnectionUpdate::EsoRelease(
+                kd_api::connection::EsoRelease::NotFound,
+            ));
+        } else {
+            let release_transport = Arc::clone(transport);
+            let inputs = self.inputs.clone();
+            tokio::spawn(async move {
+                let read = super::eso_release::read_eso_release(&*release_transport);
+                let release = tokio::time::timeout(ESO_RELEASE_DEADLINE, read)
+                    .await
+                    .unwrap_or(kd_api::connection::EsoRelease::Failed {
+                        code: Code::WatchUnreachable,
+                    });
+                let update = ConnectionUpdate::EsoRelease(release);
+                let _ = inputs.send(EngineInput::Connection(update));
+            });
+        }
+        match eso {
+            EsoApi::Absent => {
+                let _ = self.inputs.send(EngineInput::Notice {
+                    code: Code::WatchEsoAbsent,
+                    params: kd_core::live::params_of([(param::CONTEXT, Some(context.to_string()))]),
+                });
+            }
+            EsoApi::Unsupported { version } => {
+                let _ = self.inputs.send(EngineInput::Notice {
+                    code: Code::WatchEsoVersionUnsupported,
+                    params: kd_core::live::params_of([(param::VERSION, Some(version.clone()))]),
+                });
+            }
+            EsoApi::Served { .. } | EsoApi::Unknown => {}
+        }
+    }
+
     /// The namespaces whose Pods are measured when the whole cluster is refused: those the
     /// watches read then, in the same order and within the same cap.
     fn plan_usage(&self) {
@@ -871,7 +884,8 @@ impl Io {
     }
 
     /// Runs the watches until shutdown (or [`Attempt::Again`], once `another_user` ends),
-    /// handling the commands of the UI.
+    /// handling the commands of the UI. `find_eso` finds what the cluster serves of External
+    /// Secrets, when the start of the session could not.
     async fn session(
         &mut self,
         watches: &mut WatchSet,
@@ -879,8 +893,11 @@ impl Io {
         kinds: &mut super::kinds_io::KindTasks,
         source: &Arc<dyn CredentialSource>,
         another_user: impl Future<Output = ()>,
+        find_eso: Option<impl Future<Output = EsoApi>>,
     ) -> Attempt {
         tokio::pin!(another_user);
+        let find_eso = OptionFuture::from(find_eso).fuse();
+        tokio::pin!(find_eso);
         loop {
             tokio::select! {
                 command = self.commands.recv() => match command {
@@ -995,6 +1012,13 @@ impl Io {
                     Some(IoCommand::Connection(_)) => {}
                 },
                 note = watches.next_note() => watches.handle_note(note),
+                Some(eso) = &mut find_eso => {
+                    if let Some(session) = &self.cluster_session {
+                        self.tell_eso(&eso, &session.transport, &session.context);
+                    }
+                    detail.set_eso_version(eso_version(&eso));
+                    watches.set_eso(eso);
+                }
                 () = &mut another_user => {
                     tracing::info!("another user signed in: the session starts over");
                     return Attempt::Again;
@@ -1685,11 +1709,16 @@ fn add_server(failure: &mut ConnectionFailure, code: Code, target: &Target) {
     }
 }
 
-/// Codes of a failure below HTTP: the next attempt may work.
+/// Codes of a failure that says nothing of the user nor of the rights, of a watch
+/// (`watch.error`) or of a request (`read.failed`): the next attempt may work.
 pub(super) fn is_network_code(code: Code) -> bool {
     matches!(
         code,
-        Code::WatchUnreachable | Code::WatchProxyFailed | Code::AuthTlsFailed | Code::WatchError
+        Code::WatchUnreachable
+            | Code::WatchProxyFailed
+            | Code::AuthTlsFailed
+            | Code::WatchError
+            | Code::ReadFailed
     )
 }
 
@@ -1894,6 +1923,7 @@ mod tests {
         };
         server.on(review.clone(), FakeResponse::fail(unreachable));
         server.on(review.clone(), FakeResponse::status(429));
+        server.on(review.clone(), FakeResponse::status(500));
         server.on(review.clone(), signed_in("jane"));
         server.always(review, signed_in("bob"));
         let (renewals, progress) = watch::channel(AuthProgress::Idle);
@@ -1908,7 +1938,7 @@ mod tests {
 
         renewals.send_replace(AuthProgress::Idle);
         assert_eq!(next_state(&engine).await, ConnectionState::Connected);
-        assert_eq!(server.requests().len(), 3, "asked until it answered");
+        assert_eq!(server.requests().len(), 4, "asked until it answered");
         assert!(!another_user.is_finished());
 
         renewals.send_replace(AuthProgress::Idle);

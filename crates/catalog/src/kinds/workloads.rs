@@ -77,5 +77,6 @@ pub const KEYS: &[&str] = &[
     "kinds.workloads.job.suspended",
     "kinds.workloads.cron.active",
     "kinds.workloads.cron.suspended",
-    "kinds.workloads.pods_ready",
+    "kinds.workloads.pods_ready.one",
+    "kinds.workloads.pods_ready.other",
 ];

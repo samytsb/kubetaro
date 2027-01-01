@@ -50,6 +50,8 @@ use kd_catalog::TextSegment;
 use kd_catalog::keys;
 use kd_catalog::why::keys as why_keys;
 
+use super::banner::can_i;
+use super::icons::frame::FrameIcon;
 use super::{View, icons, remember_chain_item};
 use crate::chain::{
     ChainFocus, CopyFormat, MEMBER_INDENT, RAW_TEXT_WIDTH, focused_item, raw_box_is_clamped,
@@ -57,9 +59,10 @@ use crate::chain::{
 };
 use crate::clipboard;
 use crate::keys::{
-    Effect, chain_click, focus_region, opened_tab, set_chain_cursor, summary_target,
+    Effect, chain_click, focus_region, open_from_chain, set_chain_cursor, summary_target,
     toggle_other_leads,
 };
+use crate::shortcuts::Stroke;
 use crate::state::{Region, Screen};
 use crate::why_chain::{
     ArgoInput, CertInput, DeletionInput, DocumentView, Gravity, HELD_CAUSE, NodeIcon, NodeInput,
@@ -212,6 +215,8 @@ pub fn model(view: &View) -> Option<(Surface, WhyState)> {
                 DocumentView {
                     expanded: &view.ui.chain.expanded_groups,
                     others_open: view.ui.chain.other_leads_open,
+                    stands_in: false,
+                    headed: true,
                 },
                 context,
                 now,
@@ -431,7 +436,7 @@ fn body(view: &View) -> Element {
         Some((_, WhyState::Empty(text))) => state_line(&text),
         Some((_, WhyState::Waiting { heading, line })) => rsx! {
             div { class: "why-scroll",
-                h2 { class: "why-title", {headline(&heading)} }
+                {title(&heading)}
                 {state_line(&line)}
             }
         },
@@ -457,8 +462,10 @@ fn state_line(text: &str) -> Element {
     }
 }
 
-/// A sentence with its names in mono.
-fn headline(segments: &[TextSegment]) -> Element {
+/// The title: a sentence with its names in mono. Its pieces may be on two lines, and WebKit drops
+/// the space where a line ends: the name of the title is the whole sentence.
+fn title(segments: &[TextSegment]) -> Element {
+    let sentence: String = segments.iter().map(|part| part.text.as_str()).collect();
     let parts: Vec<Element> = segments
         .iter()
         .enumerate()
@@ -476,7 +483,7 @@ fn headline(segments: &[TextSegment]) -> Element {
         })
         .collect();
     rsx! {
-        {parts.into_iter()}
+        h2 { class: "why-title", "aria-label": "{sentence}", {parts.into_iter()} }
     }
 }
 
@@ -622,10 +629,12 @@ fn shown_with(
         }
     });
     let has_trace = !chain.lines.is_empty() && chain.quiet.is_none();
+    // The bar under the header of the detail says when its object went.
+    let is_said = surface == Surface::Detail && chain.deleted && super::detail::is_deleted(view);
+    let outcome = chain.outcome.as_ref().filter(|_| !is_said);
     // The "Why" rule, the live indicator and the outcome show whenever the chain is not
     // quiet, even without a node (a start not found has none).
-    let has_section =
-        chain.quiet.is_none() && (has_trace || chain.outcome.is_some() || live.is_some());
+    let has_section = chain.quiet.is_none() && (has_trace || outcome.is_some() || live.is_some());
     rsx! {
         div {
             class: scroll_class,
@@ -651,7 +660,7 @@ fn shown_with(
                 if let Some(updated) = &chain.updated {
                     p { class: "updated", role: "status", "{updated}" }
                 }
-                if let Some(outcome) = &chain.outcome {
+                if let Some(outcome) = outcome {
                     p { class: if chain.deleted { "outcome deleted" } else { "outcome" }, "{outcome}" }
                 }
                 if has_trace {
@@ -663,8 +672,11 @@ fn shown_with(
                 {other_leads(view, others, focused)}
             }
             for (index , note) in chain.notes.iter().enumerate() {
-                p { key: "{index}", class: "why-note",
+                p { key: "{index}", class: if note.command.is_some() { "why-note check-line" } else { "why-note" },
                     "{note.text}"
+                    if let Some(command) = &note.command {
+                        {can_i(view, &format!("kd-why-command-{index}"), command.clone())}
+                    }
                     if let Some(service) = &note.service {
                         {super::talk::why_link(view, service)}
                     }
@@ -723,7 +735,7 @@ fn header(view: &View, chain: &WhyChain) -> Element {
                 }
             }
             if chain.quiet.is_none() {
-                h2 { class: "why-title", {headline(&head.headline)} }
+                {title(&head.headline)}
             }
             if kv {
                 dl { class: "why-kv",
@@ -869,23 +881,30 @@ fn reveal_delay(index: usize) -> String {
     format!("calc(var(--dur-chain-stagger) * {index})")
 }
 
-/// The icon of a node.
-fn node_icon(icon: NodeIcon) -> Element {
-    match icon {
-        NodeIcon::Pod => icons::pod(13),
-        NodeIcon::ExternalSecret => icons::sync_object(13),
-        NodeIcon::Secret => icons::key(13),
-        NodeIcon::Store => icons::database(13),
-        NodeIcon::ConfigMap => icons::config(13),
-        NodeIcon::Application => icons::argo(13),
+/// The icon of a node: the one its kind has in the sidebar. What is not an object has its own.
+fn node_icon(view: &View, node: &WhyNode) -> Element {
+    match node.icon {
+        NodeIcon::Kind => kind_icon(view, node).draw(13),
         NodeIcon::Sync => icons::sync(13),
         NodeIcon::Condition => icons::alert_triangle(13),
-        NodeIcon::Certificate => icons::certificate(13),
-        NodeIcon::Acme => icons::file_text(13),
         NodeIcon::Finalizer => icons::lock(13),
-        NodeIcon::Scaler => icons::scale(13),
-        NodeIcon::Other => icons::layers(13),
     }
+}
+
+/// The icon of the kind of `node` in the sidebar, by its object, else by the name of its kind;
+/// the one of a custom resource for a kind the app does not know.
+fn kind_icon(view: &View, node: &WhyNode) -> FrameIcon {
+    let kinds = &view.frame.kinds;
+    let known = node.object.as_ref().map(|object| object.kind);
+    let named = || {
+        let mut named = kinds.kinds.iter();
+        named
+            .find(|kind| kind.name == node.kind)
+            .map(|kind| kind.kind)
+    };
+    known
+        .or_else(named)
+        .map_or(FrameIcon::Custom, |kind| FrameIcon::of_object(kind, kinds))
 }
 
 /// Moves the keyboard cursor of the chain to `focus` (a click), and the focus to the
@@ -959,6 +978,11 @@ fn node_element(
         .enumerate()
         .map(|(index, part)| (index, state_class(part.tone), part.text.clone()))
         .collect();
+    let kind_class = if state_parts.is_empty() {
+        "k"
+    } else {
+        "k stated"
+    };
     let tags: Vec<(&'static str, String)> = node
         .tags
         .iter()
@@ -985,25 +1009,15 @@ fn node_element(
             // detail (while the drawer's click guard runs, the drawer opens the row's
             // detail instead). On an adapter it does nothing.
             ondoubleclick: move |_| {
-                let Some(key) = object.clone() else {
-                    return;
-                };
-                open_view
-                    .update(move |ui| {
-                        chain_click(
-                            ui,
-                            |ui| {
-                                let table = ui.active_table();
-                                crate::keys::open_detail(ui, table, key, DetailTab::Overview)
-                            },
-                        )
-                    })
+                if let Some(key) = object.clone() {
+                    open_on_click(&open_view, key);
+                }
             },
             span {
                 class: disc, "aria-hidden": "true", {number} }
             div { class: "body",
-                div { class: "k",
-                    {node_icon(node.icon)}
+                div { class: kind_class,
+                    {node_icon(view, node)}
                     span { class: "kn", "{kind}" }
                     for (tag_class , text) in tags {
                         span { key: "{text}", class: "tag {tag_class}", "{text}" }
@@ -1335,10 +1349,6 @@ fn actions(view: &View, surface: Surface, chain: &WhyChain) -> Element {
     let json_view = view.clone();
     let menu_view = view.clone();
     let with_json = chain.json;
-    // The cause of an issue about an object that does not go away: what keeps it.
-    let issue_tab = (surface == Surface::Issue)
-        .then(|| shown_issue(view).map(crate::issues::opened_on))
-        .flatten();
     // ↵ says what Enter does on a node; a quiet "Why?" has no node to take the cursor.
     let enter = chain.nodes().next().is_some();
     rsx! {
@@ -1347,31 +1357,14 @@ fn actions(view: &View, surface: Surface, chain: &WhyChain) -> Element {
                 button {
                     class: "btn primary",
                     r#type: "button",
+                    title: "{open_label}",
                     "aria-label": "{open_label}",
-                    onclick: move |_| {
-                        let target = target.clone();
-                        open_view
-                            .update(move |ui| {
-                                chain_click(
-                                    ui,
-                                    |ui| {
-                                        let table = if surface == Surface::Issue {
-                                            crate::issues::table_of(&target)
-                                        } else {
-                                            ui.active_table()
-                                        };
-                                        let tab = issue_tab
-                                            .unwrap_or_else(|| opened_tab(ui, &target));
-                                        crate::keys::open_detail(ui, table, target, tab)
-                                    },
-                                )
-                            })
-                    },
+                    onclick: move |_| open_on_click(&open_view, target.clone()),
                     // A long kind ("MutatingWebhookConfiguration") ends with an ellipsis;
-                    // the ↵ keycap stays.
+                    // the ↵ keycap stays, and the tooltip has the whole name.
                     span { class: "open-label", "{open_label}" }
                     if enter {
-                        span { class: "kbd", "↵" }
+                        span { class: "kbd", {view.cap(Stroke::Enter)} }
                     }
                 }
             }
@@ -1485,6 +1478,8 @@ pub(crate) fn document_copy_sources(view: &View, document: &ChainDocument) -> El
         DocumentView {
             expanded: &Default::default(),
             others_open: false,
+            stands_in: false,
+            headed: true,
         },
         view.frame.context_name(),
         view.frame.now,
@@ -1513,13 +1508,7 @@ pub fn copy_chain(view: &View, format: CopyFormat) {
     let Some(text) = text else {
         return;
     };
-    let copied = if clipboard::COPIES_IN_WEBVIEW {
-        super::banner::copy_element_text(format.element_id());
-        true
-    } else {
-        clipboard::copy_text(&text)
-    };
-    if copied {
+    super::banner::copy_text(view, format.element_id(), &text, move |view| {
         let mut state = view.state;
         state.with_mut(|ui| match surface {
             Surface::Detail => {
@@ -1529,7 +1518,7 @@ pub fn copy_chain(view: &View, format: CopyFormat) {
             }
             Surface::Issue => ui.issues.copied = Some(format),
         });
-    }
+    });
 }
 
 /// The chain of the core this render draws: the chain of the issue highlighted on the
@@ -1551,6 +1540,12 @@ fn issue_document(ui: &crate::state::UiState) -> bool {
 /// The issue highlighted on the Issues screen.
 fn shown_issue(view: &View) -> Option<&kd_api::issues::Issue> {
     crate::issues::shown(view.data.shown_issues(), &view.ui.issues)
+}
+
+/// A click that opens the object `key` of the chain, as Enter on its node.
+fn open_on_click(view: &View, key: ObjectKey) {
+    let kinds = &view.frame.kinds;
+    view.update(move |ui| chain_click(ui, |ui| open_from_chain(ui, kinds, shown_issue(view), key)));
 }
 
 /// The chain of the core of the issue highlighted.
@@ -1699,6 +1694,7 @@ fn issue_why(view: &View, issue: &kd_api::issues::Issue, resolved: bool) -> WhyS
             context,
         )
     };
+    let root = crate::issues::root_cause(issue);
     let mut chain = match issue.chain.as_deref() {
         Some(document) => document_chain(
             catalog,
@@ -1706,6 +1702,8 @@ fn issue_why(view: &View, issue: &kd_api::issues::Issue, resolved: bool) -> WhyS
             DocumentView {
                 expanded: &view.ui.issues.expanded_groups,
                 others_open: view.ui.issues.other_leads_open,
+                stands_in: root.key != document.start,
+                headed: false,
             },
             context,
             now,
@@ -1718,10 +1716,11 @@ fn issue_why(view: &View, issue: &kd_api::issues::Issue, resolved: bool) -> WhyS
         }
         None => node(),
     };
-    if issue.cause.key.kind != Kind::Owner {
+    let (target, kind) = crate::issues::opened_object(issue);
+    if target.kind != Kind::Owner {
         chain.open = Some(crate::why_chain::OpenAction {
-            label: crate::text::display_safe(&catalog.open_kind(&issue.cause.kind)).into_owned(),
-            target: issue.cause.key.clone(),
+            label: crate::text::display_safe(&catalog.open_kind(&kind)).into_owned(),
+            target,
         });
     }
     WhyState::Shown(Box::new(chain))
@@ -1744,7 +1743,7 @@ pub(super) fn detail_copy(view: &View) -> Option<crate::incident::Chain> {
         let now = view.frame.now;
         return Some(crate::incident::Chain {
             outcome: catalog.outcome_text(document, now),
-            copy: catalog.chain_copy(document, view.frame.context_name(), now),
+            copy: catalog.chain_copy(document, false, view.frame.context_name(), now),
         });
     }
     copy_of(model(view)?.1)
@@ -1786,6 +1785,15 @@ pub fn status_word(catalog: &kd_catalog::Catalog, column: &str, text: &str) -> O
         }));
     }
     None
+}
+
+/// The state of an object as the index of the host holds it, to draw: the condition of a
+/// custom kind ("Ready=False") is in the word of its page.
+pub fn state_word(catalog: &kd_catalog::Catalog, state: &str) -> String {
+    state
+        .split_once('=')
+        .and_then(|(column, text)| status_word(catalog, column, text))
+        .unwrap_or_else(|| crate::text::display_safe(state).into_owned())
 }
 
 #[cfg(test)]
@@ -1986,6 +1994,8 @@ mod tests {
             DocumentView {
                 expanded: &expanded.iter().copied().collect(),
                 others_open: false,
+                stands_in: false,
+                headed: true,
             },
             None,
             document.computed_at,
@@ -2398,6 +2408,8 @@ mod tests {
             DocumentView {
                 expanded: &Default::default(),
                 others_open: false,
+                stands_in: false,
+                headed: true,
             },
             None,
             document.computed_at,

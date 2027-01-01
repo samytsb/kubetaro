@@ -80,6 +80,10 @@ pub mod keys {
     pub const END_NO_ANSWER: &str = "debug_shell.end.no_answer";
     /// The cluster refused it.
     pub const END_REFUSED: &str = "debug_shell.end.refused";
+    /// "The debug container could not open."
+    pub const END_FAILED: &str = "debug_shell.end.failed";
+    /// "The cluster could not open the debug container (HTTP {status})."
+    pub const END_FAILED_STATUS: &str = "debug_shell.end.failed_status";
     /// The connection was lost once the shell ran: the container ends by itself.
     pub const END_LOST: &str = "debug_shell.end.lost";
 }
@@ -120,5 +124,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::END_TIMEOUT,
     keys::END_NO_ANSWER,
     keys::END_REFUSED,
+    keys::END_FAILED,
+    keys::END_FAILED_STATUS,
     keys::END_LOST,
 ];

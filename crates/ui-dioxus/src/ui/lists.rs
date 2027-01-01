@@ -6,16 +6,27 @@
 //! ([`issues_bar`]). The rules are in [`crate::lists`] and [`crate::columns`].
 
 use dioxus::prelude::*;
-use kd_api::view::{ListView, NamespaceFilter, SortSpec, TableId, ViewCounts};
+use kd_api::view::{ListView, NamespaceFilter, SortSpec, TableId, TableSnapshot, ViewCounts};
 use kd_api::{Command, Kind};
 use kd_catalog::Catalog;
 use kd_catalog::keys;
 use kd_catalog::lists::{keys as list_keys, view_key};
 
 use super::{View, icons};
-use crate::keys::Effect;
+use crate::keys::{Effect, FocusTarget};
 use crate::lists::{has_tabs, set_namespace, set_view, shown_views};
+use crate::shortcuts::Stroke;
 use crate::state::{Region, Screen, UiState};
+
+/// [`crate::live::unread`] on `view`.
+pub(super) fn unread<R: Clone>(view: &View, kind: Kind, table: &TableSnapshot<R>) -> bool {
+    crate::live::unread(&view.frame, view.data.issues.as_deref(), kind, table)
+}
+
+/// The counts of a list with a page of its own, once some of it could be read.
+fn read_counts<R: Clone>(view: &View, kind: Kind, table: &TableSnapshot<R>) -> Option<ViewCounts> {
+    (!unread(view, kind, table)).then_some(table.view_counts)
+}
 
 /// The counts of the views of the list shown, and the view the core applied: from the
 /// view of its table (the generic table only while it shows the kind of the screen).
@@ -33,18 +44,22 @@ fn counts(view: &View) -> Option<ViewCounts> {
         | Screen::Clusters
         | Screen::Overview
         | Screen::PortForwards => None,
-        Screen::Pods => Some(view.frame.pods.view_counts),
-        Screen::ExternalSecrets => Some(view.frame.external_secrets.view_counts),
+        Screen::Pods => read_counts(view, Kind::Pod, &view.frame.pods),
+        Screen::ExternalSecrets => {
+            read_counts(view, Kind::ExternalSecret, &view.frame.external_secrets)
+        }
         Screen::Kind(id) => {
             let kind_view = &view.frame.kind_view;
-            (kind_view.kind == Some(id)).then_some(kind_view.table.view_counts)
+            (kind_view.kind == Some(id) && !kind_view.unread())
+                .then_some(kind_view.table.view_counts)
         }
     }
 }
 
 /// The saved-view tabs of the list shown, for its main bar: "All", then each view with
-/// its count (`--text-3`, 12 px); the active one on the white 5 % wash with a `--line`
-/// ring. None on the dashboard, under a detail, or for a list with only "All".
+/// its count (`--text-3`, 12 px), when it is known; the active one on the white 5 % wash
+/// with a `--line` ring. None on the dashboard, under a detail, or for a list with only
+/// "All".
 pub fn view_tabs(view: &View) -> Option<Element> {
     if view.ui.list_covered() {
         return None;
@@ -53,7 +68,7 @@ pub fn view_tabs(view: &View) -> Option<Element> {
     if !has_tabs(&views) {
         return None;
     }
-    let counts = counts(view).unwrap_or_default();
+    let counts = counts(view);
     let catalog = view.catalog();
     let table = view.ui.active_table();
     let active = view.ui.table(table).view;
@@ -68,8 +83,9 @@ pub fn view_tabs(view: &View) -> Option<Element> {
             let title = digit.map(|digit| {
                 catalog.text_with(list_keys::VIEW_TITLE, &[("view", &name), ("key", &digit)])
             });
-            let count = (list_view != ListView::All)
-                .then(|| catalog.count(u64::from(counts.get(list_view))));
+            let count = counts
+                .filter(|_| list_view != ListView::All)
+                .map(|counts| catalog.count(u64::from(counts.get(list_view))));
             let on = list_view == active;
             let class = if on { "vtab on" } else { "vtab" };
             let click_view = view.clone();
@@ -144,7 +160,8 @@ pub fn namespace_value(catalog: &Catalog, namespace: &NamespaceFilter) -> Option
 pub fn namespace_token(view: &View) -> Element {
     let catalog = view.catalog();
     let namespace_word = catalog.text(list_keys::TOKEN_NAMESPACE);
-    let choose = catalog.text(list_keys::TOKEN_CHOOSE_NAMESPACE);
+    let keycap = view.cap(Stroke::CommandShift("N"));
+    let choose = catalog.text_with(list_keys::TOKEN_CHOOSE_NAMESPACE, &[("keys", &keycap)]);
     let picked = &view.ui.namespace;
     let all = picked.is_all();
     let namespace_value =
@@ -178,7 +195,10 @@ pub fn namespace_token(view: &View) -> Element {
                     },
                     span { class: "k", "{namespace_word}" }
                     span { class: "v", "{namespace_value}" }
-                    span { class: "x", {icons::chevron(12)} }
+                    // The × takes its place.
+                    if all {
+                        span { class: "x", {icons::chevron(12)} }
+                    }
                 }
                 if !all {
                     button {
@@ -188,7 +208,7 @@ pub fn namespace_token(view: &View) -> Element {
                         "aria-label": "{namespace_remove}",
                         onclick: move |_| {
                             clear_namespace_view
-                                .update(|ui| crate::lists::set_namespace(ui, NamespaceFilter::all()))
+                                .update(|ui| clear_filter(ui, ui.active_table(), Clear::Namespaces))
                         },
                         {icons::close(11)}
                     }
@@ -227,7 +247,8 @@ fn namespace_menu(view: &View, label: &str) -> Element {
         .collect();
     let outside_view = view.clone();
     let input_view = view.clone();
-    let mut list_handle = view.handles.namespace_list;
+    let handles = view.handles;
+    let mut list_handle = handles.namespace_list;
     rsx! {
         div {
             class: "menu-catcher",
@@ -251,12 +272,7 @@ fn namespace_menu(view: &View, label: &str) -> Element {
                     "aria-controls": NAMESPACE_MENU_ID,
                     "aria-expanded": "true",
                     "aria-activedescendant": "{active}",
-                    onmounted: move |event| {
-                        let element = event.data();
-                        spawn(async move {
-                            let _ = element.set_focus(true).await;
-                        });
-                    },
+                    onmounted: move |event| super::protected::focus_on_mount(handles, &event),
                     oninput: move |event| {
                         let text = event.value();
                         let choices = crate::lists::namespace_choices(
@@ -381,6 +397,7 @@ fn set_issues_search(ui: &mut UiState, _table: TableId, text: String) -> Vec<Eff
 /// The filter of a list typed: the core filters its rows ([`kd_api::search`]).
 fn set_table_filter(ui: &mut UiState, table: TableId, text: String) -> Vec<Effect> {
     ui.table_mut(table).filter_draft = text.clone();
+    ui.keep_limits();
     vec![Effect::Send {
         table,
         command: crate::lists::filter_command(table, text, ui.language),
@@ -482,7 +499,7 @@ pub fn filter_row(view: &View, row: FilterRow) -> Element {
                         title: "{title}",
                         "aria-label": "{title}",
                         onclick: move |_| {
-                            clear_view_view.update(move |ui| set_view(ui, table, ListView::All))
+                            clear_view_view.update(move |ui| clear_filter(ui, table, Clear::View))
                         },
                         {icons::close(11)}
                     }
@@ -758,7 +775,16 @@ pub enum Clear {
 }
 
 impl EmptyList {
-    /// Why a list that was read shows no row: its filter text, else its saved view, else
+    /// A list that holds no object at all: nothing hides one.
+    pub fn nothing(nothing: String) -> Self {
+        Self {
+            title: nothing,
+            note: None,
+            clear: None,
+        }
+    }
+
+    /// Why a list that may hold rows shows none: its filter text, else its saved view, else
     /// its namespaces, else it holds nothing (`nothing`).
     pub fn of(
         view: &View,
@@ -777,7 +803,7 @@ impl EmptyList {
         } else if let Some(title) = empty_namespace_text(catalog, namespace) {
             (title, None, Some(Clear::Namespaces))
         } else {
-            (nothing, None, None)
+            return Self::nothing(nothing);
         };
         Self { title, note, clear }
     }
@@ -803,17 +829,20 @@ pub fn ghost_rows() -> Element {
     }
 }
 
-/// "Clear the filter" pressed on the empty list of `table`: `clear` goes away, the rest
-/// stays.
+/// "Clear the filter" pressed on the empty list of `table`, or the × of a token: `clear` goes
+/// away, the rest stays. The rows get the focus: the button pressed goes away too.
 fn clear_filter(ui: &mut UiState, table: TableId, clear: Clear) -> Vec<Effect> {
-    match clear {
+    let mut effects = match clear {
         Clear::Text => set_table_filter(ui, table, String::new()),
         Clear::View => set_view(ui, table, ListView::All),
         Clear::Namespaces => set_namespace(ui, NamespaceFilter::all()),
-    }
+    };
+    effects.push(Effect::Focus(FocusTarget::Table));
+    effects
 }
 
-/// Draws an empty list. The button does what the × of the token, or Escape in the field,
+/// Draws an empty list, as the one row and cell of its grid: a screen reader is given
+/// nothing else of a grid. The button does what the × of the token, or Escape in the field,
 /// does.
 pub fn empty_list(view: &View, table: TableId, empty: EmptyList) -> Element {
     let EmptyList { title, note, clear } = empty;
@@ -830,12 +859,16 @@ pub fn empty_list(view: &View, table: TableId, empty: EmptyList) -> Element {
         }
     });
     rsx! {
-        div { class: "empty", role: "status",
-            p { class: "empty-title", "{title}" }
-            if let Some(note) = note {
-                p { class: "empty-note", "{note}" }
+        div { role: "row",
+            div { role: "gridcell",
+                div { class: "empty", role: "status",
+                    p { class: "empty-title", "{title}" }
+                    if let Some(note) = note {
+                        p { class: "empty-note", "{note}" }
+                    }
+                    {button}
+                }
             }
-            {button}
         }
     }
 }
@@ -1149,6 +1182,36 @@ mod tests {
         assert!(!back.contains("class=\"ns-menu on-slab\""));
     }
 
+    /// The list of an object that a link opened may take seconds, or never hold it: what the user
+    /// types or picks over it meanwhile is not cleared for its row.
+    #[test]
+    fn what_the_user_limits_while_a_row_is_awaited_stays() {
+        let gone = ObjectKey::namespaced(Kind::Pod, "payments", "gone-0");
+        let mut pods = fixture::screen_two_pods();
+        pods.rows = Default::default();
+        pods.unfiltered_count = 62;
+        pods.filter = "api".to_string();
+        let shown = crate::source::Fixture {
+            pods: Arc::new(pods),
+            ..fixture::screen_two()
+        };
+        let frame = Source::fixture(shown).frame();
+        let limits: [fn(&mut UiState) -> Vec<Effect>; 3] = [
+            |ui| set_table_filter(ui, TableId::Pods, "api".to_string()),
+            |ui| set_view(ui, TableId::Pods, ListView::Pending),
+            |ui| crate::lists::toggle_namespace_row(ui, Some("web")),
+        ];
+        for (index, limit) in limits.into_iter().enumerate() {
+            let mut ui = UiState::default();
+            let (list, tab) = (Some(Screen::Pods), kd_api::detail::DetailTab::Overview);
+            let _ = crate::drawer::open_object(&mut ui, list, gone.clone(), tab);
+            let _ = crate::keys::close_detail(&mut ui);
+            assert!(!limit(&mut ui).is_empty());
+            let effects = crate::palette::resolve_in_frame(&mut ui, &frame);
+            assert_eq!(effects, [], "limit {index}");
+        }
+    }
+
     /// The button of an empty list takes away what its title names, and nothing else.
     #[test]
     fn clear_the_filter_takes_away_the_one_that_hides_the_rows() {
@@ -1161,7 +1224,9 @@ mod tests {
         };
         let left = |clear: Clear| {
             let mut ui = filtered();
-            assert!(!clear_filter(&mut ui, TableId::Pods, clear).is_empty());
+            let effects = clear_filter(&mut ui, TableId::Pods, clear);
+            // The button that was pressed goes away with what it clears.
+            assert_eq!(effects.last(), Some(&Effect::Focus(FocusTarget::Table)));
             let table = &ui.pods;
             let (text, view) = (table.filter_draft.is_empty(), table.view);
             (text, view == ListView::All, ui.namespace.is_all())
@@ -1183,7 +1248,6 @@ mod tests {
             kd_api::view::TableId::Pods,
             pod.clone(),
             kd_api::detail::DetailTab::Overview,
-            true,
         );
         let (mut dom, shown, change) = harness(ui);
         let content = rerender(&mut dom);

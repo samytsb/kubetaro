@@ -5,8 +5,9 @@
 //! plural one. The words the single actions already have (`confirm.*`, `delete.action`,
 //! `delete.consequence.final`) are used again and are not here.
 
-use kd_api::Code;
+use kd_api::codes::param;
 use kd_api::group::{GroupAction, GroupEnd};
+use kd_api::{Code, Params};
 
 /// Keys of the group actions, so that the UI never spells a key by hand.
 pub mod keys {
@@ -116,6 +117,8 @@ pub mod keys {
     pub const RESULT_ACCEPTED: &str = "group.result.accepted";
     /// "{count} refused: {reason}" (counted).
     pub const RESULT_REFUSED: &str = "group.result.refused";
+    /// "{count} failed: {reason}" (counted).
+    pub const RESULT_FAILED: &str = "group.result.failed";
     /// "{count} without an answer from the cluster: these objects may have been deleted"
     /// (counted). Never said "refused": the cluster may have done it. The same for the four
     /// below.
@@ -231,6 +234,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::STOPPING,
     keys::RESULT_ACCEPTED,
     keys::RESULT_REFUSED,
+    keys::RESULT_FAILED,
     keys::RESULT_UNANSWERED_DELETE,
     keys::RESULT_UNANSWERED_RESTART,
     keys::RESULT_UNANSWERED_SCALE,
@@ -326,7 +330,7 @@ pub fn toast_key(action: GroupAction) -> &'static str {
 
 /// The whole sentence of the objects whose request got no answer, by the code they have: it
 /// says that nobody answered and what the cluster may have done, so the message of the code
-/// is not written after it. `None`: the code is an answer, so a refusal.
+/// is not written after it. `None`: the code is an answer ([`is_refusal`]).
 pub fn unanswered_key(code: Code) -> Option<&'static str> {
     match code {
         Code::DeleteNoAnswer => Some(keys::RESULT_UNANSWERED_DELETE),
@@ -338,6 +342,21 @@ pub fn unanswered_key(code: Code) -> Option<&'static str> {
         Code::TriggerNoAnswer => Some(keys::RESULT_UNANSWERED_TRIGGER),
         _ => None,
     }
+}
+
+/// Whether the cluster refused the request that has this code and these `params`: the identity
+/// (401), a missing right (403), or the change itself, as its rules or what it asks of an object
+/// say. Any other code is a failure. A delete that its rules refuse has no code of its own: its
+/// status says it.
+pub fn is_refusal(code: Code, params: &Params) -> bool {
+    if code == Code::DeleteFailed {
+        let status = params.get(param::STATUS).map(String::as_str);
+        return matches!(status, Some("400" | "422"));
+    }
+    let code = code.as_str();
+    code == Code::AuthUnauthorized.as_str()
+        || code.ends_with(".forbidden")
+        || code.ends_with(".invalid")
 }
 
 /// Why the rest of a group was not sent. A group that sent everything has no such line.
@@ -368,6 +387,33 @@ mod tests {
                 };
                 assert!(!text.is_empty() && text != *key, "{locale} {key}");
             }
+        }
+    }
+
+    /// The cluster refuses a change it understood; an error of its own is not a refusal.
+    #[test]
+    fn only_an_answer_that_says_no_is_a_refusal() {
+        let answered =
+            |status: &str| Params::from([(param::STATUS.to_string(), status.to_string())]);
+        let none = Params::new();
+        for (code, params) in [
+            (Code::AuthUnauthorized, &none),
+            (Code::DeleteForbidden, &none),
+            (Code::RestartForbidden, &none),
+            (Code::WriteInvalid, &none),
+            (Code::DeleteFailed, &answered("422")),
+        ] {
+            assert!(is_refusal(code, params), "{code:?}");
+        }
+        for (code, params) in [
+            (Code::DeleteFailed, &none),
+            (Code::DeleteFailed, &answered("500")),
+            (Code::ScaleFailed, &none),
+            (Code::WriteNotFound, &none),
+            (Code::RestartConflict, &none),
+            (Code::WatchUnreachable, &none),
+        ] {
+            assert!(!is_refusal(code, params), "{code:?}");
         }
     }
 

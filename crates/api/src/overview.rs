@@ -60,8 +60,9 @@ use crate::time::{DurationMillis, UnixMillis};
 /// only when it changed).
 pub const OVERVIEW_SUMMARY_INTERVAL_MS: DurationMillis = 5_000;
 
-/// Most Warning Events in [`WarningsOverview::latest`].
-pub const OVERVIEW_MAX_WARNINGS: usize = 10;
+/// Most Warning Events of one namespace in [`WarningsOverview::latest`]: as many as the page
+/// shows, whatever the namespaces picked.
+pub const OVERVIEW_MAX_WARNINGS: usize = 6;
 
 /// Most ExternalSecrets in [`ExternalSecretsOverview::failing`].
 pub const OVERVIEW_MAX_FAILING: usize = 10;
@@ -262,6 +263,9 @@ pub struct DeploymentCounts {
     pub total: u32,
     /// Deployments with at least one unavailable replica ("31 dégradés").
     pub degraded: u32,
+    /// Those of them with no replica available.
+    #[serde(default)]
+    pub none_available: u32,
     /// Unavailable replicas of every Deployment.
     pub unavailable_replicas: u32,
     /// The namespaces with the most unavailable replicas, most first, at most
@@ -341,10 +345,22 @@ pub struct CertificateState {
     pub secret: Option<String>,
     /// The `Status` cell (the message of the `Ready` condition), sanitized.
     pub message: Option<String>,
+    /// `status.notBefore`: since when the certificate in use is valid.
+    #[serde(default)]
+    pub not_before: Option<UnixMillis>,
     /// `status.notAfter`.
     pub not_after: Option<UnixMillis>,
     /// `status.renewalTime`.
     pub renewal_at: Option<UnixMillis>,
+    /// It never had a certificate: neither `status.notAfter` nor `status.revision`.
+    #[serde(default)]
+    pub never_issued: bool,
+}
+
+/// Whether a Certificate is critical: nothing says that it is ready, or it expired. `ready` is
+/// the status of its `Ready` condition, `left` how long it is still valid.
+pub fn certificate_fails(ready: Option<&str>, left: Option<UnixMillis>) -> bool {
+    ready != Some("True") || left.is_some_and(|left| left <= 0)
 }
 
 /// cert-manager Certificates by state.
@@ -463,7 +479,8 @@ pub struct KindReadings {
 pub struct PodCounts {
     /// Phase `Running`, not failing (ready or not, terminating included).
     pub running: u32,
-    /// Phase `Pending`, not failing (`Pending`, `ContainerCreating`, `Init:0/1`).
+    /// Starting or waiting, not failing (`Pending`, `SchedulingGated`, `ContainerCreating`,
+    /// `Init:0/1`): the rows of the view "En attente" of the Pods.
     pub pending: u32,
     /// `CrashLoopBackOff` (of a container or an init container).
     pub crash_loop_back_off: u32,
@@ -474,7 +491,7 @@ pub struct PodCounts {
     pub failed: u32,
     /// Phase `Succeeded` (`Completed`).
     pub succeeded: u32,
-    /// Anything else (`Unknown`, no phase yet).
+    /// Anything else (`Unknown`, no phase yet, `Terminating` before it ran).
     pub other: u32,
 }
 
@@ -564,9 +581,14 @@ pub struct OverviewWarning {
 /// The Warning Events part of the summary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WarningsOverview {
-    /// Freshness of the Warning Event watch.
+    /// Freshness of the Warning Event watch: [`Freshness::Untracked`] until it was read.
     pub freshness: Freshness,
-    /// The latest Warning Events, newest first, at most [`OVERVIEW_MAX_WARNINGS`].
+    /// The first reading failed for another reason than a 403: `latest` holds at most what the
+    /// cache kept.
+    #[serde(default)]
+    pub failed: bool,
+    /// The latest Warning Events, newest first, at most [`OVERVIEW_MAX_WARNINGS`] about the
+    /// objects of one namespace, and as many about those that have none.
     pub latest: Vec<OverviewWarning>,
 }
 

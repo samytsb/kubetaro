@@ -19,6 +19,7 @@ use kd_catalog::talk::keys;
 
 use super::{TalkUi, kind_name, safe};
 use crate::access::{GapText, Part, Tone, joined, list_of};
+use crate::text::with_context;
 
 /// Most ports a sentence says before "and 3 others".
 const MAX_PORTS: usize = 4;
@@ -226,12 +227,19 @@ fn number(count: usize) -> u64 {
     u64::try_from(count).unwrap_or(u64::MAX)
 }
 
-/// The answer of `report` in words, with the rules `ui` unfolded. `None`: no answer yet.
-pub fn page(catalog: &Catalog, report: &TalkReport, ui: &TalkUi) -> Option<Page> {
+/// The answer of `report` in words, with the rules `ui` unfolded. `context`: the context in use.
+/// `None`: no answer yet.
+pub fn page(
+    catalog: &Catalog,
+    report: &TalkReport,
+    ui: &TalkUi,
+    context: Option<&str>,
+) -> Option<Page> {
     let words = Words {
         catalog,
         report,
         ui,
+        context,
     };
     let mut page = match report.answer.as_ref()? {
         TalkAnswer::Between(answer) => words.between(answer),
@@ -247,6 +255,7 @@ struct Words<'a> {
     catalog: &'a Catalog,
     report: &'a TalkReport,
     ui: &'a TalkUi,
+    context: Option<&'a str>,
 }
 
 /// One way of an answer, with who is at each side of it.
@@ -963,6 +972,8 @@ impl Words<'_> {
             _ => safe(&check.wanted),
         };
         let (found, is_said) = match &check.found {
+            // Only an address has something there, and it is in the title already.
+            Some(_) if check.what == CheckWhat::Pods => (catalog.text(keys::OUTSIDE), true),
             Some(found) => (safe(found), false),
             None if check.what == CheckWhat::Pods => (catalog.text(keys::GATE_HOST), true),
             None if check.passes == Sure::Unknown => (catalog.text(keys::FOUND_UNKNOWN), true),
@@ -1242,6 +1253,7 @@ impl Words<'_> {
                 }
             }
         };
+        let command = command.map(|command| with_context(command, self.context));
         Some(GapText { text, command })
     }
 

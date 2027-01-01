@@ -2,7 +2,7 @@ start: {kind: Pod, namespace: payments, name: api-0}
 outcome: anomaly
 tracks:
   - rule: rule.cause_untracked
-    severity: error
+    severity: warning
     certainty: certain
     path: [Pod payments/api-0]
 fixes: []
@@ -12,6 +12,6 @@ nodes:
     reason: reason.pod_not_ready
     rule: rule.cause_untracked
     role: start
-    params: {}
+    params: {state: ContainerCreating}
     raw_message: "containers with unready status: [api]"
     condition_reason: ContainersNotReady

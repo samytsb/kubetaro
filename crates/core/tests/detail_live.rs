@@ -130,10 +130,10 @@ async fn a_full_get_refuses_another_form_and_names_missing_objects() {
     let spec = ResourceSpec::pods();
     let get = |limit| get_object(&server, &spec, Some("payments"), "api-0", limit);
     assert!(
-        matches!(get(MAX_YAML_SOURCE_BYTES).await, GetOutcome::Failed(failure) if failure.code == Code::WatchError)
+        matches!(get(MAX_YAML_SOURCE_BYTES).await, GetOutcome::Failed(failure) if failure.code == Code::ReadFailed)
     );
     assert!(
-        matches!(get(MAX_YAML_SOURCE_BYTES).await, GetOutcome::Failed(failure) if failure.code == Code::WatchError)
+        matches!(get(MAX_YAML_SOURCE_BYTES).await, GetOutcome::Failed(failure) if failure.code == Code::ReadFailed)
     );
     assert_eq!(get(MAX_YAML_SOURCE_BYTES).await, GetOutcome::Absent);
     assert_eq!(get(MAX_YAML_SOURCE_BYTES).await, GetOutcome::Forbidden);
@@ -343,9 +343,84 @@ async fn no_previous_container_and_not_started_containers_are_told_apart() {
     assert!(matches!(
         open_logs(&server, &log_request(LogStart::Tail(1_000))).await,
         LogOpen::Interrupted {
-            code: Code::WatchError
+            code: Code::ReadFailed,
+            ..
         }
     ));
+}
+
+/// A kubelet that does not answer is said by the API server, in a 5xx: the sentence comes with
+/// its status. A body that is no `Status` may hold anything, and is not said.
+#[tokio::test(start_paused = true)]
+async fn a_log_that_the_cluster_fails_to_give_keeps_what_it_said() {
+    let unreachable = "Get \"https://192.0.2.7:10250/containerLogs/payments/api-0/app\": \
+        remote error: tls: internal error";
+    let page = FakeResponse::status(502)
+        .content_type("text/html")
+        .chunk("<html>witness</html>");
+    for (answer, code, status, said) in [
+        (
+            FakeResponse::kube_status(500, "InternalError", unreachable),
+            Code::ReadFailed,
+            "500",
+            Some(unreachable),
+        ),
+        (
+            FakeResponse::kube_status(429, "TooManyRequests", "too many requests"),
+            Code::WatchThrottled,
+            "429",
+            Some("too many requests"),
+        ),
+        (page, Code::ReadFailed, "502", None),
+    ] {
+        let server = FakeApiServer::new();
+        server.on(RouteMatch::get(LOG_PATH), answer);
+        let opened = open_logs(&server, &log_request(LogStart::Tail(1_000))).await;
+        let LogOpen::Interrupted { code: read, params } = opened else {
+            panic!("a cut: {opened:?}");
+        };
+        let of = |name: &str| params.get(name).map(String::as_str);
+        assert_eq!(
+            (read, of(param::STATUS), of(param::MESSAGE)),
+            (code, Some(status), said)
+        );
+    }
+}
+
+/// The kubelet has no such container (its Node turned the Pod away): nothing is asked again, so
+/// what it answered is said, and never the body of an answer that is no `Status`.
+#[tokio::test(start_paused = true)]
+async fn logs_refused_for_another_reason_give_the_sentence_of_the_kubelet() {
+    let server = FakeApiServer::new();
+    let said = "container \"app\" in pod \"api-0\" is not available\u{202e}";
+    server.on(
+        RouteMatch::get(LOG_PATH),
+        FakeResponse::kube_status(400, "BadRequest", said),
+    );
+    server.on(
+        RouteMatch::get(LOG_PATH),
+        FakeResponse::status(400).chunk(format!("2026-11-14T08:00:05Z {WITNESS}\n")),
+    );
+    server.on(
+        RouteMatch::get(LOG_PATH),
+        FakeResponse::kube_status(405, "MethodNotAllowed", "not here"),
+    );
+    let sentence = "container \"app\" in pod \"api-0\" is not available";
+    for (status, message) in [
+        ("400", Some(sentence)),
+        ("400", None),
+        ("405", Some("not here")),
+    ] {
+        let opened = open_logs(&server, &log_request(LogStart::Tail(1_000))).await;
+        let LogOpen::Failed { code, params } = opened else {
+            panic!("a refusal: {opened:?}");
+        };
+        assert_eq!(code, Code::ReadFailed);
+        let value = |name: &str| params.get(name).map(String::as_str);
+        assert_eq!(value(param::STATUS), Some(status));
+        assert_eq!(value(param::MESSAGE), message);
+        assert!(!format!("{params:?}").contains(WITNESS));
+    }
 }
 
 #[tokio::test(start_paused = true)]

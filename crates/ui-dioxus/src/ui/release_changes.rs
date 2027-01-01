@@ -14,6 +14,7 @@
 
 use dioxus::prelude::*;
 use kd_api::ObjectKey;
+use kd_api::codes::param;
 use kd_api::detail::DetailView;
 use kd_api::edit::{EditChange, EditChangeKind};
 use kd_api::helm::{ReleaseChart, ReleaseRevision};
@@ -30,6 +31,7 @@ use kd_catalog::release_changes::keys as words;
 use super::protected::{change_items, guarded_class, reason_text, send};
 use super::{View, icons};
 use crate::actions::ObjectAction;
+use crate::keys::focus_region;
 use crate::release_changes::{
     Ask, ChangeUi, DraftUi, SourceKind, Wanted, ask, cancel, choose, focused, history, input,
     offers_reload, pick_revision, reload, request, restore, set, start, toggle,
@@ -42,6 +44,9 @@ pub const VALUES_ID: &str = "helm-values";
 
 /// The id of why the change cannot go on (the accessible description of the field).
 const PROBLEM_ID: &str = "helm-change-problem";
+
+/// The id of the command that checks the right a read lacks.
+const COMMAND_ID: &str = "helm-change-command";
 
 /// The id of the hidden reason of the main button of the page.
 const REASON_ID: &str = "helm-change-reason";
@@ -155,7 +160,7 @@ fn heading(title: String, note: Element) -> Element {
     }
 }
 
-/// A button that only changes the page.
+/// A button that only changes the page, and goes away with what it changes.
 fn small_button(
     view: &View,
     label: String,
@@ -172,7 +177,7 @@ fn small_button(
                 click_view
                     .update(move |ui| {
                         act(ui);
-                        Vec::new()
+                        focus_region(ui, Region::Detail)
                     })
             },
             "{label}"
@@ -230,15 +235,16 @@ fn go_button(view: &View, state: &DetailUi, change: &ChangeUi, label: String) ->
     })
 }
 
-/// The main button of the page; `reason`: why it is disabled.
+/// The main button of the page, dimmed for the `reason` or while `helm` runs (`waits`). It then
+/// does nothing, and keeps the focus.
 fn primary(
     class: &str,
     label: String,
-    disabled: bool,
+    waits: bool,
     reason: Option<String>,
     act: impl Fn() + 'static,
 ) -> Element {
-    let disabled = disabled || reason.is_some();
+    let dimmed = waits || reason.is_some();
     let described = reason.as_ref().map(|_| REASON_ID);
     let title = reason.clone();
     rsx! {
@@ -246,9 +252,13 @@ fn primary(
             button {
                 class: "{class}",
                 r#type: "button",
-                disabled: disabled,
+                "aria-disabled": if dimmed { "true" },
                 "aria-describedby": described,
-                onclick: move |_| act(),
+                onclick: move |_| {
+                    if !dimmed {
+                        act();
+                    }
+                },
                 "{label}"
             }
             if let Some(reason) = reason {
@@ -343,7 +353,8 @@ fn values(
     let input_view = view.clone();
     let focus_view = view.clone();
     let blur_view = view.clone();
-    let mut editor_handle = view.handles.editor;
+    let handles = view.handles;
+    let mut editor_handle = handles.editor;
     let state_signal = view.state;
     rsx! {
         {heading(label.clone(), rsx! {
@@ -359,7 +370,7 @@ fn values(
                             restore_view
                                 .update(|ui| {
                                     restore(ui);
-                                    Vec::new()
+                                    focus_region(ui, Region::Detail)
                                 })
                         },
                         "{restore_label}"
@@ -387,9 +398,7 @@ fn values(
                     let element = event.data();
                     editor_handle.set(Some(element.clone()));
                     if state_signal.peek().focus == Region::Detail {
-                        spawn(async move {
-                            let _ = element.set_focus(true).await;
-                        });
+                        super::take_focus(handles, element);
                     }
                 },
                 onfocus: move |_| field_focus(&focus_view, true),
@@ -557,13 +566,15 @@ fn versions(view: &View, change: &ChangeUi, base: &UpgradeBase, checks: bool) ->
             button {
                 class: "hu-link",
                 r#type: "button",
-                disabled: busy,
+                "aria-disabled": if busy { "true" },
                 onclick: move |_| {
-                    update_view
-                        .update(|ui| {
-                            ask(ui, Ask::Versions { update: true });
-                            Vec::new()
-                        })
+                    if !busy {
+                        update_view
+                            .update(|ui| {
+                                ask(ui, Ask::Versions { update: true });
+                                Vec::new()
+                            });
+                    }
                 },
                 "{update}"
             }
@@ -1201,16 +1212,30 @@ fn problem_text(view: &View, problem: &ChangeProblem) -> (String, Option<String>
     (sentence, None)
 }
 
-/// Why, over the page, and "Recharger" when a new read helps.
+/// Why, over the page, the command that checks a right that lacks, and "Recharger" when a new
+/// read helps.
 fn problem_block(view: &View, problem: &ChangeProblem, reloads: bool) -> Element {
     let (sentence, said) = problem_text(view, problem);
-    let reload_button =
-        reloads.then(|| small_button(view, view.catalog().text(keys::EDIT_RELOAD), false, reload));
+    let command = match problem {
+        ChangeProblem::Unread { params, .. } => params.get(param::COMMAND),
+        _ => None,
+    };
+    let command = command.map(|command| display_safe(command).into_owned());
+    let reload_button = reloads.then(|| {
+        super::reload_button(view, |ui| {
+            reload(ui);
+            focus_region(ui, Region::Detail)
+        })
+    });
     rsx! {
-        div { id: PROBLEM_ID, class: "edit-problem hu-problem", role: "alert",
-            p { class: "fail-title", "{sentence}" }
+        div { class: "edit-problem hu-problem", role: "alert",
+            // The id is on the sentence: WebKitGTK reads nothing of an element with that role.
+            p { id: PROBLEM_ID, class: "fail-title", "{sentence}" }
             if let Some(said) = said {
                 pre { class: "hu-said selectable", "{said}" }
+            }
+            if let Some(command) = command {
+                p { class: "check-line", {super::banner::can_i(view, COMMAND_ID, command)} }
             }
             if let Some(reload_button) = reload_button {
                 div { class: "edit-problem-actions", {reload_button} }
@@ -1284,12 +1309,16 @@ fn running(view: &View, operation: &ReleaseOperation) -> Element {
         let label = catalog.text(words::RUN_STOP_YES);
         let source = view.app.source.clone();
         let release = operation.release.clone();
+        let stop_view = view.clone();
         rsx! {
             {small_button(view, catalog.text(words::RUN_STOP_NO), false, ask_to_stop(false))}
             button {
                 class: "btn small danger",
                 r#type: "button",
-                onclick: move |_| source.releases().stop(&release),
+                onclick: move |_| {
+                    source.releases().stop(&release);
+                    stop_view.update(|ui| focus_region(ui, Region::Detail));
+                },
                 "{label}"
             }
         }
@@ -1367,6 +1396,7 @@ fn ended(
     });
     let close = catalog.text(keys::ACTION_CLOSE);
     let source = view.app.source.clone();
+    let close_view = view.clone();
     let id = operation.id;
     rsx! {
         div { class: "banner critical inline hu-fail", role: "alert",
@@ -1387,7 +1417,10 @@ fn ended(
                 button {
                     class: "btn small",
                     r#type: "button",
-                    onclick: move |_| source.releases().close(id),
+                    onclick: move |_| {
+                        source.releases().close(id);
+                        close_view.update(|ui| focus_region(ui, Region::Detail));
+                    },
                     "{close}"
                 }
             }
@@ -1508,7 +1541,7 @@ pub(super) fn popup_note(view: &View, action: &ProtectedAction) -> Element {
     let any = runs.iter().any(Option::is_some);
     rsx! {
         if let Some(flux) = flux {
-            div { class: "write-notes hu-warn", role: "note",
+            div { class: "write-notes", role: "note",
                 p { "{flux}" }
             }
         }

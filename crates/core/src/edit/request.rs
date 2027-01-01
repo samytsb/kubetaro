@@ -13,8 +13,8 @@
 //!   of a Secret) is dropped unread.
 //! - **Another answer**: the body is read up to [`MAX_STATUS_BODY_BYTES`]; only `kind`
 //!   (`Status`), `message` and `details.causes` (`field`, `reason`, `message`) are
-//!   parsed, made display-safe and cut at [`MAX_MESSAGE_CHARS`] characters, at most
-//!   [`MAX_EDIT_CAUSES`] causes. For a Secret no message is kept (the API server may
+//!   parsed, cleaned ([`clean_message`]) and cut at [`MAX_MESSAGE_CHARS`] characters, at
+//!   most [`MAX_EDIT_CAUSES`] causes. For a Secret no message is kept (the API server may
 //!   quote the value it refused), only the fields and reasons. 403 is `edit.forbidden`
 //!   (the host adds the `kubectl auth can-i patch` command and the user), 404
 //!   `edit.not_found`, 409 `edit.conflict`, 400 and 422 `edit.invalid`, 401 (after the
@@ -39,7 +39,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::delete::{MAX_MESSAGE_CHARS, MAX_STATUS_BODY_BYTES, path_part};
-use crate::live::{ApiTransport, HasCode, ResourceSpec, code_for_status, params_of};
+use crate::live::{ApiTransport, ResourceSpec, code_for_status, params_of};
+use crate::model::text::clean_message;
 
 /// The whole request has this deadline.
 pub const EDIT_DEADLINE: Duration = Duration::from_secs(30);
@@ -191,7 +192,7 @@ async fn send_unbounded(transport: &dyn ApiTransport, request: &EditRequest) -> 
             let code = if !request.dry_run && error.may_have_reached_server() {
                 Code::EditNoAnswer
             } else {
-                error.code()
+                error.code_of_change(Code::EditFailed)
             };
             return failed(code, request, None, Params::new(), Vec::new());
         }
@@ -283,20 +284,31 @@ pub(crate) struct StatusAnswer {
     pub(crate) causes: Vec<EditCause>,
 }
 
-/// The status to read the refusal of a write by. A webhook may say no with a 403, as Gatekeeper
-/// does: that is no missing right, so it is read like the 400 of the other ones. The API server
-/// checks the rights before it calls any webhook, and writes the first words itself: the
-/// message of a missing right names a resource or a user there.
+/// Whether the words of a 403 say that a rule of the cluster refuses, not a missing right: a
+/// quota, the security of the Pods, an admission policy or a webhook. The API server says a
+/// missing right as `… is forbidden: User … cannot …`. A 403 that gives no reason counts as a
+/// missing right.
+pub(crate) fn refused_by_a_rule(message: &str) -> bool {
+    let by_webhook = |text: &str| text.contains("admission webhook \"");
+    match message.split_once("forbidden: ") {
+        Some((before, why)) => {
+            by_webhook(before) || !(why.starts_with("User ") && why.contains(" cannot "))
+        }
+        None => by_webhook(message),
+    }
+}
+
+/// The status to read the refusal of a write by: a 403 that is no missing right
+/// ([`refused_by_a_rule`]) is read like the 400 of the webhooks that answer one.
 pub(crate) fn refusal_status(status: StatusCode, body: &[u8]) -> StatusCode {
-    let by_webhook = || {
-        let answer: StatusBody = serde_json::from_slice(body).ok()?;
-        let message = answer.message.filter(|_| answer.kind == "Status")?;
-        let (_, rest) = message
-            .strip_prefix("admission webhook \"")?
-            .split_once('"')?;
-        rest.starts_with(" denied the request").then_some(())
+    let by_a_rule = || {
+        serde_json::from_slice::<StatusBody>(body)
+            .ok()
+            .filter(|answer| answer.kind == "Status")
+            .and_then(|answer| answer.message)
+            .is_some_and(|message| refused_by_a_rule(&message))
     };
-    if status == StatusCode::FORBIDDEN && by_webhook().is_some() {
+    if status == StatusCode::FORBIDDEN && by_a_rule() {
         StatusCode::BAD_REQUEST
     } else {
         status
@@ -332,10 +344,11 @@ pub(crate) fn status_answer(body: &[u8], secret: bool) -> Option<StatusAnswer> {
     })
 }
 
-/// `text` display-safe, trimmed and cut at [`MAX_MESSAGE_CHARS`] characters with "…";
-/// `None` when empty.
+/// `text` without its secrets, display-safe, trimmed and cut at [`MAX_MESSAGE_CHARS`]
+/// characters with "…"; `None` when empty.
 fn safe_text(text: &str) -> Option<String> {
-    let safe = display_safe(text.trim());
+    let clean = clean_message(text.trim());
+    let safe = display_safe(&clean);
     if safe.is_empty() {
         return None;
     }

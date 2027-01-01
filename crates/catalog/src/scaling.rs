@@ -102,6 +102,9 @@ pub mod keys {
     /// "{target} creates its Pods one after another, and {pod} is not ready": a StatefulSet whose
     /// next Pods wait.
     pub const TITLE_WAITS: &str = "scaling.title.waits";
+    /// "{target} has been paused since it was created: no Pod is created before it is resumed": a
+    /// workload created with `spec.paused`.
+    pub const TITLE_NEVER_STARTED: &str = "scaling.title.never_started";
     /// "{count} Pods of {target} wait: no Node has room": counted: Pods without room, and nothing
     /// more is known.
     pub const TITLE_ROOM: &str = "scaling.title.room";
@@ -139,7 +142,7 @@ pub mod keys {
     /// "{now} for a target of {target}: the autoscaler tolerates this gap": a metric over its
     /// target by less than the tolerance.
     pub const FINE_TOLERATED: &str = "scaling.fine.tolerated";
-    /// "{target} is going up: {ready} Pods ready out of {wanted}": a scale-up under way.
+    /// "{target} is going up: {count} Pods ready out of {wanted}": counted: a scale-up under way.
     pub const FINE_GROWING: &str = "scaling.fine.growing";
     /// "KEDA sees nothing to do: {target} stays at {count} Pods": counted: KEDA sees nothing to do.
     pub const FINE_IDLE: &str = "scaling.fine.idle";
@@ -149,6 +152,9 @@ pub mod keys {
     /// "Nothing blocks {name} in what could be read": a step could not be read, and no other one
     /// blocks.
     pub const FINE_NOT_KNOWN: &str = "scaling.fine.not_known";
+    /// "What blocks {name} may not have been read": a list was read in part, and nothing in that
+    /// part blocks.
+    pub const FINE_CUT: &str = "scaling.fine.cut";
     /// "{target} lacks Pods, and nothing that was read explains it": Pods are missing and nothing
     /// that was read explains it.
     pub const FINE_SHORT: &str = "scaling.fine.short";
@@ -166,6 +172,12 @@ pub mod keys {
     /// "A step could not be read: this answer is not complete.": under a headline that is not
     /// complete.
     pub const OUTCOME_PARTIAL: &str = "scaling.outcome.partial";
+    /// "A list was read in part: this answer is not complete.": under a headline when a list was
+    /// cut.
+    pub const OUTCOME_CUT: &str = "scaling.outcome.cut";
+    /// "Only the first {count} {kinds} were read: the reason may be in another one.": a note, for
+    /// each list that was cut; `kinds` is Kubernetes' word ("ReplicaSets").
+    pub const CUT: &str = "scaling.cut";
     /// "Each step below was read, and none of them stops it.": under a headline when every step was
     /// read and none explains it.
     pub const OUTCOME_READ: &str = "scaling.outcome.read";
@@ -192,9 +204,9 @@ pub mod keys {
     pub const EDGE_WAITS: &str = "scaling.edge.waits";
     /// "counts the same Pods as": an autoscaler and the other one on the same Pods.
     pub const EDGE_SHARES: &str = "scaling.edge.shares";
-    /// "{ready}/{wanted} Pods ready": the state of a workload.
+    /// "{count}/{wanted} Pods ready" (counted): the state of a workload.
     pub const STATE_READY: &str = "scaling.state.ready";
-    /// "{pods}/{maximum} Pods": the state of an autoscaler: its Pods and its maximum.
+    /// "{pods}/{count} Pods": counted by its maximum: the state of an autoscaler.
     pub const STATE_PODS: &str = "scaling.state.pods";
     /// "In fallback": the state of a ScaledObject in fallback.
     pub const STATE_FALLBACK: &str = "scaling.state.fallback";
@@ -262,6 +274,8 @@ pub mod keys {
     pub const NODE_REFUSED: &str = "scaling.node.refused";
     /// "The next Pods wait until it is ready": the Pod a StatefulSet waits for.
     pub const NODE_HOLDS: &str = "scaling.node.holds";
+    /// "Paused since it was created": the same workload, in the chain and under the road.
+    pub const NODE_NEVER_STARTED: &str = "scaling.node.never_started";
     /// "Karpenter can add no more Nodes": a NodePool at its limit.
     pub const NODE_POOL_FULL: &str = "scaling.node.pool_full";
     /// "None of the {count} Nodes can take it": counted: a Pod no Node can take.
@@ -334,9 +348,11 @@ pub mod keys {
     /// "In fallback: {count} Pods, whatever the triggers say": counted: under it, the number of
     /// Pods.
     pub const KEDA_FALLBACK_AT: &str = "scaling.step.keda_fallback_at";
-    /// "{count} Pods asked for, {ready} ready": counted by those asked for: the Pods of the
-    /// workload.
+    /// "{count} Pods asked for, {ready}": counted by those asked for: the Pods of the workload,
+    /// `{ready}` being [`TARGET_READY`].
     pub const TARGET_READ: &str = "scaling.step.target_read";
+    /// "{count} ready": counted.
+    pub const TARGET_READY: &str = "scaling.step.target_ready";
     /// "Does not exist": the workload is not there.
     pub const TARGET_MISSING: &str = "scaling.step.target_missing";
     /// "The autoscaler cannot read it": the autoscaler cannot read it.
@@ -381,7 +397,7 @@ pub mod keys {
     pub const COUNT_ASKED: &str = "scaling.step.count_asked";
     /// "No answer from the controller yet": an autoscaler without a status.
     pub const COUNT_NO_ANSWER: &str = "scaling.step.count_no_answer";
-    /// "Between {minimum} and {maximum} Pods": the minimum and the maximum.
+    /// "Between {minimum} and {count} Pods": counted by the maximum.
     pub const BOUNDS_BETWEEN: &str = "scaling.step.bounds_between";
     /// "Maximum of {maximum} reached": the maximum is reached.
     pub const BOUNDS_MAXIMUM: &str = "scaling.step.bounds_maximum";
@@ -418,9 +434,10 @@ pub mod keys {
     pub const CREATE_REFUSED: &str = "scaling.step.create_refused";
     /// "The new number of Pods is refused": the new number is refused.
     pub const CREATE_NUMBER: &str = "scaling.step.create_number";
-    /// "Refused by {what}": under it: what refuses them.
+    /// "Refused by {what}": counted by the Pods that are refused: under it: what refuses them.
     pub const CREATE_BY: &str = "scaling.step.create_by";
-    /// "The cluster refuses them": under it, for a reason the app does not name.
+    /// "The cluster refuses them": counted by those Pods: under it, for a reason the app does not
+    /// name.
     pub const CREATE_CLUSTER: &str = "scaling.step.create_cluster";
     /// "Waits for {pod}": a StatefulSet waits for a Pod.
     pub const CREATE_WAITS: &str = "scaling.step.create_waits";
@@ -475,7 +492,7 @@ pub mod keys {
     pub const GROUPS: &str = "scaling.room.groups";
     /// "{resource} {used} of {limit}": a limit of a NodePool.
     pub const GROUP_LIMIT: &str = "scaling.room.group_limit";
-    /// "{nodes} Nodes of {maximum}": the Nodes of a group and its maximum.
+    /// "{count} Nodes of {maximum}" (counted): the Nodes of a group and its maximum.
     pub const GROUP_NODES: &str = "scaling.room.group_nodes";
 
     // Why a Node is of no use to a Pod.
@@ -587,6 +604,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::TITLE_ACCOUNT,
     keys::TITLE_REFUSED,
     keys::TITLE_WAITS,
+    keys::TITLE_NEVER_STARTED,
     keys::TITLE_ROOM,
     keys::TITLE_ROOM_COMING,
     keys::TITLE_ROOM_STUCK,
@@ -603,12 +621,15 @@ pub const ALL_KEYS: &[&str] = &[
     keys::FINE_IDLE,
     keys::FINE_JOBS,
     keys::FINE_NOT_KNOWN,
+    keys::FINE_CUT,
     keys::FINE_SHORT,
     keys::FINE_NOTHING,
     keys::OUTCOME_FINE,
     keys::OUTCOME_KEDA,
     keys::OUTCOME_GROWING,
     keys::OUTCOME_PARTIAL,
+    keys::OUTCOME_CUT,
+    keys::CUT,
     keys::OUTCOME_READ,
     keys::EDGE_DRIVES,
     keys::EDGE_DRIVEN,
@@ -654,6 +675,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::NODE_ACCOUNT,
     keys::NODE_REFUSED,
     keys::NODE_HOLDS,
+    keys::NODE_NEVER_STARTED,
     keys::NODE_POOL_FULL,
     keys::NODE_NO_ROOM,
     keys::NODE_NO_ROOM_ANY,
@@ -688,6 +710,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::KEDA_FALLBACK,
     keys::KEDA_FALLBACK_AT,
     keys::TARGET_READ,
+    keys::TARGET_READY,
     keys::TARGET_MISSING,
     keys::TARGET_UNREAD,
     keys::TARGET_SELECTOR,

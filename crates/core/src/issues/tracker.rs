@@ -12,12 +12,12 @@ use kd_api::issues::{
 };
 use kd_api::overview::{DeletingObject, KindReadings};
 use kd_api::time::is_due;
-use kd_api::{ObjectKey, Scope, UnixMillis};
+use kd_api::{Kind, ObjectKey, Scope, UnixMillis};
 
 use super::deletion::stuck_issues;
 use super::merge::{ChainCache, MergeStats, merge};
 use super::volumes::{FullVolume, full_volumes};
-use super::{Draft, open_places, phase_one, pod_freshness, unreadable_sources};
+use super::{Answers, Draft, open_places, phase_one, pod_freshness};
 use crate::model::State;
 
 /// Above this many changed objects between two recomputes, every chain is treated as
@@ -56,6 +56,7 @@ fn source_of(reason: IssueReason) -> Option<IssueSource> {
         R::NodeNotReady => IssueSource::Nodes,
         R::ClaimPending => IssueSource::PersistentVolumeClaims,
         R::CertificateNotReady
+        | R::CertificateNeverIssued
         | R::CertificateRenewalOverdue
         | R::CertificateExpired
         | R::CertificateExpiring => IssueSource::Certificates,
@@ -112,10 +113,11 @@ impl IssueTiming {
     }
 }
 
-/// When an issue was first seen, and in how many recomputes.
+/// When an issue was first seen, the earliest start it had, and in how many recomputes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Seen {
     first: UnixMillis,
+    since: Option<UnixMillis>,
     computes: u32,
 }
 
@@ -151,7 +153,7 @@ pub struct IssueTracker {
     /// Too many changes to tell: every chain is recomputed.
     overflow: bool,
     /// Recompute at the next tick that has a change, without the throttle (a new
-    /// subscription).
+    /// subscription, a source that answered).
     hurry: bool,
     last_at: Option<UnixMillis>,
     revision: u64,
@@ -248,6 +250,18 @@ impl IssueTracker {
         self.volumes = volumes;
     }
 
+    /// The app stops following the Pods of `namespace`: their issues go without a word.
+    pub fn forget_pods_of(&mut self, namespace: &str) {
+        self.forget(|issue| {
+            let told_by_pods = match issue.reason {
+                IssueReason::ChainCause => true,
+                IssueReason::StuckDeletion => issue.cause.key.kind == Kind::Pod,
+                _ => is_pod_group(issue),
+            };
+            told_by_pods && issue.cause.key.namespace.as_deref() == Some(namespace)
+        });
+    }
+
     /// Forgets the issues that `untold` picks, because nobody can tell any more whether they
     /// cleared: they never become "resolved today".
     fn forget(&mut self, untold: impl Fn(&Issue) -> bool) {
@@ -261,6 +275,16 @@ impl IssueTracker {
         self.overflow = true;
         self.changed_objects.clear();
         self.changed_scopes.clear();
+    }
+
+    /// Compares what the sources say now with what the last list was made from: one that
+    /// answered, was refused or failed since, or Pods that are live again, are not an ordinary
+    /// change, and do not wait for the throttle.
+    pub(crate) fn note_answers(&mut self, state: &State, readings: &KindReadings) {
+        if Answers::now(state, readings) != Answers::of(&self.list) {
+            self.changed = true;
+            self.hurry = true;
+        }
     }
 
     /// Lets the next recompute run without waiting for the throttle (a subscription).
@@ -361,8 +385,10 @@ impl IssueTracker {
         self.hurry = false;
         self.last_at = Some(now);
         self.revision += 1;
-        let unreadable = unreadable_sources(state, readings);
-        self.forget(|issue| read_by(issue).is_some_and(|source| unreadable.contains(&source)));
+        let answers = Answers::now(state, readings);
+        self.forget(|issue| {
+            read_by(issue).is_some_and(|source| answers.unreadable.contains(&source))
+        });
 
         let started = Instant::now();
         let mut drafts = phase_one(state, readings, now);
@@ -380,7 +406,7 @@ impl IssueTracker {
         self.note_seen(&mut issues, now);
         issues.sort_by(issue_order);
         self.note_resolutions(&issues, &held, now);
-        self.list = self.build_list(issues, state, unreadable, now);
+        self.list = self.build_list(issues, state, answers, now);
         self.timing = Some(IssueTiming {
             phase_one: phase_one_done - started,
             phase_two: phase_two_done - phase_one_done,
@@ -475,7 +501,8 @@ impl IssueTracker {
     }
 
     /// Counts the recomputes each issue (and each merged member) was seen in, and gives
-    /// the issues the cluster gives no time for the time they were first seen.
+    /// the issues the cluster gives no time for the time they were first seen. A crash loop
+    /// keeps the earliest start it had: the cluster dates it again at each exit.
     fn note_seen(&mut self, issues: &mut [Issue], now: UnixMillis) {
         let mut present: HashSet<IssueId> = HashSet::new();
         for issue in issues.iter_mut() {
@@ -483,14 +510,21 @@ impl IssueTracker {
                 if present.insert(id.clone()) {
                     let seen = self.seen.entry(id.clone()).or_insert(Seen {
                         first: now,
+                        since: None,
                         computes: 0,
                     });
                     seen.computes = seen.computes.saturating_add(1);
                 }
             }
+            let Some(seen) = self.seen.get_mut(&issue.id) else {
+                continue;
+            };
             if issue.since.is_none() {
-                issue.since = self.seen.get(&issue.id).map(|seen| seen.first);
+                issue.since = Some(seen.first);
                 issue.since_observed = true;
+            } else if issue.reason == IssueReason::CrashLoopBackOff {
+                seen.since = [seen.since, issue.since].into_iter().flatten().min();
+                issue.since = seen.since;
             }
         }
         // An issue that is gone keeps its first-seen time while it may come back.
@@ -604,7 +638,7 @@ impl IssueTracker {
         &self,
         issues: Vec<Issue>,
         state: &State,
-        unreadable: Vec<IssueSource>,
+        answers: Answers,
         now: UnixMillis,
     ) -> IssueList {
         let mut counts = IssueCounts {
@@ -657,7 +691,9 @@ impl IssueTracker {
                 .cloned()
                 .collect(),
             resolved_since: self.resolved_since(now),
-            unreadable,
+            unreadable: answers.unreadable,
+            failed: answers.failed,
+            unanswered: answers.unanswered,
         }
     }
 }

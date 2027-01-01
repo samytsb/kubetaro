@@ -82,14 +82,16 @@ impl TableRow for PodRow {
     }
 }
 
-/// Whether a Pod status of `kubectl get pods` says the Pod is starting: `Pending`,
-/// `ContainerCreating`, `PodInitializing`, or an init container running (`Init:0/2`).
-/// A failing init container (`Init:CrashLoopBackOff`) is failing first.
+/// Whether a Pod status of `kubectl get pods` says the Pod is starting or waits to: `Pending`,
+/// `SchedulingGated`, `ContainerCreating`, `PodInitializing`, or an init container running
+/// (`Init:0/2`). A failing init container (`Init:CrashLoopBackOff`) is failing first.
 pub fn is_pending_status(status: &str) -> bool {
-    matches!(status, "Pending" | "ContainerCreating" | "PodInitializing")
-        || status
-            .strip_prefix("Init:")
-            .is_some_and(|rest| rest.split_once('/').is_some())
+    matches!(
+        status,
+        "Pending" | "SchedulingGated" | "ContainerCreating" | "PodInitializing"
+    ) || status
+        .strip_prefix("Init:")
+        .is_some_and(|rest| rest.split_once('/').is_some())
 }
 
 impl TableRow for ExternalSecretRow {

@@ -3,7 +3,7 @@ use kd_api::reach::{BreakGravity, BreakKind};
 use super::*;
 use crate::fixture::NOW;
 use crate::fixture::reach::{
-    deployment, found, from_ingress, hop, ingress_hop, manual, not_ready, refused, service,
+    dated, deployment, found, from_ingress, hop, ingress_hop, manual, not_ready, refused, service,
     stopped, to_service, without_pods, wrong_label,
 };
 
@@ -367,6 +367,9 @@ fn what_an_ingress_misses_stands_at_the_head_of_the_way() {
     assert_eq!(title(&chain), "Le Secret TLS shop-tls n'existe pas");
     assert_eq!(way(&chain)[1], "← TLS");
     assert_eq!(chain.header.gravity, Some(Gravity::Attention));
+    // Amber, its tag too: nothing fails yet.
+    assert_eq!(cause(&chain).tone, Tone::Warning);
+    assert_eq!(cause(&chain).tags[0].class, "root warn");
 
     let mut absent = asked(hop("web"));
     absent.exists = false;
@@ -461,10 +464,13 @@ fn a_refused_step_names_the_right_and_the_rest_stays() {
     let notes = notes(&chain);
     assert_eq!(
         notes[0],
-        "EndpointSlice : pas vérifié, list est refusé sur endpointslices.discovery.k8s.io. Pour \
-         vérifier le droit : kubectl auth can-i list endpointslices.discovery.k8s.io --namespace \
-         shop"
+        "Pas vérifié : list est refusé sur endpointslices.discovery.k8s.io."
     );
+    // The command is apart, on the context that refused it.
+    let copied = plain_spaces(&chain.markdown());
+    let command = "`kubectl auth can-i list endpointslices.discovery.k8s.io --namespace shop \
+                   --context=kind-dev`";
+    assert!(copied.contains(command), "{copied}");
     assert!(notes[1].starts_with("NetworkPolicy : lecture impossible"));
     let outcome = chain.outcome.as_deref().expect("what was checked");
     assert!(!outcome.contains("EndpointSlice"), "{outcome}");
@@ -486,17 +492,41 @@ fn notes_len(chain: &WhyChain) -> usize {
 fn a_list_of_pods_that_is_late_makes_a_probable_cause() {
     let mut late = without_pods("web");
     late.pods.live = false;
-    let doubt = found(
-        BreakKind::NoPodSelected,
-        BreakGravity::Critical,
-        false,
-        Some(0),
-    );
-    let chain = draw(to_service(late, vec![doubt]));
+    let proven = |what| found(what, BreakGravity::Critical, true, Some(0));
+    let doubt = dated(proven(BreakKind::NoPodSelected));
+    let chain = draw(to_service(late.clone(), vec![doubt.clone()]));
     assert!(chain.header.probable);
-    assert_eq!(chain.header.gravity, Some(Gravity::Attention));
-    assert_eq!(cause(&chain).tags[0].class, "prob");
-    assert!(notes(&chain)[0].starts_with("La liste des Pods"));
+    // Less sure, and as serious as when it was read (A8).
+    assert_eq!(chain.header.gravity, Some(Gravity::Critical));
+    let lead = cause(&chain);
+    assert_eq!((lead.tone, lead.tags[0].class), (Tone::Probable, "prob"));
+    let is_old = |chain: &WhyChain| {
+        let notes = notes(chain);
+        notes
+            .iter()
+            .any(|note| note.starts_with("La liste des Pods"))
+    };
+    assert!(is_old(&chain));
+    // Behind another cause, it is as serious too.
+    let first = proven(BreakKind::TargetPortUnknown {
+        port: 80,
+        target: "http".to_string(),
+    });
+    let chain = draw(to_service(late.clone(), vec![first, doubt]));
+    let others = chain.others.expect("the other lead");
+    assert_eq!(others.rows[0].severity, "crit");
+    assert!(others.rows[0].probable.is_some());
+    // The EndpointSlices prove it: nothing on the page is a lead.
+    let chain = draw(to_service(
+        late.clone(),
+        vec![proven(BreakKind::NoPodSelected)],
+    ));
+    assert!(!chain.header.probable && !is_old(&chain));
+    assert_eq!(cause(&chain).tags[0].class, "root");
+    // What they do not prove still rests on the list.
+    for breaks in [Vec::new(), vec![proven(BreakKind::NoEndpoint)]] {
+        assert!(is_old(&draw(to_service(late.clone(), breaks))));
+    }
     let mut unknown = hop("web");
     unknown.pods = Default::default();
     let chain = draw(to_service(unknown, Vec::new()));
@@ -573,8 +603,8 @@ fn before_and_after_the_way() {
     };
     assert!(chain.lines.is_empty() && chain.open.is_none());
     assert!(
-        chain.notes[0]
-            .text
-            .contains("kubectl auth can-i get services")
+        chain
+            .markdown()
+            .contains("`kubectl auth can-i get services --namespace shop`")
     );
 }

@@ -20,6 +20,7 @@
 //! "Ressources personnalisées" with these hooks ([`super::enricher_for`]), and a
 //! cluster without cert-manager never lists them.
 
+use kd_api::overview::certificate_fails;
 use kd_api::resources::cert_manager::{ChallengeStep, OrderStep, RequestStep};
 use kd_api::resources::{
     CellValue, ColumnDef, ColumnType, GenericRow, KindCategory, ResourceKind, SummaryField,
@@ -30,7 +31,7 @@ use serde_json::Value;
 
 use super::workloads::format_time;
 use super::{KindEnricher, KindRef, RowCells, StatusColumn, field, text_at, value_at};
-use crate::model::text::RawMessage;
+use crate::model::text::{clean_address, clean_message};
 
 pub use kd_api::resources::cert_manager::{
     ACME_GROUP, CERTIFICATE_REQUESTS, CERTIFICATES, CHALLENGES, ChainRead, GROUP, IssuanceChain,
@@ -171,25 +172,22 @@ pub fn ready_severity(ready: Option<&str>) -> Severity {
     }
 }
 
-/// The severity of a Certificate: not ready, expired or under 7 days fails; under 30
-/// days needs attention; ready is fine.
+/// The severity of a Certificate: one that fails ([`certificate_fails`]) or is under 7 days does;
+/// under 30 days needs attention; ready is fine.
 pub fn certificate_severity(
     ready: Option<&str>,
     expires: Option<kd_api::UnixMillis>,
     now: Option<kd_api::UnixMillis>,
 ) -> Severity {
-    if ready == Some("False") {
+    let left = expires.zip(now).map(|(expires, now)| expires - now);
+    if certificate_fails(ready, left) {
         return Severity::Failing;
     }
-    if let (Some(expires), Some(now)) = (expires, now) {
-        if expires - now < URGENT_MILLIS {
-            return Severity::Failing;
-        }
-        if expires - now < SOON_MILLIS {
-            return Severity::Warning;
-        }
+    match left {
+        Some(left) if left < URGENT_MILLIS => Severity::Failing,
+        Some(left) if left < SOON_MILLIS => Severity::Warning,
+        _ => Severity::Healthy,
     }
-    ready_severity(ready)
 }
 
 /// The severity of the `State` of an ACME order or challenge.
@@ -234,7 +232,7 @@ fn certificate_fields(object: &Value) -> Vec<SummaryField> {
         fields::READY_MESSAGE,
         ready
             .and_then(|ready| text_at(ready, &["message"]))
-            .map(str::to_string),
+            .map(clean_message),
     );
     // `Issuing` is there while an issuance runs, or waits to be retried after a failure.
     let issuing = condition(object, "Issuing")
@@ -242,10 +240,10 @@ fn certificate_fields(object: &Value) -> Vec<SummaryField> {
     push(
         fields::ISSUING,
         issuing.and_then(|issuing| {
-            let message = text_at(issuing, &["message"])?;
+            let message = clean_message(text_at(issuing, &["message"])?);
             Some(match text_at(issuing, &["reason"]) {
                 Some(reason) if !reason.is_empty() => format!("{reason} : {message}"),
-                _ => message.to_string(),
+                _ => message,
             })
         }),
     );
@@ -330,7 +328,7 @@ fn issuer_fields(object: &Value) -> Vec<SummaryField> {
         fields::READY_MESSAGE,
         condition(object, "Ready")
             .and_then(|ready| text_at(ready, &["message"]))
-            .map(str::to_string),
+            .map(clean_message),
     );
     let types = [
         ("acme", "ACME"),
@@ -350,7 +348,7 @@ fn issuer_fields(object: &Value) -> Vec<SummaryField> {
         fields::ISSUER_SERVER,
         text_at(object, &["spec", "acme", "server"])
             .or_else(|| text_at(object, &["spec", "vault", "server"]))
-            .map(str::to_string),
+            .map(clean_address),
     );
     lines
 }
@@ -371,7 +369,7 @@ pub struct ChainRows<'a> {
 /// CertificateRequest (newest `creationTimestamp`; `-10` before `-9` on a tie), the
 /// newest Order that request owns, and the Challenges of that Order (worst first, at
 /// most [`MAX_CHALLENGES`]). Links are owner uids; states and texts are the printer
-/// columns of the CRDs, the messages sanitized again ([`RawMessage`]).
+/// columns of the CRDs, the messages cleaned ([`clean_message`]).
 pub fn issuance_chain(
     certificate: &str,
     requests: &ChainRows<'_>,
@@ -458,11 +456,11 @@ fn cell_text(row: &GenericRow, columns: &[ColumnDef], name: &str) -> Option<Stri
     }
 }
 
-/// A message cell, sanitized again (PEM blocks, tokens, controls, length).
+/// A message cell, cleaned ([`clean_message`]).
 fn cell_message(row: &GenericRow, columns: &[ColumnDef], name: &str) -> Option<String> {
     let text = cell_text(row, columns, name)?;
-    let message = RawMessage::sanitized(&text);
-    let message = message.as_str().trim();
+    let message = clean_message(&text);
+    let message = message.trim();
     (!message.is_empty()).then(|| message.to_string())
 }
 
@@ -507,11 +505,36 @@ mod tests {
             certificate_severity(Some("False"), left(60), now),
             Severity::Failing
         );
+        // "Problèmes" counts it too: nothing says that it is ready.
+        for unknown in [Some("Unknown"), None] {
+            assert_eq!(
+                certificate_severity(unknown, left(60), now),
+                Severity::Failing
+            );
+        }
         // Without a time, the `Ready` state alone.
         assert_eq!(
             certificate_severity(Some("True"), left(5), None),
             Severity::Healthy
         );
+    }
+
+    #[test]
+    fn its_messages_lose_their_tokens_and_the_secrets_of_their_addresses() {
+        let raw = "Post \"https://bot:witness@acme.example.com/x?a=1\": Bearer kd-witness-token";
+        let clean = "Post \"https://acme.example.com/x?…\": Bearer [redacted]";
+        let object = json!({"status": {"conditions": [
+            {"type": "Ready", "status": "False", "message": raw},
+            {"type": "Issuing", "status": "True", "reason": "Failed", "message": raw},
+        ]}});
+        let certificate = certificate_fields(&object);
+        assert_eq!(values(&certificate, fields::READY_MESSAGE), [clean]);
+        assert_eq!(
+            values(&certificate, fields::ISSUING),
+            [format!("Failed : {clean}")]
+        );
+        let issuer = issuer_fields(&object);
+        assert_eq!(values(&issuer, fields::READY_MESSAGE), [clean]);
     }
 
     #[test]
@@ -601,6 +624,38 @@ mod tests {
             lines.iter().all(|line| !line.value.contains('@')),
             "no account email"
         );
+    }
+
+    #[test]
+    fn the_server_of_an_issuer_is_shown_without_its_account_and_its_query() {
+        for (kind, server, shown) in [
+            (
+                "acme",
+                "https://reader:witness-password@acme.invalid/dir",
+                "https://acme.invalid/dir",
+            ),
+            (
+                "vault",
+                "https://vault.invalid:8200/v1?key=witness",
+                "https://vault.invalid:8200/v1?…",
+            ),
+            (
+                "vault",
+                "https://reader:wit,ne'ss@vault.invalid",
+                "https://vault.invalid",
+            ),
+            // A password with a `?`, or a query with an `@`: nothing says which.
+            (
+                "vault",
+                "https://reader:wit?ness@vault.invalid",
+                "https://…",
+            ),
+            ("acme", "https://acme.invalid?key=wit@ness", "https://…"),
+        ] {
+            let issuer = json!({"spec": {kind: {"server": server}}});
+            let lines = issuer_fields(&issuer);
+            assert_eq!(values(&lines, fields::ISSUER_SERVER), [shown]);
+        }
     }
 
     #[test]

@@ -182,7 +182,7 @@ fn start_is_dimmed_with_its_reason_and_the_rest_still_works() {
     fixture.status.connection.state = ConnectionState::Offline;
     let html = render_in("saved-forwards-offline", fixture, ui, Locale::Fr, WINDOW);
     let list_offline = list(&html);
-    assert_eq!(list_offline.matches(" disabled").count(), 5);
+    assert_eq!(list_offline.matches("aria-disabled=\"true\"").count(), 5);
     assert!(
         list_offline.contains("title=\"Hors ligne"),
         "{list_offline}"
@@ -191,13 +191,13 @@ fn start_is_dimmed_with_its_reason_and_the_rest_still_works() {
     let (mut fixture, ui) = page(Vec::new(), lines());
     fixture.status.connection.identity = IdentityStatus::default();
     let html = render_in("saved-forwards-identity", fixture, ui, Locale::Fr, WINDOW);
-    assert_eq!(list(&html).matches(" disabled").count(), 5);
+    assert_eq!(list(&html).matches("aria-disabled=\"true\"").count(), 5);
 
     // The kinds of the cluster are not read yet.
     let (mut fixture, ui) = page(Vec::new(), lines());
     fixture.kinds = Arc::new(KindList::default());
     let html = render_in("saved-forwards-kinds", fixture, ui, Locale::Fr, WINDOW);
-    assert_eq!(list(&html).matches(" disabled").count(), 5);
+    assert_eq!(list(&html).matches("aria-disabled=\"true\"").count(), 5);
 
     // Every pin taken: the others cannot be pinned, and say why.
     let mut saved: Vec<SavedForward> = (1..=MAX_PINNED_FORWARDS + 1)

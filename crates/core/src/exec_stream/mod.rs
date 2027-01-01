@@ -26,7 +26,7 @@
 //! # What never happens
 //!
 //! No byte of the session goes to a log, a file or an error text. The one text kept from
-//! the cluster is the reason of a refusal, cleaned for display. `tungstenite` writes the
+//! the cluster is why nothing opened, cleaned for display. `tungstenite` writes the
 //! frames it sees to the `log` crate, at its lowest level: the app installs no logger for
 //! that crate, and `crates/shell/tests/never_logged.rs` runs a shell to check it.
 
@@ -50,7 +50,6 @@ use tungstenite::handshake::derive_accept_key;
 
 use self::protocol::{FromServer, Status};
 use self::socket::{Received, Socket};
-use crate::delete::status_message;
 use crate::live::{ApiRequest, ApiTransport, AsyncIo, TransportError, UpgradedIo};
 
 /// Time between two pings.
@@ -311,16 +310,15 @@ fn ended(status: Option<Status>, typed: bool) -> ShellEnd {
 
 /// The handshake.
 async fn connect(transport: &dyn ApiTransport, path: &str) -> Result<ExecStream, ShellEnd> {
-    let refused = |message: &str| ShellEnd::Refused {
-        message: message.to_string(),
+    let failed = |message: String| ShellEnd::Failed {
+        status: None,
+        message,
     };
     let key = generate_key();
-    let sent = upgrade(path, &key).ok_or_else(|| refused(""))?;
+    let sent = upgrade(path, &key).ok_or_else(|| failed(String::new()))?;
     let response = transport.send(sent).await.map_err(|error| match error {
         TransportError::Credentials(_) | TransportError::InvalidRequest { .. } => {
-            ShellEnd::Refused {
-                message: error.to_string(),
-            }
+            failed(error.to_string())
         }
         _ => ShellEnd::Unreachable,
     })?;
@@ -331,7 +329,7 @@ async fn connect(transport: &dyn ApiTransport, path: &str) -> Result<ExecStream,
             .collect_limited(MAX_REFUSAL_BYTES)
             .await
             .unwrap_or_default();
-        return Err(protocol::refusal(status, status_message(&body)));
+        return Err(protocol::not_opened(status, &body));
     }
     let headers = response.headers();
     let accepted = headers
@@ -351,7 +349,7 @@ async fn connect(transport: &dyn ApiTransport, path: &str) -> Result<ExecStream,
             socket: Socket::client(),
         }),
         // A proxy that answers for the API server, without knowing what was asked.
-        _ => Err(refused("")),
+        _ => Err(failed(String::new())),
     }
 }
 

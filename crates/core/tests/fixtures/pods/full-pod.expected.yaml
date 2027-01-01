@@ -48,6 +48,7 @@ image_pull_secrets: [regcred]
 service_account: api
 pvc_claims: [api-data]
 phase: Pending
+message: "The node was low on resource: memory. auth Bearer [redacted]"
 conditions:
   - {condition_type: Initialized, status: "True", last_transition_at: 1794643230000}
   - condition_type: Ready

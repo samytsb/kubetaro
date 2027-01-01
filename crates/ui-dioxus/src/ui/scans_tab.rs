@@ -5,11 +5,10 @@
 use dioxus::prelude::*;
 use kd_api::catalog::container_role_key;
 use kd_api::detail::ContainerRole;
-use kd_catalog::lists::keys as list_keys;
 use kd_catalog::scans::keys;
 
-use super::View;
-use super::scans::{again, flaw_id, fold_class, gaps, note, tag};
+use super::scans::{flaw_id, fold_class, gaps, note, tag};
+use super::{View, read_again, read_at};
 use crate::scans::tab::{Broken, Container, FlawFold, FlawRow, Rules, TabPage};
 
 /// How many grey rows stand for the tab before its first answer.
@@ -33,23 +32,20 @@ pub fn tab(view: &View) -> Element {
     };
     let reading = scans.is_none_or(|scans| scans.reading);
     let catalog = view.catalog();
+    let nothing_read = scans.is_some_and(|scans| scans.nothing_read);
     let text = match scans.and_then(|scans| scans.read_at) {
-        Some(at) if !reading => {
-            let time = catalog.date_time(at, view.frame.now);
-            catalog.text_with(kd_catalog::rights::keys::READ_AT, &[("time", &time)])
-        }
+        Some(at) if !reading => read_at(view, at, nothing_read),
         _ => catalog.text(keys::READING),
     };
     let label = catalog.text(keys::REFRESH);
-    let title = catalog.text_with(list_keys::VIEW_TITLE, &[("view", &label), ("key", "r")]);
-    let click_view = view.clone();
+    let again = read_again(view, "scn-again", 15, &label, reading, |view| {
+        view.update(|_| crate::scans::tab::refresh());
+    });
     rsx! {
         div { class: "scn-tab",
             div { class: "scn-read",
                 span { role: "status", "{text}" }
-                {again(&label, &title, reading, move || {
-                    click_view.update(|_| crate::scans::tab::refresh())
-                })}
+                {again}
             }
             {content}
         }
@@ -105,9 +101,10 @@ fn draw_container(view: &View, container: &Container) -> Element {
     rsx! {
         section { key: "{container.name}", class: "scn-ct",
             h3 {
-                "{container.name}"
+                "{container.name} "
                 if let Some(init) = init {
                     span { class: "scn-tag", "{init}" }
+                    " "
                 }
                 code { class: "selectable", title: "{container.image}", "{container.image}" }
             }
@@ -237,14 +234,14 @@ fn draw_rule(index: usize, rule: &Broken) -> Element {
     rsx! {
         tr { key: "{index}",
             th { scope: "row", title: "{rule.policy} {rule.rule}",
-                "{rule.policy}"
+                "{rule.policy} "
                 {tag(rule.tag.as_ref())}
                 if !rule.rule.is_empty() {
                     span { class: "t", "{rule.rule}" }
                 }
             }
             td { "{rule.severity}" }
-            td { class: "q", "{rule.tool}" }
+            td { class: "q", title: "{rule.tool}", "{rule.tool}" }
             td { class: "says", "{rule.says}" }
         }
     }

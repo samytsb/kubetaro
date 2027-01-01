@@ -2,12 +2,10 @@
 //! by the field that names them (`name` for the containers and their environment), so that
 //! a new image is one line and not the whole list of the containers.
 
-use std::collections::BTreeSet;
-
 use kd_api::edit::{EditChange, EditChangeKind, MAX_EDIT_CHANGES};
 use serde_json::{Map, Value};
 
-use crate::edit::{change_value, display_path};
+use crate::edit::{change_value, change_values, display_path};
 
 /// The fields that can name the entries of a list, in the order they are tried.
 const LIST_KEYS: [&str; 6] = [
@@ -43,6 +41,7 @@ pub(crate) struct Difference {
 impl Difference {
     /// The change as a popup shows it, its values cut.
     pub(crate) fn shown(&self) -> EditChange {
+        let (before, after) = change_values(self.before.as_ref(), self.after.as_ref());
         EditChange {
             path: self.path.clone(),
             kind: match (&self.before, &self.after) {
@@ -50,8 +49,8 @@ impl Difference {
                 (_, None) => EditChangeKind::Removed,
                 _ => EditChangeKind::Changed,
             },
-            before: self.before.as_ref().map(change_value),
-            after: self.after.as_ref().map(change_value),
+            before,
+            after,
             masked: false,
         }
     }
@@ -79,10 +78,14 @@ fn compare(path: &str, before: &Value, after: &Value, changes: &mut Vec<Differen
             let Some((old, new)) = named else {
                 return record(path, Some(before), Some(after), changes);
             };
-            let count = changes.len();
-            compare_maps(&old, &new, |key| format!("{path}[{key}]"), changes);
-            if changes.len() == count {
-                // The same entries in another order, which can count (the environment).
+            compare_maps(
+                &old.entries,
+                &new.entries,
+                |key| format!("{path}[{key}]"),
+                changes,
+            );
+            if !old.names_in(&new).eq(new.names_in(&old)) {
+                // The entries of both are in another order, which can count (the environment).
                 record(path, Some(before), Some(after), changes);
             }
         }
@@ -110,20 +113,39 @@ fn compare_maps(
     }
 }
 
+/// The entries of a list by the field that names them.
+struct Named {
+    entries: Map<String, Value>,
+    /// Their names, in the order of the list.
+    order: Vec<String>,
+}
+
+impl Named {
+    /// The names that `other` has too, in the order of this list.
+    fn names_in(&self, other: &Named) -> impl Iterator<Item = &String> {
+        self.order
+            .iter()
+            .filter(|name| other.entries.contains_key(*name))
+    }
+}
+
 /// The entries of `list` by the field `key` of each; `None` when one has none, or when two
 /// have the same.
-fn named(list: &[Value], key: &str) -> Option<Map<String, Value>> {
-    let mut seen = BTreeSet::new();
-    list.iter()
-        .map(|entry| {
-            let name = match entry.get(key)? {
-                Value::String(text) => change_value(&Value::String(text.clone())),
-                Value::Number(number) => number.to_string(),
-                _ => return None,
-            };
-            seen.insert(name.clone()).then(|| (name, entry.clone()))
-        })
-        .collect()
+fn named(list: &[Value], key: &str) -> Option<Named> {
+    let mut entries = Map::new();
+    let mut order = Vec::with_capacity(list.len());
+    for entry in list {
+        let name = match entry.get(key)? {
+            Value::String(text) => change_value(&Value::String(text.clone())),
+            Value::Number(number) => number.to_string(),
+            _ => return None,
+        };
+        if entries.insert(name.clone(), entry.clone()).is_some() {
+            return None;
+        }
+        order.push(name);
+    }
+    Some(Named { entries, order })
 }
 
 /// `path` with the member `key`: `spec.nodeName`, `metadata.labels["app/name"]`.

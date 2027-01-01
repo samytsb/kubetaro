@@ -449,6 +449,14 @@ pub async fn fetch_release(transport: &dyn ApiTransport, key: &ObjectKey) -> Obj
     else {
         return ObjectOutcome::Absent;
     };
+    let failed = |code: Code| {
+        let params = params_of([
+            (param::KIND, Some(kd_api::helm::KIND_NAME.to_string())),
+            (param::NAMESPACE, Some(namespace.to_string())),
+            (param::NAME, Some(key.name.clone())),
+        ]);
+        ObjectOutcome::Failed(code, params)
+    };
     let read = read_history(transport, namespace, &key.name);
     let revisions = match tokio::time::timeout(HISTORY_DEADLINE, read).await {
         Ok(Ok(revisions)) => revisions,
@@ -459,8 +467,8 @@ pub async fn fetch_release(transport: &dyn ApiTransport, key: &ObjectKey) -> Obj
                 (param::NAMESPACE, Some(namespace.to_string())),
             ]));
         }
-        Ok(Err(Refused::Failed(code))) => return ObjectOutcome::Failed(code),
-        Err(_) => return ObjectOutcome::Failed(Code::WatchUnreachable),
+        Ok(Err(Refused::Failed(code))) => return failed(code),
+        Err(_) => return failed(Code::WatchUnreachable),
     };
     let Some(latest) = revisions.values().next_back() else {
         return ObjectOutcome::Absent;
@@ -513,7 +521,7 @@ async fn read_history(
     name: &str,
 ) -> Result<BTreeMap<u32, Revision>, Refused> {
     let secrets = ResourceSpec::secrets_metadata();
-    let failed = |_| Refused::Failed(Code::WatchError);
+    let failed = |_| Refused::Failed(Code::ReadFailed);
     let collection = secrets.collection_path(Some(namespace)).map_err(failed)?;
     let config = WatchConfig {
         label_selector: Some(format!("{OWNER_SELECTOR},name={name}")),
@@ -529,7 +537,7 @@ async fn read_history(
             config.page_size,
             next.take(),
         )
-        .map_err(|_| Refused::Failed(Code::WatchError))?;
+        .map_err(|_| Refused::Failed(Code::ReadFailed))?;
         let page = history_page(transport, page).await?;
         for item in page.items {
             // The label says the release; the namespace is the one listed.
@@ -565,7 +573,7 @@ async fn history_page(
         return Err(failed(Code::WatchMetadataUnsupported));
     }
     if !status.is_success() {
-        return Err(failed(code_for_status(status).unwrap_or(Code::WatchError)));
+        return Err(failed(code_for_status(status).unwrap_or(Code::ReadFailed)));
     }
     let content_type = response
         .headers()
@@ -580,7 +588,7 @@ async fn history_page(
         .collect_limited(MAX_HISTORY_BYTES)
         .await
         .map_err(|error| failed(error.code()))?;
-    let page: HistoryPage = serde_json::from_slice(&body).map_err(|_| failed(Code::WatchError))?;
+    let page: HistoryPage = serde_json::from_slice(&body).map_err(|_| failed(Code::ReadFailed))?;
     let metadata_only = media::is_metadata_list_kind(page.kind.as_deref())
         && page
             .items

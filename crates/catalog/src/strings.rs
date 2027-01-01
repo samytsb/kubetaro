@@ -55,6 +55,9 @@ pub mod keys {
     pub const SIDEBAR_CONNECTED: &str = "sidebar.connected";
     /// "En échec : {count}": the tooltip of a failing count of a sidebar entry.
     pub const SIDEBAR_FAILING: &str = "sidebar.failing";
+    /// "Le cluster n'a pas dit quels types il sert…": under the custom resources of the
+    /// sidebar, while the kinds of the cluster could not be read.
+    pub const SIDEBAR_KINDS_UNREAD: &str = "sidebar.kinds_unread";
     /// "Langue": the accessible name of the language button of the sidebar foot and
     /// of its menu (the languages themselves are listed under their own names,
     /// [`crate::Locale::native_name`]).
@@ -131,9 +134,9 @@ pub mod keys {
     pub const HISTORY_NO_SYNC: &str = "history.no_sync";
     /// "En échec pendant {duration}".
     pub const HISTORY_FAILING: &str = "history.failing";
-    /// "App ouverte {duration} sur 60 min": an hour the app observed in part.
+    /// "Compté {duration} sur 60 min": an hour the app observed in part.
     pub const HISTORY_COVERED: &str = "history.covered";
-    /// "App fermée": an hour the app did not observe (hatched).
+    /// "Rien de compté": an hour the app did not observe (hatched).
     pub const HISTORY_CLOSED: &str = "history.closed";
     /// "Avant le début de la collecte": an hour before the local history started.
     pub const HISTORY_BEFORE: &str = "history.before";
@@ -198,6 +201,8 @@ pub mod keys {
     /// "Ouvrir l'{kind}": the same before a kind that starts with a vowel
     /// ("Ouvrir l'ExternalSecret").
     pub const ACTION_OPEN_KIND_ELIDED: &str = "action.open_kind_elided";
+    /// "Ouvrir la {kind}": the same before a feminine kind ("Ouvrir la Gateway").
+    pub const ACTION_OPEN_KIND_FEMININE: &str = "action.open_kind_feminine";
     /// "Copier la chaîne".
     pub const ACTION_COPY_CHAIN: &str = "action.copy_chain";
     /// "Copier en JSON".
@@ -330,6 +335,8 @@ pub mod keys {
     pub const HOST_ERROR_STOPPED: &str = "host_error.stopped";
     /// "Copié dans le presse-papiers": confirmation toast of "Copier la chaîne".
     pub const TOAST_COPIED: &str = "toast.copied";
+    /// "Rien n'a été copié : le presse-papiers n'a pas accepté le texte": a copy that failed.
+    pub const TOAST_COPY_FAILED: &str = "toast.copy_failed";
 
     // ---- help and keyboard ----
     /// "naviguer": key hint after j k (tables) and ↑ ↓ (picker footer).
@@ -340,13 +347,21 @@ pub mod keys {
     pub const HINT_FORGET: &str = "hint.forget";
     /// "pourquoi ?": key hint after w (tables).
     pub const HINT_WHY: &str = "hint.why";
-    /// "Échap": the keycap of the closing key of the shortcuts sheet.
-    pub const KEY_ESCAPE: &str = "key.escape";
+    /// "Retour arrière": the keycap of the key on a PC keyboard, as the four after it.
+    pub const KEY_BACKSPACE: &str = "key.backspace";
+    /// "Ctrl".
+    pub const KEY_CONTROL: &str = "key.control";
+    /// "Suppr".
+    pub const KEY_DELETE: &str = "key.delete";
+    /// "Entrée".
+    pub const KEY_ENTER: &str = "key.enter";
+    /// "Maj".
+    pub const KEY_SHIFT: &str = "key.shift";
 
     // ---- live connection ----
     /// "Lancer le plugin d'authentification ?": title of the exec approval dialog.
     pub const APPROVAL_TITLE: &str = "approval.title";
-    /// "{plugin} va s'exécuter pour se connecter à {context}".
+    /// "{plugin} va s'exécuter pour se connecter à {context}.".
     pub const APPROVAL_BODY: &str = "approval.body";
     /// "Programme : {program}".
     pub const APPROVAL_PROGRAM: &str = "approval.program";
@@ -413,7 +428,7 @@ pub mod keys {
     pub const DETAIL_CONTAINERS: &str = "detail.containers";
     /// "Phase".
     pub const DETAIL_PHASE: &str = "detail.phase";
-    /// "Nœud".
+    /// "Node".
     pub const DETAIL_NODE: &str = "detail.node";
     /// "non planifié": a Pod without node.
     pub const DETAIL_NOT_SCHEDULED: &str = "detail.not_scheduled";
@@ -431,13 +446,13 @@ pub mod keys {
     pub const DETAIL_TARGET_SECRET: &str = "detail.target_secret";
     /// "Intervalle de synchro".
     pub const DETAIL_REFRESH_INTERVAL: &str = "detail.refresh_interval";
-    /// "toutes les {duration}": the refresh interval, `duration` formatted like an age.
+    /// "toutes les {duration}": the refresh interval, `duration` as somebody chose it (`1h`).
     pub const DETAIL_REFRESH_EVERY: &str = "detail.refresh_every";
     /// "pas de synchro périodique" (`refreshInterval: 0`).
     pub const DETAIL_NO_PERIODIC_REFRESH: &str = "detail.no_periodic_refresh";
     /// "Dernière synchro réussie" (with [`TABLE_NEVER`] when there is none).
     pub const DETAIL_LAST_SYNC: &str = "detail.last_sync";
-    /// "Clés écrites": `spec.data[].secretKey`.
+    /// "Clés demandées": `spec.data[].secretKey`, whether they were ever written or not.
     pub const DETAIL_DATA_KEYS: &str = "detail.data_keys";
     /// "avec dataFrom".
     pub const DETAIL_DATA_FROM: &str = "detail.data_from";
@@ -447,12 +462,16 @@ pub mod keys {
     pub const DETAIL_PROVIDER: &str = "detail.provider";
     /// "Clés".
     pub const DETAIL_KEYS: &str = "detail.keys";
-    /// "clés inconnues": `managedFields` gives no key name.
+    /// "Noms des clés non lus": `managedFields` gives no key name.
     pub const DETAIL_KEYS_UNKNOWN: &str = "detail.keys_unknown";
-    /// "aucune clé".
+    /// "Aucune clé".
     pub const DETAIL_KEYS_NONE: &str = "detail.keys_none";
     /// "Aucun événement".
     pub const DETAIL_NO_EVENTS: &str = "detail.no_events";
+    /// The Events tab without a row, before a read.
+    pub const DETAIL_EVENTS_UNREAD: &str = "detail.events_unread";
+    /// "Impossible de lire les Events ({code})": a read that failed, not refused.
+    pub const DETAIL_EVENTS_FAILED: &str = "detail.events_failed";
     /// "{count} fois" (counted): the count of an Event.
     pub const DETAIL_EVENT_COUNT: &str = "detail.event_count";
     /// "Chargement du YAML…".
@@ -700,9 +719,11 @@ pub mod keys {
     /// "Redirections de port": the sidebar entry of the page of the port-forwards (in
     /// "Network"), its title and the palette row that opens it.
     pub const PORT_FORWARD_SECTION: &str = "port_forward.section";
-    /// "Aucune redirection de port. Lancez-en une depuis un Service, un Pod, un
-    /// Deployment ou un StatefulSet (⇧F).": the page of the port-forwards with none.
+    /// "Aucune redirection de port": the page of the port-forwards with none.
     pub const PORT_FORWARD_EMPTY: &str = "port_forward.empty";
+    /// "Lancez-en une depuis un Service, un Pod, un Deployment ou un StatefulSet ({keys}).":
+    /// under it.
+    pub const PORT_FORWARD_EMPTY_NOTE: &str = "port_forward.empty_note";
     /// "Redirection de port sur {context}": the title of the dialog.
     pub const PORT_FORWARD_TITLE: &str = "port_forward.title";
     /// "Rediriger un port de cet ordinateur vers {kind} {name}.".
@@ -837,9 +858,9 @@ pub mod keys {
     pub const ASSISTANT_TOOL_OBJECT_EVENTS: &str = "assistant.tool.object_events";
     /// "Lu : événements d'avertissement dans {scope}": a tool line.
     pub const ASSISTANT_TOOL_SCOPE_EVENTS: &str = "assistant.tool.scope_events";
-    /// "Lu : {count} dernières lignes de log de {name} ({container})": a tool line.
+    /// "Lu : {count} dernières lignes de log de {name} ({container})" (counted): a tool line.
     pub const ASSISTANT_TOOL_LOGS: &str = "assistant.tool.logs";
-    /// The log line of a tool that read the run before the last restart.
+    /// The log line of a tool that read the run before the last restart (counted).
     pub const ASSISTANT_TOOL_LOGS_PREVIOUS: &str = "assistant.tool.logs_previous";
     /// "Lu : chaîne « Pourquoi ? » de {kind} {name}": a tool line.
     pub const ASSISTANT_TOOL_WHY: &str = "assistant.tool.why";
@@ -980,8 +1001,7 @@ pub mod keys {
     /// locale ([`crate::Catalog::percent`]).
     pub const FORMAT_PERCENT: &str = "format.percent";
     // ---- command palette (⌘K) ----
-    /// "Rechercher des objets, des écrans et des actions…": the placeholder of the
-    /// palette field.
+    /// "Objets, écrans, actions…": the placeholder of the palette field.
     pub const PALETTE_PLACEHOLDER: &str = "palette.placeholder";
     /// "Filtrer les namespaces…": the placeholder of the palette in namespace mode.
     pub const PALETTE_NAMESPACE_PLACEHOLDER: &str = "palette.namespace_placeholder";
@@ -1043,7 +1063,7 @@ pub mod keys {
     // ---- shortcuts sheet (?) ----
     /// "Raccourcis clavier": the title of the sheet, and its action in the palette.
     pub const SHORTCUTS_TITLE: &str = "shortcuts.title";
-    /// "fermer": before the Échap keycap of the sheet.
+    /// "fermer": before the esc keycap of the sheet.
     pub const SHORTCUTS_CLOSE: &str = "shortcuts.close";
     /// "Partout": a group of the sheet.
     pub const SHORTCUTS_ANYWHERE: &str = "shortcuts.anywhere";
@@ -1134,6 +1154,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::SIDEBAR_SEARCH,
     keys::SIDEBAR_CONNECTED,
     keys::SIDEBAR_FAILING,
+    keys::SIDEBAR_KINDS_UNREAD,
     keys::SIDEBAR_LANGUAGE,
     keys::SIDEBAR_MORE,
     keys::SIDEBAR_DIAGNOSTIC,
@@ -1196,6 +1217,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::ACTION_OPEN,
     keys::ACTION_OPEN_KIND,
     keys::ACTION_OPEN_KIND_ELIDED,
+    keys::ACTION_OPEN_KIND_FEMININE,
     keys::ACTION_COPY_CHAIN,
     keys::ACTION_COPY_JSON,
     keys::ACTION_REORDER,
@@ -1250,11 +1272,16 @@ pub const ALL_KEYS: &[&str] = &[
     keys::HOST_ERROR_ENGINE_PANICKED,
     keys::HOST_ERROR_STOPPED,
     keys::TOAST_COPIED,
+    keys::TOAST_COPY_FAILED,
     keys::HINT_NAVIGATE,
     keys::HINT_OPEN,
     keys::HINT_FORGET,
     keys::HINT_WHY,
-    keys::KEY_ESCAPE,
+    keys::KEY_BACKSPACE,
+    keys::KEY_CONTROL,
+    keys::KEY_DELETE,
+    keys::KEY_ENTER,
+    keys::KEY_SHIFT,
     keys::APPROVAL_TITLE,
     keys::APPROVAL_BODY,
     keys::APPROVAL_PROGRAM,
@@ -1307,6 +1334,8 @@ pub const ALL_KEYS: &[&str] = &[
     keys::DETAIL_KEYS_UNKNOWN,
     keys::DETAIL_KEYS_NONE,
     keys::DETAIL_NO_EVENTS,
+    keys::DETAIL_EVENTS_UNREAD,
+    keys::DETAIL_EVENTS_FAILED,
     keys::DETAIL_EVENT_COUNT,
     keys::YAML_LOADING,
     keys::YAML_VALUES_FORBIDDEN,
@@ -1422,6 +1451,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::PORT_FORWARD_PALETTE_HINT,
     keys::PORT_FORWARD_SECTION,
     keys::PORT_FORWARD_EMPTY,
+    keys::PORT_FORWARD_EMPTY_NOTE,
     keys::PORT_FORWARD_TITLE,
     keys::PORT_FORWARD_OBJECT_LINE,
     keys::PORT_FORWARD_REMOTE_PORT,
@@ -1605,41 +1635,6 @@ pub const ALL_KEYS: &[&str] = &[
     keys::SHORTCUTS_THEN,
     keys::SHORTCUTS_OR,
     keys::SHORTCUTS_NOTE,
-];
-
-/// One key hint: keycaps drawn side by side, then a catalog label.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct KeyHint {
-    /// The keycaps, in order (`j`, `k`). Key names are not translated.
-    pub keys: &'static [&'static str],
-    /// The catalog key of the label ([`keys::HINT_NAVIGATE`]).
-    pub label: &'static str,
-}
-
-/// The key hints of the context picker footer, in order: "↑ ↓ naviguer · ↵ ouvrir".
-pub const PICKER_FOOTER_HINTS: [KeyHint; 2] = [
-    KeyHint {
-        keys: &["↑", "↓"],
-        label: keys::HINT_NAVIGATE,
-    },
-    KeyHint {
-        keys: &["↵"],
-        label: keys::HINT_OPEN,
-    },
-];
-
-/// The key hints of the picker footer while the highlight is on a line of the files
-/// box: "↑ ↓ naviguer · ↵ oublier". Only the first one ("↑ ↓ naviguer") when the file
-/// cannot be forgotten (the file of the open context), or when no row is listed.
-pub const PICKER_FILE_FOOTER_HINTS: [KeyHint; 2] = [
-    KeyHint {
-        keys: &["↑", "↓"],
-        label: keys::HINT_NAVIGATE,
-    },
-    KeyHint {
-        keys: &["↵"],
-        label: keys::HINT_FORGET,
-    },
 ];
 
 /// Whether a key is counted (looked up as `<key>.one` and `<key>.other`), in English,

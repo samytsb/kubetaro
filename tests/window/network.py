@@ -3,13 +3,22 @@ talk to whom (E1 to E12). Nothing listens for a long time here: the app only rea
 """
 
 import re
-import subprocess
+import tempfile
+import time
 
+from capacity import another_minute, read_at
 from cluster import BUSYBOX
+from rights import PAGE as RIGHTS
+from second import app_behind_relay, second_app
 from window import clipboard, flat, says
 
 HERE, FAR = "kd-win-network", "kd-win-network-far"
 TALK = "Qui peut parler à qui"
+# What a page only says once everything that the problems are read from has answered (O1, I2).
+REST = "Tout le reste va bien"
+WELL = ("Tout va bien", "Vérifié à", REST, "Rien ne requiert votre attention pour l'instant",
+        re.compile(r"\b0 problème"))
+AWAY, LATE = "Hors ligne · cache local", "late a 1 réplica indisponible"
 
 
 # --- what the cluster holds ----------------------------------------------------------------
@@ -30,13 +39,13 @@ spec:
 ---"""
 
 
-def pod(name):
+def pod(name, labels="", ready="true"):
     """A Pod that no workload made."""
     return f"""
 apiVersion: v1
 kind: Pod
-metadata: {{name: {name}, labels: {{app: {name}}}}}
-spec: {pod_spec("true")}
+metadata: {{name: {name}, labels: {{app: {name}{labels}}}}}
+spec: {pod_spec(ready)}
 ---"""
 
 
@@ -97,6 +106,7 @@ OBJECTS = "".join([
     service("number-port", "app: front", "9090"),
     ingress("no-class", "absent", 80),
     ingress("wrong-class", "front", 81, "ingressClassName: gone\n  tls: [{secretName: missing-tls}]"),
+    ingress("no-certificate", "front", 80, "tls: [{secretName: missing-tls}]"),
     policy("web-from-front", "web",
            "ingress: [{from: [{podSelector: {matchLabels: {role: front}}}], ports: [{port: 8080}]}]"),
     policy("back-from-far", "back", "ingress: [{from: [%s]}]" % FROM_FAR),
@@ -105,6 +115,24 @@ OBJECTS = "".join([
            "policyTypes: [Ingress, Egress], ingress: [{from: [{podSelector: {matchLabels: {role: frnt}}}]}], "
            "egress: [{to: [{podSelector: {matchLabels: {app: front}}}]}]"),
 ])
+# One Service, three Pods, and one of them is ready.
+TRIO = service("trio", "part: trio") + "".join(
+    pod(f"trio-{number}", ", part: trio", "true" if number == 1 else "false") for number in (1, 2, 3))
+
+
+# Nothing answers for this class: the claim stays as it is, whoever mounts it.
+CLAIM = """
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: shared}
+spec: {accessModes: [ReadWriteOnce], storageClassName: kd-win-none, resources: {requests: {storage: 1Mi}}}
+---"""
+
+
+def mounts(name):
+    """A Pod that mounts `shared`. It never starts, and the claim counts it all the same."""
+    volumes = "volumes: [{name: shared, persistentVolumeClaim: {claimName: shared}}], containers: ["
+    return pod(name).replace("containers: [", volumes, 1)
 
 
 # --- what the hand does ----------------------------------------------------------------------
@@ -117,18 +145,39 @@ def says_not(window, *texts):
     assert not found, f"the page says {found}: {said}"
 
 
-def opened(window, name, timeout=20):
-    """The detail of `name` is open: its name is the second title, under the one of the list."""
-    window.wait_for(f"the detail of {name!r} is not open",
-                    lambda: window.find(name, role="heading"), timeout)
+# For upgrade.py and secrets_certs.py, whose window opens before everything is read.
+def not_well(window, problem=None):
+    """The page does not say that all is well. Gives whether it names `problem`: under it, "Problèmes" may
+    say that the rest is well."""
+    said = window.said()
+    named = problem is not None and says(said, problem)
+    early = [text for text in WELL if says(said, text) and not (named and text == REST)]
+    assert not early, f"the page says {early} before everything is read: {said}"
+    return named
+
+
+def never_well(window, problem, timeout=60):
+    """Reads the page again and again until it names `problem`: before that it never says that all is well."""
+    window.wait_for(f"the page does not name {problem!r}", lambda: not_well(window, problem), timeout)
+
+
+def without_a_count(window, *more, timeout):
+    """The overview has no count of the period under way: its lanes have their name alone, never a zero (O5).
+    `more`: the names of the lanes that it draws beside the two that every cluster has."""
+    names = ("Redémarrages", "Warning Events", *more)
+    window.wait_for("a lane counts what nobody counted", lambda: all(
+        window.find(name, role="push button") for name in names), timeout)
+    says_not(window, "0 redémarrage", "0 Warning Event", "0 Node indisponible")
+
+
+def opened(window, name):
+    """The detail of `name` is open, by another way than its list."""
+    window.wait_for(f"the detail of {name!r} is not open", lambda: window.object() == name)
 
 
 def why(window, page, name):
     """Opens the tab "Pourquoi" of an object, from its list."""
-    window.go(page)
-    window.click(window.row(name))
-    opened(window, name)
-    window.click(re.compile("^Pourquoi"), role="page tab")
+    window.open_object(page, name, "Pourquoi")
 
 
 def others(window, count):
@@ -170,11 +219,8 @@ def around(window, who):
 
 
 def copied():
-    """What was copied last, on one line and without its Markdown; nothing when nothing was."""
-    try:
-        return flat(clipboard()).replace("`", "")
-    except subprocess.SubprocessError:
-        return ""
+    """What was copied last, on one line and without its Markdown."""
+    return flat(clipboard()).replace("`", "")
 
 
 def back(window):
@@ -198,6 +244,8 @@ def play(window, cluster):
     talk(window, cluster)
     way(window, cluster)
     links(window)
+    followed(window, cluster)
+    offline(window, cluster)
     cluster.kubectl("delete", "namespace", HERE, FAR, "--wait=false", check=False)
 
 
@@ -351,7 +399,7 @@ def way(window, cluster):
         window.see("front : rien ne bloque sur le chemin vérifié",
                    "Vérifié : Service, EndpointSlice, Pod, NetworkPolicy.",
                    "L'app n'a envoyé aucune requête au Service.",
-                   "1/1 Pods prêts", "Sélectionne app=front", "Adresses prêtes : 1. Pas prêtes : 0", "lu à ")
+                   "1/1 Pod prêt", "Sélectionne app=front", "Adresses prêtes : 1. Pas prêtes : 0", "lu à ")
         says_not(window, "Cause racine", "En échec", "NetworkPolicy limite")
         window.shot("a Service that answers")
 
@@ -365,6 +413,11 @@ def way(window, cluster):
         window.see("Copié dans le presse-papiers")
         window.wait_for("the clipboard does not hold the chain",
                         lambda: "Le sélecteur de nobody ne correspond à aucun Pod" in copied())
+        # That word is about this tab: another one takes it away, and nothing else does.
+        window.tab("YAML")
+        window.tab("Pourquoi")
+        window.see("Le sélecteur de nobody ne correspond à aucun Pod")
+        window.gone("Copié dans le presse-papiers")
 
     with window.step("a selector with a typing error, and one with a label too many (W3)"):
         why(window, "Services", "typo")
@@ -391,12 +444,19 @@ def way(window, cluster):
     with window.step("a Service whose Pods are not ready (W3)"):
         why(window, "Services", "late")
         window.see("Aucun Pod de late n'est prêt",
-                   "Pas prêt : le Service ne lui envoie aucune requête", "0/1 Pods prêts")
+                   "Pas prêt : le Service ne lui envoie aucune requête", "0/1 Pod prêt")
+
+    with window.step("the page of a Service with one ready Pod of three counts one, in the singular"):
+        cluster.apply(TRIO, HERE)
+        cluster.kubectl("-n", HERE, "wait", "--for=condition=Ready", "pod/trio-1", "--timeout=90s")
+        window.open_object("Services", "trio", "Vue d'ensemble")
+        window.see("Endpoints : 1 prêt sur 3", timeout=60)
+        window.shot("one ready Pod of three")
 
     with window.step("the button of the chain opens the Pod over the list of the Pods (V4, W3)"):
         why(window, "Services", "late")
         window.click("Ouvrir le Pod", role="push button", whole=False)
-        opened(window, re.compile("^late-"))
+        window.wait_for("the detail of the Pod of late is not open", lambda: window.object().startswith("late-"))
         assert window.heading() == "Pods", window.heading()
 
     with window.step("a workload at 0 is a choice, not a failure (W4)"):
@@ -419,7 +479,7 @@ def way(window, cluster):
         cluster.kubectl("-n", HERE, "scale", "deployment/asleep", "--replicas=1")
         cluster.ready("deployment", "asleep", HERE)
         # Nobody touches the window: its Pods changed, the way is read again.
-        window.see("asleep : rien ne bloque sur le chemin vérifié", "1/1 Pods prêts", timeout=60)
+        window.see("asleep : rien ne bloque sur le chemin vérifié", "1/1 Pod prêt", timeout=60)
 
     with window.step("an Ingress without a class, to a Service that is not there, then repaired (W3, W4)"):
         no_class = "no-class ne nomme aucune classe et le cluster n'en a pas par défaut"
@@ -443,6 +503,14 @@ def way(window, cluster):
         others(window, 2)
         window.see("Le Service front n'a pas de port 81", "Le Secret TLS missing-tls n'existe pas")
 
+    with window.step("an Ingress that only lacks its certificate: its cause is a warning, in amber (W3, R9)"):
+        why(window, "Ingresses", "no-certificate")
+        window.see("À surveiller", "Le Secret TLS missing-tls n'existe pas", "Cause racine",
+                   "L'Ingress le cite pour le HTTPS : son certificat ne peut pas être servi")
+        says_not(window, "Critique")
+        # The words cannot say it: the tag "Cause racine" has the amber of a warning, not the red.
+        window.shot("the cause of a warning")
+
     with window.step("the way of a request from the keyboard: filter, j, w, Escape (W1)"):
         # Another list first: the rows, the filter and the selection of the Services start anew.
         window.go("Ingresses")
@@ -451,13 +519,13 @@ def way(window, cluster):
         window.type("nobody")
         window.key("Return")
         window.wait_for("the filter leaves more than one row",
-                        lambda: [row[0] for row in window.rows() if row] == ["nobody"])
+                        lambda: [row[0] for row in window.rows()] == ["nobody"])
         window.key("j")
         window.key("w")
         window.see("Le sélecteur de nobody ne correspond à aucun Pod")
         window.key("Escape")
         window.wait_for("the list is not back",
-                        lambda: [row[0] for row in window.rows() if row] == ["nobody"])
+                        lambda: [row[0] for row in window.rows()] == ["nobody"])
         window.key("Escape")
         window.row("front")
 
@@ -481,9 +549,7 @@ def links(window):
         window.row("sealed")
 
     with window.step("from the detail of a Deployment (E10)"):
-        window.go("Deployments")
-        window.click(window.row("web"))
-        opened(window, "web")
+        window.open_object("Deployments", "web")
         window.click("Qui peut lui parler", role="push button")
         window.see("1 règle laisse entrer dans web, et il peut aller partout")
 
@@ -496,3 +562,137 @@ def links(window):
         window.wait_for("the page is not open", lambda: window.heading() == TALK)
         window.see("1 règle laisse entrer dans web, et il peut aller partout",
                    "Service, kd-win-network, 1 Pod")
+
+
+def followed(window, cluster):
+    """A page that counts Pods follows them while it is open: its own object does not change (D5)."""
+    for kind, page, name, made, before, a_pod, new, after in (
+        ("NetworkPolicy", "NetworkPolicies", "later", policy("later", "selected-later", "ingress: []"),
+         "Pods sélectionnés : 0", pod, "selected-later", "Pods sélectionnés : 1"),
+        ("PersistentVolumeClaim", "PersistentVolumeClaims", "shared", CLAIM + mounts("mounts-first"),
+         "Monté par 1 Pod", mounts, "mounts-later", "Monté par 2 Pods"),
+    ):
+        with window.step(f"a {kind} left open while one more of its Pods comes: the page counts it (D5)"):
+            def version(kind=kind, name=name):
+                return cluster.get(kind, name, HERE)["metadata"]["resourceVersion"]
+
+            cluster.apply(made, HERE)
+            window.open_object(page, name, "Vue d'ensemble")
+            window.see(before, timeout=60)
+            # The class of the claim does not exist: no Pod that mounts it makes its volume come.
+            says_not(window, "WaitForFirstConsumer")
+            window.shot(f"a {kind} before its next Pod")
+            was = version()
+            cluster.apply(a_pod(new), HERE)
+            window.see(after)
+            window.wait_for(f"no link to {new}", lambda new=new: window.find(new, role="link"))
+            # A change of the object itself makes the app read its page again.
+            assert version() == was, f"the {kind} changed too: this proves nothing"
+
+    with window.step("a claim whose class does not exist says so, not that it waits for a Pod (M23)"):
+        window.open_object("PersistentVolumeClaims", "shared", "Vue d'ensemble")
+        window.see("La StorageClass kd-win-none n'existe pas", timeout=60)
+        says_not(window, "WaitForFirstConsumer")
+
+
+def offline(window, cluster):
+    """What stays of an answer without a network."""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home, app_behind_relay(
+            window, cluster, "offline", "open the app on a network that goes down", home=home) as (second, relay):
+        with second.step("the overview counts a whole minute, and its Nodes (O5)"):
+            # The minute under way may be one of the two: the other one is kept. The one in which the
+            # network goes never is.
+            second.wait_for("no minute is counted", lambda: re.search(
+                r"L'historique se remplit : [2-9] min enregistrées", second.said()), timeout=200)
+            second.see("0 Node indisponible")
+
+        # The sentence of each answer, and the time when it was read.
+        answers = {
+            # In every namespace, of one account or more.
+            RIGHTS: re.compile(r"(groupes?|ServiceAccounts?) peu(t|vent) lire les Secrets d'au moins un namespace"),
+            TALK: "Les NetworkPolicies laissent front joindre web, sur le port 8080/TCP seulement",
+        }
+        times = {}
+        with second.step("who has a right and who can talk to whom, asked before the network goes (Q1, E1)"):
+            second.go(RIGHTS)
+            second.click("Lire les Secrets", role="toggle button")
+            second.see(answers[RIGHTS])
+            times[RIGHTS] = read_at(second)
+            ask(second, end(HERE, "front"), end(HERE, "web"))
+            second.see(answers[TALK])
+            times[TALK] = read_at(second)
+
+        with second.step("the network goes down: a chain keeps what it read (W2)"):
+            sentence = "Le sélecteur de nobody ne correspond à aucun Pod"
+            why(second, "Services", "nobody")
+            second.see(sentence)
+            says_not(second, AWAY)
+            before = read_at(second)
+            relay.cut()
+            second.see(AWAY, timeout=90)
+            # Something is wrong there: with a network, the way is read again every 30 s. That time passes
+            # first: a read that fails must not take the place of the chain, nor of its time.
+            another_minute()
+            second.see(sentence, "Cause racine", f"Service {HERE}/nobody")
+            assert read_at(second) == before, f"read at {before}, and offline at {read_at(second)}"
+            # The EndpointSlices prove it, whatever the age of the list of Pods.
+            says_not(second, "La liste des Pods n'est peut-être pas à jour")
+
+        with second.step("without a network, who has a right and who can talk to whom keep their answer (L3)"):
+            relay.cut()
+            for page, sentence in answers.items():
+                second.go(page)
+                second.see(AWAY, sentence, timeout=90)
+                before = times.get(page)
+                assert read_at(second) == before, f"read at {before}, and offline at {read_at(second)}"
+                second.shot(f"{page} without a network")
+
+        with second.step("without a network the overview keeps what it read too (L3)"):
+            relay.cut()
+            second.go("Vue d'ensemble")
+            second.see(AWAY, timeout=90)
+            second.wait_for("the overview lost its Node", lambda: second.find(
+                re.compile(r"\b1 Node prêt sur 1$"), role="push button"))
+            says_not(second, "Lecture du cluster…")
+            # Over an hour a period is a minute. The one under way is in the table whatever was kept.
+            second.click("1 h", role="radio button")
+            second.key("t")
+            second.wait_for("the minute that was counted is lost", lambda: any(
+                "–" not in row for row in second.rows()[1:]))
+            second.key("t")
+            second.wait_for("the table stays", lambda: not second.rows())
+            second.see("L'historique se remplit")
+            # The minute in which the network went may have a count: the next one has none.
+            without_a_count(second, "Nodes non prêts ou isolés", timeout=90)
+
+        with second.step("the network is back: until its problems are read again, nothing says that all is well (I7)"):
+            live = None
+            relay.cut()
+            second.go("Vue d'ensemble")
+            second.see(AWAY, LATE, timeout=90)
+            relay.open()
+
+            def live_for_a_while():
+                """The page is read all along, and for 10 s more: the Pods come back before the rest."""
+                nonlocal live
+                not_well(second, LATE)
+                said = second.said()
+                here = "Hors ligne" not in said and re.search(r"live · \d\d:\d\d", said)
+                live = (live or time.time()) if here else None
+                return live and time.time() > live + 10
+
+            second.wait_for("the page does not say that it is live", live_for_a_while, timeout=100)
+            second.see(LATE)
+
+        relay.cut()
+        second.close()
+        # It counted for minutes: the cache has its Pods, and each kind that the problems are read from.
+        with second_app(window, "offline-start", "open the app again while the network is away", relay.kubeconfig,
+                        cluster.context, says="Hors ligne · échec de connexion à", home=home) as other:
+            with other.step("a start without a network: what the cache kept waits for nothing (O1, I2)"):
+                other.go("Problèmes")
+                other.see(AWAY, LATE, REST, timeout=60)
+                other.shot("Problèmes of an app that starts without a network")
+                other.go("Vue d'ensemble")
+                other.see(AWAY, LATE)
+                says_not(other, "Lecture du cluster…")

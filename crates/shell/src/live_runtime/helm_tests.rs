@@ -373,7 +373,7 @@ fn a_release_is_read_from_labels_until_its_content_is_asked_for() {
 
 /// An account that may not list the Secrets of every namespace: the releases of the
 /// namespaces whose Secrets the app follows show, and the table says it is limited. The
-/// refused read of a content names the Secret.
+/// refused read of a content names the Secret, and gives the command that checks the right.
 #[test]
 fn a_limited_account_sees_the_releases_of_the_namespaces_followed() {
     let fixture = Fixture::new();
@@ -454,5 +454,9 @@ fn a_limited_account_sees_the_releases_of_the_namespaces_followed() {
         params.get(param::NAME).map(String::as_str),
         Some("sh.helm.release.v1.web.v1")
     );
+    let check =
+        format!("kubectl auth can-i get secrets --namespace={namespace} --context={CONTEXT}");
+    assert_eq!(params.get(param::COMMAND), Some(&check));
+    assert_eq!(params.get(param::USER).map(String::as_str), Some("jane"));
     host.shutdown().expect("host stops");
 }

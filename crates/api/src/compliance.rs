@@ -280,6 +280,8 @@ pub struct PolicyTargets {
     pub kinds: Vec<String>,
     /// The only namespaces, as they are written; empty: all of them.
     pub namespaces: Vec<String>,
+    /// Namespaces picked by their labels: only those, with the ones of `namespaces`.
+    pub by_labels: bool,
     /// The namespaces left out.
     pub excluded: Vec<String>,
     /// Other conditions narrow it (labels, names, accounts): the YAML says them.
@@ -328,6 +330,8 @@ pub enum PolicyUnknown {
     NotChecked,
     /// No report that was read speaks of it.
     NoReport,
+    /// Those that do only speak of objects its engine left out ([`PolicyRule::skipped`]).
+    Skipped,
     /// Reports with broken rules were not read yet: they may speak of it.
     NotAllRead,
     /// The constraint lists fewer violations than it counts, and none of the listed ones is in
@@ -356,6 +360,8 @@ pub enum PolicyFinding {
         total: u32,
         /// How many of them the constraint lists.
         listed: u32,
+        /// How many objects the listed ones are about: more than the rule holds, maybe.
+        objects: u32,
         /// The constraint lists fewer than it counts.
         cut: bool,
         /// When the audit ran.
@@ -434,6 +440,20 @@ pub struct PolicyRule {
     /// The first ones its engine could not check: nothing is known of them, and they are in no
     /// count.
     pub unchecked: Vec<RuleObject>,
+    /// Those its engine left out, by what it names.
+    pub skipped: Vec<PolicySkipped>,
+}
+
+/// Objects an engine did not check because it left them out: whether they break the rule is not
+/// known.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PolicySkipped {
+    /// How many, in the reports that were read.
+    pub objects: u32,
+    /// The exception the engine names, `namespace/name`. `None`: it names none of this rule.
+    pub exception: Option<String>,
+    /// The end of this exception has passed.
+    pub ended: bool,
 }
 
 // ---------------------------------------------------------------- the exceptions
@@ -637,12 +657,18 @@ pub struct ComplianceReport {
     pub tools: ComplianceTools,
     /// The cluster did not say what it serves: whether it has a tool is not known.
     pub tools_unknown: bool,
+    /// The namespaces it is about; empty: all of them.
+    #[serde(default)]
+    pub namespaces: Vec<String>,
     /// The rules or the lists of reports are being read.
     pub reading: bool,
     /// Whole reports are being read.
     pub reading_whole: bool,
     /// When the rules were read; `None` before.
     pub read_at: Option<UnixMillis>,
+    /// Neither a rule, nor what goes with them, nor a report could be: `read_at` is when they
+    /// were asked for.
+    pub nothing_read: bool,
     /// What could not be read.
     pub gaps: Vec<ComplianceGap>,
     /// What is known of the engines.
@@ -651,11 +677,12 @@ pub struct ComplianceReport {
     pub rules: Vec<PolicyRule>,
     /// How many there are.
     pub rules_total: u32,
-    /// The workloads that break rules, by namespace. Cut at [`COMPLIANCE_MAX_DEBTORS`].
+    /// The workloads and the other objects that break rules, by namespace. Cut at
+    /// [`COMPLIANCE_MAX_DEBTORS`].
     pub debtors: Vec<Debtor>,
     /// How many there are.
     pub debtors_total: u32,
-    /// Constraints list fewer violations than they count: workloads can be missing.
+    /// Constraints list fewer violations than they count: objects can be missing.
     pub debtors_cut: bool,
     /// What another engine or Trivy found: rules the app only shows.
     pub others: Vec<RuleScan>,

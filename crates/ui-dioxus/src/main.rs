@@ -14,13 +14,13 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use std::ops::ControlFlow;
-use std::path::PathBuf;
 use std::process::ExitCode;
 
 use kd_catalog::{Catalog, Locale};
 use kd_shell::settings::PreferencesWriter;
 use kd_shell::{HostChoice, LiveConfig};
 use kd_ui_dioxus::cli::{Launch, Options, USAGE};
+use kd_ui_dioxus::keycaps::Keyboard;
 use kd_ui_dioxus::keys::open_picker;
 use kd_ui_dioxus::launch::launch;
 use kd_ui_dioxus::new_version::VersionNews;
@@ -160,12 +160,6 @@ fn main() -> ExitCode {
     )
 }
 
-/// The folder the logs are downloaded to: `Downloads` in the home folder (read here);
-/// `None` without one.
-fn downloads_folder() -> Option<PathBuf> {
-    Some(kd_shell::settings::home_dir()?.join("Downloads"))
-}
-
 /// The language the window opens in: `--lang`, else the language saved in the
 /// preferences, else English.
 fn startup_language(flag: Option<Locale>, preferences: Option<&PreferencesWriter>) -> Locale {
@@ -193,6 +187,7 @@ fn open_window(
         window: WindowSize { width, height },
         screen: Screen::Overview,
         sidebar_cursor: Screen::Overview.into(),
+        keyboard: Keyboard::SYSTEM,
         ..UiState::default()
     };
     if let Some(context) = opened {
@@ -220,13 +215,13 @@ fn open_window(
         catalog,
         preferences,
         initial,
-        downloads: downloads_folder(),
+        downloads: kd_shell::settings::downloads_dir(),
     };
     launch(context, options.window_placement(), versions);
     ExitCode::SUCCESS
 }
 
-/// The live configuration of this user (with [`downloads_folder`], the only places that
+/// The live configuration of this user (with [`kd_shell::settings::downloads_dir`], the only places that
 /// read `HOME`, `KUBECONFIG`, `SHELL` and the `XDG_*` folders), with its logs, and the
 /// error of a `settings.toml` that cannot be used (its defaults apply). `None` when the
 /// live host cannot be configured (no `HOME`).

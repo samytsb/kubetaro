@@ -29,6 +29,7 @@ use kd_catalog::room::keys as room_keys;
 
 use super::View;
 use super::icons::frame::FrameIcon;
+use super::lists::unread;
 use crate::keys::{KeyInput, KeyName};
 use crate::state::Screen;
 use crate::table::list_totals;
@@ -318,12 +319,15 @@ struct Count {
 }
 
 /// The count of a list: the rows it holds, or the rows shown over them while a filter
-/// (the search, a saved view, the namespaces) hides some.
+/// (the search, a saved view, the namespaces) hides some. A deleted row that the frozen
+/// order keeps is in neither.
 fn list_count<R: Clone>(view: &View, table: &TableSnapshot<R>) -> Count {
     let catalog = view.catalog();
     let total = table.unfiltered_count;
     let total_text = catalog.count(u64::from(total));
-    let shown = u64::try_from(table.row_count()).unwrap_or(u64::MAX);
+    let shown = u64::try_from(table.row_count())
+        .unwrap_or(u64::MAX)
+        .saturating_sub(u64::from(table.greyed));
     let filtering =
         !table.filter.trim().is_empty() || table.view != ListView::All || !table.namespace.is_all();
     if !filtering || shown >= u64::from(total) {
@@ -394,8 +398,13 @@ fn title_and_count(view: &View) -> (String, Option<Count>) {
         | Screen::Compare
         | Screen::Clusters => None,
         Screen::Overview => cluster_count(view),
-        Screen::Pods => Some(list_count(view, &view.frame.pods)),
-        Screen::ExternalSecrets => Some(list_count(view, &view.frame.external_secrets)),
+        Screen::Pods => {
+            (!unread(view, Kind::Pod, &view.frame.pods)).then(|| list_count(view, &view.frame.pods))
+        }
+        Screen::ExternalSecrets => {
+            let table = &view.frame.external_secrets;
+            (!unread(view, Kind::ExternalSecret, table)).then(|| list_count(view, table))
+        }
         Screen::PortForwards => {
             let forwards = view.frame.status.forwards.len();
             Some(Count {
@@ -403,9 +412,8 @@ fn title_and_count(view: &View) -> (String, Option<Count>) {
                 title: None,
             })
         }
-        Screen::Kind(id) => {
-            (kind_view.kind == Some(id)).then(|| list_count(view, &kind_view.table))
-        }
+        Screen::Kind(id) => (kind_view.kind == Some(id) && !kind_view.unread())
+            .then(|| list_count(view, &kind_view.table)),
     };
     (screen_title(view, screen), count)
 }
@@ -555,12 +563,22 @@ mod tests {
         let mut pods = (*filtered.pods).clone();
         pods.filter = "checkout".to_string();
         let shown = pods.row_count();
-        filtered.pods = std::sync::Arc::new(pods);
+        filtered.pods = std::sync::Arc::new(pods.clone());
         let html = render(filtered, ui());
         assert!(
             html.contains(&format!(
                 "<span class=\"count\" title=\"Affichés{nbsp}: {shown} sur 49{nbsp}870\">{shown} / 49{nbsp}870</span>"
             )),
+            "{html}"
+        );
+        // A deleted row that the frozen order keeps is in neither number.
+        let mut frozen = fixture::screen_two();
+        pods.greyed = 1;
+        frozen.pods = std::sync::Arc::new(pods);
+        let html = render(frozen, ui());
+        let left = shown - 1;
+        assert!(
+            html.contains(&format!(">{left} / 49{nbsp}870</span>")),
             "{html}"
         );
     }

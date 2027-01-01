@@ -15,8 +15,7 @@
 //! - closing the page, or picking another side, stops what is being read.
 
 use kd_api::compare::{
-    CompareReport, CompareRequest, ComparedPlace, Comparison, GapWhy, OtherAccess, OtherCluster,
-    Side,
+    CompareReport, CompareRequest, ComparedPlace, Comparison, OtherAccess, OtherCluster, Side,
 };
 use kd_api::connection::{ConnectionFailure, ConnectionState, PluginApprovalRequest};
 use kd_api::time::DurationMillis;
@@ -106,7 +105,7 @@ impl Kept {
     /// A list did not come: the connection may have been lost.
     fn was_cut(&self) -> bool {
         let mut gaps = self.answer.gaps.iter();
-        gaps.any(|gap| matches!(gap.why, GapWhy::Failed | GapWhy::Timeout))
+        gaps.any(|gap| gap.why.may_pass())
     }
 }
 
@@ -143,6 +142,8 @@ pub(crate) struct CompareHost {
     changed: bool,
     outbox: Option<Box<CompareReport>>,
 }
+
+crate::host::forgets!(CompareHost);
 
 impl CompareHost {
     /// Nothing asked.
@@ -279,6 +280,13 @@ impl CompareHost {
             .is_none_or(|kept| now < kept.at || now - kept.at >= FRESH_MS)
     }
 
+    /// Whether the page says that the open cluster is not connected, or a reading is due that
+    /// would replace an answer, or run the plugin of the other cluster for nothing.
+    pub(crate) fn holds(&self) -> bool {
+        self.not_connected
+            || (self.due == Due::Read && (self.other.is_some() || self.kept.is_some()))
+    }
+
     /// What to do now, when something is due and the host is `connected`. Then works out what
     /// the page must be told.
     pub(crate) fn tick(&mut self, connected: bool) -> Option<CompareTask> {
@@ -300,7 +308,9 @@ impl CompareHost {
         };
         self.changed |= task.is_some();
         if std::mem::take(&mut self.changed) {
-            self.outbox = Some(Box::new(self.report()));
+            // What was read stays, with its time, until it can be read again.
+            let waits = !connected && self.holds();
+            self.outbox = Some(Box::new(self.report(waits)));
         }
         task
     }
@@ -418,14 +428,14 @@ impl CompareHost {
         stopped
     }
 
-    fn report(&self) -> CompareReport {
+    fn report(&self, waits: bool) -> CompareReport {
         let mut report = CompareReport {
             left: self.left.clone(),
             right: self.right.clone(),
             other: self.other.clone(),
             access: self.access.clone().filter(|_| self.other.is_some()),
             not_connected: self.not_connected,
-            reading: self.reads(),
+            reading: self.reads() && !waits,
             ..CompareReport::default()
         };
         if let Some(kept) = &self.kept {

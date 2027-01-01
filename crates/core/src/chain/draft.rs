@@ -5,8 +5,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use kd_api::chain::{Certainty, StatusCount, TrackSeverity};
+use kd_api::chain::{StatusCount, TrackSeverity};
 use kd_api::{Code, Freshness, Kind, ObjectKey, Params, Scope, UnixMillis};
+
+use super::lookup::Sureness;
 
 /// One node of the chain, before ids and roles are assigned.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,8 +99,8 @@ pub(crate) struct Finding {
     pub rule: Code,
     /// Severity of the track it gives.
     pub severity: TrackSeverity,
-    /// Certainty of the verdict.
-    pub certainty: Certainty,
+    /// How sure the verdict is.
+    pub sureness: Sureness,
     /// The node whose sentence is the rule sentence.
     pub blamed: ObjectKey,
     /// Parameters of the rule sentence.

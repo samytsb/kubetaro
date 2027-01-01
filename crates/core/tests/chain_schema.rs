@@ -353,6 +353,7 @@ fn no_free_text_outside_raw_messages() {
 fn cluster_messages(state: &State) -> BTreeSet<String> {
     let mut messages = BTreeSet::new();
     for pod in state.pods.values() {
+        messages.extend(pod.message.as_ref().map(|m| m.as_str().to_string()));
         let statuses = pod
             .container_statuses
             .iter()

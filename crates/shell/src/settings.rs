@@ -208,6 +208,9 @@ pub const SCRIPT_PLACEHOLDER: &str = "{script}";
 /// Largest settings or approvals file read (1 MiB); a larger one is invalid.
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
 
+/// The name of the download folder of a Linux user, in the environment and in `user-dirs.dirs`.
+const DOWNLOAD_DIR: &str = "XDG_DOWNLOAD_DIR";
+
 /// The platform whose folder conventions apply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Platform {
@@ -234,7 +237,7 @@ impl Platform {
 
 /// The home folder of the user, from the process environment: `HOME`, else `USERPROFILE` on
 /// Windows, which sets no `HOME`.
-pub fn home_dir() -> Option<PathBuf> {
+pub(crate) fn home_dir() -> Option<PathBuf> {
     home_dir_for(Platform::current(), |name| std::env::var_os(name))
 }
 
@@ -248,6 +251,60 @@ fn home_dir_for(platform: Platform, env: impl Fn(&str) -> Option<OsString>) -> O
         .filter_map(|name| env(name))
         .find(|home| !home.is_empty())
         .map(PathBuf::from)
+}
+
+/// The folder the user downloads to, from the process environment; `None` when there is none.
+/// On Linux it is the one of `XDG_DOWNLOAD_DIR`, then of `user-dirs.dirs`, whose names are
+/// often in the language of the user; else, as elsewhere, `~/Downloads`.
+pub fn downloads_dir() -> Option<PathBuf> {
+    downloads_dir_for(Platform::current(), |name| std::env::var_os(name))
+}
+
+fn downloads_dir_for(
+    platform: Platform,
+    env: impl Fn(&str) -> Option<OsString>,
+) -> Option<PathBuf> {
+    let home = home_dir_for(platform, &env)?;
+    let mut places = Vec::new();
+    if platform == Platform::Linux {
+        places.extend(env(DOWNLOAD_DIR).map(PathBuf::from));
+        let config = env("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|folder| folder.is_absolute())
+            .unwrap_or_else(|| home.join(".config"));
+        let named = std::fs::read_to_string(config.join("user-dirs.dirs"))
+            .ok()
+            .and_then(|text| named_download_dir(&text, &home));
+        places.extend(named);
+    }
+    places.push(home.join("Downloads"));
+    // A user without such a folder has the home folder named there.
+    places
+        .into_iter()
+        .find(|folder| folder.is_absolute() && *folder != home && folder.is_dir())
+}
+
+/// The download folder a `user-dirs.dirs` names: `XDG_DOWNLOAD_DIR="$HOME/…"`, or an absolute
+/// path, its special characters after a backslash.
+fn named_download_dir(text: &str, home: &Path) -> Option<PathBuf> {
+    let value = text
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix(DOWNLOAD_DIR)?.strip_prefix('='))
+        .next_back()?;
+    let value = value.strip_prefix('"')?;
+    let (base, rest) = match value.strip_prefix("$HOME") {
+        Some(rest) => (home, rest.strip_prefix('/').unwrap_or(rest)),
+        None => (Path::new("/"), value.strip_prefix('/')?),
+    };
+    let mut path = String::new();
+    let mut characters = rest.chars();
+    loop {
+        match characters.next()? {
+            '"' => return Some(base.join(path)),
+            '\\' => path.push(characters.next()?),
+            character => path.push(character),
+        }
+    }
 }
 
 /// The app folders.
@@ -1735,6 +1792,60 @@ mod tests {
             let read = read_light(&table, &|_| count.set(count.get() + 1));
             assert_eq!((read, count.get()), (light, warnings), "{text}");
         }
+    }
+
+    /// The folder may have another name, or not be there: a file is never saved to a folder that
+    /// was guessed.
+    #[cfg(unix)]
+    #[test]
+    fn the_downloads_folder_is_the_one_the_user_has() {
+        let temp = tempfile::tempdir().expect("a folder");
+        let home = temp.path().to_path_buf();
+        let downloads = |platform, variable: Option<&Path>| {
+            downloads_dir_for(platform, |name| match name {
+                "HOME" => Some(home.clone().into_os_string()),
+                "XDG_DOWNLOAD_DIR" => variable.map(|path| path.as_os_str().to_owned()),
+                _ => None,
+            })
+        };
+        let folder = |name: &str| {
+            let folder = home.join(name);
+            std::fs::create_dir_all(&folder).expect("a folder");
+            folder
+        };
+        let names = |line: &str| {
+            let text = format!("# Written by hand\nXDG_DESKTOP_DIR=\"$HOME/Bureau\"\n{line}\n");
+            std::fs::write(folder(".config").join("user-dirs.dirs"), text).expect("a file");
+        };
+        for platform in [Platform::MacOs, Platform::Linux, Platform::Windows] {
+            assert_eq!(downloads(platform, None), None, "{platform:?}");
+        }
+        let guessed = folder("Downloads");
+        for platform in [Platform::MacOs, Platform::Linux, Platform::Windows] {
+            assert_eq!(downloads(platform, None), Some(guessed.clone()));
+        }
+
+        // The file names one that is not there, then one that is.
+        names(r#"XDG_DOWNLOAD_DIR="$HOME/Téléchargements \$2""#);
+        assert_eq!(downloads(Platform::Linux, None), Some(guessed.clone()));
+        let own = folder("Téléchargements $2");
+        assert_eq!(downloads(Platform::Linux, None), Some(own.clone()));
+        assert_eq!(downloads(Platform::MacOs, None), Some(guessed.clone()));
+        names(&format!("XDG_DOWNLOAD_DIR=\"{}\"", guessed.display()));
+        assert_eq!(downloads(Platform::Linux, None), Some(guessed.clone()));
+        // The home folder says that there is none, and the others are no path: the usual one.
+        for none in ["\"$HOME/\"", "\"$HOME\"", "\"Downloads\"", "Downloads", ""] {
+            names(&format!("XDG_DOWNLOAD_DIR={none}"));
+            assert_eq!(downloads(Platform::Linux, None), Some(guessed.clone()));
+        }
+
+        // The variable comes first.
+        let variable = Some(own.as_path());
+        assert_eq!(downloads(Platform::Linux, variable), Some(own.clone()));
+        assert_eq!(
+            downloads(Platform::Linux, Some(Path::new("elsewhere"))),
+            Some(guessed)
+        );
     }
 
     #[test]

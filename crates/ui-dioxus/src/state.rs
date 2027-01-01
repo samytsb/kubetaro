@@ -622,6 +622,9 @@ pub struct DetailUi {
     /// The Pod waits for room on a Node, and the chain of the core has no other cause: its Why
     /// tab says why no Node takes it (noted with [`DetailUi::failing`]).
     pub waits: bool,
+    /// The object left the cluster while its detail stayed open: the keys of its actions say
+    /// so (noted with [`DetailUi::failing`]).
+    pub gone: bool,
     /// The YAML tab edits the object ("Éditer", ⌘E): its draft and its check
     /// ([`crate::edit`]). `None`: the tab is read only.
     pub edit: Option<crate::edit::EditUi>,
@@ -666,6 +669,7 @@ impl DetailUi {
             leaving: false,
             scales: false,
             waits: false,
+            gone: false,
             due: None,
             edit: None,
             release: crate::release_changes::ReleasePage::default(),
@@ -750,7 +754,7 @@ pub struct ShowPending {
     pub screen: Screen,
     /// When it was asked (it is dropped after [`SHOW_PENDING_TIMEOUT`]).
     pub since: Instant,
-    /// The filter text and the namespace of the list were cleared to show the row.
+    /// What hid the row was cleared, or the user has limited the list since: nothing more is.
     pub cleared: bool,
 }
 
@@ -876,6 +880,8 @@ pub struct UiState {
     pub chain_owner: Screen,
     /// The clock of the click guards (the system clock; the tests set the time).
     pub clock: Clock,
+    /// The keyboard the keycaps are written for.
+    pub keyboard: crate::keycaps::Keyboard,
     /// The preview of the diagnostic report, while it is open.
     pub diagnostic: Option<DiagnosticUi>,
     /// The incident report, while its dialog is open ([`crate::incident`]).
@@ -1135,6 +1141,7 @@ impl Default for UiState {
             overview: crate::overview::OverviewUi::default(),
             chain_owner: Screen::Pods,
             clock: Clock::default(),
+            keyboard: crate::keycaps::Keyboard::default(),
             diagnostic: None,
             incident: None,
             language: Locale::default(),
@@ -1187,6 +1194,14 @@ impl UiState {
         }
     }
 
+    /// The user has just limited a list (a text, a view, namespaces): the row that waits for it
+    /// ([`ShowPending`]) no longer clears anything.
+    pub fn keep_limits(&mut self) {
+        if let Some(pending) = self.show_pending.as_mut() {
+            pending.cleared = true;
+        }
+    }
+
     /// Takes from `current` what comes from the host, the system or a watch, whatever the user
     /// does: a state kept aside would bring back what it was. A new field they write goes here.
     pub fn keep_host_facts(&mut self, current: &UiState) {
@@ -1218,6 +1233,7 @@ impl UiState {
         // its screen: the Pods list does not start in a text field.
         if self.screen == Screen::Issues {
             self.pods.filter_focused = false;
+            self.issues.reveal = false;
         }
         let owner = if self.screen.has_chain() {
             self.screen
@@ -1278,12 +1294,18 @@ impl UiState {
     }
 
     /// The width of the rows of `table`: as its resize event measured it, else (before
-    /// the first one, a still page) the main panel less the docked issue pane.
+    /// the first one, a still page) the one of the page.
     pub fn table_width(&self, table: TableId) -> f64 {
         let state = self.table(table);
         if state.resized {
-            return state.viewport_width;
+            state.viewport_width
+        } else {
+            self.page_width()
         }
+    }
+
+    /// The width of the main panel, less the issue pane docked beside it.
+    pub fn page_width(&self) -> f64 {
         let panel = f64::from(layout::main_panel_width(
             self.window.width as f32,
             crate::frame::sidebar_width(self),
@@ -1697,6 +1719,20 @@ mod tests {
         assert!(ui.pane_docked());
         ui.window.width = 1_279.0;
         assert!(!ui.pane_docked(), "over the issues under 1 280 px");
+    }
+
+    #[test]
+    fn the_issues_have_the_room_beside_their_pane_whatever_a_table_was_measured() {
+        let mut ui = UiState {
+            screen: Screen::Issues,
+            ..UiState::default()
+        };
+        assert_eq!(ui.page_width(), 1224.0);
+        ui.pods.resized = true;
+        ui.pods.viewport_width = 1223.0;
+        ui.issues.selected = Some(kd_api::IssueId("Deployment:shop/api#cannot_start".into()));
+        assert_eq!(ui.page_width(), 772.0);
+        assert_eq!(ui.table_width(TableId::Pods), 1223.0);
     }
 
     /// A context switch keeps the filters and the viewports only, and opens the new

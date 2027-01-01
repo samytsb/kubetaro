@@ -115,9 +115,12 @@ fn targets(constraint: &Value) -> PolicyTargets {
     for entry in list(constraint, &format!("{place}/kinds")) {
         add_names(&mut targets.kinds, names(entry, "/kinds"));
     }
-    targets.narrowed = ["labelSelector", "namespaceSelector", "name", "source"]
-        .iter()
-        .any(|field| says_something(constraint, &format!("{place}/{field}")))
+    let says = |field: &str| says_something(constraint, &format!("{place}/{field}"));
+    let labels = says("namespaceSelector");
+    // With names too, it is those of them that have the labels.
+    targets.by_labels = labels && targets.namespaces.is_empty();
+    targets.narrowed = ["labelSelector", "name", "source"].into_iter().any(says)
+        || (labels && !targets.by_labels)
         || raw(constraint, &format!("{place}/scope")).is_some_and(|scope| scope != "*");
     targets
 }

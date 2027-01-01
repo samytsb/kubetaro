@@ -48,22 +48,25 @@ use std::sync::Arc;
 
 use dioxus::prelude::*;
 use kd_api::chain::ChainDocument;
+use kd_api::codes::param;
 use kd_api::deletion::DeletionState;
 use kd_api::detail::{
     ConditionState, ConditionView, ContainerRole, ContainerStateView, ContainerView, DetailEvent,
     DetailEventType, DetailPresence, DetailStatus, DetailSummary, DetailTab, DetailView,
-    ExternalSecretSummary, KeyList, KeysSummary, MetadataView, PodSummary, StoreSummary,
+    EventsRead, ExternalSecretSummary, KeyList, KeysSummary, MetadataView, PodSummary,
+    StoreSummary,
 };
-use kd_api::resources::{RelationKind, ResourceSummary};
+use kd_api::resources::{RelationKind, ResourceSummary, cert_manager};
 use kd_api::rows::Severity;
 use kd_api::scaling::ScalingState;
 use kd_api::scans::ScanTools;
-use kd_api::{Kind, ObjectKey};
+use kd_api::{Code, Kind, ObjectKey};
 use kd_catalog::detail::keys as dkeys;
 use kd_catalog::kinds::keys as kind_keys;
-use kd_catalog::{format, keys};
+use kd_catalog::{Catalog, format, keys};
 use kd_tokens::layout;
 
+use super::kinds::{condition_tone, tone_of};
 use super::usage::Subject;
 use super::{View, icons};
 use crate::actions::{ObjectAction, Place};
@@ -79,9 +82,12 @@ use crate::text::{Face, Weight, display_safe, face_width, middle_fit, ui_text_wi
 /// The id of the element that holds the YAML text ("Copier" copies it).
 pub const YAML_ELEMENT_ID: &str = "detail-yaml";
 
-/// The id of the element that holds the name of the object ("Copy name" copies it where
-/// the webview copies).
+/// The id of the title of the detail: the name of the object, cut in its middle when it is long.
 pub const NAME_ELEMENT_ID: &str = "detail-name";
+
+/// The id of the element out of sight with the whole name ("Copy name" copies it where the
+/// webview copies).
+pub const NAME_SOURCE_ID: &str = "detail-name-source";
 
 /// How many related objects the Related section shows before "n more".
 pub const RELATED_SHOWN: usize = 12;
@@ -91,7 +97,7 @@ pub const RELATED_SHOWN: usize = 12;
 const RELATED_KIND_MAX: f64 = 140.0;
 
 /// The gap between the kind, the name and the state of a related line.
-const RELATED_GAP: f64 = 10.0;
+pub(super) const RELATED_GAP: f64 = 10.0;
 
 /// The narrowest a related name is cut to before its state goes under it, about 18
 /// letters.
@@ -109,6 +115,12 @@ pub fn shown_detail<'a>(view: &'a View, state: &DetailUi) -> Option<&'a DetailVi
         .filter(|detail| detail.key == state.key)
 }
 
+/// Whether the bar under the header says that the object of the detail is gone.
+pub fn is_deleted(view: &View) -> bool {
+    let detail = (view.ui.detail.as_ref()).and_then(|state| shown_detail(view, state));
+    detail.is_some_and(|detail| matches!(detail.presence, DetailPresence::Deleted { .. }))
+}
+
 /// The chain the app already holds for the object of the detail (the last chain the
 /// core sent, when it starts there): the banner, the Why dot and `y` read only this
 /// one. Nothing is asked for.
@@ -118,7 +130,7 @@ pub fn known_detail_chain(view: &View) -> Option<&ChainDocument> {
 }
 
 /// Copies the chain the app holds for the object of the detail, in Markdown, then says
-/// so ("Copié dans le presse-papiers" under the banner). Where the webview copies, the
+/// so ([`say_chain_copied`]). Where the webview copies, the
 /// page holds the copy sources of that chain ([`render`]).
 pub fn copy_known_chain(view: &View) {
     let fresh = view.state.peek().clone();
@@ -129,43 +141,48 @@ pub fn copy_known_chain(view: &View) {
         return;
     };
     let format = crate::chain::CopyFormat::Markdown;
-    let copied = if crate::clipboard::COPIES_IN_WEBVIEW {
-        super::banner::copy_element_text(format.element_id());
-        true
-    } else {
-        let text = crate::chain::copy_text(
-            view.catalog(),
-            document,
-            format,
-            view.frame.context_name(),
-            view.frame.now,
-        );
-        crate::clipboard::copy_text(&text)
-    };
-    if copied {
-        let mut state = view.state;
-        state.with_mut(|ui| {
-            if let Some(detail) = ui.detail.as_mut() {
-                detail.copied = true;
-            }
-        });
-    }
+    let text = crate::chain::copy_text(
+        view.catalog(),
+        document,
+        format,
+        view.frame.context_name(),
+        view.frame.now,
+    );
+    super::banner::copy_text(view, format.element_id(), &text, say_chain_copied);
 }
 
 /// Copies the name of the object of the detail (a name, never a value), then says so.
 fn copy_name(view: &View, name: &str) {
-    let copied = if crate::clipboard::COPIES_IN_WEBVIEW {
-        super::banner::copy_element_text(NAME_ELEMENT_ID);
-        true
-    } else {
-        crate::clipboard::copy_text(name)
-    };
     view.update(|ui| {
         if let Some(detail) = ui.detail.as_mut() {
-            detail.copied = copied;
+            detail.copied = false;
             detail.menu = false;
         }
         vec![Effect::Focus(FocusTarget::Detail)]
+    });
+    super::banner::copy_text(view, NAME_SOURCE_ID, name, super::banner::say_copied);
+}
+
+/// "Copié dans le presse-papiers" of the chain of the detail: next to its button where the tab
+/// shown draws one (the cause banner, the "Why?"), else in a toast.
+pub(super) fn say_chain_copied(view: &View) {
+    let mut fresh = view.clone();
+    fresh.ui = view.state.peek().clone();
+    let tab = fresh.ui.detail.as_ref().map(|detail| detail.tab);
+    let has_note = match tab {
+        Some(DetailTab::Overview) => known_detail_chain(&fresh)
+            .is_some_and(|document| crate::chain::cause(document).is_some()),
+        Some(DetailTab::Why) => super::why::keyboard(&fresh).shown,
+        _ => false,
+    };
+    if !has_note {
+        return super::banner::say_copied(view);
+    }
+    let mut state = view.state;
+    state.with_mut(|ui| {
+        if let Some(detail) = ui.detail.as_mut() {
+            detail.copied = true;
+        }
     });
 }
 
@@ -182,6 +199,10 @@ pub fn qualified(key: &ObjectKey) -> String {
 
 /// The font size of the name of a detail (the role `object-name`).
 const NAME_FONT_SIZE: f64 = 20.0;
+
+/// How much wider than [`Face::Strong`], the face of the tables, the name of a detail is drawn:
+/// heavier and not as narrow (the role `object-name`). A name in lower case takes 1.05 to 1.07.
+const NAME_WIDER: f64 = 1.08;
 
 /// What the line of the name holds beside the name, its badge and its actions: its paddings,
 /// the way back, "⋯" and the gaps between them (`.dtop`, app.css), and a few pixels kept so
@@ -210,9 +231,10 @@ fn top(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Element {
         crate::table::status_width(badge) + BADGE_CHROME
     });
     let room = page_width(view) - TOP_CHROME - badge_width;
-    let name_width = face_width(&name, NAME_FONT_SIZE, Face::Strong);
+    let size = NAME_FONT_SIZE * NAME_WIDER;
+    let name_width = face_width(&name, size, Face::Strong);
     let bar = super::actions::bar(view, &key, logs_shown, room, name_width);
-    let shown = middle_fit(&name, bar.name_room, NAME_FONT_SIZE, Face::Strong).into_owned();
+    let shown = middle_fit(&name, bar.name_room, size, Face::Strong).into_owned();
     let actions = super::actions::buttons(view, &key, &bar);
     // On a line too short for "Change the mode", its menu opens under the "⋯".
     let modes = (state.mode_menu && bar.folds(ObjectAction::PolicyMode))
@@ -231,6 +253,9 @@ fn top(view: &View, state: &DetailUi, detail: Option<&DetailView>) -> Element {
             }
             div { class: "oname",
                 h2 { id: NAME_ELEMENT_ID, title: "{name}", "{shown}" }
+                if crate::clipboard::COPIES_IN_WEBVIEW {
+                    span { id: NAME_SOURCE_ID, class: "copy-source selectable", "aria-hidden": "true", "{name}" }
+                }
                 if let Some(badge) = badge {
                     span { class: "pbadge done fresh", i {} "{badge}" }
                 }
@@ -475,7 +500,7 @@ pub fn render(view: &View) -> Element {
 }
 
 /// The status badge of the object: a Pod ("CrashLoopBackOff · 38 restarts"), an
-/// ExternalSecret, a store ("Ready · non"), a kind of the generic browser (the columns
+/// ExternalSecret, a store ("Pas prêt"), a kind of the generic browser (the columns
 /// of its row with a tone, or its `Ready` condition).
 fn status_badge(view: &View, detail: &DetailView) -> Element {
     // A rule has a mode, which says more than what its engine wrote.
@@ -507,8 +532,7 @@ fn status_badge(view: &View, detail: &DetailView) -> Element {
             &catalog.eso_state(*state),
         ),
         DetailStatus::Store { ready } => {
-            let text = catalog.text(kd_api::catalog::condition_state_key(ready));
-            super::badges::badge(condition_tone(ready), &format!("Ready · {text}"))
+            super::badges::badge(condition_tone("Ready", ready), &ready_word(catalog, ready))
         }
         DetailStatus::None => match &detail.summary {
             DetailSummary::Resource(summary) => generic_badge(view, detail, summary),
@@ -517,10 +541,14 @@ fn status_badge(view: &View, detail: &DetailView) -> Element {
     }
 }
 
-/// The badge of an object of the generic browser: the statuses of its row when the list
-/// under the detail holds it (the sync and health of an Application, the `Ready` and
-/// the expiry of a Certificate), else its `Ready` condition in its tone.
+/// The badge of an object of the generic browser: the phase of a Rollout, else the statuses of
+/// its row when the list under the detail holds it (the sync and health of an Application), else
+/// the Status of a Node, else its `Ready` condition in its tone. A Certificate has its `Ready` and
+/// its expiry from its row or from its summary.
 fn generic_badge(view: &View, detail: &DetailView, summary: &ResourceSummary) -> Element {
+    if let Some((severity, word)) = super::argo_rollout::status(detail) {
+        return super::badges::badge(super::helm::tone_of(severity), word);
+    }
     let kind_view = Arc::clone(&view.frame.kind_view);
     // The rows around the scroll of the list beside the drawer first: the row of the
     // drawer is usually the selected one, on screen.
@@ -531,58 +559,63 @@ fn generic_badge(view: &View, detail: &DetailView, summary: &ResourceSummary) ->
     if let Some(release) = &summary.release {
         return super::helm::badge(release, summary.severity);
     }
-    let own = super::argo_rollout::status(detail)
-        .or_else(|| super::application_set::status(detail, summary));
-    if let Some((severity, word)) = own {
+    if let Some((severity, word)) = super::application_set::status(detail, summary) {
         return super::badges::badge(super::helm::tone_of(severity), word);
+    }
+    if let Some((tone, status)) = node_status(summary) {
+        return super::badges::badge(tone, status);
     }
     let ready = summary
         .conditions
         .iter()
         .find(|condition| condition.condition_type == "Ready");
+    if detail.key.kind == Kind::Resource(cert_manager::certificates()) {
+        // Not read yet: nobody knows when it ends.
+        if summary.fields.is_empty() {
+            return rsx! {};
+        }
+        let ready = ready.map_or("", |ready| ready_text(&ready.status));
+        let ends = (summary.fields.iter())
+            .find(|field| field.label == cert_manager::fields::NOT_AFTER)
+            .and_then(|field| crate::why_chain::parse_utc(&field.value));
+        return super::badges::certificate_badges(view, ready, summary.severity, ends);
+    }
     match ready {
         Some(ready) => {
-            // A Certificate reads its `Ready` as a state ("Ready", "Not ready"), as in
-            // its list.
-            let word = matches!(detail.key.kind, Kind::Resource(id) if id == kd_api::resources::cert_manager::certificates())
-                .then(|| {
-                    let raw = match ready.status {
-                        ConditionState::True => "True",
-                        ConditionState::False => "False",
-                        ConditionState::Unknown => "Unknown",
-                    };
-                    super::why::status_word(view.catalog(), "Ready", raw)
-                })
-                .flatten();
-            if let Some(word) = word {
-                let tone = match summary.severity {
-                    Severity::Failing => StatusTone::Critical,
-                    Severity::Warning => StatusTone::Warning,
-                    _ => condition_tone(&ready.status),
-                };
-                return super::badges::badge(tone, &word);
-            }
-            let text = view
-                .catalog()
-                .text(kd_api::catalog::condition_state_key(&ready.status));
             let tone = match summary.severity {
                 Severity::Failing => StatusTone::Critical,
                 Severity::Warning => StatusTone::Warning,
-                _ => condition_tone(&ready.status),
+                _ => condition_tone("Ready", &ready.status),
             };
-            super::badges::badge(tone, &format!("Ready · {text}"))
+            super::badges::badge(tone, &ready_word(view.catalog(), &ready.status))
         }
         None => rsx! {},
     }
 }
 
-/// The tone of a condition status.
-fn condition_tone(state: &ConditionState) -> StatusTone {
-    match state {
-        ConditionState::True => StatusTone::Good,
-        ConditionState::False => StatusTone::Critical,
-        ConditionState::Unknown => StatusTone::Done,
+/// The Status of a Node ("Ready,SchedulingDisabled") in the tone of its row, as its list has it.
+fn node_status(summary: &ResourceSummary) -> Option<(StatusTone, &str)> {
+    let field = (summary.fields.iter()).find(|field| field.label == "kinds.field.node_status")?;
+    let tone = match field.value.as_str() {
+        "Ready" => StatusTone::Good,
+        "Ready,SchedulingDisabled" => StatusTone::Warning,
+        _ => StatusTone::Critical,
+    };
+    Some((tone, &field.value))
+}
+
+/// The status of a `Ready` condition, as the cluster writes it in the cell of a list.
+fn ready_text(ready: &ConditionState) -> &'static str {
+    match ready {
+        ConditionState::True => "True",
+        ConditionState::False => "False",
+        ConditionState::Unknown => "Unknown",
     }
+}
+
+/// A `Ready` condition as a state ("Prêt", "Pas prêt"), as the lists write it.
+fn ready_word(catalog: &Catalog, ready: &ConditionState) -> String {
+    super::why::status_word(catalog, "Ready", ready_text(ready)).unwrap_or_default()
 }
 
 /// One fact: its label, its value in the first ink, and its tooltip (the date and time of
@@ -791,11 +824,12 @@ fn drawn_tab(state: &DetailUi, explained: bool) -> DetailTab {
 }
 
 /// Whether the object of the detail fails, so that its Why tab shows with its red dot
-/// (only for the kinds with a cause analysis, [`DetailTab::has_why`]): a failing Pod,
-/// an ExternalSecret in error, an Application or a Certificate whose "Why?" has a
-/// cause, or an object whose chain the app already holds has a cause. An object that is being
-/// deleted: something broken keeps it. An autoscaler, or a workload whose scale-up is followed:
-/// something broken stops it. A Pod that waits for room: no Node is on its way.
+/// (only for the kinds with a cause analysis, [`DetailTab::has_why`]): a failing Pod, or one
+/// that runs between two crashes, an ExternalSecret in error, an Application or a Certificate
+/// whose "Why?" has a cause, or an object whose chain the app already holds has a cause. An
+/// object that is being deleted: something broken keeps it. An autoscaler, a workload whose
+/// scale-up is followed or a Pod that waits for room: something broken stops it, which a lack
+/// of room is not (rule A5).
 pub fn why_failing(view: &View, detail: Option<&DetailView>) -> bool {
     if leaving(view) {
         return (view.ui.detail.as_ref())
@@ -809,6 +843,12 @@ pub fn why_failing(view: &View, detail: Option<&DetailView>) -> bool {
     if let Some(cause) = super::why::summary_has_cause(view) {
         return cause;
     }
+    let loops = detail.is_some_and(|detail| match &detail.summary {
+        DetailSummary::Pod(pod) => {
+            (pod.crash_loop_until).is_some_and(|until| view.frame.now <= until)
+        }
+        _ => false,
+    });
     let failing = detail.is_some_and(|detail| match &detail.header.status {
         DetailStatus::Pod { severity, .. } => *severity == Severity::Failing,
         DetailStatus::ExternalSecret { state } => {
@@ -817,6 +857,7 @@ pub fn why_failing(view: &View, detail: Option<&DetailView>) -> bool {
         _ => false,
     });
     failing
+        || loops
         || known_detail_chain(view)
             .and_then(crate::chain::cause)
             .is_some()
@@ -834,11 +875,14 @@ pub fn note_failing(view: &View, ui: &mut crate::state::UiState) {
     let leaving = leaving(view);
     let scales = scales(view);
     let waits = waits(view);
+    let gone =
+        crate::protected::gone_block(&view.frame, &view.data.protected, &state.key).is_some();
     if let Some(detail) = ui.detail.as_mut().filter(|detail| detail.key == state.key) {
         detail.failing = failing;
         detail.leaving = leaving;
         detail.scales = scales;
         detail.waits = waits;
+        detail.gone = gone;
         detail.scanned = scanned(view);
     }
 }
@@ -1341,8 +1385,16 @@ fn container_element(view: &View, pod: &ObjectKey, container: &ContainerView) ->
     }
 }
 
+/// The tooltip of a condition: its whole type, which its column may cut, then its message.
+pub(super) fn condition_title(kind: &str, message: Option<&str>) -> String {
+    match message {
+        Some(message) => format!("{kind}\n{message}"),
+        None => kind.to_string(),
+    }
+}
+
 /// "Conditions": the type after its dot, the state, the reason, the time; the message of a
-/// condition that is not true under it (its tooltip otherwise).
+/// condition that is not in its good state under it (only in its tooltip otherwise).
 fn conditions_part(view: &View, list: &[ConditionView]) -> Element {
     let catalog = view.catalog();
     let title = catalog.text(keys::DETAIL_CONDITIONS);
@@ -1361,7 +1413,7 @@ fn conditions_part(view: &View, list: &[ConditionView]) -> Element {
         .enumerate()
         .map(|(index, condition)| {
             let kind = display_safe(&condition.condition_type).into_owned();
-            let tone = condition_tone(&condition.status).code();
+            let tone = tone_of(condition);
             let status = catalog.text(kd_api::catalog::condition_state_key(&condition.status));
             let reason = condition
                 .reason
@@ -1371,9 +1423,9 @@ fn conditions_part(view: &View, list: &[ConditionView]) -> Element {
                 .message
                 .as_deref()
                 .map(|message| display_safe(message).into_owned());
-            let shown_message = message
-                .clone()
-                .filter(|_| condition.status != ConditionState::True);
+            let whole = condition_title(&kind, message.as_deref());
+            let shown_message = message.filter(|_| tone != StatusTone::Good);
+            let tone = tone.code();
             let at = condition
                 .last_transition_at
                 .map_or_else(String::new, |at| catalog.date_time(at, view.frame.now));
@@ -1381,7 +1433,7 @@ fn conditions_part(view: &View, list: &[ConditionView]) -> Element {
                 div {
                     key: "{index}",
                     class: "cond",
-                    title: message.clone().unwrap_or_default(),
+                    title: "{whole}",
                     span { class: "ct", i { class: "d0 {tone}", "aria-hidden": "true" } "{kind}" }
                     span { class: "cs", "{status}" }
                     span { class: "rs", "{reason}" }
@@ -1424,7 +1476,7 @@ fn external_secret_part(view: &View, summary: &ExternalSecretSummary) -> Element
     let interval = match summary.refresh_interval_ms {
         Some(millis) => catalog.text_with(
             keys::DETAIL_REFRESH_EVERY,
-            &[("duration", &format::human_duration(millis))],
+            &[("duration", &format::chosen_duration(millis))],
         ),
         None => catalog.text(keys::DETAIL_NO_PERIODIC_REFRESH),
     };
@@ -1712,8 +1764,9 @@ fn related(view: &View, kind_name: &str, namespace: Option<&str>, name: &str) ->
 /// owner (and the Deployment above a ReplicaSet when the index holds it), the Secrets
 /// and ConfigMaps it references with the ExternalSecret that writes such a Secret, its
 /// ServiceAccount and its Node; for an ExternalSecret its store, its Secret and the Pods
-/// that use that Secret; for a kind of the generic browser its relations; for any other
-/// kind its owner. The second value counts the objects left out.
+/// that use that Secret; for a store the ExternalSecrets that read from it; for a kind of the
+/// generic browser its relations; for any other kind its owner. The second value counts the
+/// objects left out.
 pub fn related_lines(view: &View, detail: &DetailView) -> (Vec<RelatedLine>, u64) {
     let namespace = detail.key.namespace.as_deref();
     let mut lines = Vec::new();
@@ -1795,9 +1848,18 @@ pub fn related_lines(view: &View, detail: &DetailView) -> (Vec<RelatedLine>, u64
                 });
             }
         }
-        _ => {
+        summary => {
             if let Some(owner) = owner {
                 lines.push(related(view, &owner.kind, namespace, &owner.name));
+            }
+            if let DetailSummary::Store(store) = summary {
+                lines.extend(
+                    store
+                        .readers
+                        .iter()
+                        .map(|reader| reader_line(reader, namespace)),
+                );
+                more += u64::from(store.reader_count).saturating_sub(store.readers.len() as u64);
             }
         }
     }
@@ -1806,6 +1868,20 @@ pub fn related_lines(view: &View, detail: &DetailView) -> (Vec<RelatedLine>, u64
         lines.truncate(RELATED_SHOWN);
     }
     (lines, more)
+}
+
+/// The line of the ExternalSecret `reader` of a store, which is in `namespace`.
+fn reader_line(reader: &ObjectKey, namespace: Option<&str>) -> RelatedLine {
+    let name = match reader.namespace.as_deref() {
+        Some(other) if Some(other) != namespace => format!("{other}/{}", reader.name),
+        _ => reader.name.clone(),
+    };
+    RelatedLine {
+        kind: reader.kind.as_str().to_string(),
+        name: display_safe(&name).into_owned(),
+        key: Some(reader.clone()),
+        relation: None,
+    }
 }
 
 /// The Deployment above the ReplicaSet `replica_set` of a Pod, when the index of what
@@ -1873,7 +1949,7 @@ fn related_states(view: &View, lines: &[RelatedLine]) -> Vec<Option<(String, Sta
                         Severity::Healthy => StatusTone::Good,
                         Severity::Unknown => StatusTone::Done,
                     };
-                    *state = Some((display_safe(&entry.state).into_owned(), tone));
+                    *state = Some((super::why::state_word(catalog, &entry.state), tone));
                 }
             }
         }
@@ -1893,18 +1969,20 @@ pub struct RelatedFit {
 
 /// Fits a related line in `room` pixels (the column less its kind and the gap after
 /// it): the name and the state stay on one line when they fit; else the name is cut in its
-/// middle down to [`RELATED_NAME_FLOOR`]; else the state goes under the name, whole, and
-/// the name keeps the line.
+/// middle (in `ns/name` the name first, and the `/` stays) down to [`RELATED_NAME_FLOOR`]; else
+/// the state goes under the name, whole, and the name keeps the line.
 pub fn fit_related(room: f64, name: &str, state: Option<&str>) -> RelatedFit {
     let name_width = crate::table::name_width(name) + 1.0;
     let cut = |width: f64| {
-        middle_fit(
+        crate::issues::cut_object(
             name,
             width - 1.0,
-            crate::table::CELL_FONT_SIZE,
-            Face::Strong,
+            // The pixel that a width has more is counted once for the two parts.
+            |text| crate::table::name_width(text) - 1.0,
+            |text, room| {
+                middle_fit(text, room, crate::table::CELL_FONT_SIZE, Face::Strong).into_owned()
+            },
         )
-        .into_owned()
     };
     let Some(state) = state else {
         return RelatedFit {
@@ -2126,6 +2204,14 @@ fn properties_part(view: &View, detail: &DetailView) -> Element {
         .into_iter()
         .chain(super::application_set::properties(view, detail));
     list.extend(own.map(|(label, value, mono)| Field { label, value, mono }));
+    if let DetailSummary::Resource(summary) = &detail.summary
+        && super::kinds::has_own_page(summary)
+    {
+        list.push(Field::mono(
+            catalog.text(kind_keys::SUMMARY_API_VERSION),
+            display_safe(&summary.api_version).into_owned(),
+        ));
+    }
     let metadata = &detail.metadata;
     if let Some(at) = metadata.deleting_at {
         list.push(Field::plain(
@@ -2178,13 +2264,33 @@ pub(super) fn labels_part(view: &View, metadata: &MetadataView) -> Element {
 
 // ------------------------------------------------------------------ Events
 
-/// The "Events" tab: every event, newest first, in the rows of "Latest events".
+/// The "Events" tab: every event, newest first, in the rows of "Latest events", after what kept
+/// the app from reading them all, with "Réessayer"; without one, whether they were read.
 fn events_tab(view: &View, detail: &DetailView) -> Element {
     let catalog = view.catalog();
+    let failure = match detail.events_read {
+        EventsRead::Failed {
+            code: Code::RbacForbidden,
+        } => Some(crate::issues::events_unread(catalog, true)),
+        EventsRead::Failed { code } => {
+            Some(catalog.text_with(keys::DETAIL_EVENTS_FAILED, &[("code", code.as_str())]))
+        }
+        EventsRead::NotYet | EventsRead::Done => None,
+    };
+    let retry = matches!(detail.events_read, EventsRead::Failed { code } if super::may_come(code))
+        .then(|| super::ask_button(view, keys::ACTION_RETRY, crate::keys::retry_events));
     if detail.events.is_empty() {
-        let text = catalog.text(keys::DETAIL_NO_EVENTS);
+        let text = failure.unwrap_or_else(|| {
+            catalog.text(match detail.events_read {
+                EventsRead::NotYet => keys::DETAIL_EVENTS_UNREAD,
+                _ => keys::DETAIL_NO_EVENTS,
+            })
+        });
         return rsx! {
-            div { class: "detail-state", role: "status", "{text}" }
+            div { class: "detail-state", role: "status",
+                p { "{text}" }
+                {retry}
+            }
         };
     }
     let count_width = event_count_width(view, &detail.events);
@@ -2195,11 +2301,20 @@ fn events_tab(view: &View, detail: &DetailView) -> Element {
         .map(|(index, event)| event_row(view, &detail.key, index, event, count_width))
         .collect();
     rsx! {
+        if let Some(failure) = failure {
+            p { class: "why-note check-line", role: "status",
+                span { "{failure}" }
+                {retry}
+            }
+        }
         div { class: "evs all", {rows.into_iter()} }
     }
 }
 
 // ------------------------------------------------------------------ YAML
+
+/// The element of the command of a refused read of the YAML.
+const YAML_COMMAND_ID: &str = "kd-yaml-command";
 
 /// The "YAML" tab: loading, the text (read only, mono, line numbers, "Copier"), or why
 /// it failed.
@@ -2221,15 +2336,29 @@ fn yaml_tab(view: &View, state: &DetailUi) -> Element {
         Some(YamlAnswer::Failed { code, params, .. }) => {
             let message =
                 display_safe(&catalog.message(*code, params, view.frame.now)).into_owned();
+            // The command that checks a refused read says what to do on its own.
+            let command = params
+                .get(param::COMMAND)
+                .map(|command| display_safe(command).into_owned());
             let action = catalog
-                .action(*code, params, view.frame.now)
+                .action_once(*code, params, view.frame.now)
+                .filter(|_| command.is_none())
                 .map(|action| display_safe(&action).into_owned());
             let code_text = code.as_str();
+            // Nothing else asks for it again.
+            let retry = super::may_come(*code)
+                .then(|| super::ask_button(view, keys::ACTION_RETRY, crate::keys::retry_yaml));
             rsx! {
                 div { class: "detail-state failed", role: "status",
                     p { class: "fail-title", "{message}" }
                     if let Some(action) = action {
                         p { class: "selectable", "{action}" }
+                    }
+                    if let Some(retry) = retry {
+                        p { class: "check-line", {retry} }
+                    }
+                    if let Some(command) = command {
+                        p { class: "check-line", {super::banner::can_i(view, YAML_COMMAND_ID, command)} }
                     }
                     p { class: "fail-code mono", "{code_text}" }
                 }
@@ -2337,10 +2466,9 @@ pub fn yaml_lines(text: &str) -> Vec<YamlLine> {
 }
 
 /// Copies the YAML text (the element of [`YAML_ELEMENT_ID`]: no cluster text goes into
-/// the script) inside the webview. Best effort: a webview that refuses leaves the text
-/// selectable on screen.
-pub fn copy_yaml() {
-    super::banner::copy_element_text(YAML_ELEMENT_ID);
+/// the script) inside the webview, on every system.
+pub fn copy_yaml(view: &View) {
+    super::banner::copy_element(view, YAML_ELEMENT_ID, super::banner::say_copied);
 }
 
 #[cfg(test)]
@@ -2611,5 +2739,32 @@ mod tests {
         // Whole when it fits.
         let whole = fit_related(width(name) + 1.0, name, None);
         assert_eq!(whole.name, name);
+        // A name in its namespace keeps its `/`, and the letters that tell two Pods apart.
+        let (name, state) = ("kd-win-understand/api-7b9f8b4ddd-9qxdr", "CrashLoopBackOff");
+        let fit = fit_related(298.0, name, Some(state));
+        assert!(!fit.state_below);
+        assert!(
+            fit.name.contains('/') && fit.name.ends_with("9qxdr"),
+            "{}",
+            fit.name
+        );
+        let taken = width(&fit.name) + RELATED_GAP + crate::table::status_width(state);
+        assert!(taken <= 298.0, "{taken}");
+    }
+
+    /// Counted narrower than it is drawn, the name of a detail is cut in its middle, then by the
+    /// browser at its end. Its width in the font of the app: 20 px, weight 590, width 95, -0.02em.
+    #[test]
+    fn the_name_of_a_detail_is_counted_as_wide_as_it_is_drawn() {
+        const DRAWN: f64 = 243.6;
+        let name = "checkout-api-7f9c4d-x2k8q";
+        let counted = face_width(name, NAME_FONT_SIZE * NAME_WIDER, Face::Strong);
+        // A little more where a letter advances by whole pixels.
+        let most = if cfg!(target_os = "linux") {
+            1.07
+        } else {
+            1.05
+        };
+        assert!((DRAWN..DRAWN * most).contains(&counted), "{counted} px");
     }
 }

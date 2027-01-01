@@ -26,7 +26,8 @@
 //!   read is refused, never compared with a newer one.
 //! - **The patch** is the JSON merge patch (RFC 7386) between the object as shown (the
 //!   tab text read back) and the draft: a changed or added key carries its new value, a
-//!   removed key `null`, a mapping only its changed keys, a list its whole new value.
+//!   removed key `null`, a mapping only its changed keys, a list its whole new value (the
+//!   popup still goes down into it, as [`crate::rollout`] compares two templates).
 //!   What the tab never shows (`managedFields`, the annotations outside the allowlist,
 //!   the `stringData` of a Secret) is in neither, so the patch never touches it; removing
 //!   `metadata.annotations` sends `null` for each annotation shown, never for the whole
@@ -65,10 +66,12 @@ use kd_api::text::display_safe;
 use kd_api::{Code, Kind, Params};
 use serde_json::{Map, Value};
 
+use crate::rollout::differences;
+
 pub use self::request::{EDIT_DEADLINE, EditOutcome, EditRequest, send_edit};
 /// The parsing of a `Status` answer, shared with the scale and the restart
 /// ([`crate::workload`]).
-pub(crate) use self::request::{refusal_status, status_answer};
+pub(crate) use self::request::{refusal_status, refused_by_a_rule, status_answer};
 
 /// The object a YAML tab showed, as it was read: what the draft is compared with.
 ///
@@ -428,10 +431,32 @@ impl Diff {
                 if raw_value != before {
                     return Err(EditRefusal::at(Code::EditLossyList, path));
                 }
-                self.record(path, EditChangeKind::Changed, Some(before), Some(after));
+                if before.is_array() && after.is_array() && !self.is_masked(path) {
+                    self.record_list(path, before, after);
+                } else {
+                    self.record(path, EditChangeKind::Changed, Some(before), Some(after));
+                }
                 Ok(Some(after.clone()))
             }
         }
+    }
+
+    /// Records what changes inside a list, which the patch writes whole.
+    fn record_list(&mut self, path: &[String], before: &Value, after: &Value) {
+        let list = display_path(path);
+        let inside = differences(before, after);
+        self.changes.extend(inside.iter().map(|change| EditChange {
+            path: format!("{list}{}", change.path),
+            ..change.shown()
+        }));
+    }
+
+    /// Whether `path` is one of the values of a Secret.
+    fn is_masked(&self, path: &[String]) -> bool {
+        self.secret
+            && path
+                .first()
+                .is_some_and(|first| SECRET_VALUE_FIELDS.contains(&first.as_str()))
     }
 
     fn record(
@@ -441,22 +466,17 @@ impl Diff {
         before: Option<&Value>,
         after: Option<&Value>,
     ) {
-        let masked = self.secret
-            && path
-                .first()
-                .is_some_and(|first| SECRET_VALUE_FIELDS.contains(&first.as_str()));
-        let shown = |value: Option<&Value>| {
-            if masked {
-                None
-            } else {
-                value.map(change_value)
-            }
+        let masked = self.is_masked(path);
+        let (before, after) = if masked {
+            (None, None)
+        } else {
+            change_values(before, after)
         };
         self.changes.push(EditChange {
             path: display_path(path),
             kind,
-            before: shown(before),
-            after: shown(after),
+            before,
+            after,
             masked,
         });
     }
@@ -496,11 +516,52 @@ pub(crate) fn display_path(path: &[String]) -> String {
 /// One value as the popup shows it: a string as is, anything else in compact JSON;
 /// display-safe and cut at [`MAX_CHANGE_VALUE_CHARS`].
 pub(crate) fn change_value(value: &Value) -> String {
+    cut(value_text(value), MAX_CHANGE_VALUE_CHARS)
+}
+
+/// What two long values have in common that is shown before what differs.
+const CHARS_BEFORE_A_CHANGE: usize = 40;
+
+/// The two sides of a change as [`change_value`] shows them; in JSON when the type alone
+/// changes ("8080" and 8080). When the cut would hide what differs, they start shortly
+/// before it.
+pub(crate) fn change_values(
+    before: Option<&Value>,
+    after: Option<&Value>,
+) -> (Option<String>, Option<String>) {
+    if let (Some(old), Some(new)) = (before, after) {
+        let (mut before, mut after) = (value_text(old), value_text(new));
+        if before == after {
+            let json = |value: &Value| display_safe(&value.to_string()).into_owned();
+            (before, after) = (json(old), json(new));
+        }
+        let same = (before.chars().zip(after.chars()))
+            .take_while(|(old, new)| old == new)
+            .count();
+        let is_cut = |text: &str| text.chars().count() > MAX_CHANGE_VALUE_CHARS;
+        if same + CHARS_BEFORE_A_CHANGE > MAX_CHANGE_VALUE_CHARS
+            && (is_cut(&before) || is_cut(&after))
+            && before != after
+        {
+            let start = same - CHARS_BEFORE_A_CHANGE;
+            let around = |text: String| {
+                let rest: String = text.chars().skip(start).collect();
+                Some(format!("…{}", cut(rest, MAX_CHANGE_VALUE_CHARS)))
+            };
+            return (around(before), around(after));
+        }
+        let whole = |text: String| Some(cut(text, MAX_CHANGE_VALUE_CHARS));
+        return (whole(before), whole(after));
+    }
+    (before.map(change_value), after.map(change_value))
+}
+
+fn value_text(value: &Value) -> String {
     let text = match value {
         Value::String(text) => text.clone(),
         other => other.to_string(),
     };
-    cut(display_safe(&text).into_owned(), MAX_CHANGE_VALUE_CHARS)
+    display_safe(&text).into_owned()
 }
 
 /// `text` cut at `max` characters, with "…".

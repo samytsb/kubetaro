@@ -497,6 +497,8 @@ pub struct Comparison {
     pub aside: Vec<SetAside>,
     /// What was not compared.
     pub gaps: Vec<CompareGap>,
+    /// Nothing could be read, on either side.
+    pub nothing_read: bool,
 }
 
 impl Comparison {

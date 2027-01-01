@@ -258,6 +258,29 @@ async fn a_right_that_is_missing_is_named_and_the_rest_goes_on() {
     assert_eq!(report.engines[0].guards, None);
 }
 
+/// An empty list was read, one that fails was not.
+#[tokio::test(start_paused = true)]
+async fn the_rules_say_whether_a_part_of_them_was_read() {
+    let parts = [
+        format!("{OLD}/v1/clusterpolicies"),
+        format!("{OLD}/v1/policies"),
+        format!("{OLD}/v2/policyexceptions"),
+        format!("{NEW}/validatingpolicies"),
+        format!("{NEW}/namespacedvalidatingpolicies"),
+        format!("{NEW}/mutatingpolicies"),
+        format!("{NEW}/policyexceptions"),
+        DEPLOYMENTS.to_string(),
+    ];
+    let kinds = PolicyKinds::of(&served(true, false));
+    for (missing, answered) in [(parts.len(), false), (parts.len() - 1, true), (0, true)] {
+        let broken = || FakeResponse::kube_status(500, "InternalError", "etcd is gone");
+        let lost = parts[..missing].iter().map(|path| (path.clone(), broken()));
+        let server = server(lost.collect());
+        let found = read_definitions(&server, &kinds, &[]).await;
+        assert_eq!(found.answered, answered, "{missing}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_answer_that_is_not_a_list_is_not_an_empty_one() {
     let table = json!({"kind": "Table", "metadata": {}, "rows": []}).to_string();
@@ -427,7 +450,7 @@ async fn each_rule_of_kyverno_has_who_breaks_it_or_why_nobody_knows() {
     let owed = |debtor: &Debtor| debtor.debts.iter().any(|debt| debt.rule == wrong.key);
     assert!(!report.debtors.iter().any(owed));
     // Skipped is not checked.
-    assert_eq!(finding(&report, "unseen"), unknown(PolicyUnknown::NoReport));
+    assert_eq!(finding(&report, "unseen"), unknown(PolicyUnknown::Skipped));
     let names: Vec<&str> = report
         .rules
         .iter()
@@ -529,7 +552,7 @@ async fn a_rule_is_not_called_respected_before_every_report_is_read() {
     assert_eq!(finding(&report, "labels"), some);
     let left = PolicyFinding::Unknown(PolicyUnknown::NotAllRead);
     assert_eq!(finding(&report, "requests"), left);
-    assert!(report.debtors_cut);
+    assert!(!report.debtors_cut, "no audit cut its list");
 
     for (listed, why) in [
         (Listed::NotServed, PolicyUnknown::NoReports),
@@ -567,6 +590,163 @@ async fn what_a_rule_wrote_before_it_stopped_is_the_past() {
     assert!(report.others.iter().all(|own| own.policy != "labels"));
 }
 
+/// Its reports outlive it for some minutes.
+#[tokio::test(start_paused = true)]
+async fn a_rule_of_kyverno_that_was_deleted_is_not_one_of_another_tool() {
+    let kinds = served(true, false);
+    let others = async |answer: FakeResponse| {
+        let mut answers = kyverno();
+        answers.push((format!("{OLD}/v1/clusterpolicies"), answer));
+        let server = server(answers);
+        let found = read_definitions(&server, &PolicyKinds::of(&kinds), &[]).await;
+        let read = reports(&server, &kinds, 100).await;
+        let mut others: Vec<String> = page(&found, &read, &kinds)
+            .others
+            .into_iter()
+            .map(|own| own.policy)
+            .collect();
+        others.sort();
+        others
+    };
+    let deleted = list_of(&[cluster_policy("requests", "Enforce")]);
+    assert_eq!(others(deleted).await, ["shell"]);
+    // It may be there: the app could not read the rules.
+    let refused = FakeResponse::kube_status(403, "Forbidden", "no");
+    assert_eq!(others(refused).await, ["labels", "shell"]);
+}
+
+/// The reports left them out: they are not checked, and the page says why when it can.
+#[tokio::test(start_paused = true)]
+async fn what_an_engine_left_out_is_counted_with_the_exception_it_names() {
+    const HOST: &str = "KyvernoValidatingPolicy";
+    let skip = "rule is skipped due to policy exception:";
+    let exception = |name: &str, spec: Value| {
+        json!({"kind": "PolicyException", "metadata": {"name": name, "namespace": "shop",
+            "uid": UID}, "spec": spec})
+    };
+    let mut db = json!({
+        "kind": "PolicyReport", "metadata": {"name": "r", "namespace": "shop"},
+        "scope": {"apiVersion": "apps/v1", "kind": "StatefulSet", "name": "db",
+            "namespace": "shop"},
+        "results": [
+            {"source": HOST, "policy": "host", "result": "pass"},
+            {"source": "kyverno", "policy": "labels", "rule": "team", "result": "skip",
+                "properties": {"exceptions": "known"}},
+            {"source": "kyverno", "policy": "requests", "rule": "cpu", "result": "skip",
+                "message": "preconditions not met"},
+            // One part of it was checked.
+            {"source": "kyverno", "policy": "parts", "rule": "a", "result": "skip"},
+            {"source": "kyverno", "policy": "parts", "rule": "b", "result": "pass"},
+        ],
+    });
+    db["results"][0]["properties"] = Value::Null;
+    let of = |about, results: &[(&str, &str, &str, &str)]| report(about, results);
+    let ended = format!("{skip} shop/ended");
+    // The property has the name alone, the message the namespace too.
+    let api = json!({
+        "kind": "PolicyReport", "metadata": {"name": "r", "namespace": "shop"},
+        "scope": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "api",
+            "namespace": "shop"},
+        "results": [{"source": HOST, "policy": "host", "result": "skip", "message": ended,
+            "properties": {"exceptions": "ended"}}],
+    });
+    let kinds = served(true, false);
+    let policies = ["labels", "requests", "parts"].map(|name| cluster_policy(name, "Audit"));
+    let at = |name: &str| format!("{REPORTS}/namespaces/shop/policyreports/{name}");
+    let server = server(vec![
+        (format!("{OLD}/v1/clusterpolicies"), list_of(&policies)),
+        (
+            format!("{NEW}/validatingpolicies"),
+            list_of(&[validating_policy("host", json!(["Deny"]))]),
+        ),
+        (
+            format!("{NEW}/policyexceptions"),
+            list_of(&[
+                exception(
+                    "ended",
+                    json!({"policyRefs": [{"kind": "ValidatingPolicy", "name": "host"}],
+                        "expiresAt": "2026-12-01T00:00:00Z"}),
+                ),
+                // Another one of the same name.
+                json!({"kind": "PolicyException", "metadata": {"name": "ended",
+                    "namespace": "security", "uid": UID},
+                    "spec": {"policyRefs": [{"kind": "ValidatingPolicy", "name": "host"}]}}),
+            ]),
+        ),
+        (
+            format!("{OLD}/v2/policyexceptions"),
+            list_of(&[exception(
+                "known",
+                json!({"exceptions": [{"policyName": "labels", "ruleNames": ["*"]}],
+                    "match": {"any": []}}),
+            )]),
+        ),
+        (
+            format!("{REPORTS}/policyreports"),
+            heads(&[
+                ("api", ("Deployment", "api"), 0),
+                ("pod", ("Pod", "api-5d8f7c9b6-xk2lp"), 0),
+                ("gateway", ("Deployment", "api-gateway"), 1),
+                ("db", ("StatefulSet", "db"), 0),
+                ("gone", ("Pod", "old-1"), 0),
+            ]),
+        ),
+        (format!("{REPORTS}/clusterpolicyreports"), heads(&[])),
+        (at("api"), FakeResponse::json(200, &api.to_string())),
+        (
+            at("pod"),
+            of(
+                ("Pod", "api-5d8f7c9b6-xk2lp"),
+                &[(HOST, "host", "skip", &ended)],
+            ),
+        ),
+        (
+            at("gateway"),
+            of(
+                ("Deployment", "api-gateway"),
+                &[
+                    (HOST, "host", "skip", &format!("{skip} shop/of-witness")),
+                    ("kyverno", "labels", "fail", "the label team is missing"),
+                    ("kyverno", "labels", "skip", ""),
+                ],
+            ),
+        ),
+        (at("db"), FakeResponse::json(200, &db.to_string())),
+        (
+            at("gone"),
+            of(("Pod", "old-1"), &[(HOST, "host", "skip", &ended)]),
+        ),
+    ]);
+    let found = read_definitions(&server, &PolicyKinds::of(&kinds), &[]).await;
+    assert_eq!(found.missing, []);
+    let read = reports(&server, &kinds, 100).await;
+    let report = page(&found, &read, &kinds);
+    let skipped = |name: &str| {
+        let rule = report.rules.iter().find(|rule| rule.key.name == name);
+        let own = rule.expect("the rule").skipped.iter();
+        own.map(|own| (own.objects, own.exception.as_deref(), own.ended))
+            .collect::<Vec<_>>()
+    };
+    // The Deployment and its Pod are one. An exception the app does not know is not named.
+    assert_eq!(
+        skipped("host"),
+        [(1, Some("shop/ended"), true), (1, None, false)]
+    );
+    assert_eq!(
+        finding(&report, "host"),
+        PolicyFinding::Respected { at: None }
+    );
+    assert!(!format!("{report:?}").contains("witness"));
+    // What breaks another part of the rule is counted there.
+    assert_eq!(skipped("labels"), [(1, Some("shop/known"), false)]);
+    assert_eq!(skipped("requests"), [(1, None, false)]);
+    assert_eq!(
+        finding(&report, "requests"),
+        PolicyFinding::Unknown(PolicyUnknown::Skipped)
+    );
+    assert_eq!(skipped("parts"), []);
+}
+
 #[test]
 fn an_exception_does_something_only_where_kyverno_takes_it_from() {
     let exception = |group: &str, namespace: &str, spec: Value| {
@@ -596,6 +776,7 @@ fn an_exception_does_something_only_where_kyverno_takes_it_from() {
                 &[deployment],
             )],
             missing: Vec::new(),
+            answered: true,
         };
         let report = plain(&found, Listed::Yes, &[]);
         let of = |name: &str| {
@@ -637,6 +818,56 @@ fn audited(name: &str, total: u32, violations: Value) -> Value {
     )
 }
 
+/// A restart gives a workload other Pods, which the audit has not seen: those it names are
+/// still of that workload.
+#[tokio::test(start_paused = true)]
+async fn a_pod_that_is_gone_since_the_audit_is_said_by_its_workload() {
+    let team = audited(
+        "team",
+        6,
+        json!([
+            violation("Deployment", "shop", "api"),
+            violation("Pod", "shop", "api-7dd6f5f79b-bktgb"),
+            violation("ReplicaSet", "shop", "api-7dd6f5f79b"),
+            violation("Pod", "shop", "api-gateway-7dd6f5f79b-bktgb"),
+            violation("Pod", "billing", "api-7dd6f5f79b-bktgb"),
+            violation("Pod", "shop", "gone-1"),
+        ]),
+    );
+    let server = server(vec![
+        (
+            "/apis/templates.gatekeeper.sh/v1/constrainttemplates".to_string(),
+            list_of(&[template()]),
+        ),
+        (format!("{CONSTRAINTS}/k8srequiredlabels"), list_of(&[team])),
+        (
+            DEPLOYMENTS.to_string(),
+            list_of(&[gatekeeper_deployment("audit-controller", 1)]),
+        ),
+    ]);
+    let kinds = PolicyKinds::of(&served(false, true));
+    let found = read_definitions(&server, &kinds, &[]).await;
+    let report = plain(&found, Listed::NotServed, &[]);
+    let mut objects: Vec<_> = (report.rules[0].objects.iter())
+        .map(|own| {
+            let namespace = own.namespace.as_deref().unwrap_or_default();
+            (namespace, own.kind.as_str(), own.name.as_str())
+        })
+        .collect();
+    objects.sort_unstable();
+    assert_eq!(
+        objects,
+        [
+            ("billing", "Pod", "api-7dd6f5f79b-bktgb"),
+            ("shop", "Deployment", "api"),
+            ("shop", "Deployment", "api-gateway"),
+            ("shop", "Pod", "gone-1"),
+        ]
+    );
+    let debtors = report.debtors.iter().filter(|own| own.name == "api");
+    assert_eq!(debtors.count(), 1);
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_audit_counts_more_violations_than_it_lists() {
     let mut never = constraint("never", "dryrun");
@@ -673,6 +904,7 @@ async fn the_audit_counts_more_violations_than_it_lists() {
     let violations = PolicyFinding::Violations {
         total: 134,
         listed: 5,
+        objects: 4,
         cut: true,
         at: audit,
     };
@@ -713,13 +945,79 @@ async fn the_audit_counts_more_violations_than_it_lists() {
     let one = PolicyFinding::Violations {
         total: 1,
         listed: 1,
+        objects: 1,
         cut: true,
         at: audit,
     };
     assert_eq!(finding(&here, "team"), one);
     let none = plain(&found, Listed::NotServed, &["other".to_string()]);
+    assert_eq!(none.namespaces, ["other"]);
     let cut = PolicyFinding::Unknown(PolicyUnknown::ListCut);
     assert_eq!(finding(&none, "team"), cut, "not listed is not respected");
+}
+
+/// The limit of the audit can be raised far over the rows of the page.
+#[test]
+fn the_objects_of_an_audit_are_all_counted() {
+    let violations: Vec<Value> = (0..130)
+        .map(|at| violation("Deployment", "shop", &format!("api-{at}")))
+        .collect();
+    let found = Definitions {
+        rules: vec![read(&audited("team", 130, json!(violations)))],
+        ..Definitions::default()
+    };
+    let report = plain(&found, Listed::NotServed, &[]);
+    assert_eq!(report.rules[0].objects.len(), 100);
+    assert_eq!(
+        report.rules[0].finding,
+        PolicyFinding::Violations {
+            total: 130,
+            listed: 130,
+            objects: 130,
+            cut: false,
+            at: Some(at("2026-12-26T11:59:00Z")),
+        }
+    );
+}
+
+#[test]
+fn a_workload_is_said_with_everything_the_audit_has_against_it() {
+    let says = |kind: &str, name: &str, message: &str| {
+        with(violation(kind, "shop", name), json!({"message": message}))
+    };
+    let rule = audited(
+        "requests",
+        6,
+        json!([
+            says("Deployment", "api", "main has no cpu request"),
+            says("Deployment", "api", "main has no memory request"),
+            says("Deployment", "api", "main has no cpu request"),
+            says("Pod", "db-0", "main has no cpu request"),
+            says("Pod", "api-5d8f7c9b6-xk2lp", "main has no cpu request"),
+            says("Pod", "api-5d8f7c9b6-9zq4m", "main has no cpu request"),
+        ]),
+    );
+    let found = Definitions {
+        rules: vec![read(&rule)],
+        ..Definitions::default()
+    };
+    let report = plain(&found, Listed::NotServed, &[]);
+    let said: Vec<(&str, &str)> = report.rules[0]
+        .objects
+        .iter()
+        .map(|own| (own.name.as_str(), own.message.as_str()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (
+                "api",
+                "main has no cpu request · main has no memory request"
+            ),
+            ("db", "main has no cpu request"),
+        ]
+    );
+    assert_eq!(report.rules[0].finding.count(), 6, "its own number");
 }
 
 #[test]
@@ -738,6 +1036,7 @@ fn a_rule_in_the_namespace_of_its_engine_is_told() {
             &[engine],
         )],
         missing: Vec::new(),
+        answered: true,
     };
     let report = plain(&found, Listed::Yes, &[]);
     let told: Vec<_> = report

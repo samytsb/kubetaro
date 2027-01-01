@@ -93,7 +93,10 @@ fn versions(view: &View, key: &ObjectKey, history: &RolloutHistory) -> Element {
             p { class: "version-note", role: "note", "{argo}" }
         }
         if let Some(paused) = paused {
-            p { id: PAUSED_ID, class: "version-note", role: "note", "{paused}" }
+            // The id is on the words: WebKitGTK reads nothing of an element with this role.
+            p { class: "version-note", role: "note",
+                span { id: PAUSED_ID, "{paused}" }
+            }
         }
         ul { class: "versions", {rows.into_iter()} }
         if let Some(more) = more {
@@ -118,8 +121,7 @@ fn row(
         catalog.text(words::NO_PODS)
     } else {
         let ready = catalog.count(u64::from(version.ready));
-        let pods = catalog.count(u64::from(version.pods));
-        catalog.text_with(words::PODS, &[("ready", &ready), ("pods", &pods)])
+        catalog.text_count(words::PODS, u64::from(version.pods), &[("ready", &ready)])
     };
     let age = catalog.age(version.created_at, view.frame.now);
     let when = catalog.date_time(version.created_at, view.frame.now);
@@ -213,10 +215,13 @@ fn back(
                 button {
                     class: "{class}",
                     r#type: "button",
-                    disabled: disabled,
+                    "aria-disabled": if disabled { "true" },
                     "aria-label": "{spoken}",
                     "aria-describedby": described,
                     onclick: move |_| {
+                        if disabled {
+                            return;
+                        }
                         let command = request_click(&click_view.state.peek(), &click_key, revision);
                         if let Some(command) = command {
                             super::protected::send(&click_view.app.source, &click_view.frame, command);
@@ -254,7 +259,8 @@ fn failure(view: &View, code: Code, params: &Params) -> Element {
             div { class: "banner-body",
                 p { class: "banner-title", "{title}" }
                 p { class: "banner-detail",
-                    "{why}"
+                    span { "{why}" }
+                    " "
                     code { class: "banner-code", "{code_text}" }
                 }
                 if let Some(command) = command {

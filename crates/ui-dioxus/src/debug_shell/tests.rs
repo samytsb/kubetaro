@@ -370,6 +370,20 @@ fn all_ends() -> Vec<(DebugEnd, &'static str)> {
         (DebugEnd::NoAnswer, "may have been added"),
         (DebugEnd::Unreachable, "does not answer"),
         (DebugEnd::Refused { message: message() }, "refused"),
+        (
+            DebugEnd::Failed {
+                status: Some(500),
+                message: message(),
+            },
+            "could not open the debug container (HTTP 500)",
+        ),
+        (
+            DebugEnd::Failed {
+                status: None,
+                message: message(),
+            },
+            "The debug container could not open.",
+        ),
     ]
 }
 

@@ -222,10 +222,10 @@ pub async fn read_application(
         .await
         .map_err(|failure| match failure {
             Failure::Forbidden => Code::RbacForbidden,
-            Failure::TooLarge => Code::WatchError,
+            Failure::TooLarge => Code::ReadFailed,
             Failure::Failed(code, _) => code,
         })?;
-    ApplicationHistory::parse(&body).ok_or(Code::WatchError)
+    ApplicationHistory::parse(&body).ok_or(Code::ReadFailed)
 }
 
 #[cfg(test)]

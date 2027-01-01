@@ -7,7 +7,9 @@ use dioxus::prelude::*;
 use kd_api::Kind;
 use kd_api::application::{ApplicationDepth, DeployedVersion, VersionSource};
 use kd_api::detail::DetailTab;
+use kd_api::rows::Severity;
 use kd_catalog::{Catalog, Locale};
+use kd_shell::palette::{PaletteCell, PaletteEntry, PaletteIndex};
 use kd_tokens::room::Light;
 use kd_ui_dioxus::argo_tabs::{ArgoTabs, Scrolled};
 use kd_ui_dioxus::fixture::argo::{
@@ -190,6 +192,33 @@ fn a_health_argo_cd_does_not_write_is_not_taken_for_a_good_one() {
     assert!(html.contains("SecretSyncedError"));
 }
 
+/// The index of the host has no language: "Ready=False" is in the word of the page of the object.
+#[test]
+fn a_state_the_app_read_itself_is_in_the_word_of_its_page() {
+    let mut depth = depth_without_health();
+    depth
+        .resources
+        .retain(|resource| resource.name == "shop-tls");
+    let key = depth.resources[0].key.clone().expect("a key");
+    let on = |tab: DetailTab, filter: &str| {
+        let mut fixture = argo::fixture(depth.clone());
+        let state = PaletteEntry::new(key.clone(), "Ready=False".to_string(), Severity::Failing);
+        fixture.palette = PaletteCell::with_index(PaletteIndex {
+            revision: 1,
+            entries: vec![state],
+        });
+        let ui = on(tab, |argo| argo.filter = filter.to_string());
+        page("application-resources-condition", fixture, ui)
+    };
+    for tab in [DetailTab::Resources, DetailTab::Overview] {
+        let html = on(tab, "");
+        assert!(html.contains("Pas prêt"), "{tab:?}");
+        assert!(!html.contains("Ready="), "{tab:?}");
+    }
+    // The filter finds what is drawn.
+    assert_eq!(rows(&on(DetailTab::Resources, "pas prêt")).len(), 1);
+}
+
 #[test]
 fn the_resources_of_another_cluster_do_not_open() {
     let html = resources("application-resources-elsewhere", depth_elsewhere(), |_| {});
@@ -253,6 +282,10 @@ fn the_history_says_what_a_version_was() {
     }
     let back = button(&html, "Revenir à cette version…");
     assert!(back.contains("btn primary") && !back.contains("disabled"));
+    let mut one = depth();
+    one.kept = 1;
+    let html = history("application-history-kept-one", one, Some(12));
+    assert!(html.contains("Argo CD garde au plus 1 synchronisation réussie."));
     // The one in place, chosen first, has no way back.
     let html = history("application-history-in-place", depth(), None);
     assert!(html.contains("Version 14") && html.contains("C'est la version en place."));
@@ -266,13 +299,13 @@ fn what_argo_cd_refuses_is_said_before_any_click() {
     let html = history("application-history-auto", auto, Some(12));
     assert!(html.contains("La synchronisation automatique est active."));
     assert!(html.contains("il refuse donc tout retour en arrière"));
-    assert!(button(&html, "Revenir à cette version…").contains("disabled"));
+    assert!(button(&html, "Revenir à cette version…").contains("aria-disabled=\"true\""));
     assert!(html.contains("Bloqué par la synchronisation automatique."));
 
     let mut old = depth();
     old.versions[2].sources.clear();
     let html = history("application-history-no-source", old, Some(12));
-    assert!(button(&html, "Revenir à cette version…").contains("disabled"));
+    assert!(button(&html, "Revenir à cette version…").contains("aria-disabled=\"true\""));
     assert!(html.contains("Argo CD n'a gardé aucune source avec cette version"));
 
     let html = history(
@@ -305,15 +338,28 @@ fn a_version_of_several_sources_shows_each() {
         ],
         ..depth.versions[1].clone()
     };
+    let sources = depth.clone();
     let html = history("application-history-sources", depth, Some(13));
-    for text in [
-        "1.4.0 et 1 de plus",
-        "Source 1",
-        "Source 2",
-        "https://charts.example.com",
-        "1.x",
-    ] {
+    for text in ["Source 1", "Source 2", "https://charts.example.com", "1.x"] {
         assert!(html.contains(text), "{text}");
+    }
+    let ui = on(DetailTab::Overview, |_| {});
+    let overview = page("application-overview-sources", argo::fixture(sources), ui);
+    // The words are no part of the revision.
+    for (page, html) in [("history", html), ("overview", overview)] {
+        assert!(html.contains(">1.4.0</code>"), "{page}");
+        assert!(html.contains(">et 1 de plus</span>"), "{page}");
+    }
+}
+
+#[test]
+fn how_it_syncs_is_in_the_language_of_the_app() {
+    let source = Source::fixture(argo::fixture(depth()));
+    for (locale, says) in [(Locale::Fr, "manuelle"), (Locale::En, "manual")] {
+        let name = format!("application-auto-sync-{locale:?}").to_lowercase();
+        let ui = on(DetailTab::Overview, |_| {});
+        let html = draw(&name, &source, ui, locale, Light::Day);
+        assert!(html.contains(&format!(">{says}</dd>")), "{locale:?}");
     }
 }
 
@@ -354,8 +400,46 @@ fn the_popup_says_what_comes_back_and_what_a_prune_deletes() {
 
     let html = popup("application-popup-prune", true, true);
     assert!(html.contains("sera supprimé du cluster"));
-    assert!(html.contains("ag-gone") && html.contains("Une suppression ne s'annule pas"));
+    assert!(
+        html.contains("class=\"delete-consequences\"")
+            && html.contains("Une suppression ne s'annule pas")
+    );
     assert!(button(&html, "Revenir et supprimer").contains("btn danger"));
+}
+
+/// Two versions of one commit differ by the folder they deploy: the popup says what changes.
+#[test]
+fn the_popup_says_the_path_of_each_version() {
+    let html = |from: &str, to: &str| {
+        let mut fixture = argo::fixture(depth());
+        let mut request = rollback_confirmation(31, false, true);
+        let read = request
+            .write
+            .as_mut()
+            .and_then(|write| write.application.as_mut());
+        let read = read.expect("the versions");
+        read.to.sources[0].revision = read.from.sources[0].revision.clone();
+        read.from.sources[0].path = Some(from.to_string());
+        read.to.sources[0].path = Some(to.to_string());
+        fixture.data.protected.confirmation = Some(Box::new(request));
+        let ui = popup_open(on(DetailTab::History, |argo| argo.version = Some(12)), 31);
+        let html = page("application-popup-path", fixture, ui);
+        let popup = &html[html.find("protected-confirm").expect("the popup")..];
+        let popup = &popup[popup.find(REPOSITORY).expect("the source")..];
+        popup[..popup.find("</dl>").expect("the end of the recap")].to_string()
+    };
+    let moved = html("tests/kind/argo/two", "tests/kind/argo/one");
+    assert!(moved.contains("<dt>Chemin</dt>"), "{moved}");
+    assert!(moved.contains("<code class=\"before\">tests/kind/argo/two</code>"));
+    assert!(moved.contains("<code class=\"after\">tests/kind/argo/one</code>"));
+    let same = html("deploy/production", "deploy/production");
+    assert_eq!(same.matches("deploy/production").count(), 1, "{same}");
+    // Nothing moves when the host has read it.
+    let rows = |html: &str| html.matches("class=\"recap-row\"").count();
+    assert_eq!(
+        rows(&popup("application-popup-rows-read", false, true)),
+        rows(&popup("application-popup-rows-reading", false, false))
+    );
 }
 
 #[test]

@@ -497,6 +497,7 @@ fn build(count: usize, sight: Sight) -> FleetSnapshot {
                     cpu_milli: u32::from(pods) * 170,
                     memory_mib: u32::from(pods) * 640,
                     without_request: pods / 40,
+                    pods,
                 }),
                 pods,
                 failing,

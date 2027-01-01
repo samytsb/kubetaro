@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use kd_api::codes::param;
 use kd_api::detail::{LogLine, LogState};
+use kd_api::resources::ResourceId;
 use kd_api::{Code, Command, Event, EventMessage, Generation, Kind, ObjectKey};
 use kd_core::decode_meta::{METADATA_KIND, METADATA_OBJECT_MEDIA_TYPE};
 use kd_core::live::TransportError;
@@ -52,6 +53,14 @@ fn namespace_of(pod: &Value) -> String {
 
 fn pod_key(pod: &Value) -> ObjectKey {
     ObjectKey::namespaced(Kind::Pod, &namespace_of(pod), &name_of(pod))
+}
+
+/// The command that checks the refused reading of the logs of a Pod of `namespace`.
+fn logs_check(namespace: &str) -> String {
+    format!(
+        "kubectl auth can-i get pods --namespace={namespace} --context=token-context \
+         --subresource=log"
+    )
 }
 
 fn send(host: &LiveHost, command: Command) {
@@ -138,6 +147,8 @@ fn yaml_and_logs_of_the_live_host_follow_the_plan() {
     let namespace = namespace_of(&pods[0]);
     let api = format!("/api/v1/namespaces/{namespace}");
 
+    // Read by the detail that is open.
+    serve(&server, &format!("{api}/events"), "EventList", "v1", &[]);
     // The full Pod, with what the YAML tab never shows.
     let mut full_pod = pods[0].clone();
     full_pod["metadata"]["annotations"] = json!({
@@ -199,6 +210,19 @@ fn yaml_and_logs_of_the_live_host_follow_the_plan() {
         RouteMatch::get(&format!("{api}/secrets/hidden")),
         FakeResponse::kube_status(403, "Forbidden", "secrets \"hidden\" is forbidden"),
     );
+    // Two objects the account may list and not read.
+    let deployment = format!("/apis/apps/v1/namespaces/{namespace}/deployments/web");
+    let unread = format!(
+        "/api/v1/namespaces/{}/pods/{}",
+        namespace_of(&pods[1]),
+        name_of(&pods[1])
+    );
+    for path in [&deployment, &unread] {
+        server.always(
+            RouteMatch::get(path),
+            FakeResponse::kube_status(403, "Forbidden", "is forbidden"),
+        );
+    }
     // An object that is not there.
     server.always(
         RouteMatch::get(&format!("{api}/configmaps/no-such-map")),
@@ -234,6 +258,26 @@ fn yaml_and_logs_of_the_live_host_follow_the_plan() {
             "previous terminated container \"app\" in pod not found",
         ),
     );
+    // Its Node turned it away: no container to read.
+    server.always(
+        RouteMatch::get(&format!("{api}/pods/{}/log", name_of(&pods[2]))),
+        FakeResponse::kube_status(400, "BadRequest", "container \"app\" is not available"),
+    );
+    // Two objects the server fails to give.
+    let down = format!("/apis/apps/v1/namespaces/{namespace}/deployments/down");
+    for path in [
+        &down,
+        &format!(
+            "/api/v1/namespaces/{}/pods/{}",
+            namespace_of(&pods[2]),
+            name_of(&pods[2])
+        ),
+    ] {
+        server.always(
+            RouteMatch::get(path),
+            FakeResponse::kube_status(500, "InternalError", "etcd is gone"),
+        );
+    }
 
     let host = start_live(fixture.config(Some("token-context")), &server);
     wait_live(&host, |status| status.object_count(Kind::Pod) == pods.len());
@@ -376,6 +420,44 @@ fn yaml_and_logs_of_the_live_host_follow_the_plan() {
         "{absent:?}"
     );
 
+    // A refused one: the command that checks the right, on this context.
+    let web = ObjectKey::namespaced(
+        Kind::Resource(ResourceId::of("apps", "deployments")),
+        &namespace,
+        "web",
+    );
+    for (key, plural) in [(pod_key(&pods[1]), "pods"), (web, "deployments.apps")] {
+        let Event::YamlFailed { code, params, .. } = yaml_answer(&host, &key) else {
+            panic!("a 403 fails");
+        };
+        assert_eq!(code, Code::RbacForbidden);
+        let check = format!(
+            "kubectl auth can-i get {plural} --namespace={} --context=token-context",
+            key.namespace.as_deref().unwrap_or_default()
+        );
+        assert_eq!(params.get(param::COMMAND), Some(&check));
+    }
+
+    // One that failed: read once, so its name and the status, and no watch.
+    let down = ObjectKey::namespaced(
+        Kind::Resource(ResourceId::of("apps", "deployments")),
+        &namespace,
+        "down",
+    );
+    for (key, kind) in [(pod_key(&pods[2]), "Pod"), (down, "Deployment")] {
+        let Event::YamlFailed { code, params, .. } = yaml_answer(&host, &key) else {
+            panic!("a 500 fails");
+        };
+        assert_eq!(code, Code::ReadFailed);
+        let said = [param::KIND, param::NAMESPACE, param::NAME, param::STATUS]
+            .map(|name| params.get(name).map(String::as_str));
+        let namespace = key.namespace.as_deref();
+        assert_eq!(
+            said,
+            [Some(kind), namespace, Some(key.name.as_str()), Some("500")]
+        );
+    }
+
     // Logs: a cut, then "Reprendre" from the time of the last line.
     host.events().drain();
     send(&host, start_logs(&pods[0], false));
@@ -390,7 +472,8 @@ fn yaml_and_logs_of_the_live_host_follow_the_plan() {
         states(&first).last(),
         Some(LogState::Cut {
             at: Some(_),
-            code: Code::WatchError
+            code: Code::ReadFailed,
+            ..
         })
     ));
     send(&host, Command::ResumeLogs);
@@ -416,6 +499,9 @@ fn yaml_and_logs_of_the_live_host_follow_the_plan() {
         params.get(param::RESOURCE).map(String::as_str),
         Some("pods/log")
     );
+    // The command checks this permission: `pods/log` would be a Pod named "log".
+    let check = logs_check(&namespace_of(&pods[1]));
+    assert_eq!(params.get(param::COMMAND), Some(&check));
 
     // --previous without a previous instance.
     send(&host, start_logs(&pods[2], true));
@@ -429,6 +515,27 @@ fn yaml_and_logs_of_the_live_host_follow_the_plan() {
     ));
     seen.extend(forbidden);
     seen.extend(previous);
+
+    // The current run of a Pod that its Node turned away: what the kubelet answered.
+    host.events().drain();
+    send(&host, start_logs(&pods[2], false));
+    let away = read_until(&host, ends_session);
+    let Some(LogState::Failed { code, params }) = states(&away).pop() else {
+        panic!("a 400 fails");
+    };
+    assert_eq!(code, Code::ReadFailed);
+    let said = [param::STATUS, param::MESSAGE].map(|name| params.get(name).map(String::as_str));
+    let sentence = "container \"app\" is not available";
+    assert_eq!(said, [Some("400"), Some(sentence)]);
+    // "Réessayer" reads them again.
+    send(&host, Command::ResumeLogs);
+    let again = read_until(&host, ends_session);
+    assert!(matches!(
+        states(&again).as_slice(),
+        [LogState::Connecting, LogState::Failed { .. }]
+    ));
+    seen.extend(away);
+    seen.extend(again);
 
     // The witness never reached the UI, in any event.
     let json = serde_json::to_string(&seen.iter().map(|message| &message.body).collect::<Vec<_>>())
@@ -473,6 +580,126 @@ fn without_a_connection_yaml_and_logs_answer_offline() {
         server.requests().is_empty(),
         "nothing was asked of the cluster"
     );
+    host.shutdown().expect("host stops");
+}
+
+/// The watches bring the Warning Events only: the detail of a Pod reads all of its Events, and
+/// says when it cannot.
+#[test]
+fn the_detail_of_a_pod_has_every_event_of_it() {
+    use kd_api::detail::EventsRead;
+
+    let fixture = Fixture::new();
+    let pods = [api_pod("one", 1), api_pod("two", 2)];
+    let server = pods_cluster("dev", &pods);
+    let of = |pod: &Value| {
+        let uid = pod["metadata"]["uid"].as_str().unwrap_or_default();
+        RouteMatch::get("/api/v1/namespaces/shop/events")
+            .query("fieldSelector", &format!("involvedObject.uid={uid}"))
+    };
+    let normal = |name: &str, reason: &str, time: &str| {
+        json!({"metadata": {"name": name, "namespace": "shop"}, "type": "Normal",
+            "reason": reason, "message": "ok", "count": 1, "lastTimestamp": time})
+    };
+    let events = [
+        normal("one.1", "Scheduled", "2026-12-24T09:00:01Z"),
+        normal("one.2", "Started", "2026-12-24T09:00:04Z"),
+    ];
+    server.always(
+        of(&pods[0]),
+        FakeResponse::json(200, &super::tests::list_body("EventList", "v1", &events)),
+    );
+    server.always(
+        of(&pods[1]),
+        FakeResponse::kube_status(500, "InternalError", "etcd is gone"),
+    );
+    let host = start_live(fixture.config(Some("token-context")), &server);
+    wait_live(&host, |status| status.object_count(Kind::Pod) == pods.len());
+
+    // The view whose Events were read, and their reasons.
+    let read = |pod: &Value| {
+        let key = pod_key(pod);
+        send(&host, Command::OpenDetail { key: key.clone() });
+        let mut shown = None;
+        read_until(&host, |messages| {
+            if let Some(Event::DetailUpdated { detail }) = messages.last().map(|last| &last.body)
+                && detail.key == key
+                && detail.events_read != EventsRead::NotYet
+            {
+                let reasons: Vec<Option<String>> = (detail.events.iter())
+                    .map(|event| event.reason.clone())
+                    .collect();
+                shown = Some((detail.events_read, reasons));
+            }
+            shown.is_some()
+        });
+        shown.expect("a view")
+    };
+    let reasons = ["Started", "Scheduled"].map(|reason| Some(reason.to_string()));
+    assert_eq!(read(&pods[0]), (EventsRead::Done, reasons.to_vec()));
+    let failed = EventsRead::Failed {
+        code: Code::ReadFailed,
+    };
+    assert_eq!(read(&pods[1]), (failed, Vec::new()));
+    host.shutdown().expect("host stops");
+}
+
+/// The kubelet writes the name of its Node as the uid of the object of its Events, the
+/// controllers write the uid: one request brings both.
+#[test]
+fn the_detail_of_a_node_has_the_events_of_its_kubelet_too() {
+    const UID: &str = "0b7c1d4e-0000-4000-8000-0000000000b1";
+    let fixture = Fixture::new();
+    let server = pods_cluster("dev", &[]);
+    let node = json!({"apiVersion": "v1", "kind": "Node", "spec": {},
+        "metadata": {"name": "worker-1", "uid": UID, "resourceVersion": "12",
+            "creationTimestamp": "2026-12-01T08:00:00Z"}});
+    server.always(
+        RouteMatch::get("/api/v1/nodes/worker-1"),
+        FakeResponse::json(200, &node.to_string()),
+    );
+    let event = |name: &str, uid: &str, reason: &str, time: &str| {
+        json!({"metadata": {"name": name, "namespace": "default"}, "type": "Normal",
+            "involvedObject": {"kind": "Node", "name": "worker-1", "uid": uid},
+            "reason": reason, "message": "ok", "count": 1, "lastTimestamp": time})
+    };
+    let events = [
+        event("worker-1.1", "worker-1", "Rebooted", "2026-12-24T09:00:04Z"),
+        event("worker-1.2", UID, "RegisteredNode", "2026-12-24T09:00:01Z"),
+    ];
+    let selector = "involvedObject.kind=Node,involvedObject.name=worker-1";
+    server.always(
+        RouteMatch::get("/api/v1/events").query("fieldSelector", selector),
+        FakeResponse::json(200, &super::tests::list_body("EventList", "v1", &events)),
+    );
+    let host = start_live(fixture.config(Some("token-context")), &server);
+    let kinds = host.kinds();
+    let nodes = kd_api::deletion::nodes();
+    wait_live(&host, |status| {
+        status.connection.identity.is_confirmed() && kinds.load().get(nodes).is_some()
+    });
+    let key = ObjectKey::cluster(Kind::Resource(nodes), "worker-1");
+    send(&host, Command::OpenDetail { key: key.clone() });
+    let mut reasons = Vec::new();
+    read_until(&host, |messages| {
+        if let Some(Event::DetailUpdated { detail }) = messages.last().map(|last| &last.body)
+            && detail.key == key
+            && detail.events_read != kd_api::detail::EventsRead::NotYet
+        {
+            reasons = (detail.events.iter())
+                .filter_map(|event| event.reason.clone())
+                .collect();
+            return true;
+        }
+        false
+    });
+    assert_eq!(reasons, ["Rebooted", "RegisteredNode"]);
+    let about = |request: &kd_core::live::fake::RecordedRequest| {
+        let selector = request.query_value("fieldSelector").unwrap_or_default();
+        selector.starts_with("involvedObject.uid") || selector.contains("name=")
+    };
+    let asked = server.requests_to("/api/v1/events");
+    assert_eq!(asked.iter().filter(|request| about(request)).count(), 1);
     host.shutdown().expect("host stops");
 }
 
@@ -599,6 +826,7 @@ fn the_logs_of_a_deployment_are_those_of_its_pods_through_a_rollout() {
         params.get(param::RESOURCE).map(String::as_str),
         Some("pods/log")
     );
+    assert_eq!(params.get(param::COMMAND), Some(&logs_check("shop")));
 
     // A workload without a Pod.
     host.events().drain();

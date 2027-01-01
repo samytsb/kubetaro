@@ -1,5 +1,7 @@
 //! Compact core/v1 Events.
 
+use std::cmp::Ordering;
+
 use kd_api::{Kind, ObjectKey, UnixMillis};
 use serde::{Deserialize, Serialize};
 
@@ -58,6 +60,10 @@ pub struct EventCompact {
     pub first_at: Option<UnixMillis>,
     /// `lastTimestamp` (or `series.lastObservedTime`, or `eventTime`).
     pub last_at: Option<UnixMillis>,
+    /// `metadata.resourceVersion`, which grows at each write; `None` when it is not a number,
+    /// and for an Event of a snapshot written before this field.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<u64>,
 }
 
 impl EventCompact {
@@ -80,6 +86,18 @@ impl EventCompact {
         self.last_at
             .or(self.first_at)
             .unwrap_or(self.meta.created_at)
+    }
+
+    /// The order of a list of Events, the newest first. The kubelet writes whole seconds and
+    /// the scheduler a fraction: within one second the last one written comes first. The name,
+    /// which ends with the time the Event was made at, in hexadecimal, decides only without a
+    /// version: an Event that happens again keeps it.
+    pub fn newest_first(&self, other: &Self) -> Ordering {
+        fn place(event: &EventCompact) -> (i64, Option<u64>, &str) {
+            let second = event.sort_time().div_euclid(1_000);
+            (second, event.version, event.meta.name.as_str())
+        }
+        place(other).cmp(&place(self))
     }
 }
 

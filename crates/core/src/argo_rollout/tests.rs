@@ -377,6 +377,7 @@ fn a_rollout_that_is_done_or_at_its_first_version_has_one_version() {
     );
     let read_done = read(&done);
     assert!(!read_done.in_progress && read_done.why.is_none());
+    // The router says the traffic, whatever the number of Pods is.
     assert_eq!((read_done.wanted, read_done.actual), (Some(100), Some(100)));
     let [only] = read_done.versions.as_slice() else {
         panic!("{:?}", read_done.versions);
@@ -385,6 +386,36 @@ fn a_rollout_that_is_done_or_at_its_first_version_has_one_version() {
     let first = with(done, "/status/stableRS", json!(""));
     assert!(!read(&first).in_progress, "there is nothing to go back to");
     assert_eq!(read(&json!({"metadata": {"name": "api"}})).versions, []);
+}
+
+/// Without a router a weight is a share of the Pods: nothing is the share of none.
+#[test]
+fn a_rollout_without_a_pod_has_no_weight() {
+    let mut stable = canary();
+    (stable["spec"]["strategy"]["canary"])
+        .as_object_mut()
+        .expect("a canary")
+        .remove("trafficRouting");
+    stable["status"] = json!({
+        "observedGeneration": "13", "phase": "Healthy", "currentPodHash": NEW,
+        "stableRS": NEW, "currentStepIndex": 8,
+    });
+    let with_pods = |pods: u32| {
+        with(
+            with(stable.clone(), "/status/replicas", json!(pods)),
+            "/status/updatedReplicas",
+            json!(pods),
+        )
+    };
+    for none in [stable.clone(), with_pods(0)] {
+        let read = read(&none);
+        assert_eq!((read.wanted, read.actual), (Some(100), None));
+        assert!(read.versions.iter().all(|version| version.weight.is_none()));
+        assert_eq!(weight_cell(&none), Value::Null);
+    }
+    let some = with_pods(3);
+    assert_eq!(read(&some).actual, Some(100));
+    assert_eq!(weight_cell(&some), json!(100));
 }
 
 #[test]
@@ -402,6 +433,11 @@ fn the_cells_of_the_list_read_the_strategy_and_the_status_only() {
     thousand["spec"]["strategy"]["canary"]["trafficRouting"]["maxTrafficWeight"] = json!(1_000);
     thousand["status"]["canary"]["weights"]["canary"]["weight"] = json!(125);
     assert_eq!(cells(&thousand), (json!("5/8"), json!(12.5)));
+    // The controller goes back to the first step, and the list does not know where it stopped.
+    let mut aborted = canary();
+    aborted["status"]["abort"] = json!(true);
+    aborted["status"]["currentStepIndex"] = json!(0);
+    assert_eq!(cells(&aborted), (Value::Null, json!(20)));
 }
 
 #[test]
@@ -436,8 +472,12 @@ fn a_message_loses_the_secrets_of_its_addresses() {
     );
     assert_eq!(
         said("https://bot:s3cr?t@host/x").as_deref(),
-        Some("https://bot:s3cr?…"),
+        Some("https://…"),
         "what is not an address is cut, never guessed"
+    );
+    assert_eq!(
+        said("https://bot:witness@host/x refused Bearer kd-witness-token").as_deref(),
+        Some("https://host/x refused Bearer [redacted]")
     );
     assert_eq!(said("  "), None);
 }
@@ -519,6 +559,27 @@ fn an_analysis_has_its_metrics_the_failed_ones_first_and_no_value() {
     assert_eq!(run.metrics[0].message.as_deref(), Some("dial tcp: refused"));
     let all = serde_json::to_string(&run).expect("JSON");
     assert!(!all.contains("s3cret"), "{all}");
+}
+
+/// Argo Rollouts counts the measurements in error apart.
+#[test]
+fn the_measurements_in_error_are_counted_too() {
+    let mut run = analysis();
+    run["status"]["metricResults"] = json!([
+        {"name": "success-rate", "phase": "Error", "error": 1, "consecutiveError": 1,
+            "measurements": [{"phase": "Error", "message": "dial tcp: refused"}]},
+        {"name": "latency", "phase": "Failed", "count": 1, "failed": 1,
+            "measurements": [{"phase": "Failed"}]},
+    ]);
+    let rollout = canary();
+    let run = runs::analysis_run(&run, &rollout, &Place::of(&rollout)).expect("a run");
+    let counts = |name: &str| {
+        let mut metrics = run.metrics.iter();
+        let metric = metrics.find(|metric| metric.name == name).expect("it");
+        (metric.count, metric.failed)
+    };
+    assert_eq!(counts("success-rate"), (1, 0));
+    assert_eq!(counts("latency"), (1, 1));
 }
 
 #[test]

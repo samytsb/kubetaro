@@ -1,6 +1,6 @@
 //! The summary and the series the engine sends ([`build_summary`], [`build_series`]).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use kd_api::overview::{
     ExternalSecretsOverview, FailingExternalSecret, OVERVIEW_MAX_FAILING, OVERVIEW_MAX_WARNINGS,
@@ -52,8 +52,9 @@ pub fn kind_freshness(state: &State, kind: Kind) -> Freshness {
 /// Whether the sources of the minute counters (Pods for the restarts, Events for the
 /// warnings and the failed syncs) are live: no Pod or Event scope that a watch of this
 /// session serves (`served`) is read from the snapshot or possibly stale, and at least
-/// one of them is live. A kind without any scope, or refused, is not a source; neither
-/// is a scope only read from the snapshot (its namespace is not watched now: it would
+/// one of them is live. One whose first list failed was never read: it holds them back too, a
+/// count without it would be too low. A kind without any scope, or refused, is not a source;
+/// neither is a scope only read from the snapshot (its namespace is not watched now: it would
 /// never be live again).
 pub fn counter_sources_live(state: &State, served: impl Fn(&Scope) -> bool) -> bool {
     let mut live = false;
@@ -63,7 +64,9 @@ pub fn counter_sources_live(state: &State, served: impl Fn(&Scope) -> bool) -> b
         }
         match freshness {
             Freshness::Live => live = true,
-            Freshness::Cache { .. } | Freshness::PossiblyStale { .. } => return false,
+            Freshness::Cache { .. } | Freshness::PossiblyStale { .. } | Freshness::Untracked => {
+                return false;
+            }
             _ => {}
         }
     }
@@ -71,21 +74,35 @@ pub fn counter_sources_live(state: &State, served: impl Fn(&Scope) -> bool) -> b
 }
 
 /// The gauges of `state` now: Pods by status and failing ExternalSecrets, each only
-/// when its list is live.
-pub fn gauges(state: &State, sampler: &Sampler, now: UnixMillis) -> Gauges {
-    let pods = kind_freshness(state, Kind::Pod)
-        .is_live()
-        .then(|| sampler.pods().counts());
-    let eso_failing = kind_freshness(state, Kind::ExternalSecret)
-        .is_live()
-        .then(|| {
-            let failing = state
-                .external_secrets
-                .values()
-                .filter(|external_secret| sync_state(external_secret, now) == EsoSyncState::Failing)
-                .count();
-            u32::try_from(failing).unwrap_or(u32::MAX)
-        });
+/// when its list is live, or is read again after a moment (`just_lost`).
+pub fn gauges(
+    state: &State,
+    sampler: &Sampler,
+    just_lost: impl Fn(&Scope) -> bool,
+    now: UnixMillis,
+) -> Gauges {
+    let is_known = |kind: Kind| {
+        let cluster = Scope {
+            kind,
+            namespace: None,
+        };
+        let held =
+            |(scope, freshness): (&Scope, &Freshness)| freshness.is_live() || just_lost(scope);
+        if let Some(entry) = state.freshness.get_key_value(&cluster) {
+            return held(entry);
+        }
+        let mut scopes = (state.freshness.iter()).filter(|(scope, _)| scope.kind == kind);
+        scopes.clone().next().is_some() && scopes.all(held)
+    };
+    let pods = is_known(Kind::Pod).then(|| sampler.pods().counts());
+    let eso_failing = is_known(Kind::ExternalSecret).then(|| {
+        let failing = state
+            .external_secrets
+            .values()
+            .filter(|external_secret| sync_state(external_secret, now) == EsoSyncState::Failing)
+            .count();
+        u32::try_from(failing).unwrap_or(u32::MAX)
+    });
     Gauges { pods, eso_failing }
 }
 
@@ -98,7 +115,13 @@ pub fn build_summary(state: &State, sampler: &Sampler, now: UnixMillis) -> Overv
         secrets: secrets_overview(state),
         external_secrets: external_secrets_overview(state, now),
         warnings: WarningsOverview {
-            freshness: kind_freshness(state, Kind::Event),
+            freshness: match kind_freshness(state, Kind::Event) {
+                Freshness::Live if state.awaits_events() || state.events_failed() => {
+                    Freshness::Untracked
+                }
+                freshness => freshness,
+            },
+            failed: state.events_failed(),
             latest: latest_warnings(state),
         },
         collecting_since: sampler.history().oldest(),
@@ -258,22 +281,23 @@ fn external_secrets_overview(state: &State, now: UnixMillis) -> ExternalSecretsO
     }
 }
 
-/// The latest Warning Events, newest first.
+/// The latest Warning Events of each namespace, newest first: the page shows those of the
+/// namespaces picked.
 fn latest_warnings(state: &State) -> Vec<OverviewWarning> {
     let mut warnings: Vec<&EventCompact> = state
         .events
         .values()
         .filter(|event| event.event_type == EventType::Warning)
         .collect();
-    warnings.sort_by(|first, second| {
-        second
-            .sort_time()
-            .cmp(&first.sort_time())
-            .then_with(|| first.meta.name.as_str().cmp(second.meta.name.as_str()))
-    });
+    warnings.sort_by(|first, second| first.newest_first(second));
+    let mut kept: HashMap<Option<&str>, usize> = HashMap::new();
     warnings
         .into_iter()
-        .take(OVERVIEW_MAX_WARNINGS)
+        .filter(|event| {
+            let kept = kept.entry(event.involved.namespace.as_deref()).or_default();
+            *kept += 1;
+            *kept <= OVERVIEW_MAX_WARNINGS
+        })
         .map(|event| OverviewWarning {
             at: event.sort_time(),
             reason: clean(
@@ -441,6 +465,46 @@ mod tests {
         assert_eq!(summary.pods.freshness, Freshness::Untracked);
         assert!(summary.collecting_since.is_some());
         assert!(!summary.secrets.tracked(), "no Secret watch: not tracked");
+    }
+
+    /// The page shows the warnings of the namespaces picked: a noisy one leaves room for those of
+    /// the others, and so do the objects without a namespace.
+    #[test]
+    fn a_noisy_namespace_leaves_the_warnings_of_the_others() {
+        let warning = |namespace: Option<&str>, number: i64| {
+            serde_json::json!({
+                "meta": {"name": format!("event-{number}"), "namespace": "default"},
+                "involved": {"kind": "Pod", "namespace": namespace, "name": "p"},
+                "event_type": "Warning",
+                "reason": format!("R{number}"),
+                "last_at": START + number * MINUTE_MS,
+            })
+        };
+        let mut events: Vec<serde_json::Value> = (0..3)
+            .map(|number| warning(Some("calm"), number))
+            .chain([warning(None, 3)])
+            .chain((10..22).map(|number| warning(Some("noisy"), number)))
+            .collect();
+        events.push(serde_json::json!({
+            "meta": {"name": "normal", "namespace": "calm"},
+            "involved": {"kind": "Pod", "namespace": "calm", "name": "p"},
+            "reason": "Pulled", "last_at": START + HOUR_MS,
+        }));
+        let fixture: crate::model::StateFixture =
+            serde_json::from_value(serde_json::json!({"events": events})).expect("a state");
+        let latest = latest_warnings(&fixture.into_state());
+        let of = |namespace: Option<&str>| -> Vec<&str> {
+            (latest.iter())
+                .filter(|warning| warning.namespace.as_deref() == namespace)
+                .map(|warning| warning.reason.as_str())
+                .collect()
+        };
+        assert_eq!(of(Some("calm")), ["R2", "R1", "R0"]);
+        assert_eq!(of(None), ["R3"]);
+        let noisy = of(Some("noisy"));
+        assert_eq!(noisy.len(), OVERVIEW_MAX_WARNINGS);
+        assert_eq!(noisy[..2], ["R21", "R20"]);
+        assert!(latest.is_sorted_by(|first, second| first.at >= second.at));
     }
 
     #[test]

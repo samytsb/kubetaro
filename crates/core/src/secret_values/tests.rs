@@ -303,7 +303,7 @@ async fn the_read_is_one_full_get_and_its_answers_map_to_codes() {
     let broken = served(FakeResponse::status(500));
     assert_eq!(
         failure(read_secret_values(&*broken, &read()).await).0,
-        Code::WatchError
+        Code::ReadFailed
     );
 }
 

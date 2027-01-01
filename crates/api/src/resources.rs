@@ -337,6 +337,10 @@ impl HasKey for GenericRow {
     fn key(&self) -> &ObjectKey {
         &self.key
     }
+
+    fn deleted(&self) -> bool {
+        self.deleted
+    }
 }
 
 impl GenericRow {
@@ -402,6 +406,10 @@ pub struct KindView {
     /// The namespaces the rows are limited to (those picked for every list, for a
     /// namespaced kind), empty for "Tous les namespaces" and for a cluster-scoped kind.
     pub namespace: NamespaceFilter,
+    /// The namespaces the rows were listed in: empty for every namespace, else what the other
+    /// namespaces hold is not known (the kind is refused for the whole cluster).
+    #[serde(default)]
+    pub scope: NamespaceFilter,
     /// The columns, priority 0 first.
     pub columns: Vec<ColumnDef>,
     /// How many of the first columns are of priority 0 (shown by default; the others
@@ -429,6 +437,7 @@ impl KindView {
         KindView {
             kind: None,
             namespace: NamespaceFilter::all(),
+            scope: NamespaceFilter::all(),
             columns: Vec::new(),
             primary_columns: 0,
             table_format: true,
@@ -438,6 +447,12 @@ impl KindView {
             views: Vec::new(),
             table: TableSnapshot::empty(TableId::Resources),
         }
+    }
+
+    /// Nothing was read and the first list does not go on (refused, offline, failed): what
+    /// the kind holds is not known, not even that it is empty.
+    pub fn unread(&self) -> bool {
+        self.mode == KindMode::Loading { received: 0 } && self.status != KindStatus::Ok
     }
 }
 
@@ -550,6 +565,9 @@ pub mod argo {
     /// The API group of Argo CD.
     pub const GROUP: &str = "argoproj.io";
 
+    /// The version of the Applications that the app reads.
+    pub const VERSION: &str = "v1alpha1";
+
     /// The plural of Applications.
     pub const APPLICATIONS: &str = "applications";
 
@@ -631,6 +649,9 @@ pub mod cert_manager {
 
     /// The API group of cert-manager.
     pub const GROUP: &str = "cert-manager.io";
+
+    /// The version of the Certificates that the app reads.
+    pub const VERSION: &str = "v1";
 
     /// The API group of the ACME orders and challenges of cert-manager.
     pub const ACME_GROUP: &str = "acme.cert-manager.io";

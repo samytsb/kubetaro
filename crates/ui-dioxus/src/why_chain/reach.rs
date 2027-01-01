@@ -67,7 +67,9 @@ pub fn reach_chain(
             let mut whole = empty_chain(input.key, heading);
             let kind = start_kind(input.key);
             let place = Where::of(input.key.namespace.as_deref());
-            whole.notes.extend(unread_note(catalog, kind, read, place));
+            whole
+                .notes
+                .extend(unread_note(catalog, kind, read, place, context));
             whole.reveal_key = reveal_key_of(&[&input.key.name, "unread"]);
             whole.copy = summary_copy(catalog, &whole, &[], &[], context);
             WhyState::Shown(Box::new(whole))
@@ -77,9 +79,10 @@ pub fn reach_chain(
                 catalog,
                 reach,
                 events: input.events,
+                context,
                 now,
             };
-            WhyState::Shown(Box::new(way.chain(expanded, others_open, context)))
+            WhyState::Shown(Box::new(way.chain(expanded, others_open)))
         }
     }
 }
@@ -144,6 +147,7 @@ impl From<Said> for WhyNote {
         WhyNote {
             text: said.text,
             cluster: said.cluster,
+            command: None,
             service: None,
         }
     }
@@ -247,12 +251,14 @@ impl<'a> Where<'a> {
 }
 
 /// The note of a step that could not be read: the right that is missing and the command that
-/// checks it, or why it failed. `None` for a step that was read, or never asked for.
+/// checks it on `context`, or why `step` failed. `None` for a step that was read, or never asked
+/// for.
 pub(super) fn unread_note(
     catalog: &Catalog,
     step: &str,
     read: &ChainRead,
     place: Where<'_>,
+    context: Option<&str>,
 ) -> Option<WhyNote> {
     match read {
         ChainRead::Listed | ChainRead::Loading => None,
@@ -275,15 +281,11 @@ pub(super) fn unread_note(
                     &[("verb", verb), ("resource", resource)],
                 ),
             };
-            let values = [
-                ("step", step),
-                ("verb", verb),
-                ("resource", resource),
-                ("command", &command),
-            ];
+            let values = [("verb", verb.as_str()), ("resource", resource.as_str())];
             Some(WhyNote {
                 text: catalog.text_with(reach_keys::FORBIDDEN, &values),
-                cluster: vec![command.clone(), resource.clone()],
+                cluster: vec![resource.clone()],
+                command: Some(with_context(command, context)),
                 service: None,
             })
         }
@@ -322,7 +324,7 @@ pub(super) fn link(id: u32, kind: &str, name: String, tone: Tone) -> WhyNode {
     WhyNode {
         id,
         kind: kind.to_string(),
-        icon: icon_of_name(kind),
+        icon: NodeIcon::Kind,
         object: None,
         name,
         sentence: String::new(),
@@ -381,23 +383,34 @@ fn selects(service: &ServiceHop) -> bool {
     service.exists && service.backing == Backing::Selector
 }
 
+/// Whether what is broken is that no Pod answers behind the Service.
+fn is_about_pods(found: &ReachBreak) -> bool {
+    matches!(
+        found.what,
+        BreakKind::NoPodSelected
+            | BreakKind::ScaledToZero { .. }
+            | BreakKind::NoPodCreated { .. }
+            | BreakKind::NoPodReady
+    )
+}
+
 /// The way being drawn.
 struct Way<'a> {
     catalog: &'a Catalog,
     reach: &'a Reach,
     events: &'a [DetailEvent],
+    /// The context in use.
+    context: Option<&'a str>,
     now: UnixMillis,
 }
 
 impl Way<'_> {
-    fn chain(&self, expanded: bool, others_open: bool, context: Option<&str>) -> WhyChain {
+    fn chain(&self, expanded: bool, others_open: bool) -> WhyChain {
         let catalog = self.catalog;
         // A weak lead is never the cause: the whole way is drawn.
-        let main = self
-            .reach
-            .breaks
-            .first()
-            .filter(|found| found.certain || !matches!(found.gravity, BreakGravity::Attention));
+        let main = self.reach.breaks.first().filter(|found| {
+            found.was_proven() || !matches!(found.gravity, BreakGravity::Attention)
+        });
         let blocks = match main {
             Some(found) => self.broken(found),
             None => self.whole(),
@@ -409,7 +422,13 @@ impl Way<'_> {
             _ => None,
         });
         let mut whole = empty_chain(&self.reach.start, self.headline(main));
-        whole.header.gravity = cause.as_ref().and_then(|node| gravity_of(node.tone));
+        // An old list of Pods makes a cause less sure, not less serious.
+        whole.header.gravity = cause.as_ref().and_then(|node| match main {
+            Some(found) if found.was_proven() && found.gravity == BreakGravity::Critical => {
+                Some(Gravity::Critical)
+            }
+            _ => gravity_of(node.tone),
+        });
         whole.header.probable = main.is_some_and(|found| !found.certain);
         whole.header.cause = cause.as_ref().map(cause_text);
         whole.header.affected = main.and_then(|found| self.affected(found));
@@ -436,7 +455,7 @@ impl Way<'_> {
                 .map(|segment| segment.text.as_str())
                 .collect::<String>(),
         ]);
-        whole.copy = summary_copy(catalog, &whole, &every, &[], context);
+        whole.copy = summary_copy(catalog, &whole, &every, &[], self.context);
         whole
     }
 
@@ -594,7 +613,7 @@ impl Way<'_> {
                 OtherRow {
                     id: u32::try_from(index).unwrap_or(u32::MAX),
                     severity: match found.gravity {
-                        BreakGravity::Critical if found.certain => "crit",
+                        BreakGravity::Critical if found.was_proven() => "crit",
                         _ => "warn",
                     },
                     sentence: self.catalog.text_with(key, &values),
@@ -1000,12 +1019,10 @@ impl Way<'_> {
                 _ => Tone::Good,
             };
             if pods.selected > 0 {
-                let state = catalog.text_with(
+                let state = catalog.text_count(
                     reach_keys::PODS_READY,
-                    &[
-                        ("ready", &pods.ready.to_string()),
-                        ("pods", &pods.selected.to_string()),
-                    ],
+                    u64::from(pods.ready),
+                    &[("pods", &catalog.count(u64::from(pods.selected)))],
                 );
                 let tone = node.tone;
                 node = node.with_state(vec![part(state, tone)]);
@@ -1225,9 +1242,22 @@ impl Way<'_> {
         if let Some(hop) = hop.filter(|hop| hop.exists) {
             notes.extend(self.service_notes(hop));
         }
-        let stale =
-            |hop: &ServiceHop| selects(hop) && hop.pods.read == ChainRead::Listed && !hop.pods.live;
-        if self.reach.services.iter().any(stale) {
+        // Nothing rests on that list where the EndpointSlices prove what is wrong with the Pods.
+        let is_proven = |index: usize| {
+            let breaks = self.reach.breaks.iter();
+            let mut breaks = breaks.filter(|found| found.service == Some(index));
+            breaks
+                .clone()
+                .any(|found| found.certain && is_about_pods(found))
+                && breaks.all(|found| found.certain)
+        };
+        let stale = |(index, hop): (usize, &ServiceHop)| {
+            selects(hop)
+                && hop.pods.read == ChainRead::Listed
+                && !hop.pods.live
+                && !is_proven(index)
+        };
+        if self.reach.services.iter().enumerate().any(stale) {
             notes.push(WhyNote::plain(catalog.text(reach_keys::PODS_STALE)));
         }
         if let Some(hop) = self.untracked() {
@@ -1299,43 +1329,35 @@ impl Way<'_> {
 
     /// The steps that could not be read, in the order of the way.
     fn unread(&self) -> Vec<WhyNote> {
-        let catalog = self.catalog;
+        let note = |step: &str, read: &ChainRead, place: Where<'_>| {
+            unread_note(self.catalog, step, read, place, self.context)
+        };
         let place = Where::of(self.reach.start.namespace.as_deref());
         let mut notes: Vec<Option<WhyNote>> = self.unread_gateways();
         if let Some(ingress) = &self.reach.ingress {
             if let Some(read) = &ingress.class_read {
-                notes.push(unread_note(catalog, "IngressClass", read, Where::Cluster));
+                notes.push(note("IngressClass", read, Where::Cluster));
             }
             for tls in &ingress.tls {
-                notes.push(unread_note(catalog, "Secret", &tls.read, place));
+                notes.push(note("Secret", &tls.read, place));
             }
         }
         for hop in &self.reach.services {
             let place = Where::of(hop.key.namespace.as_deref());
             if let Some(read) = &hop.grants_read {
-                notes.push(unread_note(catalog, "ReferenceGrant", read, place));
+                notes.push(note("ReferenceGrant", read, place));
             }
-            notes.push(unread_note(catalog, "Service", &hop.read, place));
+            notes.push(note("Service", &hop.read, place));
             if !hop.exists {
                 continue;
             }
-            notes.push(unread_note(
-                catalog,
-                "EndpointSlice",
-                &hop.slices.read,
-                place,
-            ));
+            notes.push(note("EndpointSlice", &hop.slices.read, place));
             if selects(hop) {
-                notes.push(unread_note(catalog, "Pod", &hop.pods.read, place));
-                notes.push(unread_note(
-                    catalog,
-                    "NetworkPolicy",
-                    &hop.policies.read,
-                    place,
-                ));
+                notes.push(note("Pod", &hop.pods.read, place));
+                notes.push(note("NetworkPolicy", &hop.policies.read, place));
             }
             if let Some(read) = &hop.workloads_read {
-                notes.push(unread_note(catalog, "Deployment, StatefulSet", read, place));
+                notes.push(note("Deployment, StatefulSet", read, place));
             }
         }
         notes.into_iter().flatten().collect()
@@ -1410,10 +1432,7 @@ impl Way<'_> {
             }
             _ => return None,
         };
-        let label = match kind {
-            "Gateway" => self.catalog.text(reach_keys::OPEN_GATEWAY),
-            kind => self.catalog.open_kind(&safe(kind)),
-        };
+        let label = self.catalog.open_kind(&safe(kind));
         Some(OpenAction { label, target })
     }
 }

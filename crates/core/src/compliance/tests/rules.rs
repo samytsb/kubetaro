@@ -7,6 +7,7 @@ use super::super::{also_covered, engine, refused_by, starters};
 use super::*;
 use crate::confirmed::WriteObject;
 use crate::create::read_manifests;
+use crate::scans::Runs;
 
 fn part_modes(rule: &Definition) -> Vec<(&str, Option<PolicyMode>)> {
     rule.parts
@@ -36,7 +37,10 @@ fn a_policy_of_the_first_family_has_the_mode_of_its_actions() {
     }
     let rule = read(&cluster_policy("labels", "Audit"));
     assert_eq!(rule.does, PolicyDoes::Checks);
-    assert_eq!(rule.says, "the label team is missing", "no description");
+    assert_eq!(
+        rule.says, "",
+        "no description, and each part says another thing"
+    );
     assert_eq!(rule.offers, PolicyMode::ALL);
     assert_eq!(rule.health, PolicyHealth::Ready);
     assert!(rule.tolerates && rule.background);
@@ -52,6 +56,23 @@ fn a_policy_of_the_first_family_has_the_mode_of_its_actions() {
     let rule = read(&older);
     assert_eq!(rule.stance, PolicyStance::One(Observe));
     assert_eq!(rule.offers, [Block, Observe]);
+}
+
+/// The message of one part says nothing of who breaks another one.
+#[test]
+fn a_rule_without_a_description_says_what_all_its_parts_say() {
+    let team = "the label team is missing";
+    let mut one = cluster_policy("labels", "Audit");
+    one["spec"]["rules"][1]["validate"]["message"] = json!(team);
+    assert_eq!(read(&one).says, team, "twice the same");
+    one["spec"]["rules"][1]["validate"]["message"] = Value::Null;
+    assert_eq!(read(&one).says, team, "the other one says nothing");
+
+    let mut new = validating_policy("host", json!(["Audit"]));
+    let own = json!({"expression": "object.spec.hostPID != true", "message": "no host PID"});
+    let list = new["spec"]["validations"].as_array_mut().expect("a list");
+    list.push(own);
+    assert_eq!(read(&new).says, "");
 }
 
 #[test]
@@ -380,10 +401,30 @@ fn target(workload: Option<(&str, &str)>) -> ExceptionFor {
     }
 }
 
+/// The page names them by their Node, and Kubernetes ends their name with it.
+#[test]
+fn an_exception_for_the_static_pods_of_a_node_covers_them() {
+    let mut state = shop();
+    state.upsert_pod(pod("etcd-worker-1", Some(("Node", "worker-1"))));
+    let top = Runs::of(&state, &[]).top(Some("shop"), "Pod", "etcd-worker-1");
+    let (kind, name) = top.expect("it runs");
+    assert_eq!((kind.as_str(), name.as_str()), ("Node", "worker-1"));
+
+    let rule = rule_object(KYVERNO_OLD_GROUP, "ClusterPolicy", None);
+    let made = exception_of(&rule, "v2", "shop", &target(Some((&kind, &name))), "why");
+    let (_, object) = made.expect("an exception");
+    let names = object["spec"]["match"]["any"][1]["resources"]["names"].clone();
+    let names: Vec<String> = serde_json::from_value(names).expect("names");
+    let covers = |pod: &str| names.iter().any(|pattern| stands_for(pattern, pod));
+    assert!(covers("etcd-worker-1"), "{names:?}");
+    assert!(!covers("etcd-worker-10") && !covers("db-0"), "{names:?}");
+}
+
 #[test]
 fn an_exception_the_app_writes_is_read_again_in_words() {
     let targets = [
         target(None),
+        target(Some(("Node", "worker-1"))),
         target(Some(("Deployment", "api.v2"))),
         target(Some(("StatefulSet", "db"))),
         target(Some(("CronJob", "nightly"))),
@@ -507,6 +548,56 @@ fn the_exceptions_of_two_rules_never_have_the_same_name() {
     assert_eq!(different.len(), names().len(), "{different:?}");
     // The same exception has the same name: the server refuses to make it twice.
     assert_eq!(names(), names());
+}
+
+#[test]
+fn the_labels_that_pick_the_namespaces_of_a_rule_are_not_all_of_them() {
+    let picks = json!({"matchLabels": {"tier": "1"}});
+    let old = |matched: Value| {
+        let mut policy = cluster_policy("labels", "Audit");
+        policy["spec"]["rules"] = json!([{"name": "team", "match": {"any": matched},
+            "validate": {"message": "the label team is missing"}}]);
+        read(&policy).targets
+    };
+    let new = with(
+        validating_policy("host", json!(["Audit"])),
+        json!({"spec": {"matchConstraints": {"namespaceSelector": picks}}}),
+    );
+    let gatekeeper = |matched: Value| {
+        let more = json!({"spec": {"match": matched}});
+        read(&with(constraint("team", "deny"), more)).targets
+    };
+    let by_labels = json!({"resources": {"kinds": ["Pod"], "namespaceSelector": picks}});
+    for targets in [
+        old(json!([by_labels])),
+        read(&new).targets,
+        gatekeeper(json!({"namespaceSelector": picks})),
+    ] {
+        assert!(targets.by_labels && !targets.narrowed, "{targets:?}");
+        assert!(targets.namespaces.is_empty(), "{targets:?}");
+    }
+
+    // One part of the rule is enough to reach them all.
+    let all = json!({"resources": {"kinds": ["Service"]}});
+    let every = old(json!([by_labels, all]));
+    assert!(!every.by_labels && !every.narrowed, "{every:?}");
+    let shop = json!({"resources": {"kinds": ["Pod"], "namespaces": ["shop"]}});
+    let some = old(json!([by_labels, shop]));
+    assert_eq!(
+        (some.by_labels, some.namespaces),
+        (true, vec!["shop".to_string()])
+    );
+
+    // Names and labels at once: the labels narrow the names.
+    let both = json!({"resources": {"kinds": ["Pod"], "namespaces": ["shop"],
+        "namespaceSelector": picks}});
+    for targets in [
+        old(json!([both])),
+        gatekeeper(json!({"namespaces": ["shop"], "namespaceSelector": picks})),
+    ] {
+        assert!(!targets.by_labels && targets.narrowed, "{targets:?}");
+        assert_eq!(targets.namespaces, ["shop"]);
+    }
 }
 
 #[test]

@@ -16,6 +16,13 @@ pub fn is_due(last: Option<UnixMillis>, now: UnixMillis, interval: DurationMilli
     last.is_none_or(|last| now < last || now - last >= interval)
 }
 
+/// Whether the time `at`, set at most `longest` ahead, has come at `now`. Further ahead than that,
+/// the clock was set back: it has come too, for it would otherwise wait until the clock is there
+/// again.
+pub fn has_come(at: UnixMillis, now: UnixMillis, longest: DurationMillis) -> bool {
+    now >= at || at - now > longest
+}
+
 /// A duration in milliseconds as kubectl writes it (`HumanDuration` of k8s.io/apimachinery):
 /// `45s`, `5m30s`, `5m`, `3h20m`, `12h`, `5d3h`, `120d`, `2y30d`. Two seconds or more under zero
 /// give `<invalid>`.
@@ -59,6 +66,24 @@ pub fn human_duration(millis: i64) -> String {
     format!("{years}y")
 }
 
+/// A duration that somebody wrote in a manifest (a refresh interval, a pause, a timeout), in its
+/// largest whole units, nothing rounded: `1h`, `1h30m`, `1m30s` for `90s`, `1d` for `24h`.
+/// [`human_duration`] is for the ages, which `kubectl` rounds and calls `60m` until three hours.
+pub fn chosen_duration(millis: DurationMillis) -> String {
+    let mut seconds = millis.max(0) / 1_000;
+    let mut text = String::new();
+    for (unit, name) in [(86_400, "d"), (3_600, "h"), (60, "m"), (1, "s")] {
+        if seconds >= unit {
+            text.push_str(&format!("{}{name}", seconds / unit));
+            seconds %= unit;
+        }
+    }
+    if text.is_empty() {
+        text.push_str("0s");
+    }
+    text
+}
+
 /// `"5m"` when the remainder is zero, `"5m30s"` otherwise.
 fn with_remainder(value: i64, unit: &str, remainder: i64, remainder_unit: &str) -> String {
     if remainder == 0 {
@@ -82,6 +107,34 @@ mod tests {
         assert!(!is_due(Some(HOUR), HOUR + MINUTE - 1, MINUTE));
         assert!(is_due(Some(HOUR), HOUR + MINUTE, MINUTE));
         assert!(is_due(Some(HOUR), HOUR - 1, MINUTE));
+    }
+
+    #[test]
+    fn a_clock_set_back_waits_for_nothing() {
+        let at = HOUR + MINUTE;
+        assert!(!has_come(at, HOUR, MINUTE));
+        assert!(!has_come(at, at - 1, MINUTE));
+        assert!(has_come(at, at, MINUTE));
+        assert!(has_come(at, HOUR - 1, MINUTE));
+        assert!(has_come(0, HOUR, MINUTE));
+    }
+
+    #[test]
+    fn a_duration_somebody_wrote_keeps_its_units() {
+        for (millis, text) in [
+            (0, "0s"),
+            (30_000, "30s"),
+            (60_000, "1m"),
+            (90_000, "1m30s"),
+            (HOUR, "1h"),
+            (90 * MINUTE, "1h30m"),
+            (HOUR + 1_000, "1h1s"),
+            (DAY, "1d"),
+            (36 * HOUR, "1d12h"),
+            (90 * DAY, "90d"),
+        ] {
+            assert_eq!(chosen_duration(millis), text);
+        }
     }
 
     #[test]

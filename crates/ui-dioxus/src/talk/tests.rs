@@ -16,7 +16,8 @@ use kd_api::talk::{
 fn press(ui: &mut UiState, report: &TalkReport, key: KeyInput) -> KeyOutcome {
     let pods = crate::fixture::screen_two_pods();
     let kinds = crate::fixture::access::kinds();
-    let shown = shown(Some(report), &ui.talk).and_then(|report| page(&catalog(), report, &ui.talk));
+    let shown =
+        shown(Some(report), &ui.talk).and_then(|report| page(&catalog(), report, &ui.talk, None));
     ui.talk.stops = shown.map(|page| stops(&page)).unwrap_or_default();
     let outcome = handle_key(
         ui,
@@ -59,7 +60,7 @@ fn named(name: KeyName) -> KeyInput {
 
 /// The page of `report` in French, on its own question.
 fn french(report: &TalkReport) -> Page {
-    page(&catalog(), report, &ui_of(report).talk).expect("an answer")
+    page(&catalog(), report, &ui_of(report).talk, Some("kind-dev")).expect("an answer")
 }
 
 fn plain(text: &str) -> String {
@@ -269,6 +270,31 @@ fn the_nearest_rule_says_the_one_thing_that_misses() {
     );
 }
 
+/// The column has the address in its title: the line says what it is.
+#[test]
+fn an_address_under_a_rule_for_pods_is_said_to_be_one() {
+    let is_pod = crate::fixture::talk::check(CheckWhat::Pods, "", Some("203.0.113.9"), Sure::No);
+    let page = french(&with(blocked(), |answer| {
+        let asked = TalkRule {
+            near: true,
+            checks: vec![is_pod],
+            ..rule(policy("payments", "api-ingress"), TalkPeer::Everybody, &[])
+        };
+        answer.into = ruled_half(TalkWay::In, TalkPass::Nothing, vec![asked]);
+    }));
+    let shown = page.lines.iter().find_map(|line| match line {
+        Line::Checks(checks) => checks.rows.first(),
+        _ => None,
+    });
+    let line = shown.expect("what the rule asks for");
+    assert_eq!(
+        (line.what.as_str(), line.wanted.as_str()),
+        ("Ce que c'est", "un Pod")
+    );
+    assert_eq!(line.found, "adresse hors du cluster");
+    assert!(line.is_said, "words, not a value");
+}
+
 #[test]
 fn a_rule_that_refuses_says_so_and_so_does_one_that_keeps_some_requests() {
     let page = french(&refused());
@@ -332,11 +358,12 @@ fn what_the_app_cannot_know_is_said() {
     assert!(page.lede.starts_with("L'app ne peut pas dire si"));
     assert_eq!(page.gaps.len(), 1);
     assert!(page.gaps[0].text.contains("dans payments"));
-    assert!(
-        page.gaps[0]
-            .command
-            .as_deref()
-            .is_some_and(|command| command.contains("networkpolicies.networking.k8s.io"))
+    assert_eq!(
+        page.gaps[0].command.as_deref(),
+        Some(
+            "kubectl auth can-i list networkpolicies.networking.k8s.io --namespace payments \
+             --context=kind-dev"
+        )
     );
     // A network plugin that applies nothing.
     let mut report = blocked();
@@ -462,7 +489,7 @@ fn the_keys_do_what_the_module_says() {
     let first = "in-kubernetes-payments/api-ingress-0";
     // The nearest rule shows what it asks for at once.
     let open = |ui: &UiState| {
-        page(&catalog(), &report, &ui.talk)
+        page(&catalog(), &report, &ui.talk, None)
             .expect("an answer")
             .lines
             .iter()
@@ -526,6 +553,12 @@ fn enter_opens_the_policy_and_the_way_back_has_its_question() {
     press(&mut ui, &report, named(KeyName::Enter));
     let detail = ui.detail.as_ref().expect("the detail of the policy");
     assert_eq!(detail.key, policy("payments", "api-ingress"));
+    let policies = ResourceId::of("networking.k8s.io", "networkpolicies");
+    assert_eq!(
+        ui.screen,
+        Screen::Kind(policies),
+        "over the list of its kind"
+    );
     ui.talk = TalkUi::default();
     let _ = go_back(&mut ui);
     assert_eq!(ui.screen, Screen::Talk);

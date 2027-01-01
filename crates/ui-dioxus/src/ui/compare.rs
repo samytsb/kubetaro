@@ -11,7 +11,7 @@ use kd_catalog::compare::keys;
 
 use super::icons::frame::FrameIcon;
 use super::upgrade::parts;
-use super::{View, icons};
+use super::{View, icons, read_again, with_key};
 use crate::clipboard;
 use crate::compare::{
     Cell, Center, Choice, Cluster, Detail, Door, Fold, GapText, Inside, Line, Lone, Offer, Page,
@@ -19,6 +19,7 @@ use crate::compare::{
 };
 use crate::keys::{Effect, KeyInput, KeyName, focus_region};
 use crate::live::Banner;
+use crate::shortcuts::Stroke;
 use crate::state::{Region, UiState};
 use crate::text::display_safe;
 use crate::upgrade::{Enter, joined};
@@ -87,11 +88,6 @@ pub fn shown(view: &View) -> Shown {
             .map(crate::compare::stops)
             .unwrap_or_default(),
     }
-}
-
-/// The text of a control and the key that does the same.
-fn with_key(label: &str, key: &str) -> String {
-    format!("{label} ({key})")
 }
 
 // ---------------------------------------------------------------- the page
@@ -253,7 +249,7 @@ fn copy_button(view: &View) -> Element {
             span { class: "kbd", "y" }
         }
         if let Some(source) = source {
-            pre { id: MARKDOWN_ID, class: "vh", "aria-hidden": "true", "{source}" }
+            pre { id: MARKDOWN_ID, class: "copy-source selectable", "aria-hidden": "true", "{source}" }
         }
     }
 }
@@ -267,12 +263,9 @@ fn markdown(view: &View) -> Option<String> {
 
 /// Copies the page in Markdown, then says so.
 pub fn copy(view: &View) {
-    if clipboard::COPIES_IN_WEBVIEW {
-        super::banner::copy_element_text(MARKDOWN_ID);
-    } else if !markdown(view).is_some_and(|text| clipboard::copy_text(&text)) {
-        return;
+    if let Some(text) = markdown(view) {
+        super::banner::copy_text(view, MARKDOWN_ID, &text, note_copy);
     }
-    note_copy(view);
 }
 
 /// The page is in the clipboard: its button says so.
@@ -291,28 +284,23 @@ fn read_at(view: &View) -> Element {
     let catalog = view.catalog();
     let sides = Sides::of(view, &view.ui);
     let reading = sides.report.is_none_or(|report| report.reading);
-    let text = match sides.report.and_then(|report| report.read_at) {
-        Some(at) if !reading => {
-            let time = catalog.date_time(at, view.frame.now);
-            catalog.text_with(kd_catalog::rights::keys::READ_AT, &[("time", &time)])
-        }
+    let nothing_read = |report: &CompareReport| {
+        let answer = report.answer.as_ref();
+        answer.is_some_and(|answer| answer.nothing_read)
+    };
+    let read = |report: &CompareReport| Some((report.read_at?, nothing_read(report)));
+    let text = match sides.report.and_then(read) {
+        Some((at, nothing_read)) if !reading => super::read_at(view, at, nothing_read),
         _ => catalog.text(keys::READING),
     };
     let label = catalog.text(keys::REFRESH);
-    let title = with_key(&label, "r");
-    let click_view = view.clone();
+    let again = read_again(view, "cmp-again", 15, &label, reading, |view| {
+        view.update(|_| crate::compare::refresh());
+    });
     rsx! {
         div { class: "cmp-read", role: "status",
             span { "{text}" }
-            button {
-                class: "cmp-again",
-                r#type: "button",
-                title: "{title}",
-                "aria-label": "{label}",
-                disabled: reading,
-                onclick: move |_| click_view.update(|_| crate::compare::refresh()),
-                {icons::sync(15)}
-            }
+            {again}
         }
     }
 }
@@ -497,7 +485,8 @@ fn popover(view: &View, menu: &SideMenu, label: &str) -> Element {
         .collect();
     let outside_view = view.clone();
     let input_view = view.clone();
-    let mut list_handle = view.handles.namespace_list;
+    let handles = view.handles;
+    let mut list_handle = handles.namespace_list;
     rsx! {
         div {
             class: "menu-catcher",
@@ -521,12 +510,7 @@ fn popover(view: &View, menu: &SideMenu, label: &str) -> Element {
                     "aria-controls": MENU_ID,
                     "aria-expanded": "true",
                     "aria-activedescendant": "{active}",
-                    onmounted: move |event| {
-                        let element = event.data();
-                        spawn(async move {
-                            let _ = element.set_focus(true).await;
-                        });
-                    },
+                    onmounted: move |event| super::protected::focus_on_mount(handles, &event),
                     oninput: move |event| {
                         let text = event.value();
                         input_view
@@ -673,6 +657,7 @@ fn ask(view: &View, question: &Question) -> Element {
     let namespace = catalog.text(keys::ASK_NAMESPACE);
     let access = catalog.text(keys::ASK_ACCESS);
     let read = catalog.text(keys::ASK_READ);
+    let keycap = view.cap(Stroke::Enter);
     let cancel = catalog.text(kd_catalog::keys::ACTION_CANCEL);
     let compare = &view.ui.compare;
     let typed = match (&compare.typed, &compare.right) {
@@ -686,17 +671,25 @@ fn ask(view: &View, question: &Question) -> Element {
     let enter_view = view.clone();
     let read_view = view.clone();
     let cancel_view = view.clone();
+    let handles = view.handles;
+    let mut field = handles.compare_field;
     rsx! {
         section { class: "cmp-ask", "aria-label": "{question.title}",
             h2 { "{question.title}" }
             if let Some(note) = &question.note {
-                p { class: "note", role: "status", "{note}" }
+                p {
+                    class: "note",
+                    role: "status",
+                    onmounted: move |_| correct(handles),
+                    "{note}"
+                }
             }
             p { "{question.text}" }
             div { class: "field",
                 span { "{cluster}" }
                 span { class: "own",
                     b { "{question.cluster}" }
+                    " "
                     span { class: "host", title: "{question.server}", "{question.server}" }
                 }
                 label { r#for: NAMESPACE_ID, "{namespace}" }
@@ -710,10 +703,8 @@ fn ask(view: &View, question: &Question) -> Element {
                     "autocorrect": "off",
                     "aria-invalid": if ready { "false" } else { "true" },
                     onmounted: move |event| {
-                        let element = event.data();
-                        spawn(async move {
-                            let _ = element.set_focus(true).await;
-                        });
+                        field.set(Some(event.data()));
+                        super::protected::focus_on_mount(handles, &event);
                     },
                     onfocus: move |_| {
                         focus_view
@@ -757,7 +748,7 @@ fn ask(view: &View, question: &Question) -> Element {
                     disabled: !ready,
                     onclick: move |_| read_view.update(crate::compare::read),
                     "{read}"
-                    span { class: "kbd", "↵" }
+                    span { class: "kbd", "{keycap}" }
                 }
                 button {
                     class: "btn",
@@ -767,6 +758,14 @@ fn ask(view: &View, question: &Question) -> Element {
                 }
             }
         }
+    }
+}
+
+/// The name of the namespace is to correct: its field has the keyboard, there already or drawn
+/// with the question.
+pub(super) fn correct(handles: super::Handles) {
+    if let Some(field) = handles.compare_field.peek().clone() {
+        super::take_focus(handles, field);
     }
 }
 
@@ -1002,8 +1001,10 @@ fn row(view: &View, row: &Row, current: Option<&str>) -> Element {
             span { class: "cmp-chev", {icons::chevron_right(13)} }
             span { class: "cmp-name", title: "{title}",
                 b { "{row.name}" }
+                " "
                 span { class: "k", "{row.kind}" }
                 if let Some(tag) = &row.tag {
+                    " "
                     span { class: "cmp-tag", "{tag}" }
                 }
             }
@@ -1100,6 +1101,7 @@ fn lone(view: &View, line: &Lone, current: Option<&str>) -> Element {
             span {}
             span { class: "cmp-name", title: "{line.name} {line.kind}",
                 b { "{line.name}" }
+                " "
                 span { class: "k", "{line.kind}" }
             }
             span {}
@@ -1144,6 +1146,7 @@ fn fold(view: &View, fold: &Fold, current: Option<&str>) -> Element {
             span { class: "cmp-chev", {icons::chevron_right(13)} }
             span { class: "t", title: "{fold.title}, {fold.about}",
                 b { "{fold.title}" }
+                " "
                 span { class: "m", "{fold.about}" }
             }
         }

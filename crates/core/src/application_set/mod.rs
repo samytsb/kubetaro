@@ -32,7 +32,7 @@ use serde_json::{Value, json};
 use crate::application::KeyOf;
 use crate::argo_rollout::{array, number, said, text, time};
 use crate::auth::sanitize::REDACTED;
-use crate::operate::{shown, without_credentials};
+use crate::operate::{shown, shown_address};
 
 /// The settings of a generator that are not the generator.
 const SELECTOR: &str = "selector";
@@ -45,9 +45,9 @@ pub fn is_application_set(kind: Kind) -> bool {
     kind == Kind::Resource(ResourceId::of(GROUP, APPLICATION_SETS))
 }
 
-/// What the ApplicationSet `set` (as read) makes, and why not more. `key_of` gives the key of
-/// an Application.
-pub fn depth(set: &Value, key_of: KeyOf<'_>) -> ApplicationSetDepth {
+/// What the ApplicationSet `set` (as read) makes, and why not more. `made`: the app holds an
+/// Application that belongs to it. `key_of` gives the key of an Application.
+pub fn depth(set: &Value, made: bool, key_of: KeyOf<'_>) -> ApplicationSetDepth {
     let steps = steps(set);
     let mut applications = applications(set);
     let own = text(set, "/metadata/namespace");
@@ -80,7 +80,9 @@ pub fn depth(set: &Value, key_of: KeyOf<'_>) -> ApplicationSetDepth {
     let mut read = ApplicationSetDepth {
         generators: generators(set),
         more,
-        listed: held > 0 || set.pointer("/status/resourcesCount").is_some(),
+        // With no Application Argo CD writes no list either: only one of them proves that this
+        // Argo CD writes none.
+        listed: held > 0 || set.pointer("/status/resourcesCount").is_some() || !made,
         steps_off: !steps.is_empty()
             && !applications.is_empty()
             && array(set, "/status/applicationStatus").next().is_none()
@@ -142,7 +144,7 @@ fn why(set: &Value, read: &mut ApplicationSetDepth) {
         }
         return;
     }
-    if read.applications.is_empty() && read.more == 0 {
+    if read.applications.is_empty() && read.more == 0 && read.listed {
         say(SetWhy::Empty, None);
         read.since = condition(set, "ResourcesUpToDate")
             .and_then(|held| time(held.get("lastTransitionTime")));
@@ -182,7 +184,7 @@ fn applications(set: &Value) -> Vec<MadeApplication> {
                 namespace: text(held, "/namespace"),
                 sync: text(held, "/status"),
                 health: text(held, "/health/status"),
-                message: text(held, "/health/message"),
+                message: said(held.pointer("/health/message")),
                 ..MadeApplication::default()
             })
         })
@@ -266,8 +268,7 @@ fn generator(entry: &Value, nested: bool, read: &mut Vec<Generator>) {
     }) else {
         return;
     };
-    let source = text(body, "/repoURL")
-        .map(|url| without_credentials(&url))
+    let source = shown_address(body.pointer("/repoURL"))
         .or_else(|| text(body, "/configMapRef/name"))
         .or_else(|| text(body, "/configMapRef"))
         .or_else(|| forge(body));
@@ -325,7 +326,7 @@ fn blank(value: &Value) -> bool {
 
 /// The cell "Status" of the list.
 pub(crate) fn status_cell(set: &Value) -> Value {
-    let read = depth(set, &|_, _, _, _| None);
+    let read = depth(set, false, &|_, _, _, _| None);
     match read.why {
         Some(why) if why.fails() => json!("Error"),
         Some(SetWhy::NotSeen) => Value::Null,
@@ -338,7 +339,7 @@ pub(crate) fn status_cell(set: &Value) -> Value {
 
 /// The cell "Applications" of the list.
 pub(crate) fn count_cell(set: &Value) -> Value {
-    let read = depth(set, &|_, _, _, _| None);
+    let read = depth(set, false, &|_, _, _, _| None);
     json!(read.count())
 }
 

@@ -6,7 +6,7 @@
    ====================================================================== */
 
 /* ---------- The two buttons under what fails ---------- */
-.inc-links { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 2px 0 var(--space-4); }
+.inc-links { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-4) 0; }
 .inc-links > .full-why { margin: 0; }
 .others + .inc-links { margin-top: var(--space-2); }
 .detail-body > .inc-links { flex: none; margin: 18px 0 0; }

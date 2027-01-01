@@ -13,6 +13,7 @@ use kd_ui_dioxus::fixture::group::nodes;
 use kd_ui_dioxus::fixture::upgrade::{
     answer, calm_report, manifests_answer, refused, report, upgrade_fixture, upgrade_ui,
 };
+use kd_ui_dioxus::keys::{Effect, FocusTarget};
 use kd_ui_dioxus::source::{Fixture, Source};
 use kd_ui_dioxus::state::{Screen, UiState, WindowSize};
 use kd_ui_dioxus::ui::{App, AppContext};
@@ -146,17 +147,17 @@ fn the_page_says_what_to_settle_before_the_next_version() {
             "Drain des Nodes 5",
             "api Exige 1 Pod prêt sur 1 : n'autorise jamais d'en arrêter un PodDisruptionBudget payments worker-3",
             "checkout Exige 3 Pods prêts, 2 pour l'instant : débloqué quand 2 Pods de plus seront prêts PodDisruptionBudget checkout 3 Nodes",
-            "importer-0 Choisi par 2 budgets, importer et batch : Kubernetes refuse l'éviction Pod batch worker-5",
+            "importer-0 Dans 2 budgets, importer et batch : Kubernetes refuse l'éviction Pod batch worker-5",
             "debug-toolbox Sans contrôleur : le drain s'arrête, et rien ne le recrée si on le supprime Pod default worker-2",
             "ledger-db-0 Son volume est sur ce Node : il ne peut pas repartir ailleurs Pod payments worker-3",
-            "19 workloads à 1 seul réplica : coupés le temps que leur Pod reparte ailleurs",
+            "19 workloads à 1 seul réplica : coupure le temps que le Pod reparte ailleurs",
             "412 Pods avec un emptyDir : son contenu est perdu avec le Pod",
             "Webhooks d'admission 1",
             "validate.policy.example.com Refuse les Pods et les Deployments : aucun Pod prêt derrière policy-webhook ValidatingWebhook policy-system",
             "Ce que cette page ne vérifie pas",
             "Argo CD, External Secrets, cert-manager",
             "jusqu'à la 1.38",
-            "Le compteur est celui d'une seule API server",
+            "Les appels aux API dépréciées sont comptés par une seule API server",
         ],
     );
     // The sure ones have the dot, the others the ring.
@@ -256,7 +257,14 @@ fn a_tab_shows_its_part_and_the_releases_once_they_were_read() {
     reading.releases.reading = true;
     let html = page("upgrade-reading-releases", &report(reading), &ui);
     assert!(text(center(&html)).contains("Lecture des manifestes…"));
-    assert!(from(center(&html), "upg-ask").contains("disabled"));
+    let ask = from(center(&html), "upg-ask");
+    let button = &ask[ask.find("<button").expect("its button")..];
+    let button = &button[..button.find('>').expect("its end")];
+    assert!(button.contains("aria-disabled=\"true\""), "{button}");
+    assert!(!button.contains(" disabled"), "{button}");
+    // Its line goes away once they are read: the page has the focus before.
+    let effects = kd_ui_dioxus::upgrade::read_manifests();
+    assert_eq!(effects.last(), Some(&Effect::Focus(FocusTarget::Table)));
 }
 
 #[test]
@@ -344,6 +352,12 @@ fn a_refusal_names_the_right_and_leaves_the_rest() {
         ],
     );
     assert!(!text(center(&html)).contains("Passer de"));
+    // "Lu à" is the moment of an answer: there is none, the page was only tried.
+    let said = text(center(&html));
+    assert!(
+        said.contains("Essayé à") && !said.contains("Lu à"),
+        "{said}"
+    );
 }
 
 #[test]

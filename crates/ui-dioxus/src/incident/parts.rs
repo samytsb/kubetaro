@@ -200,10 +200,10 @@ fn summary(sheet: &Sheet<'_>) -> Says {
     let subject = &sheet.report.subject;
     let catalog = sheet.catalog;
     let mut items = Vec::new();
-    let cause = object(&subject.cause.kind, qualified(&subject.cause.key));
+    let cause = object(&subject.root.kind, qualified(&subject.root.key));
     match &subject.affected {
         Some(affected) => {
-            let label = sheet.text(kd_catalog::keys::CHAIN_ROOT_CAUSE);
+            let label = sheet.text(subject.root.label());
             items.push(sheet.pair(label, cause));
             let label = sheet.text(kd_catalog::why::keys::AFFECTED);
             let text = crate::issues::affected_text(catalog, affected);
@@ -452,6 +452,10 @@ fn events(sheet: &Sheet<'_>) -> Says {
         return sheet.lacks(sheet.text(keys::EVENTS_UNREAD), keys::READING);
     };
     let total = facts.events.len() + facts.more_events as usize;
+    if total == 0 && (facts.events_refused || facts.events_failed) {
+        let unread = crate::issues::events_unread(sheet.catalog, facts.events_refused);
+        return sheet.lacks(Line::text(unread), keys::NOT_READ);
+    }
     if total == 0 {
         return Says {
             blocks: vec![Block::Lines(vec![sheet.text(keys::EVENTS_NONE)])],
@@ -708,7 +712,7 @@ fn amounts(sheet: &Sheet<'_>, readings: &Readings, resource: Resource) -> Option
 
 // ---------------------------------------------------------------- what the app did not see
 
-/// The times nobody watched, the sources this account may not read, what was left out.
+/// The times nobody watched, the sources that were refused or not read, what was left out.
 fn unseen(sheet: &Sheet<'_>) -> Says {
     let catalog = sheet.catalog;
     let mut items = Vec::new();
@@ -721,8 +725,10 @@ fn unseen(sheet: &Sheet<'_>) -> Says {
         let ending = crate::changes::ending(catalog, list).into_iter().skip(1);
         items.extend(ending.map(Line::text));
     }
-    let sources = sheet.report.subject.unreadable.iter();
-    items.extend(sources.map(|source| Line::text(crate::issues::unreadable(catalog, *source))));
+    items.extend(sheet.report.subject.unread.iter().map(|unread| {
+        let unread = std::slice::from_ref(unread);
+        Line::text(crate::issues::not_read(catalog, unread))
+    }));
     let line = match items.len() {
         0 => catalog.text(keys::NOTHING_MISSING),
         points => sheet.count(keys::POINTS, points, &[]),

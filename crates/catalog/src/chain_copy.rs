@@ -27,7 +27,7 @@
 use kd_api::chain::{ChainDocument, ChainEdge, ChainNode, NodeRole, SiblingGroup};
 use kd_api::codes::param;
 use kd_api::text::display_safe;
-use kd_api::{Params, UnixMillis};
+use kd_api::{Code, Params, UnixMillis};
 use serde_json::Value;
 
 use crate::chain_look::{NodeTag, node_tags};
@@ -250,13 +250,15 @@ impl Catalog {
         context: Option<&str>,
         now: UnixMillis,
     ) -> String {
-        write_markdown(&self.chain_copy(document, context, now))
+        write_markdown(&self.chain_copy(document, false, context, now))
     }
 
-    /// The chain as [`write_markdown`] writes it ([`Catalog::chain_markdown`]).
+    /// The chain as [`write_markdown`] writes it ([`Catalog::chain_markdown`]); `stands_in` as
+    /// in [`node_tags`].
     pub fn chain_copy(
         &self,
         document: &ChainDocument,
+        stands_in: bool,
         context: Option<&str>,
         now: UnixMillis,
     ) -> CopyChain {
@@ -268,7 +270,7 @@ impl Catalog {
         CopyChain {
             heading: self.heading_copy(document),
             summary,
-            lines: self.main_track_copy(document, now),
+            lines: self.main_track_copy(document, stands_in, now),
             lists: self.other_leads_copy(document, now).into_iter().collect(),
         }
     }
@@ -354,11 +356,18 @@ impl Catalog {
     /// The main track, cause first: between two nodes the edge that links them and the
     /// sibling group of the lower one, as the panel draws them (groups folded). Without
     /// a track, the starting node alone.
-    fn main_track_copy(&self, document: &ChainDocument, now: UnixMillis) -> Vec<CopyLine> {
+    fn main_track_copy(
+        &self,
+        document: &ChainDocument,
+        stands_in: bool,
+        now: UnixMillis,
+    ) -> Vec<CopyLine> {
         let mut lines = Vec::new();
         let Some(track) = document.tracks.first() else {
             if let Some(start) = start_node(document) {
-                lines.push(CopyLine::Node(self.node_copy(document, start, now)));
+                lines.push(CopyLine::Node(
+                    self.node_copy(document, start, stands_in, now),
+                ));
             }
             return lines;
         };
@@ -380,7 +389,9 @@ impl Catalog {
                 let summary = self.sibling_summary(group, node.object.kind);
                 lines.push(CopyLine::Note(CopyText::text(summary)));
             }
-            lines.push(CopyLine::Node(self.node_copy(document, node, now)));
+            lines.push(CopyLine::Node(
+                self.node_copy(document, node, stands_in, now),
+            ));
             upper = Some(node);
         }
         lines
@@ -389,11 +400,17 @@ impl Catalog {
     /// One node: kind, `ns/name`, tags and freshness badge; the catalog sentence; the
     /// stable codes (reason, rule); the raw message box (condition reason or state,
     /// time, message).
-    fn node_copy(&self, document: &ChainDocument, node: &ChainNode, now: UnixMillis) -> CopyNode {
+    fn node_copy(
+        &self,
+        document: &ChainDocument,
+        node: &ChainNode,
+        stands_in: bool,
+        now: UnixMillis,
+    ) -> CopyNode {
         let mut header = CopyText::text(node_kind_name(node));
         header.push_text(" ");
         header.push_code(qualified_name(node));
-        for tag in node_tags(document, node) {
+        for tag in node_tags(document, node, stands_in) {
             header.push_text(" · ");
             header.push_text(self.text(tag_key(tag)));
         }
@@ -402,7 +419,12 @@ impl Catalog {
             header.push_text(badge);
         }
         let mut values = Vec::new();
-        let marked = marked_node(node, &mut values);
+        let mut marked = marked_node(node, &mut values);
+        // "Cause not tracked: see the message" says less than the state of the node, as on
+        // screen. The code of the rule stays below.
+        marked
+            .rule
+            .take_if(|rule| *rule == Code::RuleCauseUntracked);
         let sentence = with_code_values(&self.node_sentence(&marked, now), &values);
         let mut codes = CopyText::default();
         codes.push_code(node.reason.as_str());
@@ -758,7 +780,7 @@ mod tests {
         CHAIN_SCHEMA_VERSION, Certainty, ChainOutcome, ChainTrack, Fix, GlobalLabel, StatusCount,
         TrackSeverity,
     };
-    use kd_api::{Code, Freshness, Kind, ObjectKey};
+    use kd_api::{Freshness, Kind, ObjectKey};
 
     /// 2026-11-14T18:31:00Z.
     const NOW: UnixMillis = 1_794_681_060_000;
@@ -891,6 +913,7 @@ mod tests {
                     rule: Code::RuleKeyMissingSyncFailed,
                     severity: TrackSeverity::Error,
                     certainty: Certainty::Certain,
+                    dated: false,
                     nodes: vec![0, 1, 2, 3],
                 },
                 ChainTrack {
@@ -898,6 +921,7 @@ mod tests {
                     rule: Code::RuleImagePullSecret,
                     severity: TrackSeverity::Warning,
                     certainty: Certainty::Certain,
+                    dated: false,
                     nodes: vec![6, 3],
                 },
             ],
@@ -1032,6 +1056,41 @@ mod tests {
             "Autres pistes (1)\n- Le Secret d'accès au registre (imagePullSecrets) est en cause · Secret `checkout/regcred`"
         ));
         assert!(!text.contains("Inspecter") && !text.contains("Correctifs"));
+    }
+
+    #[test]
+    fn a_cause_that_no_rule_knows_says_how_its_container_ended() {
+        let message = "back-off 5m0s restarting failed container=main";
+        let pod = ObjectKey::namespaced(Kind::Pod, "checkout", "api-0");
+        let mut cause = node(0, pod.clone(), NodeRole::Start, Code::ReasonPodFailing);
+        cause.rule = Some(Code::RuleCauseUntracked);
+        cause.params = params(&[
+            ("container", "main"),
+            ("state", "CrashLoopBackOff"),
+            ("reason", "Error"),
+            ("exit_code", "3"),
+        ]);
+        cause.raw_message = Some(message.to_string());
+        let mut document = s1_pod_chain();
+        document.start = pod;
+        document.nodes = vec![cause];
+        document.edges.clear();
+        document.groups.clear();
+        document.tracks.truncate(1);
+        document.tracks[0].rule = Code::RuleCauseUntracked;
+        document.tracks[0].nodes = vec![0];
+        let text = markdown(&document);
+        let lines: Vec<&str> = text.lines().collect();
+        let pod = line_starting(&text, "1. Pod");
+        assert_eq!(
+            &lines[pod + 1..pod + 3],
+            [
+                "   Le conteneur `main` s'est arrêté (`Error`, code `3`)  ",
+                "   `reason.pod_failing` · `rule.cause_untracked`",
+            ]
+        );
+        assert!(!text.contains("voir le message du kubelet"), "{text}");
+        assert!(text.contains(message));
     }
 
     #[test]

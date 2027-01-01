@@ -33,6 +33,7 @@ use kd_core::sizing::{
 
 use crate::detail::EventSink;
 use crate::kinds::KindHost;
+use crate::reach::is_cut;
 
 /// How long what was read answers the page.
 pub(crate) const FRESH_MS: DurationMillis = 60 * 60_000;
@@ -132,6 +133,11 @@ struct Kept {
     aside: BTreeSet<String>,
     /// The autoscalers were listed in this pass.
     knows_scalers: bool,
+    /// Those kept come from a listing that the network did not cut, in this pass or before.
+    has_scalers: bool,
+    /// The group to read again for the autoscalers alone, when no other one waits, until they
+    /// are listed.
+    again: Option<Vec<String>>,
 }
 
 impl Kept {
@@ -145,6 +151,8 @@ impl Kept {
             fresh: BTreeSet::new(),
             aside: BTreeSet::new(),
             knows_scalers: false,
+            has_scalers: false,
+            again: None,
         }
     }
 
@@ -154,6 +162,7 @@ impl Kept {
         self.fresh.clear();
         self.aside.clear();
         self.knows_scalers = false;
+        self.again = None;
     }
 
     fn is_old(&self, now: UnixMillis) -> bool {
@@ -175,6 +184,8 @@ struct Open {
     /// The number of its reading; `None` until it starts.
     id: Option<u64>,
     read: Option<Result<Template, SizingUnreadable>>,
+    /// The network cut it: it is to be read again.
+    cut: bool,
 }
 
 /// The page and what it shows.
@@ -211,6 +222,8 @@ pub(crate) struct SizingHost {
     changed: bool,
     outbox: Option<Box<SizingReport>>,
 }
+
+crate::host::forgets!(SizingHost);
 
 impl SizingHost {
     /// Nothing asked.
@@ -259,6 +272,7 @@ impl SizingHost {
                     key,
                     id: None,
                     read: None,
+                    cut: false,
                 });
                 self.changed = true;
                 None
@@ -326,6 +340,17 @@ impl SizingHost {
         (opening || reading).then_some(SizingTask::Cancel)
     }
 
+    /// Whether a reading is due over what is on screen: numbers, or why there are none.
+    pub(crate) fn holds(&self) -> bool {
+        let is_told = self.failed.is_some() || self.has_numbers();
+        (self.due && is_told) || self.open.as_ref().is_some_and(|open| open.cut)
+    }
+
+    fn has_numbers(&self) -> bool {
+        let kept = self.kept.as_ref();
+        kept.is_some_and(|kept| !kept.read_at.is_empty())
+    }
+
     /// The readings to start now, when some are due and the host is `connected`. Then works
     /// out what the page must be told.
     pub(crate) fn tick(
@@ -349,14 +374,16 @@ impl SizingHost {
         }
         tasks.extend(self.read_open(connected));
         if std::mem::take(&mut self.changed) {
-            self.outbox = self.report(sees).map(Box::new);
+            // What was read stays, with its time, until it can be read again.
+            let waits = !connected && self.holds();
+            self.outbox = self.report(sees, waits).map(Box::new);
         }
         tasks
     }
 
     /// Counts the groups that wait, and takes the first of them when it `can_read`.
     fn next_group(&mut self, held: &[Held], can_read: bool, sees: Sees<'_>) -> Option<SizingTask> {
-        let (kept, asked) = (self.kept.as_ref()?, self.asked.as_ref()?);
+        let (kept, asked) = (self.kept.as_mut()?, self.asked.as_ref()?);
         let mut waiting = groups(held, |namespace| {
             (asked.is_empty() || asked.iter().any(|picked| picked == namespace))
                 && !kept.fresh.contains(namespace)
@@ -378,10 +405,15 @@ impl SizingHost {
         } else {
             &mut self.picked_budget
         };
-        let next = if *budget > 0 { waiting.next() } else { None };
+        let next = if *budget > 0 {
+            waiting.next().or_else(|| kept.again.clone())
+        } else {
+            None
+        };
         self.waiting = waiting.len();
         let namespaces = next?;
         *budget -= 1;
+        self.failed.take_if(|failure| is_cut(failure.code));
         self.last_id += 1;
         self.reading = Some(Reading {
             id: self.last_id,
@@ -422,13 +454,15 @@ impl SizingHost {
         let open = self
             .open
             .as_mut()
-            .filter(|open| open.id.is_none() && open.read.is_none())?;
+            .filter(|open| open.id.is_none() && (open.read.is_none() || open.cut))?;
         let row = self.rows.iter().find(|row| row.key == open.key)?;
         if !connected || !row.changes() {
             return None;
         }
         self.last_id += 1;
         open.id = Some(self.last_id);
+        (open.read, open.cut) = (None, false);
+        self.changed = true;
         Some(SizingTask::Open {
             id: self.last_id,
             kind: row.kind,
@@ -477,7 +511,8 @@ impl SizingHost {
         self.changed = true;
         if let Some(scalers) = scalers {
             kept.scalers = scalers;
-            kept.knows_scalers = true;
+            (kept.knows_scalers, kept.has_scalers) = (true, true);
+            kept.again = None;
         }
         match result {
             Ok(measures) => {
@@ -500,15 +535,71 @@ impl SizingHost {
         self.due = !self.stopped;
     }
 
-    /// The session ended: what is in flight never answers. The next one reads again.
-    pub(crate) fn session_ended(&mut self) {
+    /// Takes a reading that the network cut: it says nothing of the cluster. What was read
+    /// before stays, and the page is to be read again. Returns whether it was waited for.
+    pub(crate) fn cut(&mut self, input: SizingInput, now: UnixMillis) -> bool {
+        match input {
+            SizingInput::Workload { id, .. } => {
+                let is_open = |open: &Open| open.id == Some(id);
+                if !self.open.as_ref().is_some_and(is_open) {
+                    return false;
+                }
+                self.apply(input, now);
+                if let Some(open) = &mut self.open {
+                    (open.id, open.cut) = (None, true);
+                }
+            }
+            SizingInput::Group { id, .. }
+                if self.reading.as_ref().is_none_or(|reading| reading.id != id) =>
+            {
+                return false;
+            }
+            // The numbers are there: the next group lists the autoscalers again. Those known
+            // before stay until then; without any, what could be read of them is there.
+            SizingInput::Group {
+                id,
+                scalers,
+                result: Ok(measures),
+            } => {
+                let known = self.kept.as_ref().is_some_and(|kept| kept.has_scalers);
+                let again = (self.reading.as_ref()).map(|reading| reading.namespaces.clone());
+                let read = SizingInput::Group {
+                    id,
+                    scalers: scalers.filter(|_| !known),
+                    result: Ok(measures),
+                };
+                self.apply(read, now);
+                if let Some(kept) = &mut self.kept {
+                    (kept.knows_scalers, kept.has_scalers) = (false, known);
+                    kept.again = again;
+                }
+            }
+            SizingInput::Group {
+                result: Err(failure),
+                ..
+            } => {
+                self.lose_group();
+                if !self.has_numbers() {
+                    self.failed = Some(failure);
+                }
+            }
+        }
+        true
+    }
+
+    /// The group in flight has no answer: it is read again.
+    fn lose_group(&mut self) {
         if self.reading.take().is_some() {
-            // The group is read again.
             self.budget += 1;
             self.picked_budget += 1;
             self.due = true;
             self.changed = true;
         }
+    }
+
+    /// The session ended: what is in flight never answers. The next one reads again.
+    pub(crate) fn session_ended(&mut self) {
+        self.lose_group();
         if let Some(open) = &mut self.open
             && open.read.is_none()
         {
@@ -516,7 +607,7 @@ impl SizingHost {
         }
     }
 
-    fn report(&self, sees: Sees<'_>) -> Option<SizingReport> {
+    fn report(&self, sees: Sees<'_>, waits: bool) -> Option<SizingReport> {
         let (kept, asked) = (self.kept.as_ref()?, self.asked.as_ref()?);
         let running = usize::from(self.reading.is_some());
         let budget = if asked.is_empty() {
@@ -528,7 +619,7 @@ impl SizingHost {
         let shown = |namespace: &String| asked.is_empty() || asked.contains(namespace);
         Some(SizingReport {
             target: kept.target.clone(),
-            reading: (self.due || running > 0).then(|| SizingProgress {
+            reading: ((self.due && !waits) || running > 0).then(|| SizingProgress {
                 done: count(self.done),
                 total: count(self.done + running + self.waiting.min(budget)),
             }),

@@ -61,6 +61,23 @@ fn image<'a>(page: &'a Page, name: &str) -> &'a ImageRow {
         .expect("the image")
 }
 
+/// Kyverno signs the reports of its second family with the kind of the rule: one tool has one
+/// name, as on "Conformité".
+#[test]
+fn a_tool_has_one_name() {
+    for (source, name) in [
+        ("kyverno", "Kyverno"),
+        ("Kyverno", "Kyverno"),
+        ("KyvernoValidatingPolicy", "Kyverno"),
+        ("KyvernoNamespacedValidatingPolicy", "Kyverno"),
+        ("ValidatingAdmissionPolicy", "ValidatingAdmissionPolicy"),
+        ("falco", "Falco"),
+    ] {
+        assert_eq!(tool(&RuleSource::Policy(source.to_string())), name);
+    }
+    assert_eq!(tool(&RuleSource::Trivy), "Trivy");
+}
+
 #[test]
 fn what_has_a_fix_comes_first_and_the_rest_is_folded_with_its_number() {
     let page = shown(&report(), &ScansUi::default());
@@ -490,7 +507,7 @@ fn the_page_is_copied_as_tasks_with_nothing_the_cluster_wrote_left_raw() {
     .expect("a page");
     let copied = plain_spaces(&copied);
     assert!(copied.starts_with("# Résultats des scans\n\n"), "{copied}");
-    assert!(copied.contains("**prod-eu**"));
+    assert!(copied.contains("**prod-eu**, lu le"), "{copied}");
     assert!(copied.contains("- [ ] `ghcr.io/shop/checkout-api:2.14.3`"));
     assert!(copied.contains("`openssl` `3.0.11-1` → `3.0.14-1` (CVE-2026-31789)"));
     // Without a report: said, and never as something done.
@@ -498,6 +515,17 @@ fn the_page_is_copied_as_tasks_with_nothing_the_cluster_wrote_left_raw() {
     assert!(!copied.contains("[x]"));
     assert!(!copied.contains("[link](https://evil.example)"), "{copied}");
     assert!(!copied.contains("<b>"));
+    // Nothing could be read: the moment is the one of the try.
+    own.nothing_read = true;
+    let tried = copy::markdown(
+        &words,
+        &own,
+        &ScansUi::default(),
+        Some("prod-eu"),
+        SCANS_NOW,
+    )
+    .expect("a page");
+    assert!(tried.contains("**prod-eu**, essayé le"), "{tried}");
     assert_eq!(
         copy::markdown(
             &words,

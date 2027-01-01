@@ -255,7 +255,7 @@ async fn targeted_metadata_gets() {
 
     // A name that could change the URL is refused before any request.
     let refused = get_metadata(transport.as_ref(), &secrets, Some(NAMESPACE), "../x").await;
-    assert!(matches!(refused, GetOutcome::Failed(failure) if failure.code == Code::WatchError));
+    assert!(matches!(refused, GetOutcome::Failed(failure) if failure.code == Code::ReadFailed));
     assert_eq!(server.requests().len(), 5);
 }
 

@@ -120,8 +120,9 @@ use std::time::Instant;
 
 use dioxus::html::geometry::PixelsVector2D;
 use dioxus::prelude::*;
+use kd_api::codes::CodeFamily;
 use kd_api::view::TableId;
-use kd_api::{Event, Params};
+use kd_api::{Code, Event, Params};
 use kd_catalog::Catalog;
 
 use crate::chain::{ChainFocus, below_filter_row, nearest_scroll_top, why_clear_area};
@@ -130,6 +131,7 @@ use crate::live::{
     ContextChoice, ModalKey, approval_to_show, choose_context, context_named, modal, modal_key,
 };
 use crate::logs::Reading;
+use crate::shortcuts::Stroke;
 use crate::source::{Frame, HostData, IssueNarrowing, Source};
 use crate::state::{Region, Screen, UiState, WindowSize};
 use crate::table::{free_height, reveal_scroll_top};
@@ -235,6 +237,8 @@ pub struct Handles {
     pub filter_row: Signal<Option<Rc<MountedData>>>,
     /// The names of the two sides of the page "Compare", which stay under its filter row.
     pub compare_sides: Signal<Option<Rc<MountedData>>>,
+    /// The field of the namespace of the other cluster, on the page "Compare".
+    pub compare_field: Signal<Option<Rc<MountedData>>>,
     /// The field of the choice of the page "All my clusters".
     pub cluster_find: Signal<Option<Rc<MountedData>>>,
     /// The slab of the Overview: it scrolls when a sentence needs more than its place.
@@ -291,6 +295,9 @@ pub struct Handles {
     pub shell: Signal<Option<Rc<MountedData>>>,
     /// The tabs of that panel, for the arrows.
     pub shell_tabs: CopyValue<HashMap<kd_api::pod_shell::ShellId, Rc<MountedData>>>,
+    /// How many times the focus was asked for: the last one asked has it, whichever answer of
+    /// the page comes last ([`focus`], [`take_focus`]).
+    focus_turn: CopyValue<u64>,
 }
 
 /// Remembers a mounted line of the chain shown that the keyboard can focus.
@@ -335,6 +342,7 @@ impl Handles {
             compare_scroll: CopyValue::new((String::new(), 0.0)),
             filter_row: Signal::new(None),
             compare_sides: Signal::new(None),
+            compare_field: Signal::new(None),
             cluster_find: Signal::new(None),
             deck: Signal::new(None),
             deck_stops: CopyValue::new(HashMap::new()),
@@ -358,7 +366,16 @@ impl Handles {
             editor: Signal::new(None),
             shell: Signal::new(None),
             shell_tabs: CopyValue::new(HashMap::new()),
+            focus_turn: CopyValue::new(0),
         }
+    }
+
+    /// Asks for the focus: says, later, whether nobody asked for it since.
+    fn focus_turn(self) -> impl Fn() -> bool {
+        let mut turn = self.focus_turn;
+        turn += 1;
+        let mine = *turn.peek();
+        move || *turn.peek() == mine
     }
 
     fn get(&self, target: FocusTarget) -> Option<Rc<MountedData>> {
@@ -411,6 +428,16 @@ impl View {
     /// The catalog, in the language of this render.
     pub fn catalog(&self) -> &Catalog {
         &self.app.catalog
+    }
+
+    /// The keycap of a press ([`Stroke::cap`]).
+    pub fn cap(&self, stroke: Stroke) -> String {
+        stroke.cap(self.ui.keyboard, self.catalog())
+    }
+
+    /// The keycaps of a press, one for each key ([`Stroke::caps`]).
+    pub fn caps(&self, stroke: Stroke) -> Vec<String> {
+        stroke.caps(self.ui.keyboard, self.catalog())
     }
 
     /// Changes the UI state with `change`, then runs the effects it returns. Whether
@@ -545,8 +572,9 @@ impl View {
 /// incident report,
 /// the context picker, the dialogs of live mode and of the protected actions (the
 /// container chooser, the scale dialog), the unfolded row of a port-forward, the issue
-/// pane and the drawer themselves, the assistant panel and its settings dialog.
-fn overlays(ui: &UiState) -> [bool; 24] {
+/// pane and the drawer themselves, the assistant panel and its settings dialog, the table of
+/// a chart of the Overview, the pinned moment of its slab (its button in the main bar).
+fn overlays(ui: &UiState) -> [bool; 26] {
     [
         ui.palette.open,
         ui.shortcuts_open,
@@ -574,6 +602,8 @@ fn overlays(ui: &UiState) -> [bool; 24] {
         ui.assistant.open,
         ui.assistant.settings.is_some(),
         ui.prometheus_setting.is_some(),
+        ui.marks.table.is_some(),
+        ui.marks.pin.moment.is_some(),
     ]
 }
 
@@ -630,41 +660,14 @@ pub fn after_drawer(source: &Source, state: &mut Signal<UiState>, frame: &Frame,
     }
 }
 
-/// Selects the row of a pending "Voir dans la liste" of the palette once the list
-/// shown holds it ([`crate::palette::resolve_show_pending`]); returns its effects.
+/// Selects the row that waits for its list once the list shown holds it
+/// ([`crate::palette::resolve_in_frame`]); returns its effects.
 pub fn resolve_show_pending(state: &mut Signal<UiState>, frame: &Frame) -> Vec<Effect> {
     if state.peek().show_pending.is_none() {
         return Vec::new();
     }
     let mut next = state.peek().clone();
-    let effects = match next.screen.table() {
-        TableId::Pods => {
-            let view = frame.pods.as_ref();
-            let filtered = !view.filter.is_empty()
-                || !view.namespace.is_all()
-                || view.view != kd_api::view::ListView::All;
-            crate::palette::resolve_show_pending(&mut next, view, filtered)
-        }
-        TableId::ExternalSecrets => {
-            let view = frame.external_secrets.as_ref();
-            let filtered = !view.filter.is_empty()
-                || !view.namespace.is_all()
-                || view.view != kd_api::view::ListView::All;
-            crate::palette::resolve_show_pending(&mut next, view, filtered)
-        }
-        TableId::Resources => {
-            let kind_view = frame.kind_view.as_ref();
-            let same_kind = kind_view.kind.is_some() && kind_view.kind == next.screen.kind();
-            // Its table says the namespace that limits its rows (the browser filters it
-            // in memory, as the Pods list does).
-            let view = &kind_view.table;
-            let filtered = same_kind
-                && (!view.filter.is_empty()
-                    || !view.namespace.is_all()
-                    || view.view != kd_api::view::ListView::All);
-            crate::palette::resolve_show_pending(&mut next, view, filtered)
-        }
-    };
+    let effects = crate::palette::resolve_in_frame(&mut next, frame);
     if next != *state.peek() {
         state.set(next);
     }
@@ -1188,8 +1191,9 @@ fn sync_releases(source: &Source, state: &mut Signal<UiState>, data: &mut Signal
     }
 }
 
-/// Runs effects: sends commands with the generation of the view this render shows,
-/// moves the DOM focus, scrolls a row into view.
+/// Runs effects: sends commands with the generation of the view this render shows (offline,
+/// what would read a page again says why instead), moves the DOM focus, scrolls a row into
+/// view.
 pub fn run_effects(effects: Vec<Effect>, view: &View) {
     for effect in effects {
         match effect {
@@ -1197,7 +1201,13 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
                 // Before the first pick nothing is sent (no host runs); a stopped host
                 // shows in the sidebar foot. A question or a test of the assistant that
                 // no host can answer (the offline window, a stopped engine) ends at once.
-                if !view.frame.no_context() {
+                let away = command
+                    .reads_again()
+                    .then(|| crate::protected::offline(&view.frame))
+                    .flatten();
+                if let Some((code, params)) = away.filter(|_| !view.frame.no_context()) {
+                    protected::show_reason(view, code, params);
+                } else if !view.frame.no_context() {
                     let unanswered = crate::assistant::unanswered(&command);
                     let asked = crate::secret_values::asked(&command).cloned();
                     let sent = view
@@ -1229,16 +1239,15 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
                     .detail
                     .as_ref()
                     .is_some_and(|detail| detail.logs.wrap && detail.logs.following());
-                let top = if wrapped_end {
-                    crate::logs::FOLLOW_END_SCROLL
+                if wrapped_end || top == crate::logs::FOLLOW_END_SCROLL {
+                    scroll_logs_down_to(view.handles, crate::logs::FOLLOW_END_SCROLL)
                 } else {
-                    top
-                };
-                scroll_logs_to(view.handles, top)
+                    scroll_logs_to(view.handles, top)
+                }
             }
             Effect::ScrollFiles(top) => scroll_to(view.handles.files_scroll, top),
             Effect::ScrollArgo(top) => scroll_to(view.handles.argo_scroll, top),
-            Effect::CopyYaml => detail::copy_yaml(),
+            Effect::CopyYaml => detail::copy_yaml(view),
             Effect::ReloadYaml(key) => {
                 let mut data = view.host_data;
                 data.with_mut(|data| {
@@ -1258,6 +1267,21 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
                     }],
                     view,
                 );
+            }
+            Effect::ReadFolder | Effect::CopyFile => {
+                let gone = view.state.peek().detail.as_ref().and_then(|detail| {
+                    crate::protected::gone_block(&view.frame, &view.data.protected, &detail.key)
+                });
+                let away = gone.or_else(|| crate::protected::offline(&view.frame));
+                if let Some((code, params)) = away {
+                    protected::show_reason(view, code, params);
+                } else {
+                    let mut state = view.state;
+                    state.with_mut(match effect {
+                        Effect::CopyFile => crate::pod_files::get_current,
+                        _ => crate::pod_files::read_again,
+                    });
+                }
             }
             Effect::CopyChain(format) => why::copy_chain(view, format),
             Effect::ProtectedReason { code, params } => protected::show_reason(view, code, params),
@@ -1354,13 +1378,8 @@ pub fn run_effects(effects: Vec<Effect>, view: &View) {
             Effect::RevealPickerFile(path) => reveal_picker_file(view, &path),
             Effect::OpenAssistantSettings => assistant_settings::open(view),
             Effect::FollowAssistant => scroll_assistant_to_end(view.handles),
-            Effect::CopyName(name) => row_menu::copy_name(&name),
-            Effect::CopyNames(names) => {
-                group::copy_names(&names);
-                let count = names.lines().count();
-                let mut data = view.host_data;
-                data.with_mut(|data| data.protected.names_copied(count));
-            }
+            Effect::CopyName(name) => row_menu::copy_name(view, &name),
+            Effect::CopyNames(names) => group::copy_names(view, &names),
         }
     }
 }
@@ -1476,14 +1495,15 @@ fn reveal_under(handles: Handles, key: &str, second: Option<Rc<MountedData>>) {
     let Some(scroller) = handles.table.peek().clone() else {
         return;
     };
-    let bar = handles.filter_row.peek().clone();
-    let bars: Vec<Rc<MountedData>> = bar.into_iter().chain(second).collect();
     let key = key.to_string();
     spawn(async move {
-        // A row the same change adds is mounted once it is drawn: before the page answers.
+        // A row the same change adds, and the filter row of the page that opens on it, are
+        // mounted once they are drawn: before the page answers.
         if scroller.get_scroll_offset().await.is_err() {
             return;
         }
+        let bar = handles.filter_row.peek().clone();
+        let bars: Vec<Rc<MountedData>> = bar.into_iter().chain(second).collect();
         let item = handles.issue_rows.read().get(&key).cloned();
         if let Some(item) = item {
             let _ = scroll_below(&item, &scroller, &bars).await;
@@ -1616,30 +1636,168 @@ async fn scroll_below(
 /// gone: a removed element answers its rectangle query with an error or an empty
 /// rectangle (a detached element has no box). The handle is read again after the
 /// check, so that an element mounted by the render that removed the old one gets the
-/// focus. The keys of the window keep working either way: `.app` holds them.
+/// focus. The keys of the window keep working either way: `.app` holds them. When the focus was
+/// asked for again meanwhile, this one gives up.
 pub fn focus(handles: Handles, target: FocusTarget) {
     let element = handles.get(target);
     let app = handles.app.peek().clone();
+    let last = handles.focus_turn();
     spawn(async move {
         if let Some(element) = element
             && in_page(&element).await
         {
-            // Dioxus 0.7.10 reports an error for every `set_focus`: best effort.
-            let _ = element.set_focus(true).await;
+            if last() {
+                // Dioxus 0.7.10 reports an error for every `set_focus`: best effort.
+                let _ = element.set_focus(true).await;
+            }
             return;
         }
         if let Some(element) = handles.get(target)
             && in_page(&element).await
         {
-            let _ = element.set_focus(true).await;
+            if last() {
+                let _ = element.set_focus(true).await;
+            }
             return;
         }
         // The terminal of a shell that just opened: it takes the focus as it is drawn.
         if target == FocusTarget::Shell {
             return;
         }
-        if let Some(app) = app {
+        if let Some(app) = app.filter(|_| last()) {
             let _ = app.set_focus(true).await;
+        }
+    });
+}
+
+/// The tooltip of a button or of a field: its name, then the key that does the same.
+fn with_key(label: &str, key: &str) -> String {
+    format!("{label} ({key})")
+}
+
+/// The button that reads a page again (`r`), an icon of `size`: dimmed while it reads, and
+/// offline with the reason. Never `disabled`, so that it keeps the focus.
+fn read_again(
+    view: &View,
+    class: &'static str,
+    size: u32,
+    label: &str,
+    reading: bool,
+    click: impl Fn(&View) + 'static,
+) -> Element {
+    let offline = offline_reason(view);
+    let dimmed = reading || offline.is_some();
+    let title = offline.unwrap_or_else(|| with_key(label, "r"));
+    let click_view = view.clone();
+    rsx! {
+        button {
+            class,
+            r#type: "button",
+            title: "{title}",
+            "aria-label": "{label}",
+            "aria-disabled": if dimmed { "true" },
+            onclick: move |_| {
+                if !dimmed {
+                    click(&click_view);
+                }
+            },
+            {icons::sync(size)}
+        }
+    }
+}
+
+/// "Lu à 14:06" beside that button, or "Essayé à 14:06" when nothing could be read then.
+fn read_at(view: &View, at: kd_api::UnixMillis, nothing_read: bool) -> String {
+    let catalog = view.catalog();
+    let key = match nothing_read {
+        true => kd_catalog::clusters::keys::TRIED_AT,
+        false => kd_catalog::rights::keys::READ_AT,
+    };
+    let time = catalog.date_time(at, view.frame.now);
+    catalog.text_with(key, &[("time", &time)])
+}
+
+/// "Recharger" of an editor: what it reads takes the place of the draft. Offline the draft
+/// stays.
+fn reload_button(
+    view: &View,
+    reload: impl Fn(&mut UiState) -> Vec<Effect> + Copy + 'static,
+) -> Element {
+    ask_button(view, kd_catalog::keys::EDIT_RELOAD, reload)
+}
+
+/// A button that asks the cluster for something, with its words (`key`): offline it is dimmed
+/// with the reason. Never `disabled`, so that it keeps the focus.
+fn ask_button(
+    view: &View,
+    key: &str,
+    ask: impl Fn(&mut UiState) -> Vec<Effect> + Copy + 'static,
+) -> Element {
+    let label = view.catalog().text(key);
+    let offline = offline_reason(view);
+    let dimmed = offline.is_some();
+    let click_view = view.clone();
+    rsx! {
+        button {
+            class: "btn small",
+            r#type: "button",
+            title: offline,
+            "aria-disabled": if dimmed { "true" },
+            onclick: move |_| {
+                if !dimmed {
+                    click_view.update(ask);
+                }
+            },
+            "{label}"
+        }
+    }
+}
+
+/// Whether another try may give what was read once and failed with `code`: the network, the
+/// cluster or the credentials kept it back. A right that misses, an object that is gone or too
+/// large has a sentence of its own, and the same answer the next time.
+fn may_come(code: Code) -> bool {
+    let of_the_way = matches!(
+        code.family(),
+        CodeFamily::Read | CodeFamily::Watch | CodeFamily::Auth
+    );
+    (of_the_way && code != Code::ReadForbidden) || code == Code::DetailOffline
+}
+
+/// The button of a form that asks the host for the next step of an action: `disabled` until the
+/// form is complete (`ready`). While the host has not answered (`sent`), and offline with the
+/// reason, it is dimmed and never `disabled`, so that it keeps the focus. `press` then does
+/// nothing: Enter in a field calls it too.
+fn next_step(view: &View, label: &str, ready: bool, sent: bool, press: fn(&View)) -> Element {
+    let offline = offline_reason(view);
+    let dimmed = sent || offline.is_some();
+    let click_view = view.clone();
+    rsx! {
+        button {
+            class: "btn primary",
+            r#type: "button",
+            title: offline,
+            disabled: !ready,
+            "aria-disabled": if dimmed { "true" },
+            onclick: move |_| press(&click_view),
+            "{label}"
+        }
+    }
+}
+
+/// Why nothing can be asked of the cluster ([`crate::protected::offline`]), as text.
+fn offline_reason(view: &View) -> Option<String> {
+    let (code, params) = crate::protected::offline(&view.frame)?;
+    Some(protected::reason_text(view, code, &params))
+}
+
+/// Gives the DOM focus to a field that just came on screen, unless it is asked for again
+/// meanwhile.
+pub(super) fn take_focus(handles: Handles, element: Rc<MountedData>) {
+    let last = handles.focus_turn();
+    spawn(async move {
+        if last() {
+            let _ = element.set_focus(true).await;
         }
     });
 }
@@ -1683,26 +1841,30 @@ pub fn scroll_logs_to(handles: Handles, top: f64) {
     scroll_to(handles.log_scroll, top);
 }
 
-/// Scrolls the log lines to `top` for lines that came in: they stay where the user scrolled
-/// them sideways.
+/// Scrolls the log lines to `top` for lines that came in, or that changed: they stay where the
+/// user scrolled them sideways.
 fn scroll_logs_down_to(handles: Handles, top: f64) {
     let left = *handles.log_left.peek();
     scroll_at(handles.log_scroll, left, top);
 }
 
-/// Scrolls an area to `top`, at once.
+/// Scrolls an area to `top` ([`scroll_at`]).
 fn scroll_to(area: Signal<Option<Rc<MountedData>>>, top: f64) {
     scroll_at(area, 0.0, top);
 }
 
-/// Scrolls an area to `left` and `top`, at once.
+/// Scrolls an area to `left` and `top`, once what changed with it is drawn: the page would
+/// stop at the end of the rows it has.
 fn scroll_at(area: Signal<Option<Rc<MountedData>>>, left: f64, top: f64) {
     if let Some(scroller) = area.peek().clone() {
-        spawn(async move {
-            // The element may be gone by now; the scroll is best effort.
-            let _ = scroller
-                .scroll(PixelsVector2D::new(left, top), ScrollBehavior::Instant)
-                .await;
+        dioxus::core::queue_effect(move || {
+            // An effect runs in no component.
+            dioxus::core::spawn_forever(async move {
+                // The element may be gone by now; the scroll is best effort.
+                let _ = scroller
+                    .scroll(PixelsVector2D::new(left, top), ScrollBehavior::Instant)
+                    .await;
+            });
         });
     }
 }
@@ -2676,6 +2838,8 @@ struct Pump {
     preferences: Option<kd_shell::settings::PreferencesWriter>,
     /// The catalog of the app (the search of the Issues screen reads its titles).
     catalog: Catalog,
+    /// The status of the step before.
+    status: std::sync::Arc<kd_shell::HostStatus>,
 }
 
 impl Pump {
@@ -2719,10 +2883,17 @@ impl Pump {
         notify.notified().await;
         let events = source.drain_events();
         let frame = source.frame();
+        let status = std::mem::replace(&mut self.status, frame.status.clone());
+        // Before the events: the ones of a new engine are not what is forgotten.
+        let rebuilt = self.data.with_mut(|data| {
+            foot::drop_over(&mut data.notices, &status, &frame.status);
+            data.note_context(frame.context_gen())
+        });
         let lines_before = self.data.peek().logs.read().last_seq;
         // Read before the events: the answer of the host closes the dialog as it is
         // folded.
         let dialog_before = self.protected_dialog_open();
+        let refused_before = self.data.peek().protected.unavailable.clone();
         let assistant_news = events
             .iter()
             .any(|event| assistant::is_conversation_event(&event.body));
@@ -2746,7 +2917,9 @@ impl Pump {
             data.protected.tick(frame.now);
         });
         crate::clipboard::clear_when_due();
-        reopen_detail_after_rebuild(source, &mut self.state, &mut self.data, &frame);
+        if rebuilt {
+            ask_again(source, &mut self.state, &self.data, &frame);
+        }
         // A group action that waited for the checks is asked for now.
         let asked = reconcile(&mut self.state, &frame);
         // A namespace picked that the cluster no longer lists leaves the choice.
@@ -2759,7 +2932,11 @@ impl Pump {
         // "Voir dans la liste" of the palette: a generic table arrives later.
         let mut effects = close_deleted_detail(&mut self.state, &mut self.data);
         // The host created the Job of a trigger: the drawer of its CronJob opens it.
-        effects.extend(open_triggered_job(&mut self.state, &mut self.data));
+        effects.extend(open_triggered_job(
+            &mut self.state,
+            &mut self.data,
+            &frame.kinds,
+        ));
         effects.extend(resolve_show_pending(&mut self.state, &frame));
         effects.extend(settle_rule(&mut self.state, self.data));
         effects.extend(dropped);
@@ -2810,11 +2987,17 @@ impl Pump {
         subscribe_compliance(source, &self.state, &mut self.data, &frame);
         subscribe_upgrade(source, &self.state, &mut self.data, &frame);
         subscribe_compare(source, &mut self.state, &mut self.data, &frame);
-        // (A shell that just opened has it already.)
-        if dialog_before && !self.protected_dialog_open() && !self.state.peek().shells.focused {
-            // The host answered the confirmation: the focus goes back to its region.
-            let region = self.state.peek().focus;
-            focus(self.handles, FocusTarget::of_region(region));
+        // An action refused before its popup gives the focus back as a popup that closes does.
+        let refused = {
+            let data = self.data.peek();
+            let unavailable = &data.protected.unavailable;
+            unavailable.is_some() && *unavailable != refused_before
+        };
+        let answered = dialog_before || (refused && !self.state.peek().palette.open);
+        if answered && !self.protected_dialog_open() {
+            // The host answered: the focus goes to the shell that opened, or back to its region.
+            let target = crate::shell_panel::under_popup(&self.state.peek());
+            focus(self.handles, target);
         }
         let lines_after = self.data.peek().logs.read().last_seq;
         if lines_after != lines_before {
@@ -2901,13 +3084,18 @@ fn close_deleted_detail(state: &mut Signal<UiState>, data: &mut Signal<HostData>
 
 /// The host created the Job of a trigger: the drawer, if it still shows the CronJob,
 /// opens the Job ([`crate::protected::open_triggered_job`]).
-fn open_triggered_job(state: &mut Signal<UiState>, data: &mut Signal<HostData>) -> Vec<Effect> {
+fn open_triggered_job(
+    state: &mut Signal<UiState>,
+    data: &mut Signal<HostData>,
+    kinds: &kd_api::resources::KindList,
+) -> Vec<Effect> {
     if data.peek().protected.triggered.is_none() {
         return Vec::new();
     }
     let mut next = state.peek().clone();
-    let effects =
-        data.with_mut(|data| crate::protected::open_triggered_job(&mut next, &mut data.protected));
+    let effects = data.with_mut(|data| {
+        crate::protected::open_triggered_job(&mut next, &mut data.protected, kinds)
+    });
     if next != *state.peek() {
         state.set(next);
     }
@@ -2915,18 +3103,14 @@ fn open_triggered_job(state: &mut Signal<UiState>, data: &mut Signal<HostData>) 
 }
 
 /// The engine was rebuilt (a new context generation): the open detail asks again for
-/// what its dropped commands asked ([`HostData::reopen_detail`]).
-fn reopen_detail_after_rebuild(
-    source: &Source,
-    state: &mut Signal<UiState>,
-    data: &mut Signal<HostData>,
-    frame: &Frame,
-) {
-    if !data.with_mut(|data| data.note_context(frame.context_gen())) {
-        return;
-    }
+/// what its dropped commands asked ([`HostData::reopen_detail`]), and so does the setting of
+/// Prometheus. The pages ask by themselves.
+fn ask_again(source: &Source, state: &mut Signal<UiState>, data: &Signal<HostData>, frame: &Frame) {
     let mut next = state.peek().clone();
-    let commands = data.peek().reopen_detail(&mut next);
+    let mut commands = data.peek().reopen_detail(&mut next);
+    if next.prometheus_setting.is_some() {
+        commands.push(kd_api::Command::FindPrometheus);
+    }
     let table = next.active_table();
     if next != *state.peek() {
         state.set(next);
@@ -2972,6 +3156,7 @@ fn start_wake_loop(
         handles,
         preferences: app.preferences.clone(),
         catalog: app.catalog.clone(),
+        status: Default::default(),
     };
     spawn(async move {
         loop {
@@ -3104,11 +3289,16 @@ pub fn focus_table(ui: &mut UiState) -> Vec<Effect> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::future::Future;
     use std::pin::{Pin, pin};
-    use std::task::{Context, Waker};
+    use std::task::{Context, Poll, Waker};
 
-    use dioxus::html::{MountedResult, RenderedElementBacking};
+    use dioxus::core::{AttributeValue, ElementId, Mutation};
+    use dioxus::html::geometry::PixelsRect;
+    use dioxus::html::geometry::euclid::{Point2D, Size2D};
+    use dioxus::html::{MountedResult, PlatformEventData, RenderedElementBacking};
+    use kd_api::{Code, Command, ObjectKey};
 
     use super::*;
 
@@ -3146,12 +3336,945 @@ mod tests {
         rsx! {}
     }
 
+    /// Lets the page do what it has to, tasks and drawings.
+    fn settle(dom: &mut VirtualDom) {
+        for _ in 0..8 {
+            let _ = pin!(dom.wait_for_work()).poll(&mut Context::from_waker(Waker::noop()));
+            let _ = dom.render_immediate_to_vec();
+        }
+    }
+
     #[test]
     fn a_new_log_line_leaves_the_pane_where_it_is_sideways() {
         let scrolls = Scrolls::default();
         let mut dom = VirtualDom::new(moves).with_root_context(scrolls.clone());
         dom.rebuild_in_place();
-        let _ = pin!(dom.wait_for_work()).poll(&mut Context::from_waker(Waker::noop()));
+        settle(&mut dom);
         assert_eq!(*scrolls.borrow(), [(120.0, 44.0), (0.0, 66.0)]);
+    }
+
+    /// The lines drawn so far, and those an area had when it was scrolled.
+    #[derive(Clone, Default)]
+    struct Drawn(Rc<Cell<usize>>, Rc<Cell<Option<usize>>>);
+
+    impl RenderedElementBacking for Drawn {
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+
+        fn scroll(
+            &self,
+            _to: PixelsVector2D,
+            _behavior: ScrollBehavior,
+        ) -> Pin<Box<dyn Future<Output = MountedResult<()>>>> {
+            self.1.set(Some(self.0.get()));
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    /// Two lines come in, and the pane goes to its end.
+    fn grows() -> Element {
+        let drawn = use_context::<Drawn>();
+        let mut lines = use_signal(|| 3_usize);
+        use_hook(|| {
+            let mut handles = Handles::new();
+            let area = MountedData::new(drawn.clone());
+            handles.log_scroll.set(Some(Rc::new(area)));
+            spawn(async move {
+                lines += 2;
+                scroll_logs_down_to(handles, crate::logs::FOLLOW_END_SCROLL);
+            });
+        });
+        drawn.0.set(lines());
+        rsx! { "{lines}" }
+    }
+
+    /// The end of the logs is where the new lines are: scrolled before they are drawn, the
+    /// pane stays above them until the next one.
+    #[test]
+    fn the_logs_scroll_once_their_new_lines_are_drawn() {
+        let drawn = Drawn::default();
+        let mut dom = VirtualDom::new(grows).with_root_context(drawn.clone());
+        dom.rebuild_in_place();
+        settle(&mut dom);
+        assert_eq!(drawn.1.get(), Some(5));
+    }
+
+    /// An element of the page that says it takes the focus. The page answers where it is one
+    /// turn late, as the webview does.
+    struct Focusable(&'static str, Rc<RefCell<Vec<&'static str>>>);
+
+    impl RenderedElementBacking for Focusable {
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+
+        fn get_client_rect(&self) -> Pin<Box<dyn Future<Output = MountedResult<PixelsRect>>>> {
+            let mut asked = false;
+            Box::pin(std::future::poll_fn(move |cx| {
+                if std::mem::replace(&mut asked, true) {
+                    let size = Size2D::new(100.0, 20.0);
+                    return Poll::Ready(Ok(PixelsRect::new(Point2D::zero(), size)));
+                }
+                cx.waker().wake_by_ref();
+                Poll::Pending
+            }))
+        }
+
+        fn set_focus(&self, _focus: bool) -> Pin<Box<dyn Future<Output = MountedResult<()>>>> {
+            self.1.borrow_mut().push(self.0);
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    /// The drawer is asked for the focus, its editor comes on screen, then Escape is pressed
+    /// in it when the context says so.
+    fn edits() -> Element {
+        let focused = use_context::<Rc<RefCell<Vec<&'static str>>>>();
+        let escape = use_context::<bool>();
+        use_hook(|| {
+            let mut handles = Handles::new();
+            let element = |name| Rc::new(MountedData::new(Focusable(name, focused.clone())));
+            handles.app.set(Some(element("window")));
+            handles.detail.set(Some(element("drawer")));
+            focus(handles, FocusTarget::Detail);
+            take_focus(handles, element("editor"));
+            if escape {
+                focus(handles, FocusTarget::Detail);
+            }
+        });
+        rsx! {}
+    }
+
+    /// A menu closes and gives the focus back to the list, and the field of what it opened
+    /// comes on screen.
+    fn opens() -> Element {
+        let focused = use_context::<Rc<RefCell<Vec<&'static str>>>>();
+        use_hook(|| {
+            let mut handles = Handles::new();
+            let element = |name| MountedData::new(Focusable(name, focused.clone()));
+            handles.app.set(Some(Rc::new(element("window"))));
+            handles.table.set(Some(Rc::new(element("list"))));
+            focus(handles, FocusTarget::Table);
+            let field = dioxus::prelude::Event::new(Rc::new(element("field")), false);
+            protected::focus_on_mount(handles, &field);
+        });
+        rsx! {}
+    }
+
+    /// The other cluster has no such namespace: the page comes back with the field that is
+    /// there already, and the sentence that says why.
+    fn asks_again() -> Element {
+        let focused = use_context::<Rc<RefCell<Vec<&'static str>>>>();
+        use_hook(|| {
+            let mut handles = Handles::new();
+            let element = |name| Some(Rc::new(MountedData::new(Focusable(name, focused.clone()))));
+            handles.app.set(element("window"));
+            handles.table.set(element("page"));
+            handles.compare_field.set(element("field"));
+            focus(handles, FocusTarget::Table);
+            compare::correct(handles);
+        });
+        rsx! {}
+    }
+
+    /// The name to correct has the keyboard, not the page.
+    #[test]
+    fn a_namespace_refused_gives_the_keyboard_to_its_field() {
+        let focused = Rc::new(RefCell::new(Vec::new()));
+        let mut dom = VirtualDom::new(asks_again).with_root_context(focused.clone());
+        dom.rebuild_in_place();
+        settle(&mut dom);
+        assert_eq!(focused.borrow().last(), Some(&"field"), "{focused:?}");
+    }
+
+    /// "Créer depuis un YAML…" of the palette: what is typed goes in the field, not to the
+    /// list behind it.
+    #[test]
+    fn a_field_that_opens_has_the_focus_whenever_the_list_answers() {
+        let focused = Rc::new(RefCell::new(Vec::new()));
+        let mut dom = VirtualDom::new(opens).with_root_context(focused.clone());
+        dom.rebuild_in_place();
+        settle(&mut dom);
+        assert_eq!(focused.borrow().last(), Some(&"field"), "{focused:?}");
+    }
+
+    /// A button that goes away, or that is dimmed, as it is clicked gives the focus away
+    /// first: it would leave the page with it, and no key would work.
+    #[test]
+    fn a_button_that_goes_away_leaves_the_keyboard_to_its_page() {
+        let mut ui = UiState::default();
+        for effects in [
+            crate::scans::read_more(),
+            crate::compliance::read_more(),
+            crate::sizing::read_more(),
+            crate::compare::stop(),
+            crate::actions::stop_forward(&mut ui, 7),
+            crate::changes::show_all(&mut ui),
+        ] {
+            assert_eq!(
+                effects.last(),
+                Some(&Effect::Focus(FocusTarget::Table)),
+                "{effects:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_last_one_asked_for_has_the_focus() {
+        for (escape, last) in [(false, "editor"), (true, "drawer")] {
+            let focused = Rc::new(RefCell::new(Vec::new()));
+            let mut dom = VirtualDom::new(edits)
+                .with_root_context(focused.clone())
+                .with_root_context(escape);
+            dom.rebuild_in_place();
+            settle(&mut dom);
+            assert_eq!(focused.borrow().last(), Some(&last), "{focused:?}");
+        }
+    }
+
+    /// Each page that has a button to read it again, `reading` or read: the class of the button.
+    fn pages_read_again(reading: bool) -> Vec<(&'static str, crate::source::Fixture, UiState)> {
+        use crate::fixture::{access, compare, compliance, scans, sizing, talk, upgrade};
+        let mut who = access::who_report();
+        who.reading = reading;
+        let mut talks = talk::allowed();
+        talks.reading = reading;
+        let talk_ui = talk::ui_of(&talks);
+        let mut sides = compare::report();
+        sides.reading = reading;
+        let mut before = upgrade::report(upgrade::answer());
+        before.reading = reading;
+        let mut of_a_pod = scans::workload_scans();
+        of_a_pod.reading = reading;
+        let (images, rules, sizes) = if reading {
+            (
+                scans::reading_report(),
+                compliance::reading_report(),
+                sizing::reading_report(),
+            )
+        } else {
+            (scans::report(), compliance::report(), sizing::report())
+        };
+        vec![
+            (
+                "rgt-again",
+                access::access_fixture(who),
+                access::access_ui(),
+            ),
+            ("rgt-again", talk::talk_fixture(talks), talk_ui),
+            (
+                "cmp-again",
+                compare::compare_fixture(Some(sides)),
+                compare::compare_ui(),
+            ),
+            (
+                "rsz-again",
+                sizing::sizing_fixture(sizes),
+                sizing::sizing_ui(),
+            ),
+            ("scn-again", scans::scans_fixture(images), scans::scans_ui()),
+            (
+                "scn-again",
+                compliance::compliance_fixture(rules),
+                compliance::compliance_ui(),
+            ),
+            (
+                "upg-again",
+                upgrade::upgrade_fixture(Some(before)),
+                upgrade::upgrade_ui(),
+            ),
+            (
+                "scn-again",
+                scans::tab_fixture(Some(of_a_pod)),
+                scans::tab_ui(),
+            ),
+        ]
+    }
+
+    /// A window on fixed data, and what it sends.
+    struct Window {
+        dom: VirtualDom,
+        app: AppContext,
+        held: std::sync::Arc<crate::source::Fixture>,
+        /// The controls first drawn `aria-disabled`.
+        dimmed: Vec<ElementId>,
+    }
+
+    impl Window {
+        fn open(fixture: crate::source::Fixture, initial: UiState) -> Window {
+            let held = std::sync::Arc::new(fixture);
+            let app = AppContext {
+                source: Source::Fixture(std::sync::Arc::clone(&held)),
+                catalog: Catalog::french_utc(),
+                preferences: None,
+                initial,
+                downloads: Some(std::path::PathBuf::from("/Users/kd/Downloads")),
+            };
+            let mut dom = VirtualDom::new(App).with_root_context(app.clone());
+            let drawn = dom.rebuild_to_vec().edits.into_iter();
+            let dimmed = drawn.filter_map(|edit| match edit {
+                Mutation::SetAttribute {
+                    name: "aria-disabled",
+                    value: AttributeValue::Text(value),
+                    id,
+                    ..
+                } if value == "true" => Some(id),
+                _ => None,
+            });
+            Window {
+                dimmed: dimmed.collect(),
+                dom,
+                app,
+                held,
+            }
+        }
+
+        /// Clicks on `element` as the webview does.
+        fn click(&mut self, element: ElementId) {
+            use dioxus::html::{SerializedHtmlEventConverter, SerializedMouseData};
+            dioxus::html::set_event_converter(Box::new(SerializedHtmlEventConverter));
+            let data = PlatformEventData::new(Box::new(SerializedMouseData::default()));
+            let data: Rc<dyn std::any::Any> = Rc::new(data);
+            self.dom
+                .runtime()
+                .handle_event("click", dioxus::core::Event::new(data, true), element);
+            self.dom.process_events();
+        }
+
+        /// Acts on the window as its handlers do, with the view of this moment; returns what
+        /// that sent, and the code of the reason it showed.
+        fn act(&mut self, action: impl FnOnce(&View)) -> (Vec<Command>, Option<Code>) {
+            let state: Signal<UiState> = self.dom.in_scope(ScopeId::APP, consume_context);
+            let data: Signal<HostData> = self.dom.in_scope(ScopeId::APP, consume_context);
+            let before = self.held.sent_commands().len();
+            self.dom.in_scope(ScopeId::APP, || {
+                let view = View {
+                    frame: self.app.source.frame(),
+                    ui: state.peek().clone(),
+                    data: data.peek().clone(),
+                    host_data: data,
+                    app: self.app.clone(),
+                    state,
+                    handles: Handles::new(),
+                    wash: Rc::new(RefCell::new(WashTracker::default())),
+                };
+                action(&view);
+            });
+            let sent = self.held.sent_commands().split_off(before);
+            let said = match data.peek().protected.shown_toast() {
+                Some(crate::protected::Toast::Reason { code, .. }) => Some(*code),
+                _ => None,
+            };
+            (sent.into_iter().map(|(_, command)| command).collect(), said)
+        }
+    }
+
+    /// The tag of the button of class `class` in `html`.
+    fn tag_of<'a>(html: &'a str, class: &str) -> &'a str {
+        let at = html
+            .find(&format!("class=\"{class}\""))
+            .unwrap_or_else(|| panic!("no {class}"));
+        &html[at..at + html[at..].find('>').expect("its end")]
+    }
+
+    /// Offline nothing is read again: the button and `r` say so, and both are back with the
+    /// network.
+    #[test]
+    fn offline_a_page_is_not_read_again_and_says_why() {
+        for offline in [false, true] {
+            for (index, (class, mut fixture, ui)) in pages_read_again(false).into_iter().enumerate()
+            {
+                fixture.status.connection = crate::fixture::healthy_connection();
+                fixture.status.connection.unreachable = offline;
+                let page = format!("{class} {index}, offline: {offline}");
+                let mut window = Window::open(fixture, ui);
+                let html = dioxus_ssr::render(&window.dom);
+                let tag = tag_of(&html, class);
+                assert_eq!(tag.contains("aria-disabled=\"true\""), offline, "{page}");
+                assert_eq!(tag.contains("title=\"Hors ligne"), offline, "{page}: {tag}");
+                assert!(!tag.contains(" disabled"), "{page}: {tag}");
+                let (sent, said) = window.act(|view| {
+                    assert!(key_down(view, &KeyInput::char("r")), "{page}");
+                });
+                let read = sent.iter().any(Command::reads_again);
+                assert_eq!(read, !offline, "{page}: {sent:?}");
+                let reason = offline.then_some(Code::ProtectedOffline);
+                assert_eq!(said, reason, "{page}");
+            }
+        }
+    }
+
+    /// The Pod of a Files tab: there, out of reach, or gone from the cluster.
+    const REACHES: [Option<(Code, &str)>; 3] = [
+        None,
+        Some((Code::ProtectedOffline, "Hors ligne")),
+        Some((Code::ProtectedObjectGone, "Cet objet n&#39;existe plus")),
+    ];
+
+    /// A Pod with its detail open that nothing reaches for `why`.
+    fn out_of_reach(why: Option<Code>) -> crate::source::Fixture {
+        let detail = crate::fixture::pod_detail();
+        let pod = detail.key.clone();
+        let mut fixture = crate::protected::fixture::live_fixture(detail);
+        fixture.status.connection.unreachable = why == Some(Code::ProtectedOffline);
+        fixture.data.protected.gone = (why == Some(Code::ProtectedObjectGone)).then_some(pod);
+        fixture
+    }
+
+    /// Offline, or once the Pod is gone, the folder on screen stays: its button and `r` say why
+    /// it is not read again.
+    #[test]
+    fn offline_a_folder_is_not_read_again_and_says_why() {
+        for why in REACHES {
+            let away = why.is_some();
+            let fixture = out_of_reach(why.map(|(code, _)| code));
+            let ui = crate::pod_files::tests::reading("/srv");
+            let shown = ui
+                .detail
+                .as_ref()
+                .and_then(|detail| detail.files.shown.clone());
+            let files = fixture.files.clone();
+            files.draw_folder(shown.clone().expect("a folder"));
+            let mut window = Window::open(fixture, ui);
+            let html = dioxus_ssr::render(&window.dom);
+            let at = html
+                .find("aria-label=\"Relire le dossier\"")
+                .expect("its button");
+            let start = html[..at].rfind("<button").expect("its tag");
+            let tag = &html[start..start + html[start..].find('>').expect("its end")];
+            dimmed_for(tag, why.map(|(_, reason)| reason));
+            let (_, said) = window.act(|view| {
+                assert!(key_down(view, &KeyInput::char("r")));
+            });
+            assert_eq!(files.folder() == shown, away, "what was read stays");
+            assert_eq!(said, why.map(|(code, _)| code));
+        }
+    }
+
+    /// The tag of the last button of `html` that says `label`.
+    fn button_of<'a>(html: &'a str, label: &str) -> &'a str {
+        let at = html
+            .rfind(&format!("{label}<"))
+            .or_else(|| html.rfind(&format!("aria-label=\"{label}\"")))
+            .unwrap_or_else(|| panic!("no {label}"));
+        let start = html[..at].rfind("<button").expect("its tag");
+        &html[start..start + html[start..].find('>').expect("its end")]
+    }
+
+    /// Asserts that `tag` is dimmed offline, with the reason, and that it keeps the focus.
+    fn dimmed_offline(tag: &str, offline: bool) {
+        dimmed_for(tag, offline.then_some("Hors ligne"));
+    }
+
+    /// Asserts that `tag` is dimmed with `reason`, or not dimmed, and that it keeps the focus.
+    fn dimmed_for(tag: &str, reason: Option<&str>) {
+        let dimmed = tag.contains("aria-disabled=\"true\"");
+        assert_eq!(dimmed, reason.is_some(), "{tag}");
+        for (_, known) in REACHES.into_iter().flatten() {
+            let says = tag.contains(&format!("title=\"{known}"));
+            assert_eq!(says, reason == Some(known), "{tag}");
+        }
+        assert!(!tag.contains(" disabled"), "{tag}");
+    }
+
+    /// The form of an exception, complete, over its rule.
+    fn exception_form() -> (crate::source::Fixture, UiState) {
+        use crate::compliance::order::{ExceptDialog, PolicyDialog};
+        use crate::fixture::compliance::{REQUESTS, report, rule_fixture, rule_ui};
+        let old = kd_api::compliance::PolicyFamily::KyvernoOld;
+        let report = report();
+        let of = |rule: &&kd_api::compliance::PolicyRule| rule.key.name == REQUESTS;
+        let mut form = ExceptDialog::new(report.rules.iter().find(of).expect("the rule"), None);
+        form.namespace = "checkout".to_string();
+        form.reason = "Until March".to_string();
+        let mut ui = rule_ui(old, REQUESTS);
+        ui.protected.policy = Some(Box::new(PolicyDialog::Except(Box::new(form))));
+        (rule_fixture(report, old, REQUESTS), ui)
+    }
+
+    /// The dialog of a port-forward, its ports filled.
+    fn forward_dialog() -> (crate::source::Fixture, UiState) {
+        use kd_api::port_forward::{ForwardKind, ForwardRequest};
+        let request = ForwardRequest {
+            request: 1,
+            context: "prod".to_string(),
+            identity: "sam".to_string(),
+            object: ObjectKey::namespaced(kd_api::Kind::Pod, "payments", "api-0"),
+            kind: ForwardKind::Pod,
+            ports: Vec::new(),
+            remote_port: Some(80),
+            local_port: None,
+            free_local: 8080,
+        };
+        let mut ui = UiState::default();
+        ui.port_forward.fields = Some(crate::port_forward::fields_for(&request));
+        let mut fixture = crate::fixture::screen_two();
+        fixture.data.port_forward.dialog = Some(Box::new(request));
+        (fixture, ui)
+    }
+
+    /// Offline no step of an action is sent: the button of its form says why, Enter does
+    /// nothing, and what was typed is there when the network is back.
+    #[test]
+    fn offline_the_next_step_of_an_action_waits_and_keeps_what_was_typed() {
+        type Step = (
+            &'static str,
+            fn() -> (crate::source::Fixture, UiState),
+            fn(&View),
+            fn(&UiState) -> bool,
+        );
+        let steps: [Step; 4] = [
+            (
+                "Continuer…",
+                || {
+                    let (fixture, mut ui) = crate::fixture::group::deployments();
+                    ui.protected.scale = Some(crate::protected::ScaleDialog {
+                        object: ObjectKey::namespaced(kd_api::Kind::Pod, "payments", "api"),
+                        value: "5".to_string(),
+                        current: Some(3),
+                        typed: true,
+                    });
+                    (fixture, ui)
+                },
+                protected::submit_scale,
+                |ui| ui.protected.scale.is_some(),
+            ),
+            (
+                "Continuer…",
+                || {
+                    let (fixture, mut ui) = crate::fixture::group::deployments();
+                    ui.protected.group.scale = Some(crate::group::GroupScale {
+                        table: TableId::Resources,
+                        value: "5".to_string(),
+                    });
+                    (fixture, ui)
+                },
+                protected::submit_scale,
+                |ui| ui.protected.group.scale.is_some(),
+            ),
+            (
+                "Continuer…",
+                exception_form,
+                compliance_orders::submit,
+                |ui| ui.protected.policy.is_some(),
+            ),
+            ("Démarrer", forward_dialog, port_forward::start, |ui| {
+                let fields = ui.port_forward.fields.as_ref();
+                !fields.expect("the ports").sent
+            }),
+        ];
+        for offline in [false, true] {
+            for (label, page, submit, waits) in steps {
+                let (mut fixture, ui) = page();
+                fixture.status.connection = crate::fixture::healthy_connection();
+                fixture.status.connection.unreachable = offline;
+                let mut window = Window::open(fixture, ui);
+                let html = dioxus_ssr::render(&window.dom);
+                dimmed_offline(button_of(&html, label), offline);
+                let mut kept = false;
+                let (sent, _) = window.act(|view| {
+                    submit(view);
+                    kept = waits(&view.state.peek());
+                });
+                assert_eq!(sent.is_empty(), offline, "{label}: {sent:?}");
+                assert_eq!(kept, offline, "{label}");
+            }
+        }
+    }
+
+    /// The first step of an action says why too, wherever its button is.
+    #[test]
+    fn offline_the_first_step_of_an_action_says_why() {
+        use kd_api::port_forward::{ForwardKind, ForwardState, PortForward};
+        type Step = (&'static str, fn() -> (crate::source::Fixture, UiState));
+        let steps: [Step; 4] = [
+            ("Relancer…", || {
+                let mut fixture = crate::fixture::screen_two();
+                fixture.status.forwards = vec![PortForward {
+                    id: 1,
+                    object: ObjectKey::namespaced(kd_api::Kind::Pod, "payments", "api-0"),
+                    kind: ForwardKind::Pod,
+                    local_port: 9090,
+                    remote_port: 9090,
+                    state: ForwardState::Failed {
+                        code: Code::PortForwardLostConnection,
+                        params: kd_api::Params::new(),
+                        stderr: Vec::new(),
+                        retried_for: None,
+                    },
+                }];
+                let mut ui = UiState::default();
+                ui.show_screen(Screen::PortForwards);
+                ui.port_forward.open = Some(1);
+                (fixture, ui)
+            }),
+            ("Bloquer…", || {
+                let (fixture, mut ui) = exception_form();
+                ui.protected.policy = None;
+                ui.detail.as_mut().expect("the rule").mode_menu = true;
+                (fixture, ui)
+            }),
+            ("Exception…", || {
+                let (fixture, mut ui) = exception_form();
+                ui.protected.policy = None;
+                (fixture, ui)
+            }),
+            ("Retirer…", || {
+                let (fixture, mut ui) = exception_form();
+                ui.protected.policy = None;
+                (fixture, ui)
+            }),
+        ];
+        for offline in [false, true] {
+            for (label, page) in steps {
+                let (mut fixture, ui) = page();
+                fixture.status.connection = crate::fixture::healthy_connection();
+                fixture.status.connection.unreachable = offline;
+                let window = Window::open(fixture, ui);
+                let html = dioxus_ssr::render(&window.dom);
+                dimmed_offline(button_of(&html, label), offline);
+            }
+        }
+    }
+
+    /// "Réessayer" of a YAML, of a log and of the Events asks once, leaves the keyboard to the
+    /// detail, as it goes away with what it read again, and says why not offline.
+    #[test]
+    fn what_failed_is_read_again_by_its_button() {
+        use crate::fixture::{detail_fixture, detail_pod, detail_ui, pod_detail, with_logs};
+        use kd_api::detail::{DetailTab, EventsRead, LogState};
+        type Page = (
+            DetailTab,
+            fn(&mut UiState) -> Vec<Effect>,
+            fn(&Command) -> bool,
+        );
+        let pages: [Page; 3] = [
+            (
+                DetailTab::Yaml,
+                crate::keys::retry_yaml,
+                |sent| matches!(sent, Command::RequestYaml { key } if *key == detail_pod()),
+            ),
+            (DetailTab::Logs, crate::keys::resume_logs, |sent| {
+                *sent == Command::ResumeLogs
+            }),
+            (
+                DetailTab::Events,
+                crate::keys::retry_events,
+                |sent| matches!(sent, Command::OpenDetail { key } if *key == detail_pod()),
+            ),
+        ];
+        for offline in [false, true] {
+            for (tab, again, asks) in pages {
+                let (code, params) = (Code::ReadFailed, kd_api::Params::new());
+                let mut detail = pod_detail();
+                detail.events_read = EventsRead::Failed { code };
+                let mut fixture = detail_fixture(detail);
+                fixture.status.connection = crate::fixture::healthy_connection();
+                fixture.status.connection.unreachable = offline;
+                with_logs(
+                    &fixture,
+                    LogState::Failed {
+                        code,
+                        params: params.clone(),
+                    },
+                    Vec::new(),
+                );
+                let key = detail_pod();
+                let failed = crate::source::YamlAnswer::Failed { key, code, params };
+                fixture.data.yaml = Some(std::sync::Arc::new(failed));
+                let mut window = Window::open(fixture, detail_ui(detail_pod(), tab));
+                let html = dioxus_ssr::render(&window.dom);
+                dimmed_offline(button_of(&html, "Réessayer"), offline);
+                let mut effects = Vec::new();
+                let (sent, _) = window.act(|view| {
+                    view.update(|ui| {
+                        effects = again(ui);
+                        effects.clone()
+                    });
+                });
+                let asked = sent.iter().filter(|command| asks(command)).count();
+                assert_eq!(asked, 1, "{sent:?}");
+                assert!(
+                    matches!(effects.last(), Some(Effect::Focus(_))),
+                    "{effects:?}"
+                );
+            }
+        }
+    }
+
+    /// The pages with a button that starts an action, and its label.
+    fn pages_with_an_action() -> Vec<(&'static str, crate::source::Fixture, UiState)> {
+        use crate::edit::EditUi;
+        use crate::fixture::{argo, argo_rollout, deletion, detail_pod, detail_ui, helm_change};
+        use crate::fixture::{pod_chain_ui, pod_detail, resource_detail, s1_pod_chain};
+        use crate::fixture::{screen_two, screen_two_with_chain, sizing};
+        use crate::protected::fixture::{application, deployment, live_fixture};
+        use kd_api::detail::{DetailSummary, DetailTab, PortView};
+        use kd_api::edit::EditDraft;
+        use kd_api::port_forward::{ForwardKind, SavedForward, SavedTarget};
+        use std::sync::Arc;
+
+        let pod = |tab| (live_fixture(pod_detail()), detail_ui(detail_pod(), tab));
+        let mut pages = Vec::new();
+        for label in ["Shell", "Éditer", "Supprimer…"] {
+            let (fixture, ui) = pod(DetailTab::Overview);
+            pages.push((label, fixture, ui));
+        }
+
+        // What the line of the actions has no room for.
+        let (fixture, mut ui) = pod(DetailTab::Overview);
+        ui.window.width = 900.0;
+        ui.detail.as_mut().expect("the Pod").menu = true;
+        pages.push(("Redirection de port…", fixture, ui));
+
+        let text = "kind: Pod\n";
+        for (label, edits) in [("Éditer", false), ("Vérifier…", true)] {
+            let (mut fixture, mut ui) = pod(DetailTab::Yaml);
+            fixture.data.yaml = Some(Arc::new(crate::source::YamlAnswer::Ready {
+                key: detail_pod(),
+                text: kd_api::YamlText::new(text.to_string()),
+                metadata_only: false,
+            }));
+            let detail = ui.detail.as_mut().expect("the Pod");
+            detail.yaml_requested = true;
+            detail.edit = edits.then(|| EditUi {
+                base: Some(Arc::new(kd_api::YamlText::new(text.to_string()))),
+                draft: Arc::new(EditDraft::new(format!("{text}spec: {{}}\n"))),
+                ..EditUi::default()
+            });
+            pages.push((label, fixture, ui));
+        }
+
+        let mut ui = UiState::default();
+        ui.protected.create = Some(crate::create::CreateUi {
+            draft: EditDraft::new(text.to_string()).into(),
+            ..crate::create::CreateUi::default()
+        });
+        pages.push(("Vérifier…", live_fixture(pod_detail()), ui));
+
+        let mut fixture = screen_two();
+        fixture.kinds = Arc::new(kd_api::resources::KindList {
+            discovered_at: Some(fixture.now),
+            ..(*fixture.kinds).clone()
+        });
+        fixture.status.saved_forwards = vec![SavedForward {
+            target: SavedTarget {
+                object: ObjectKey::namespaced(kd_api::Kind::Pod, "payments", "api-0"),
+                remote_port: 80,
+            },
+            kind: ForwardKind::Pod,
+            local_port: 8080,
+            pinned: false,
+            gone: false,
+        }];
+        let mut ui = UiState::default();
+        ui.show_screen(Screen::PortForwards);
+        pages.push(("Démarrer…", fixture, ui));
+
+        let key = ObjectKey::namespaced(
+            kd_api::Kind::Resource(kd_api::resources::ResourceId::of("", "services")),
+            "payments",
+            "api",
+        );
+        let mut detail = resource_detail(key.clone(), Vec::new(), None);
+        if let DetailSummary::Resource(summary) = &mut detail.summary {
+            summary.ports = vec![PortView {
+                name: None,
+                port: 80,
+                target_port: None,
+                protocol: "TCP".to_string(),
+                node_port: None,
+                container: None,
+            }];
+        }
+        let ui = detail_ui(key, DetailTab::Overview);
+        pages.push(("Rediriger…", live_fixture(detail), ui));
+
+        let mut ui = UiState::default();
+        let fixture = screen_two();
+        let row = fixture.pods.rows.first().expect("a Pod").key.clone();
+        ui.row_menu = Some(crate::row_menu::RowMenu::new(
+            row,
+            kd_api::view::TableId::Pods,
+        ));
+        pages.push(("Supprimer…", fixture, ui));
+
+        let chain = s1_pod_chain();
+        let mut ui = pod_chain_ui(&chain.start);
+        ui.detail.as_mut().expect("the Pod").why_menu = true;
+        pages.push(("Ouvrir un shell", screen_two_with_chain(chain), ui));
+
+        let kept = deletion::application_held();
+        let mut detail = resource_detail(kept.object.clone(), Vec::new(), None);
+        detail.metadata.deleting_at = Some(kept.due_at);
+        let mut fixture = live_fixture(detail);
+        deletion::serve(&mut fixture);
+        let mut ui = detail_ui(kept.object.clone(), DetailTab::Why);
+        ui.detail.as_mut().expect("the Application").leaving = true;
+        ui.why.toggle_leads(&kept.object);
+        fixture.data.deletion = Some(deletion::data(kept));
+        pages.push(("Retirer ce finalizer…", fixture, ui));
+
+        let mut ui = detail_ui(application(), DetailTab::History);
+        ui.detail.as_mut().expect("the Application").argo.version = Some(12);
+        let fixture = argo::fixture(argo::depth());
+        pages.push(("Revenir à cette version…", fixture, ui));
+
+        let ui = detail_ui(argo_rollout::rollout(), DetailTab::Overview);
+        let fixture = argo_rollout::fixture(argo_rollout::aborted(), None);
+        pages.push(("Réessayer…", fixture, ui));
+
+        let old = kd_api::rollout::RolloutRevision {
+            revision: 2,
+            changes: vec![kd_api::edit::EditChange {
+                path: "spec.replicas".to_string(),
+                kind: kd_api::edit::EditChangeKind::Changed,
+                before: Some("3".to_string()),
+                after: Some("2".to_string()),
+                masked: false,
+            }],
+            ..kd_api::rollout::RolloutRevision::default()
+        };
+        let mut placed = old.clone();
+        (placed.revision, placed.current) = (3, true);
+        let mut fixture = live_fixture(resource_detail(deployment(), Vec::new(), None));
+        crate::rollout::apply(
+            &mut fixture.data.rollout,
+            kd_api::Event::RolloutUpdated {
+                deployment: deployment(),
+                state: kd_api::rollout::RolloutState::Read {
+                    history: kd_api::rollout::RolloutHistory {
+                        revisions: vec![placed, old],
+                        ..kd_api::rollout::RolloutHistory::default()
+                    },
+                },
+            },
+        );
+        let ui = detail_ui(deployment(), DetailTab::Overview);
+        pages.push(("Revenir à cette version…", fixture, ui));
+
+        let step =
+            kd_api::helm_change::ChangeStep::Reviewed(Arc::new(helm_change::upgrade_review()));
+        let (fixture, ui) = helm_change::page(helm_change::upgrade(step), |_| {});
+        let program = kd_api::helm_change::HelmProgram::Found;
+        fixture.releases.draw_program(program);
+        pages.push(("Mettre à jour…", fixture, ui));
+
+        let ui = sizing::opened_ui("checkout-api");
+        let fixture = sizing::sizing_fixture(sizing::opened("checkout-api"));
+        pages.push(("Éditer…", fixture, ui));
+        pages
+    }
+
+    /// The button of an action that cannot run is dimmed and keeps the focus, wherever it is, and
+    /// a click on what is dimmed does nothing.
+    #[test]
+    fn the_button_of_an_action_that_cannot_run_keeps_the_focus_and_does_nothing() {
+        for blocked in [false, true] {
+            for (label, mut fixture, ui) in pages_with_an_action() {
+                let connection = &mut fixture.status.connection;
+                *connection = crate::fixture::healthy_connection();
+                if blocked {
+                    connection.unreachable = true;
+                    connection.identity = kd_api::connection::IdentityStatus::Unconfirmed;
+                }
+                let mut window = Window::open(fixture, ui);
+                let html = dioxus_ssr::render(&window.dom);
+                let tag = button_of(&html, label);
+                let dimmed = tag.contains("aria-disabled=\"true\"");
+                assert_eq!(dimmed, blocked, "{label}: {tag}");
+                assert!(!tag.contains(" disabled"), "{label}: {tag}");
+                let state: Signal<UiState> = window.dom.in_scope(ScopeId::APP, consume_context);
+                let before = state.peek().clone();
+                let sent = window.held.sent_commands().len();
+                for element in std::mem::take(&mut window.dimmed) {
+                    window.click(element);
+                }
+                assert_eq!(window.held.sent_commands().len(), sent, "{label}");
+                assert!(
+                    *state.peek() == before,
+                    "{label}: a click changed the window"
+                );
+            }
+        }
+    }
+
+    /// Offline, or from a Pod that is gone, nothing is copied: the buttons of the Files tab say
+    /// why, and so does ⌘S.
+    #[test]
+    fn offline_no_file_is_copied_and_the_buttons_say_why() {
+        for why in REACHES {
+            let fixture = out_of_reach(why.map(|(code, _)| code));
+            let ui = crate::pod_files::tests::reading("/srv");
+            let shown = ui
+                .detail
+                .as_ref()
+                .and_then(|detail| detail.files.shown.clone());
+            let files = fixture.files.clone();
+            files.draw_folder(shown.expect("a folder"));
+            let mut window = Window::open(fixture, ui);
+            let html = dioxus_ssr::render(&window.dom);
+            for label in [
+                "Télécharger le dossier",
+                "Envoyer un fichier…",
+                "Télécharger app.log",
+            ] {
+                dimmed_for(button_of(&html, label), why.map(|(_, reason)| reason));
+            }
+            let (_, said) = window.act(|view| {
+                view.update(|ui| {
+                    ui.detail.as_mut().expect("a detail").files.cursor = 2;
+                    Vec::new()
+                });
+                let save = KeyInput {
+                    command: true,
+                    ..KeyInput::char("s")
+                };
+                assert!(key_down(view, &save));
+            });
+            assert_eq!(files.copy().is_some(), why.is_none());
+            assert_eq!(said, why.map(|(code, _)| code));
+        }
+    }
+
+    /// The action of an open popup is not sent while the network is away.
+    #[test]
+    fn a_popup_sends_nothing_while_the_network_is_away() {
+        use crate::protected::fixture::{live_fixture, popup_open, restart_confirmation};
+        for lost in [false, true] {
+            let mut fixture = live_fixture(crate::fixture::pod_detail());
+            fixture.status.connection.unreachable = lost;
+            fixture.data.protected.confirmation = Some(Box::new(restart_confirmation(8)));
+            let mut window = Window::open(fixture, popup_open(UiState::default(), 8));
+            let mut sent = false;
+            let (commands, _) = window.act(|view| {
+                protected::press(view);
+                sent = view.state.peek().protected.popup.sent;
+            });
+            let expected = Command::ConfirmProtectedAction { request: 8 };
+            assert_eq!(commands.contains(&expected), !lost);
+            assert_eq!(sent, !lost, "it can be pressed once the network is back");
+        }
+    }
+
+    /// The button that reads a page again is dimmed while it reads, and keeps the focus: a
+    /// button that is disabled gives it to the page, where no key works.
+    #[test]
+    fn the_button_that_reads_a_page_again_is_never_disabled() {
+        for (class, fixture, initial) in pages_read_again(true) {
+            let mut dom = VirtualDom::new(App).with_root_context(AppContext {
+                source: Source::fixture(fixture),
+                catalog: Catalog::french_utc(),
+                preferences: None,
+                initial,
+                downloads: None,
+            });
+            dom.rebuild_in_place();
+            let html = dioxus_ssr::render(&dom);
+            let tag = tag_of(&html, class);
+            assert!(tag.contains("aria-disabled=\"true\""), "{tag}");
+            assert!(!tag.contains(" disabled"), "{tag}");
+        }
     }
 }

@@ -266,7 +266,7 @@ fn an_application_whose_controller_does_not_run() {
             "Inconnu de l'app",
             "retenu par",
             "Partira seul une fois ses 2 finalizers retirés",
-            "argocd-application-controller · 0/1 Pods prêts",
+            "argocd-application-controller · 0/1 Pod prêt",
             "Ce que l'Application a déployé resterait dans le cluster",
             "Son domaine, platform.example.com, dit seulement",
             "l'app ne peut pas dire quoi",
@@ -451,6 +451,7 @@ fn the_popup_of_a_finalizer_says_what_stays_behind() {
         ],
     );
     assert_eq!(html.matches("ne se remet pas").count(), 1, "{html}");
+    assert!(html.contains("class=\"delete-consequences\""), "{html}");
     let last = popup(
         "deletion-popup-last",
         application_held(),
@@ -474,6 +475,7 @@ fn the_popup_of_a_finalizer_says_what_stays_behind() {
 #[test]
 fn the_popup_of_a_forced_pod_says_its_risk() {
     let html = popup("deletion-popup-force", pod_lost(), force_confirmation(8));
+    assert!(html.contains("class=\"delete-consequences\""), "{html}");
     in_order(
         &html,
         &[
@@ -512,13 +514,7 @@ fn the_page_is_written_in_every_language() {
 fn a_stuck_object_opens_on_its_why() {
     for object in [claim_held().object, namespace_left().object, postgres()] {
         let mut ui = UiState::default();
-        let effects = open_drawer(
-            &mut ui,
-            TableId::Resources,
-            object.clone(),
-            DetailTab::Why,
-            true,
-        );
+        let effects = open_drawer(&mut ui, TableId::Resources, object.clone(), DetailTab::Why);
         let detail = ui.detail.as_ref().expect("a detail");
         assert_eq!(detail.tab, DetailTab::Why);
         assert!(detail.tabs().contains(&DetailTab::Why));

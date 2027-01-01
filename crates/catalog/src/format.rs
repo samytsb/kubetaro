@@ -7,7 +7,7 @@
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use kd_api::UnixMillis;
-pub use kd_api::time::human_duration;
+pub use kd_api::time::{chosen_duration, human_duration};
 
 use crate::Locale;
 

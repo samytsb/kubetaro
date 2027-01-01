@@ -37,12 +37,13 @@ pub mod keys {
 
     /// "Checked at {time}": over the title when all is well.
     pub const CALM_AT: &str = "room.calm_at";
-    /// "{pods} Pods on {nodes} Nodes, none failing.": under the title when all is well.
+    /// "{pods} on {nodes} Nodes, none failing.": under the title when all is well. `pods` is a
+    /// text of `table.pod_count`, here and below.
     pub const CALM_SUB: &str = "room.calm_sub";
-    /// "{pods} Pods, none failing.": the same, when the Nodes are not readable.
+    /// "{pods}, none failing.": the same, when the Nodes are not readable.
     pub const CALM_SUB_PODS: &str = "room.calm_sub_pods";
-    /// "{pods} Pods in {count} visible namespaces, none failing." (counted): the same, when
-    /// the account reads some namespaces only.
+    /// "{pods} in {count} visible namespaces, none failing." (counted): the same, when the
+    /// account reads some namespaces only.
     pub const CALM_SUB_SEEN: &str = "room.calm_sub_seen";
     /// "All is well": no open issue and no failing Pod.
     pub const CALM_TITLE: &str = "room.calm_title";
@@ -55,8 +56,8 @@ pub mod keys {
     /// "{time} is before the history of this app.": a moment before the first period of
     /// the history (O5).
     pub const PAST_BEFORE: &str = "room.past_before";
-    /// "The app was closed at {time}: nothing was counted.": a period when the app was
-    /// closed (O5).
+    /// "Nothing was counted at {time}: app closed, or a list being read again.": a period
+    /// without a count (O5).
     pub const PAST_CLOSED: &str = "room.past_closed";
     /// "See the Events": a button of the headline when all is well.
     pub const SEE_EVENTS: &str = "room.see_events";
@@ -67,10 +68,13 @@ pub mod keys {
     pub const SEEN_SINCE: &str = "room.seen_since";
     /// "Since {time}, {age}": over the title.
     pub const SINCE: &str = "room.since";
-    /// "Neither the Nodes nor the Pods could be read": the headline when the account may list
-    /// neither, never "All is well" (O1).
+    /// "Neither the Nodes nor the Pods could be read": the headline when neither could, never
+    /// "All is well" (O1).
     pub const UNREAD: &str = "room.unread";
-    /// "The Pods could not be read": the headline when only the Pods are refused, and what
+    /// "The cluster did not give its Pods: its state is not known.": under one of the two
+    /// titles, when their list failed for another reason than a missing right.
+    pub const UNREAD_FAILED: &str = "room.unread_failed";
+    /// "The Pods could not be read": the headline when only the Pods could not, and what
     /// stands in the place of a chart of the Pods.
     pub const UNREAD_PODS: &str = "room.unread_pods";
     /// "Not allowed to list Pods: the state of this cluster is not known.": under one of the
@@ -159,14 +163,14 @@ pub mod keys {
     pub const ENDED_DAY: &str = "room.ended_day";
     /// "Ended in the last 7 days": the same over a week.
     pub const ENDED_WEEK: &str = "room.ended_week";
-    /// "No failing or pending Pod was counted in this period.": when nothing ended.
+    /// "No failure or wait that ended was counted in this period.": a Pod can still wait.
     pub const NONE_ENDED: &str = "room.none_ended";
 
     // Around a figure.
 
     /// ", and {count} waiting" (counted): after the title of the lead chart.
     pub const AND_WAITING: &str = "room.and_waiting";
-    /// "app closed": over a hole of the charts.
+    /// "nothing counted": over a hole of the charts.
     pub const APP_CLOSED: &str = "room.app_closed";
     /// "{value} cores" (counted): a figure of the free room.
     pub const CORES: &str = "room.cores";
@@ -203,7 +207,8 @@ pub mod keys {
     pub const SAY_NAMESPACE: &str = "room.say_namespace";
     /// "{count} still" (counted): at a moment, what fails now and had started.
     pub const STILL: &str = "room.still";
-    /// "{count} syncs" (counted): those that went well, a period of a lane, in a sentence.
+    /// "{count} successful syncs" (counted): a period of a lane, in a sentence. Those that failed
+    /// have [`FAILED_SYNCS`].
     pub const SYNCS: &str = "room.syncs";
     /// "{count} Nodes not ready or cordoned" (counted): a lane, in a sentence.
     pub const UNAVAILABLE_NODES: &str = "room.unavailable_nodes";
@@ -252,9 +257,10 @@ pub mod keys {
     pub const PINNED: &str = "room.pinned";
     /// "{time}: {count} not Running": the mark of the lead chart, read out.
     pub const SAY_MOMENT: &str = "room.say_moment";
-    /// "{name}: {pods} Pods, {failing} failing": a Node pointed at, read out.
+    /// "{name}: {pods}, {failing} failing": a Node pointed at, read out.
     pub const SAY_NODE: &str = "room.say_node";
-    /// "{name}: {nodes} Nodes, {failing} failing Pods": a cabinet pointed at, read out.
+    /// "{name}: {nodes}, {failing}": a cabinet pointed at, read out, with the texts of
+    /// [`NODE_COUNT`] and of [`FAILING_PODS`].
     pub const SAY_ZONE: &str = "room.say_zone";
 
     // The shortcuts sheet.
@@ -303,6 +309,7 @@ pub const ALL_KEYS: &[&str] = &[
     keys::SEEN_SINCE,
     keys::SINCE,
     keys::UNREAD,
+    keys::UNREAD_FAILED,
     keys::UNREAD_PODS,
     keys::UNREAD_WHY,
     keys::WAITING,
@@ -410,6 +417,22 @@ mod tests {
                     catalog.text(key)
                 };
                 assert!(!text.is_empty() && text != *key, "{locale} {key}");
+            }
+        }
+    }
+
+    /// The lane counts the syncs that went well, as their history does: "0 syncs" would say
+    /// that none was tried.
+    #[test]
+    fn the_syncs_of_the_lane_have_the_words_of_the_history() {
+        for locale in Locale::ALL {
+            let catalog = Catalog::french_utc().with_locale(locale);
+            for count in 0..3 {
+                assert_eq!(
+                    catalog.text_count(keys::SYNCS, count, &[]),
+                    catalog.text_count(crate::keys::HISTORY_SYNCS, count, &[]),
+                    "{locale}"
+                );
             }
         }
     }

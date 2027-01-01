@@ -19,7 +19,7 @@ use std::cell::RefCell;
 use std::sync::{Arc, Weak};
 
 use dioxus::prelude::*;
-use kd_api::resources::{ResourceKind, argo, cert_manager};
+use kd_api::resources::{argo, cert_manager};
 use kd_api::rows::Severity;
 use kd_api::{Kind, ObjectKey};
 use kd_catalog::keys;
@@ -36,6 +36,7 @@ use crate::palette::{
     RESOURCE_LIMIT, RowAction, RowSources, close_palette, cursor, highlight, list_screen,
     open_sheet_from_palette, run_row, set_query,
 };
+use crate::shortcuts::Stroke;
 use crate::state::Screen;
 use crate::text::display_safe;
 
@@ -47,7 +48,7 @@ struct GoToView {
     item: GoToItem,
     icon: FrameIcon,
     count: Option<Count>,
-    keys: &'static [&'static str],
+    keys: &'static [Stroke],
 }
 
 /// An action of "Actions" as drawn.
@@ -55,7 +56,7 @@ struct ActionView {
     item: ActionItem,
     icon: fn(u32) -> Element,
     sub: Option<String>,
-    keys: &'static [&'static str],
+    keys: &'static [Stroke],
 }
 
 /// Everything the palette shows in one render, and its rows for the keys.
@@ -199,10 +200,10 @@ fn go_to_items(view: &View) -> Vec<GoToView> {
         })
         .map(|(category, entry)| {
             let screen = entry.screen;
-            let (keys, suggested): (&'static [&'static str], bool) = match screen {
-                Screen::Overview => (&["G", "O"], true),
-                Screen::Issues => (&["G", "I"], true),
-                Screen::Changes => (&["G", "C"], true),
+            let (keys, suggested): (&'static [Stroke], bool) = match screen {
+                Screen::Overview => (&[Stroke::Char("G"), Stroke::Char("O")], true),
+                Screen::Issues => (&[Stroke::Char("G"), Stroke::Char("I")], true),
+                Screen::Changes => (&[Stroke::Char("G"), Stroke::Char("C")], true),
                 // The last three are not in the sidebar (see below).
                 Screen::Access
                 | Screen::Sizing
@@ -212,8 +213,8 @@ fn go_to_items(view: &View) -> Vec<GoToView> {
                 | Screen::Upgrade
                 | Screen::Compare
                 | Screen::Clusters => (&[], false),
-                Screen::Pods => (&["G", "P"], true),
-                Screen::ExternalSecrets => (&["G", "E"], true),
+                Screen::Pods => (&[Stroke::Char("G"), Stroke::Char("P")], true),
+                Screen::ExternalSecrets => (&[Stroke::Char("G"), Stroke::Char("E")], true),
                 Screen::PortForwards => (&[], forwards),
                 Screen::Kind(id) => (
                     &[],
@@ -252,7 +253,7 @@ fn go_to_items(view: &View) -> Vec<GoToView> {
                     Screen::Clusters,
                     kd_catalog::clusters::keys::TITLE,
                     FrameIcon::Clusters,
-                    &["G", "A"][..],
+                    &[Stroke::Char("G"), Stroke::Char("A")][..],
                 ),
             ]
             .into_iter()
@@ -297,7 +298,7 @@ fn action_items(view: &View) -> Vec<ActionView> {
                 contexts,
                 &[("count", &catalog.count(contexts))],
             )),
-            keys: &["⌘", "O"],
+            keys: &[Stroke::Command("O")],
         },
         ActionView {
             item: ActionItem {
@@ -306,7 +307,7 @@ fn action_items(view: &View) -> Vec<ActionView> {
             },
             icon: |size| FrameIcon::Namespaces.draw(size),
             sub: None,
-            keys: &["⌘", "⇧", "N"],
+            keys: &[Stroke::CommandShift("N")],
         },
         ActionView {
             item: ActionItem {
@@ -333,7 +334,7 @@ fn action_items(view: &View) -> Vec<ActionView> {
             },
             icon: |size| FrameIcon::Assistant.draw(size),
             sub: Some(catalog.text(keys::ASSISTANT_PALETTE_HINT)),
-            keys: &["⌘", "J"],
+            keys: &[Stroke::Command("J")],
         },
         ActionView {
             item: ActionItem {
@@ -381,7 +382,7 @@ fn action_items(view: &View) -> Vec<ActionView> {
             },
             icon: icons::keyboard,
             sub: None,
-            keys: &["?"],
+            keys: &[Stroke::Char("?")],
         },
     ];
     all.into_iter()
@@ -486,20 +487,6 @@ fn namespace_scope(view: &View) -> String {
         .unwrap_or_else(|| catalog.text(kd_catalog::kinds::keys::ALL_NAMESPACES))
 }
 
-/// The name of the kind of `key`: the engine kinds by their name, a kind of the generic
-/// browser by the kind the cluster serves.
-fn kind_name(view: &View, key: &ObjectKey) -> String {
-    match key.kind {
-        Kind::Resource(id) => view
-            .frame
-            .kinds
-            .get(id)
-            .map(|kind: &ResourceKind| kind.name.clone())
-            .unwrap_or_else(|| Kind::Resource(id).as_str().to_string()),
-        kind => kind.as_str().to_string(),
-    }
-}
-
 /// The CSS class of a state: its status color.
 fn tone_class(severity: Severity) -> &'static str {
     match severity {
@@ -509,14 +496,15 @@ fn tone_class(severity: Severity) -> &'static str {
     }
 }
 
-/// The keycaps of a set of keys.
-fn keycaps(keys: &[&str]) -> Element {
-    let caps: Vec<Element> = keys
+/// The keycaps of some strokes, one for each key.
+fn keycaps(view: &View, strokes: &[Stroke]) -> Element {
+    let caps: Vec<Element> = strokes
         .iter()
+        .flat_map(|stroke| view.caps(*stroke))
         .enumerate()
-        .map(|(position, key)| {
+        .map(|(position, cap)| {
             rsx! {
-                span { key: "{position}", class: "kbd", "{key}" }
+                span { key: "{position}", class: "kbd", "{cap}" }
             }
         })
         .collect();
@@ -817,11 +805,7 @@ fn model_rows(view: &View) -> Vec<PaletteRow> {
 /// context).
 fn row_body(view: &View, model: &Model, row: &PaletteRow, enter: bool, twin: bool) -> Element {
     let catalog = view.catalog();
-    let enter_cap = enter.then(|| {
-        rsx! {
-            span { class: "kbd", "↵" }
-        }
-    });
+    let enter_cap = enter.then(|| keycaps(view, &[Stroke::Enter]));
     // The reason a disabled protected row cannot run, else what running it asks for.
     let protected_sub = || match &row.disabled {
         Some((code, params)) => catalog.message(*code, params, view.frame.now),
@@ -851,14 +835,14 @@ fn row_body(view: &View, model: &Model, row: &PaletteRow, enter: bool, twin: boo
                     }
                 })
                 .collect();
-            let kind = kind_name(view, key);
+            let kind = super::kinds::kind_name(view, key.kind);
             let sub = match &key.namespace {
                 Some(namespace) => format!("{kind} · {}", display_safe(namespace)),
                 None => kind,
             };
             let state = entry.filter(|entry| !entry.state.is_empty()).map(|entry| {
                 (
-                    display_safe(&entry.state).into_owned(),
+                    super::why::state_word(view.catalog(), &entry.state),
                     tone_class(entry.severity),
                 )
             });
@@ -875,6 +859,7 @@ fn row_body(view: &View, model: &Model, row: &PaletteRow, enter: bool, twin: boo
             }
         }
         RowAction::Open(_) => action_body(
+            view,
             icons::search,
             catalog.text(keys::PALETTE_ACTION_OPEN),
             None,
@@ -883,31 +868,35 @@ fn row_body(view: &View, model: &Model, row: &PaletteRow, enter: bool, twin: boo
             enter,
         ),
         RowAction::Why(_) => action_body(
+            view,
             icons::activity,
             catalog.text(keys::PALETTE_ACTION_WHY),
             None,
-            &["w"],
+            &[Stroke::Char("w")],
             false,
             enter,
         ),
         RowAction::Logs(_) => action_body(
+            view,
             icons::file_text,
             catalog.detail_tab(kd_api::detail::DetailTab::Logs),
             None,
-            &["l"],
+            &[Stroke::Char("l")],
             false,
             enter,
         ),
         RowAction::Shell(_) => action_body(
+            view,
             icons::terminal,
             catalog.text(keys::EXEC_ACTION),
             Some(protected_sub()),
-            &["s"],
+            &[Stroke::Char("s")],
             true,
             enter,
         ),
         // One read, no confirmation: not a protected action.
         RowAction::ShowValues(_) => action_body(
+            view,
             icons::eye,
             catalog.text(keys::PALETTE_ACTION_SHOW_VALUES),
             None,
@@ -916,35 +905,39 @@ fn row_body(view: &View, model: &Model, row: &PaletteRow, enter: bool, twin: boo
             enter,
         ),
         RowAction::CopyChain(_) => action_body(
+            view,
             icons::copy,
             catalog.text(keys::PALETTE_ACTION_COPY_CHAIN),
             None,
-            &["y"],
+            &[Stroke::Char("y")],
             false,
             enter,
         ),
         RowAction::Incident(_) => action_body(
+            view,
             icons::file_text,
             catalog.text(kd_catalog::incident::keys::ACTION),
             None,
-            &["⇧", "Y"],
+            &[Stroke::Shift("Y")],
             false,
             enter,
         ),
         // A forward writes nothing: it is confirmed with a Start button.
         RowAction::PortForward(_) => action_body(
+            view,
             icons::forward,
             catalog.text(keys::PORT_FORWARD_ACTION),
             Some(match &row.disabled {
                 Some((code, params)) => catalog.message(*code, params, view.frame.now),
                 None => catalog.text(keys::PORT_FORWARD_PALETTE_HINT),
             }),
-            &["⇧", "F"],
+            &[Stroke::Shift("F")],
             false,
             enter,
         ),
         // Its "Continuer…" opens the confirmation popup, like every protected action.
         RowAction::Scale(_) => action_body(
+            view,
             icons::scale,
             catalog.text(keys::SCALE_ACTION),
             Some(match &row.disabled {
@@ -957,6 +950,7 @@ fn row_body(view: &View, model: &Model, row: &PaletteRow, enter: bool, twin: boo
         ),
         // Running it opens the confirmation popup, like every protected action.
         RowAction::Restart(_) => action_body(
+            view,
             icons::restart,
             catalog.text(keys::RESTART_ACTION),
             Some(match &row.disabled {
@@ -969,6 +963,7 @@ fn row_body(view: &View, model: &Model, row: &PaletteRow, enter: bool, twin: boo
         ),
         // Running it opens the confirmation popup, like every protected action.
         RowAction::Ask(_, action) => action_body(
+            view,
             super::actions::icon_of(*action).unwrap_or(icons::search),
             super::actions::label(view, *action),
             Some(match &row.disabled {
@@ -981,25 +976,27 @@ fn row_body(view: &View, model: &Model, row: &PaletteRow, enter: bool, twin: boo
         ),
         // Its "Vérifier…" opens the confirmation popup, like every protected action.
         RowAction::Edit(_) => action_body(
+            view,
             icons::pencil,
             catalog.text(keys::EDIT_ACTION),
             Some(match &row.disabled {
                 Some((code, params)) => catalog.message(*code, params, view.frame.now),
                 None => catalog.text(keys::PALETTE_PROTECTED),
             }),
-            &["⌘", "E"],
+            &[Stroke::Command("E")],
             true,
             enter,
         ),
         // Running it opens the confirmation popup, like every protected action.
         RowAction::Delete(_) => action_body(
+            view,
             icons::trash,
             catalog.text(keys::DELETE_ACTION),
             Some(match &row.disabled {
                 Some((code, params)) => catalog.message(*code, params, view.frame.now),
                 None => catalog.text(keys::PALETTE_PROTECTED),
             }),
-            &["⌘", "⌫"],
+            &[Stroke::CommandBackspace],
             true,
             enter,
         ),
@@ -1014,6 +1011,9 @@ fn row_body(view: &View, model: &Model, row: &PaletteRow, enter: bool, twin: boo
                 .and_then(|item| item.count.as_ref())
                 .filter(|count| !count.tone.is_empty())
                 .map(|count| {
+                    if let Some(words) = &count.words {
+                        return words.clone();
+                    }
                     let number = catalog.count(count.value);
                     let key = if count.tone == "bad" {
                         keys::PALETTE_FAILING
@@ -1022,7 +1022,15 @@ fn row_body(view: &View, model: &Model, row: &PaletteRow, enter: bool, twin: boo
                     };
                     catalog.text_count(key, count.value, &[("count", &number)])
                 });
-            action_body(|size| icon.draw(size), label, count, keys, false, enter)
+            action_body(
+                view,
+                |size| icon.draw(size),
+                label,
+                count,
+                keys,
+                false,
+                enter,
+            )
         }
         RowAction::OpenContext(name) => context_body(view, name, enter, twin),
         RowAction::Namespace(namespace) => {
@@ -1043,6 +1051,7 @@ fn row_body(view: &View, model: &Model, row: &PaletteRow, enter: bool, twin: boo
                 .find(|item| item.item.action == *action);
             match item {
                 Some(item) => action_body(
+                    view,
                     item.icon,
                     item.item.label.clone(),
                     item.sub.clone(),
@@ -1105,7 +1114,7 @@ fn context_body(view: &View, name: &str, enter: bool, twin: bool) -> Element {
                 span { class: "chip open", "{open}" }
             }
             if enter {
-                span { class: "kbd", "↵" }
+                {keycaps(view, &[Stroke::Enter])}
             }
         }
     }
@@ -1114,10 +1123,11 @@ fn context_body(view: &View, name: &str, enter: bool, twin: bool) -> Element {
 /// The body of an action row: its icon, label, secondary text, the lock of a protected
 /// action, its own keycaps, then ↵ when it is highlighted and can run (`enter`).
 fn action_body(
+    view: &View,
     icon: impl Fn(u32) -> Element,
     label: String,
     sub: Option<String>,
-    keys: &[&str],
+    keys: &[Stroke],
     protected: bool,
     enter: bool,
 ) -> Element {
@@ -1131,9 +1141,9 @@ fn action_body(
             if protected {
                 span { class: "lock", {icons::lock(13)} }
             }
-            {keycaps(keys)}
+            {keycaps(view, keys)}
             if enter {
-                span { class: "kbd", "↵" }
+                {keycaps(view, &[Stroke::Enter])}
             }
         }
     }
@@ -1152,24 +1162,24 @@ fn footer(view: &View, objects: bool) -> Element {
     let sheet_view = view.clone();
     rsx! {
         div { class: "palette-ft",
-            span {
-                span { class: "kbd", "↑" }
-                span { class: "kbd", "↓" }
-                "{move_label}"
-            }
-            span {
-                span { class: "kbd", "↵" }
-                "{open_label}"
-            }
-            if search {
+            div { class: "hints",
                 span {
-                    span { class: "kbd", "⇥" }
-                    "{actions_label}"
+                    {keycaps(view, &[Stroke::Up, Stroke::Down])}
+                    "{move_label}"
                 }
                 span {
-                    span { class: "kbd", "⌘" }
-                    span { class: "kbd", "↵" }
-                    "{list_label}"
+                    {keycaps(view, &[Stroke::Enter])}
+                    "{open_label}"
+                }
+                if search {
+                    span {
+                        {keycaps(view, &[Stroke::Tab])}
+                        "{actions_label}"
+                    }
+                    span {
+                        {keycaps(view, &[Stroke::CommandEnter])}
+                        "{list_label}"
+                    }
                 }
             }
             button {

@@ -22,11 +22,12 @@ use std::time::Instant;
 use dioxus::desktop::DesktopContext;
 use dioxus::desktop::tao::event::{Event as WindowLoopEvent, WindowEvent};
 use dioxus::prelude::*;
+use kd_api::catalog::{exec_shell_key, protected_action_key};
 use kd_api::edit::{EditChange, EditChangeKind};
 use kd_api::group::GroupAction;
 use kd_api::protected::{
-    ConfirmationRequest, DRAIN_FLAGS, DeleteConsequence, MAX_REPLICAS, ProtectedAction, WriteFacts,
-    WriteNote,
+    ConfirmationRequest, DRAIN_FLAGS, DeleteConsequence, ExecShellChoice, MAX_REPLICAS,
+    ProtectedAction, WriteFacts, WriteNote,
 };
 use kd_api::view::TableId;
 use kd_api::{Code, Command, ObjectKey, Params};
@@ -36,13 +37,13 @@ use kd_catalog::keys;
 
 use super::{Handles, View, icons};
 use crate::clipboard;
-use crate::keys::{Effect, FocusTarget, KeyInput};
+use crate::keys::{Effect, FocusTarget, KeyInput, focus_back};
 use crate::protected::{
     ConfirmButton, ContainerChooser, ExecBanner, GroupLeave, ProtectedData, ProtectedKey,
     ProtectedModal, ProtectedNotice, ScaleDialog, Toast, action_guarded, cancel_commands,
-    exec_block, exec_click, forget_on_navigation, held_replicas, hide_popup, leave_group, modal,
-    modal_key, move_chooser, offers_terminal, open_pending_exec, popup_guard_end, prefill_scale,
-    press_action, press_terminal, reconcile_popup, write_in_flight,
+    confirm_block, exec_block, exec_click, forget_on_navigation, held_replicas, hide_popup,
+    leave_group, modal, modal_key, move_chooser, offers_terminal, open_pending_exec,
+    popup_guard_end, prefill_scale, press_action, press_terminal, reconcile_popup, write_in_flight,
 };
 use crate::source::{Frame, HostData, Source};
 use crate::state::UiState;
@@ -339,8 +340,12 @@ pub(super) fn leave(view: &View, escape: bool) {
 /// scale to the replicas typed (or says why it cannot run), and the dialog closes. The
 /// focus goes back to the region it was in, as on "Annuler": the field that had it is
 /// gone, and a refusal is a toast with no popup to take it. Nothing while the field is
-/// not a number from 0 to the maximum. The dialog of a group asks for the group.
+/// not a number from 0 to the maximum, and nothing offline ([`super::next_step`]). The dialog
+/// of a group asks for the group.
 pub fn submit_scale(view: &View) {
+    if crate::protected::offline(&view.frame).is_some() {
+        return;
+    }
     let group = view.state.peek().protected.group.scale.clone();
     if let Some(dialog) = group {
         let list = super::row_menu::nav_table(&view.frame, dialog.table);
@@ -366,11 +371,35 @@ pub fn submit_scale(view: &View) {
 
 /// The action button of the popup ("Supprimer", "Ouvrir le shell") clicked, or Enter
 /// while it has the focus: sends the confirmation once, unless its guard runs
-/// ([`press_action`]). The popup then waits for the host; the keys stay with the window
+/// ([`press_action`]) or the button is dimmed ([`dimmed_action`]). The popup then waits for the host; the keys stay with the window
 /// (the button, now disabled, cannot keep the focus). For a group the focus goes to
 /// "Arrêter", which comes in place of "Annuler".
 pub fn press(view: &View) {
+    if confirm_block(&view.frame, &view.host_data.peek().protected).is_some() {
+        return;
+    }
     press_button(view, press_action);
+}
+
+/// Why the action button of the popup is dimmed ([`confirm_block`]), its tooltip and its
+/// description ([`dimmed_reason`]): never `disabled`, it keeps the focus and comes back with
+/// the network.
+pub(super) fn dimmed_action(view: &View) -> Option<String> {
+    let (code, params) = confirm_block(&view.frame, &view.data.protected)?;
+    Some(reason_text(view, code, &params))
+}
+
+/// The id of the hidden description of a dimmed action button.
+pub(super) const DIMMED_REASON_ID: &str = "kd-confirm-reason";
+
+/// The hidden description of a dimmed action button, beside it.
+pub(super) fn dimmed_reason(reason: Option<&str>) -> Element {
+    let Some(reason) = reason else {
+        return rsx! {};
+    };
+    rsx! {
+        span { id: DIMMED_REASON_ID, class: "vh", "{reason}" }
+    }
 }
 
 /// Presses the button of the popup that `take` is about.
@@ -406,12 +435,10 @@ pub(super) fn remember_popup_button(
     buttons.write().insert(button, element);
 }
 
-/// Gives the DOM focus to an element as it comes on screen (best effort).
-pub(super) fn focus_on_mount(event: &MountedEvent) {
-    let element = event.data();
-    spawn(async move {
-        let _ = element.set_focus(true).await;
-    });
+/// Gives the DOM focus to an element as it comes on screen, over what the menu that opened it
+/// gives it back to ([`super::take_focus`]).
+pub(super) fn focus_on_mount(handles: Handles, event: &MountedEvent) {
+    super::take_focus(handles, event.data());
 }
 
 /// Gives the DOM focus to a button of the popup (best effort).
@@ -587,6 +614,24 @@ fn object_text(object: &ObjectKey) -> (String, String) {
     )
 }
 
+/// What the popup says it will do. A shell names the program the host found for it; without
+/// one, the template of the settings opens a `kubectl debug`.
+fn action_text(view: &View, request: &ConfirmationRequest) -> String {
+    let catalog = view.catalog();
+    let (ProtectedAction::Exec { container, .. }, Some(facts)) = (&request.action, &request.exec)
+    else {
+        return catalog.protected_action(&request.action);
+    };
+    let program = facts
+        .program
+        .clone()
+        .unwrap_or_else(|| catalog.text(exec_shell_key(ExecShellChoice::KubectlDebug)));
+    catalog.text_with(
+        protected_action_key(&request.action),
+        &[("container", container), ("shell", &program)],
+    )
+}
+
 /// The confirmation popup of the host: the action, the context, namespace, object and
 /// identity, then "Annuler" and the action button ("Ouvrir le shell").
 ///
@@ -622,7 +667,7 @@ fn confirm_dialog(view: &View, request: &ConfirmationRequest) -> Element {
     let debug = super::debug_shell::popup(view, request);
     let action = match &debug {
         Some(debug) => debug.title.clone(),
-        None => display_safe(&catalog.protected_action(&request.action)).into_owned(),
+        None => display_safe(&action_text(view, request)).into_owned(),
     };
     // What an operator carries out has its own texts, and may have a box to tick.
     let operated = kd_catalog::operate::texts(&request.action);
@@ -1011,6 +1056,11 @@ fn popup_buttons(view: &View, id: u64, buttons: &PopupButtons) -> Element {
     let another_view = view.clone();
     let handles = view.handles;
     let state = view.state;
+    let dimmed = if buttons.sent {
+        None
+    } else {
+        dimmed_action(view)
+    };
     // The guard of the action button is the one of this button too.
     let terminal_class = if buttons.action_class.contains("guarded") {
         "btn guarded"
@@ -1035,9 +1085,7 @@ fn popup_buttons(view: &View, id: u64, buttons: &PopupButtons) -> Element {
                 onmounted: move |event| {
                     let element = event.data();
                     remember_popup_button(handles, ConfirmButton::Cancel, element.clone());
-                    spawn(async move {
-                        let _ = element.set_focus(true).await;
-                    });
+                    super::take_focus(handles, element);
                 },
                 onfocus: move |_| popup_focused(state, ConfirmButton::Cancel),
                 onblur: move |_| popup_blurred(state, ConfirmButton::Cancel),
@@ -1078,6 +1126,9 @@ fn popup_buttons(view: &View, id: u64, buttons: &PopupButtons) -> Element {
                     class: "{action_class}",
                     r#type: "button",
                     disabled: *sent,
+                    title: dimmed.clone(),
+                    "aria-disabled": dimmed.is_some().then_some("true"),
+                    "aria-describedby": dimmed.is_some().then_some(DIMMED_REASON_ID),
                     onmounted: move |event| {
                         remember_popup_button(handles, ConfirmButton::Action, event.data());
                     },
@@ -1086,6 +1137,7 @@ fn popup_buttons(view: &View, id: u64, buttons: &PopupButtons) -> Element {
                     onclick: move |_| press(&press_view),
                     "{action_label}"
                 }
+                {dimmed_reason(dimmed.as_deref())}
             }
         }
     }
@@ -1191,7 +1243,7 @@ fn write_notes(view: &View, action: &ProtectedAction, write: &WriteFacts) -> Ele
 /// The dialog of "Mettre à l'échelle…": the workload, its replicas now when the app
 /// holds them, one number field (prefilled with them, focused), the bounds, then
 /// "Annuler" and "Continuer…" (disabled while the field is not a number from 0 to the
-/// maximum). Enter continues, Escape closes. "Continuer…" only asks the host for the
+/// maximum, dimmed offline). Enter continues, Escape closes. "Continuer…" only asks the host for the
 /// popup "3 → 5": nothing is sent to the cluster before its button.
 fn scale_dialog(view: &View, dialog: &ScaleDialog) -> Element {
     let catalog = view.catalog();
@@ -1231,7 +1283,6 @@ fn scale_dialog(view: &View, dialog: &ScaleDialog) -> Element {
     let continue_label = catalog.text(keys::SCALE_CONTINUE);
     let ready = dialog.replicas().is_some();
     let cancel_view = view.clone();
-    let submit_view = view.clone();
     rsx! {
         div { class: "modal-scrim", "aria-hidden": "true" }
         div {
@@ -1267,13 +1318,7 @@ fn scale_dialog(view: &View, dialog: &ScaleDialog) -> Element {
                     onclick: move |_| cancel(&cancel_view),
                     "{cancel_label}"
                 }
-                button {
-                    class: "btn primary",
-                    r#type: "button",
-                    disabled: !ready,
-                    onclick: move |_| submit_scale(&submit_view),
-                    "{continue_label}"
-                }
+                {super::next_step(view, &continue_label, ready, false, submit_scale)}
             }
         }
     }
@@ -1290,6 +1335,7 @@ pub(super) fn replicas_field(
     let label = view.catalog().text(keys::SCALE_REPLICAS);
     let max_length = MAX_REPLICAS.to_string().len().to_string();
     let view = view.clone();
+    let handles = view.handles;
     rsx! {
         div { class: "pf-fields",
             div { class: "pf-field",
@@ -1303,7 +1349,7 @@ pub(super) fn replicas_field(
                     autocomplete: "off",
                     value: "{value}",
                     "aria-describedby": SCALE_BOUNDS_ID,
-                    onmounted: move |event| focus_on_mount(&event),
+                    onmounted: move |event| focus_on_mount(handles, &event),
                     oninput: move |event| {
                         let text = event.value();
                         view.update(move |ui| {
@@ -1459,13 +1505,8 @@ fn delete_consequences(view: &View, consequences: &[DeleteConsequence]) -> Eleme
         }
     }
     let last = catalog.text(keys::DELETE_CONSEQUENCE_FINAL);
-    let class = if forced.is_empty() {
-        "delete-consequences"
-    } else {
-        "ag-gone"
-    };
     rsx! {
-        div { class: "{class}",
+        div { class: "delete-consequences",
             for (index , line) in forced.into_iter().enumerate() {
                 p { key: "{index}", "{line}" }
             }
@@ -1540,6 +1581,7 @@ fn chooser_dialog(view: &View, chooser: &ContainerChooser) -> Element {
 /// One container of the chooser; the selected one takes the focus.
 fn chooser_row(view: &View, index: usize, name: String, selected: bool, debug: bool) -> Element {
     let click_view = view.clone();
+    let handles = view.handles;
     rsx! {
         li { key: "{index}", class: "dbg-row",
             button {
@@ -1550,10 +1592,7 @@ fn chooser_row(view: &View, index: usize, name: String, selected: bool, debug: b
                 "aria-selected": if selected { "true" } else { "false" },
                 onmounted: move |event| {
                     if selected {
-                        let element = event.data();
-                        spawn(async move {
-                            let _ = element.set_focus(true).await;
-                        });
+                        focus_on_mount(handles, &event);
                     }
                 },
                 onclick: move |_| choose(&click_view, index),
@@ -1597,9 +1636,12 @@ pub fn exec_menu_item(view: &View, pod: &ObjectKey, label_key: &str) -> Element 
                 class: "{class}",
                 r#type: "button",
                 role: "menuitem",
-                disabled: disabled,
+                "aria-disabled": if disabled { "true" },
                 "aria-describedby": described,
                 onclick: move |_| {
+                    if disabled {
+                        return;
+                    }
                     let pod = target.clone();
                     click_view
                         .update(move |ui| {
@@ -1645,17 +1687,18 @@ fn exec_banner(view: &View, banner: &ExecBanner) -> Element {
         (catalog.text(keys::EXEC_COPY_MANUAL), detail)
     } else {
         // A refused delete shows its `kubectl auth can-i` command once, in its own line
-        // with "Copier la commande": the action line takes its variant without it.
-        let mut action_params = banner.params.clone();
-        if names_object(banner.code) && banner.command.is_some() {
-            action_params.remove(kd_api::codes::param::COMMAND);
-        }
+        // with "Copier la commande": there is nothing else to do.
+        let checks = names_object(banner.code) && banner.command.is_some();
         // The action line of an edit speaks of its editor ("Le brouillon est gardé…"):
         // the banner shows an edit only when its editor went.
-        let detail = catalog
-            .action(banner.code, &action_params, now)
-            .filter(|_| banner.code.family() != kd_api::codes::CodeFamily::Edit)
-            .map(|action| display_safe(&action).into_owned());
+        let edits = banner.code.family() == kd_api::codes::CodeFamily::Edit;
+        let detail = if checks || edits {
+            None
+        } else {
+            catalog
+                .action_once(banner.code, &banner.params, now)
+                .map(|action| display_safe(&action).into_owned())
+        };
         (reason_text(view, banner.code, &banner.params), detail)
     };
     let command = banner
@@ -1693,8 +1736,9 @@ fn exec_banner(view: &View, banner: &ExecBanner) -> Element {
                 p { class: "banner-title", "{title}" }
                 p { class: "banner-detail",
                     if let Some(detail) = detail {
-                        "{detail}"
+                        span { "{detail}" }
                     }
+                    " "
                     code { class: "banner-code", "{code_text}" }
                 }
                 if let Some(message) = server_message {
@@ -1737,6 +1781,7 @@ fn exec_banner(view: &View, banner: &ExecBanner) -> Element {
                     onclick: move |_| {
                         let mut data = close_view.host_data;
                         data.with_mut(|data| data.protected.notice = None);
+                        close_view.update(|ui| focus_back(ui));
                     },
                     "{close_label}"
                 }
@@ -1748,8 +1793,8 @@ fn exec_banner(view: &View, banner: &ExecBanner) -> Element {
     }
 }
 
-/// Whether a code is about one object of a delete or a write (an edit whose editor
-/// went included): its banner shows what the cluster answered, and its
+/// Whether a code is about one object of a delete, a write or the reading before one (an edit
+/// whose editor went included): its banner shows what the cluster answered, and its
 /// `kubectl auth can-i` command once.
 fn names_object(code: Code) -> bool {
     use kd_api::codes::CodeFamily;
@@ -1762,16 +1807,14 @@ fn names_object(code: Code) -> bool {
             | CodeFamily::Cordon
             | CodeFamily::Suspend
             | CodeFamily::Trigger
+            | CodeFamily::Read
             | CodeFamily::Write
     )
 }
 
 /// Whether the toast of the last action shows ([`toast`]): no other one does then.
 pub(super) fn shows_toast(view: &View) -> bool {
-    matches!(
-        view.data.protected.notice,
-        Some(ProtectedNotice::Toast { .. })
-    )
+    view.data.protected.shown_toast().is_some()
 }
 
 /// The toast of the last action: "Shell ouvert dans Terminal", "Drainage ouvert dans
@@ -1781,7 +1824,7 @@ pub(super) fn shows_toast(view: &View) -> bool {
 /// folder refused ("Ajouter un dossier…"), also say what to do when the code has an
 /// action line ("Ouvrez son détail, puis réessayez").
 pub fn toast(view: &View) -> Element {
-    let Some(ProtectedNotice::Toast { toast, .. }) = &view.data.protected.notice else {
+    let Some(toast) = view.data.protected.shown_toast() else {
         return rsx! {};
     };
     let catalog = view.catalog();
@@ -1792,6 +1835,7 @@ pub fn toast(view: &View) -> Element {
                     code,
                     Code::AuthPluginFolderInvalid
                         | Code::AuthPluginTooManyFolders
+                        | Code::ProtectedInvalidTarget
                         | Code::ProtectedUidUnknown
                 ) =>
         {
@@ -1914,10 +1958,12 @@ pub fn toast(view: &View) -> Element {
         Toast::Created { count, .. } => {
             catalog.text_count(create_keys::DONE, u64::from(*count), &[])
         }
+        Toast::TextCopied => catalog.text(keys::TOAST_COPIED),
         Toast::NamesCopied { count } => {
             let count = u64::try_from(*count).unwrap_or(u64::MAX);
             catalog.text_count(group_keys::NAMES_COPIED, count, &[])
         }
+        Toast::CopyFailed => catalog.text(keys::TOAST_COPY_FAILED),
         Toast::Triggered { job, kind, name } => {
             let job = display_safe(job).into_owned();
             let kind = display_safe(kind).into_owned();

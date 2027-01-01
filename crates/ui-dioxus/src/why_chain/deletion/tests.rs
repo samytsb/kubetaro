@@ -124,6 +124,7 @@ fn what_is_broken_is_red_and_what_is_guessed_is_probable() {
     let controller = draw(application_held());
     assert_eq!(controller.header.gravity, Some(Gravity::Critical));
     assert!(controller.header.probable, "another copy may do the work");
+    assert_eq!(controller.cause().expect("a cause").tone, Tone::Probable);
     assert_eq!(controller.open.expect("it opens").target, argo_controller());
     let node = draw(pod_lost());
     assert_eq!(node.header.gravity, Some(Gravity::Critical));
@@ -131,6 +132,22 @@ fn what_is_broken_is_red_and_what_is_guessed_is_probable() {
         title(&node),
         "Le Node worker-2 ne répond plus : rien ne dit que postgres-0 est arrêté"
     );
+}
+
+/// "Cause racine" has the tone of its step: red only when something is broken.
+#[test]
+fn what_only_waits_has_an_amber_cause() {
+    let tag = |deletion| {
+        let chain = draw(deletion);
+        let cause = chain.cause().expect("a cause");
+        (cause.tone, cause.tags[0].class)
+    };
+    let mut held = silent();
+    held.blocks[0].certain = true;
+    for waits in [claim_held(), namespace_left(), held] {
+        assert_eq!(tag(waits), (Tone::Warning, HELD_CAUSE));
+    }
+    assert_eq!(tag(pod_lost()), (Tone::Critical, "root"));
 }
 
 #[test]
@@ -180,7 +197,7 @@ fn a_refused_step_says_the_right_with_its_namespace() {
         forbidden("externalsecrets.external-secrets.io"),
         forbidden("apiservices.apiregistration.k8s.io"),
         ChainRead::Failed {
-            code: Code::WatchError,
+            code: Code::ReadFailed,
         },
     ];
     let before = way(&draw(namespace_left()));
@@ -214,16 +231,13 @@ fn the_objects_of_a_definition_are_asked_for_in_every_namespace() {
     deletion.kind_name = "CustomResourceDefinition".to_string();
     deletion.resource = "customresourcedefinitions.apiextensions.k8s.io".to_string();
     deletion.unread = vec![forbidden("widgets.example.com"), forbidden("nodes")];
-    let notes = notes(&draw(deletion));
-    assert!(
-        notes[0].contains("kubectl auth can-i list widgets.example.com --all-namespaces"),
-        "{notes:?}"
-    );
-    assert!(
-        notes[1].contains("kubectl auth can-i list nodes"),
-        "{notes:?}"
-    );
-    assert!(!notes[1].contains("--"), "{notes:?}");
+    let copied = draw(deletion).markdown();
+    for command in [
+        "`kubectl auth can-i list widgets.example.com --all-namespaces --context=kind-dev`",
+        "`kubectl auth can-i list nodes --context=kind-dev`",
+    ] {
+        assert!(copied.contains(command), "{command} in {copied}");
+    }
 }
 
 /// "remain" holds the name of this Namespace: only the name is in mono.

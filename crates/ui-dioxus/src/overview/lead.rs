@@ -104,7 +104,8 @@ pub fn points(series: &OverviewSeries, now: Option<&PodCounts>) -> Vec<Point> {
         .collect()
 }
 
-/// A time when the app was closed, between two periods it counted.
+/// A time without a count, between two periods that have one: the app was closed, or it read
+/// a list again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Gap {
     /// Its start.
@@ -190,8 +191,6 @@ pub struct Plot {
     pub lanes: Vec<Row>,
     /// The top of the legend.
     pub legend: f64,
-    /// How far past the end the last numbers may go.
-    pub slack: f64,
     /// Two numbers side by side, centre to centre.
     pub step: f64,
 }
@@ -255,7 +254,6 @@ impl Plot {
             since: if causes { base + 8.0 } else { base },
             lanes,
             legend: size.pick(56.0, 68.0),
-            slack: size.pick(22.0, 28.0),
             step: size.pick(17.0, CAUSE_STEP),
         }
     }
@@ -936,16 +934,24 @@ pub struct Cause {
     pub place: f64,
 }
 
-/// The step of two numbers. They are smaller in a small window, where the end of the chart
-/// is near.
+/// Whether an issue that started at `start` is on a chart that begins at `from`. One that started
+/// after the last reading of the history, up to a minute old, is at its right edge: now.
+pub fn on_chart(from: UnixMillis, start: UnixMillis) -> bool {
+    start > from
+}
+
+/// The step of two numbers: the width of a disc. They are smaller in a small window, where the
+/// end of the chart is near.
 const CAUSE_STEP: f64 = 20.0;
 
 /// Places the numbers of the issues on their rail, from their starts (rank, instant). The
-/// first issue keeps its exact place; the others are pushed away from it.
+/// first issue keeps its exact place, which its line goes to, and the others are pushed away
+/// from it. They all stay in the chart, as the list of the problems is beside it with the same
+/// numbers: those that have no room left on one side of the first stand on its other side.
 pub fn causes(plot: &Plot, starts: &[(usize, UnixMillis)]) -> Vec<Cause> {
     let mut list: Vec<Cause> = starts
         .iter()
-        .filter(|(_, at)| *at > plot.from && *at <= plot.to)
+        .filter(|(_, at)| on_chart(plot.from, *at))
         .map(|(index, at)| {
             let x = plot.x(*at);
             Cause {
@@ -963,7 +969,18 @@ pub fn causes(plot: &Plot, starts: &[(usize, UnixMillis)]) -> Vec<Cause> {
     let Some(last) = list.len().checked_sub(1) else {
         return list;
     };
-    let main = list.iter().position(|cause| cause.index == 0).unwrap_or(0);
+    let (low, high) = (plot.x0 + 9.0, plot.width - CAUSE_STEP / 2.0);
+    let main = match list.iter().position(|cause| cause.index == 0) {
+        Some(main) => {
+            let first = list.remove(main);
+            let room = |width: f64| (width / plot.step) as usize;
+            let (before, after) = (room(first.place - low), room(high - first.place));
+            let main = main.min(before).max(last.saturating_sub(after));
+            list.insert(main, first);
+            main
+        }
+        None => 0,
+    };
     let push_right = |list: &mut [Cause], from: usize| {
         for next in from + 1..list.len() {
             list[next].place = list[next].place.max(list[next - 1].place + plot.step);
@@ -976,7 +993,6 @@ pub fn causes(plot: &Plot, starts: &[(usize, UnixMillis)]) -> Vec<Cause> {
     };
     push_right(&mut list, main);
     push_left(&mut list, main);
-    let (low, high) = (plot.x0 + 9.0, plot.x1 + 2.0 + plot.slack);
     if list[last].place > high {
         list[last].place = high;
         push_left(&mut list, last);
@@ -1383,17 +1399,70 @@ mod tests {
         }
         let first = placed.iter().find(|cause| cause.index == 0).expect("first");
         assert_eq!(first.place, first.x);
-        // In the smallest window it stays on its line with four later ones, which go a little
-        // past the end.
-        let at = NOW - 170 * MINUTE;
+        // Near now they do not leave the chart: the list of the problems is beside it, with
+        // numbers of its own.
         let window = WindowSize {
             width: 1100.0,
             height: 700.0,
         };
-        let plot = Plot::of(&Deck::of(window, 216.0), &series, 4, true);
-        let late = |index| (index, NOW - (60 - 10 * index as i64) * MINUTE);
-        let placed = causes(&plot, &[(0, at), late(1), late(2), late(3), late(4)]);
-        assert_eq!((placed[0].index, placed[0].place), (0, placed[0].x));
+        for deck in [deck(), Deck::of(window, 216.0)] {
+            let plot = Plot::of(&deck, &series, 4, true);
+            let late = |index| (index, NOW - (60 - 10 * index as i64) * MINUTE);
+            let placed = causes(&plot, &[late(0), late(1), late(2), late(3), late(4)]);
+            assert_eq!(placed.len(), 5);
+            for cause in &placed {
+                assert!(cause.place + 10.0 <= plot.width, "{cause:?}");
+            }
+            for pair in placed.windows(2) {
+                assert!(pair[1].place - pair[0].place >= plot.step - 0.01);
+            }
+        }
+    }
+
+    /// The line of the first issue is where it started: its number stands on it, wherever that
+    /// is, and those that have no room left beside it go to its other side.
+    #[test]
+    fn at_an_end_of_the_chart_the_number_of_the_first_issue_stays_on_its_line() {
+        let series = day(&[Some(5); 24]);
+        let window = WindowSize {
+            width: 1100.0,
+            height: 700.0,
+        };
+        for deck in [deck(), Deck::of(window, 216.0)] {
+            let plot = Plot::of(&deck, &series, 4, true);
+            let (first, last) = (plot.from + 45 * MINUTE, NOW - 2 * MINUTE);
+            for start in [first, last] {
+                let starts = [0, 1, 2, 3, 4].map(|index| (index, start + index as i64 * 10_000));
+                let earlier = starts.map(|(index, at)| (index, at - index as i64 * 20_000));
+                for starts in [starts, earlier] {
+                    let placed = causes(&plot, &starts);
+                    assert_eq!(placed.len(), 5);
+                    let main = placed.iter().find(|cause| cause.index == 0).expect("first");
+                    assert!((main.place - main.x).abs() < 0.01, "{placed:?}");
+                    for pair in placed.windows(2) {
+                        assert!(pair[1].place - pair[0].place >= plot.step - 0.01);
+                    }
+                    for cause in &placed {
+                        assert!(cause.place >= plot.x0 && cause.place + 10.0 <= plot.width);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The history is read each minute, a problem is found at any second.
+    #[test]
+    fn a_problem_found_since_the_last_reading_is_at_the_end_of_the_chart() {
+        let plot = Plot::of(&deck(), &day(&[Some(5); 24]), 4, true);
+        let starts = [
+            (0, NOW + 30_000),
+            (1, NOW - 10 * MINUTE),
+            (2, plot.from - MINUTE),
+        ];
+        let placed = causes(&plot, &starts);
+        assert_eq!(placed.len(), 2, "{placed:?}");
+        let main = placed.iter().find(|cause| cause.index == 0);
+        assert_eq!(main.expect("the first").x, plot.x1);
     }
 
     #[test]

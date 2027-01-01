@@ -104,6 +104,9 @@ pub fn back_to_live(ui: &mut UiState) -> Vec<Effect> {
 /// it is not drawn in full.
 const NAV_FADE: f32 = kd_tokens::layout::SPACE_3;
 
+/// The height of the title of a section (`.nav-title` of `frame.css`).
+const NAV_TITLE: f64 = 27.0;
+
 /// The scroll offset of the list of the sidebar that shows the stop its cursor just got to, or
 /// `None` to leave the list where it is (O9). `entry` and `list` are (top, bottom) in client
 /// pixels, `scroll_top` the offset now.
@@ -111,6 +114,9 @@ const NAV_FADE: f32 = kd_tokens::layout::SPACE_3;
 /// With the keyboard `walking` in the list, the stop comes into view in full, at the nearest
 /// edge. Otherwise the cursor followed a click, or a jump from elsewhere: a stop that shows
 /// already, even in part, does not move, and only one out of sight is brought in.
+///
+/// On the way up, the first entry brings the title over it back: a list that stopped between
+/// the two would hide the first icon of the rail, which has no title.
 pub fn nav_scroll_top(
     entry: (f64, f64),
     list: (f64, f64),
@@ -122,7 +128,12 @@ pub fn nav_scroll_top(
     if shows && !walking {
         return None;
     }
-    crate::chain::nearest_scroll_top(entry, clear, scroll_top)
+    let top = crate::chain::nearest_scroll_top(entry, clear, scroll_top)?;
+    Some(if top < scroll_top && top <= NAV_TITLE {
+        0.0
+    } else {
+        top
+    })
 }
 
 #[cfg(test)]
@@ -153,6 +164,18 @@ mod tests {
     fn a_jump_to_an_entry_out_of_sight_brings_it_to_the_nearest_edge() {
         assert_eq!(nav((40.0, 66.0), false), Some(140.0));
         assert_eq!(nav((700.0, 726.0), false), Some(338.0));
+    }
+
+    #[test]
+    fn the_first_entry_comes_back_with_the_title_over_it() {
+        // The list from 100 to 600, at its bottom; the first entry is 27 px under its top.
+        let back = |walking| nav_scroll_top((-838.0, -812.0), (100.0, 600.0), 965.0, walking);
+        assert_eq!(back(false), Some(0.0));
+        assert_eq!(back(true), Some(0.0));
+        // On the way down, the last entry of a list that is hardly longer than its place
+        // still comes into view.
+        let down = nav_scroll_top((580.0, 606.0), (100.0, 600.0), 0.0, true);
+        assert_eq!(down, Some(18.0));
     }
 
     #[test]

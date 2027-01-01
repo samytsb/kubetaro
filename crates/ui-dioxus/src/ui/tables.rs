@@ -21,21 +21,23 @@ use kd_api::rows::{EsoSyncState, ExternalSecretRow, PodRow};
 use kd_api::usage::Resource;
 use kd_api::view::{HasKey, SortColumn, TableId, TableSnapshot};
 use kd_api::{Command, Freshness, Kind};
-use kd_catalog::{EXTERNAL_SECRETS_COLUMNS, KeyHint, PODS_COLUMNS, keys};
+use kd_catalog::{EXTERNAL_SECRETS_COLUMNS, PODS_COLUMNS, keys};
 
-use super::lists::{EmptyList, empty_list, ghost_rows};
+use super::lists::{EmptyList, empty_list, ghost_rows, unread};
 use super::usage::{self, Top};
 use super::{View, checks, focus_table, group, icons, row_menu};
 use crate::checks::RowPress;
+use crate::issues::Unread;
 use crate::keys::{Effect, note_row_click, open_detail};
 use crate::row_menu::RowMenu;
+use crate::shortcuts::Stroke;
 use crate::source::Frame;
 use crate::state::{Region, Screen};
 use crate::table::{
     CELL_FONT_SIZE, ESO_HISTORY_WIDTH, Fit, Give, ListTotals, StaleScopes, StatusTone, Track, Want,
-    cell_width, columns_width, fit_columns_hiding, header_width, is_long_status, list_key,
-    list_totals, name_room, name_want, next_sort, pod_status_tone, row_window, sort_arrow,
-    status_width, with_side_tracks,
+    age_width, cell_width, columns_width, fit_columns_hiding, header_width, is_long_status,
+    list_key, list_totals, name_room, name_want, next_sort, pod_status_tone, row_window,
+    sort_arrow, status_width, with_side_tracks,
 };
 use crate::text::{Face, display_safe, middle_fit};
 
@@ -124,14 +126,16 @@ pub(super) fn name_cell(
     }
 }
 
-/// A cell that says a state: a word in the colour of its tone, whole whatever its length.
-pub(super) fn status_cell(text: &str, tone: StatusTone) -> Element {
+/// A cell that says a state: a word in the colour of its tone, whole whatever its length, at
+/// the end of its column when it is `numeric` (the date a Certificate expires).
+pub(super) fn status_cell(text: &str, tone: StatusTone, numeric: bool) -> Element {
     let mut class = String::from(tone.css_class());
     if is_long_status(text) {
         class.push_str(" lg");
     }
+    let cell = if numeric { "cell num" } else { "cell" };
     rsx! {
-        div { class: "cell", role: "gridcell", title: "{text}",
+        div { class: cell, role: "gridcell", title: "{text}",
             span { class: "{class}", span { "{text}" } }
         }
     }
@@ -189,7 +193,7 @@ impl TableKind for PodsTable {
             usage::cell_width(catalog, Resource::Cpu, &row.meters.cpu),
             usage::cell_width(catalog, Resource::Memory, &row.meters.memory),
             node,
-            cell_width(&catalog.age(row.created_at, view.frame.now)),
+            age_width(&catalog.age(row.created_at, view.frame.now)),
         ];
         for (want, width) in wants.iter_mut().skip(1).zip(widths) {
             want.grow(width);
@@ -230,7 +234,7 @@ impl TableKind for PodsTable {
                 div { class: ready_class, role: "gridcell", "{ready}" }
             }
             if shown(3) {
-                {status_cell(&status, tone)}
+                {status_cell(&status, tone, false)}
             }
             if shown(4) {
                 div { class: restarts_class, role: "gridcell", "{restarts}" }
@@ -289,7 +293,7 @@ impl TableKind for ExternalSecretsTable {
             cell_width(row.key.namespace.as_deref().unwrap_or_default()),
             cell_width(&row.store.name),
             status_width(&catalog.eso_state(row.state)),
-            cell_width(&catalog.last_success(row.last_success_at, view.frame.now)),
+            age_width(&catalog.last_success(row.last_success_at, view.frame.now)),
             // The "24 h" strip draws the hours, whatever the row.
             ESO_HISTORY_WIDTH,
         ];
@@ -316,7 +320,7 @@ impl TableKind for ExternalSecretsTable {
                 div { class: "cell", role: "gridcell", span { "{store}" } }
             }
             if shown(3) {
-                {status_cell(&state, tone)}
+                {status_cell(&state, tone, false)}
             }
             if shown(4) {
                 div { class: "cell num z", role: "gridcell", "{last_success}" }
@@ -357,14 +361,20 @@ pub fn table_page<T: TableKind>(view: &View) -> Element {
     }
 }
 
+/// Keys that do the same thing, then the catalog key of what they do.
+pub type KeyHint = (&'static [Stroke], &'static str);
+
 /// A row of key hints: the keycaps of each hint side by side, then its label from the
 /// catalog. The context picker draws its footer hints with it (the lists have none:
 /// their keys are on their buttons and in the shortcuts sheet).
 pub fn key_hints(view: &View, hints: &[KeyHint]) -> Element {
     let catalog = view.catalog();
-    let hints: Vec<(&'static [&'static str], String)> = hints
+    let hints: Vec<(Vec<String>, String)> = hints
         .iter()
-        .map(|hint| (hint.keys, catalog.text(hint.label)))
+        .map(|(strokes, label)| {
+            let caps = strokes.iter().map(|stroke| view.cap(*stroke)).collect();
+            (caps, catalog.text(label))
+        })
         .collect();
     rsx! {
         div { class: "hints",
@@ -382,10 +392,25 @@ pub fn key_hints(view: &View, hints: &[KeyHint]) -> Element {
 
 /// The freshness header, shown while the list streams in or while cached data is
 /// shown: "état du 13/11 18:31 · Chargement des Pods · 12 000 / ~50 000", with a 2 px
-/// progress bar. Cached rows stay at full intensity.
+/// progress bar. Cached rows stay at full intensity. A list that failed from the start says only
+/// that it could not be read.
 pub fn freshness_header<T: TableKind>(view: &View) -> Element {
     let catalog = view.catalog();
     let snapshot = T::snapshot(&view.frame);
+    let failed = crate::live::failed_source(view.data.issues.as_deref(), T::KIND, snapshot);
+    if let Some(source) = failed {
+        let unread = Unread {
+            source: Some(source),
+            refused: false,
+        };
+        let text = crate::issues::not_read(catalog, &[unread]);
+        return rsx! {
+            div { class: "fresh", role: "status",
+                {icons::alert_circle(14)}
+                span { "{text}" }
+            }
+        };
+    }
     let loading = list_totals(&view.frame.status, T::KIND).filter(|totals| !totals.done);
     let cached_at = snapshot
         .sections
@@ -413,7 +438,11 @@ pub fn freshness_header<T: TableKind>(view: &View) -> Element {
     let percent = loading.map(|totals| totals.fraction() * 100.0);
     rsx! {
         div { class: "fresh", role: "status",
-            {icons::sync(14)}
+            if percent.is_some() {
+                {icons::sync(14)}
+            } else {
+                {icons::clock(14)}
+            }
             span {
                 if let Some(dated) = dated {
                     b { "{dated}" }
@@ -483,6 +512,14 @@ pub fn table<T: TableKind>(view: &View) -> Element {
     // The row of the open menu, among the rows drawn.
     let menu_key = view.ui.row_menu.as_ref().map(|menu| &menu.key);
     let mut menu_index = None;
+    let in_block = |index: usize| {
+        checking
+            && snapshot.rows.get(index).is_some_and(|row| {
+                checked.contains(row.key())
+                    && !T::is_deleted(row)
+                    && selected.as_ref() != Some(row.key())
+            })
+    };
     let stale = StaleScopes::from_sections(&snapshot.sections);
     let now = Instant::now();
     let mut wash = view.wash.borrow_mut();
@@ -498,6 +535,7 @@ pub fn table<T: TableKind>(view: &View) -> Element {
             let marks = RowMarks {
                 selected: selected.as_ref() == Some(row.key()),
                 checked: checking && checked.contains(row.key()),
+                joined: in_block(index) && in_block(index + 1),
                 stale: stale.contains(row.key().namespace.as_deref()),
                 washed: snapshot.highlight_changes
                     && wash.observe(row.key(), T::status_of(row), now),
@@ -513,6 +551,7 @@ pub fn table<T: TableKind>(view: &View) -> Element {
     let top = window.top_spacer();
     let bottom = window.bottom_spacer();
     let empty = (snapshot.row_count() == 0).then(|| empty_state::<T>(view));
+    let unread = unread(view, T::KIND, &snapshot);
     let mut table_handle = view.handles.table;
     let focus_on_mount =
         view.ui.focus == Region::Table && !table_ui.filter_focused && !view.ui.picker.open;
@@ -537,18 +576,21 @@ pub fn table<T: TableKind>(view: &View) -> Element {
         .collect();
     rsx! {
         div { class: if checking { "table checking" } else { "table" },
-            div {
-                class: "thead grid",
-                role: "row",
-                grid_template_columns: "{template}",
-                {check_all}
-                {headers.into_iter()}
-                if let Some(label) = extra_label {
-                    div { class: "th static", role: "columnheader",
-                        span { class: "label", title: "{label}", "{label}" }
+            // A list that could not be read says why, and nothing else (V1).
+            if !unread {
+                div {
+                    class: "thead grid",
+                    role: "row",
+                    grid_template_columns: "{template}",
+                    {check_all}
+                    {headers.into_iter()}
+                    if let Some(label) = extra_label {
+                        div { class: "th static", role: "columnheader",
+                            span { class: "label", title: "{label}", "{label}" }
+                        }
                     }
+                    div { class: "th static", "aria-hidden": "true" }
                 }
-                div { class: "th static", "aria-hidden": "true" }
             }
             div {
                 class: "table-scroll",
@@ -680,6 +722,8 @@ fn fit<T: TableKind>(
 struct RowMarks {
     selected: bool,
     checked: bool,
+    /// Checked, as the row under it: they are one block.
+    joined: bool,
     stale: bool,
     washed: bool,
 }
@@ -706,6 +750,9 @@ fn row_element<T: TableKind>(
     let deleted = T::is_deleted(row);
     if marks.checked && !deleted {
         class.push_str(" checked");
+    }
+    if marks.joined {
+        class.push_str(" joined");
     }
     if marks.stale {
         class.push_str(" stale");
@@ -850,6 +897,10 @@ fn short_header(column: SortColumn) -> &'static str {
 /// is none.
 fn empty_state<T: TableKind>(view: &View) -> Element {
     let snapshot = T::snapshot(&view.frame);
+    // The line over the table says why.
+    if unread(view, T::KIND, snapshot) {
+        return rsx! {};
+    }
     if let Some(totals) = list_totals(&view.frame.status, T::KIND)
         && !totals.done
     {
@@ -857,7 +908,11 @@ fn empty_state<T: TableKind>(view: &View) -> Element {
     }
     let nothing = view.catalog().text(T::EMPTY_KEY);
     let (filter, namespace) = (&snapshot.filter, &snapshot.namespace);
-    let empty = EmptyList::of(view, filter, snapshot.view, namespace, nothing);
+    let empty = if snapshot.unfiltered_count == 0 {
+        EmptyList::nothing(nothing)
+    } else {
+        EmptyList::of(view, filter, snapshot.view, namespace, nothing)
+    };
     empty_list(view, T::TABLE, empty)
 }
 

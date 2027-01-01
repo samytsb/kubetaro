@@ -69,7 +69,8 @@ use kube_core::params::{DeleteParams, Preconditions, PropagationPolicy};
 use serde::Deserialize;
 
 use crate::edit::refusal_status;
-use crate::live::{ApiTransport, HasCode, ResourceSpec, code_for_status, params_of};
+use crate::live::{ApiTransport, ResourceSpec, code_for_status, params_of};
+use crate::model::text::clean_message;
 
 /// The whole request has this deadline (`delete.no_answer` after it).
 pub const DELETE_DEADLINE: Duration = Duration::from_secs(30);
@@ -209,7 +210,7 @@ async fn delete_unbounded(transport: &dyn ApiTransport, request: &DeleteRequest)
             let code = if error.may_have_reached_server() {
                 Code::DeleteNoAnswer
             } else {
-                error.code()
+                error.code_of_change(Code::DeleteFailed)
             };
             return failed(code, request, None, Params::new());
         }
@@ -266,7 +267,7 @@ struct StatusBody {
     message: Option<String>,
 }
 
-/// The `message` of a Kubernetes `Status` body, display-safe and cut at
+/// The `message` of a Kubernetes `Status` body, without its secrets, display-safe and cut at
 /// [`MAX_MESSAGE_CHARS`] characters with "…"; `None` for anything else.
 pub fn status_message(body: &[u8]) -> Option<String> {
     let status: StatusBody = serde_json::from_slice(body).ok()?;
@@ -274,7 +275,8 @@ pub fn status_message(body: &[u8]) -> Option<String> {
         return None;
     }
     let message = status.message?;
-    let safe = display_safe(message.trim());
+    let clean = clean_message(message.trim());
+    let safe = display_safe(&clean);
     if safe.is_empty() {
         return None;
     }
@@ -300,6 +302,12 @@ mod tests {
                 .as_deref()
                 .is_some_and(|text| !text.contains('\u{202e}')),
             "{message:?}"
+        );
+        let quoted = serde_json::json!({"kind": "Status",
+            "message": "Post \"https://bot:kd-witness@hook.test/x\": refused"});
+        assert_eq!(
+            status_message(quoted.to_string().as_bytes()).as_deref(),
+            Some("Post \"https://hook.test/x\": refused")
         );
         let long = serde_json::json!({"kind": "Status", "message": "x".repeat(400)});
         let cut = status_message(long.to_string().as_bytes()).unwrap_or_default();

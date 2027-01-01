@@ -3,16 +3,25 @@
 //! each log state, the search, the "Reprendre ↓ (n)" pill, the window of 10 000 lines,
 //! and cluster text drawn as text.
 
+use std::sync::Arc;
+
 use dioxus::prelude::*;
 use kd_api::codes::param;
 use kd_api::detail::{
-    ContainerRole, DetailPresence, DetailSummary, DetailTab, DetailView, KeyList, LogLine, LogPods,
-    LogPodsChange, LogState, WorkloadContainer, WorkloadPod, WorkloadPods,
+    ConditionState, ConditionView, ContainerRole, DetailPresence, DetailSummary, DetailTab,
+    DetailView, EventsRead, KeyList, LogLine, LogPods, LogPodsChange, LogState, WorkloadContainer,
+    WorkloadPod, WorkloadPods,
 };
-use kd_api::resources::ResourceId;
+use kd_api::resources::{
+    CellValue, ColumnDef, ColumnType, GenericRow, KindCategory, KindList, KindView, ResourceId,
+    ResourceKind, SummaryField,
+};
+use kd_api::rows::Severity;
 use kd_api::{Code, Kind, ObjectKey, Params};
 use kd_catalog::Catalog;
+use kd_shell::palette::{PaletteCell, PaletteEntry, PaletteIndex};
 use kd_tokens::room::Light;
+use kd_ui_dioxus::clipboard;
 use kd_ui_dioxus::fixture::fleet::dump_page;
 use kd_ui_dioxus::fixture::{
     self, DETAIL_APP_CONTAINER, DETAIL_BACKOFF_MESSAGE, detail_fixture, detail_pod, detail_ui,
@@ -62,6 +71,14 @@ fn logs_page(state: LogState, lines: Vec<LogLine>, change: impl FnOnce(&mut UiSt
     let mut ui = detail_ui(detail_pod(), DetailTab::Logs);
     change(&mut ui);
     render(fixture, ui)
+}
+
+/// A command to copy, in the element `id`: in mono, with its button on the same piece of line.
+fn command_of(id: &str, command: &str) -> String {
+    format!(
+        "<span class=\"can-i\"><code id=\"{id}\" class=\"mono selectable\">{command}</code>\
+         <button class=\"btn small\" type=\"button\">Copier la commande</button></span>"
+    )
 }
 
 fn params(pairs: &[(&str, &str)]) -> Params {
@@ -166,6 +183,9 @@ fn a_small_window_has_one_column_and_cuts_the_name_in_its_middle() {
         shown.starts_with("ingest-") && shown.ends_with("m4q7r"),
         "{shown}"
     );
+    // Where the webview copies, "Copy name" copies the whole one.
+    let source = format!(">{long}</span>");
+    assert_eq!(html.contains(&source), clipboard::COPIES_IN_WEBVIEW);
 }
 
 #[test]
@@ -177,7 +197,7 @@ fn the_pod_summary_shows_conditions_and_every_container() {
     for text in [
         ">Phase<",
         ">Running<",
-        "Nœud <b>ip-10-0-3-17.eu-west-1.compute.internal</b>",
+        "Node <b>ip-10-0-3-17.eu-west-1.compute.internal</b>",
         ">Conditions<",
         ">Initialized<",
         ">ContainersNotReady<",
@@ -231,7 +251,9 @@ fn the_other_kinds_have_their_own_summary() {
     assert!(html.contains(">ExternalSecret<"));
     assert!(html.contains(">En échec<"));
     assert!(html.contains(">SecretStore vault-backend<"));
-    assert!(html.contains(">toutes les 60m<"));
+    // It never synced: these are the keys it asks for.
+    assert!(html.contains(">Clés demandées<") && !html.contains("Clés écrites"));
+    assert!(html.contains(">toutes les 1h<"));
     assert!(html.contains(">username<") && html.contains(">password<"));
     assert!(html.contains("avec template (corps non lu)"));
     // Its related objects: the store, the Secret it writes, the Pods that use it.
@@ -249,8 +271,19 @@ fn the_other_kinds_have_their_own_summary() {
     let key = store.key.clone();
     let html = render(detail_fixture(store), detail_ui(key, DetailTab::Overview));
     assert!(html.contains(">Provider<") && html.contains(">vault<"));
-    assert!(html.contains("Ready · non"));
+    assert!(html.contains(">Pas prêt<") && !html.contains("Ready · "));
     assert!(!html.contains(">Pourquoi"));
+    // The ExternalSecrets that read from it, 12 at most.
+    assert!(html.contains("title=\"Ouvrir ExternalSecret db-credentials\""));
+    assert_eq!(html.matches("title=\"Ouvrir ExternalSecret ").count(), 12);
+    assert!(html.contains("13 de plus"));
+    // A ClusterSecretStore has no namespace: each one says its own.
+    let mut whole = store_detail();
+    whole.key = ObjectKey::cluster(Kind::ClusterSecretStore, "vault-backend");
+    let key = whole.key.clone();
+    let html = render(detail_fixture(whole), detail_ui(key, DetailTab::Overview));
+    let named = format!("{}/db-credentials", fixture::DETAIL_NAMESPACE);
+    assert!(html.contains(&named), "{named}");
 
     let known = secret_detail(KeyList::Known(vec!["password".into(), "username".into()]));
     let key = known.key.clone();
@@ -263,7 +296,524 @@ fn the_other_kinds_have_their_own_summary() {
     assert!(!html.contains(">Logs</button>"));
     let unknown = secret_detail(KeyList::Unknown);
     let html = render(detail_fixture(unknown), detail_ui(key, DetailTab::Overview));
-    assert!(html.contains(">clés inconnues<"));
+    assert!(html.contains(">Noms des clés non lus<"));
+}
+
+/// The page of an object of a generic kind, its fields as the host reads them.
+fn generic_page(plural: &str, group: &str, name: &str, fields: &[(&str, &str)]) -> String {
+    let id = ResourceId::of(group, plural);
+    let key = ObjectKey::namespaced(Kind::Resource(id), "payments", "api");
+    let fields = fields
+        .iter()
+        .map(|(label, value)| SummaryField {
+            label: (*label).to_string(),
+            value: (*value).to_string(),
+        })
+        .collect();
+    let mut detail = fixture::resource_detail(key.clone(), fields, None);
+    if let DetailSummary::Resource(summary) = &mut detail.summary {
+        summary.kind_name = name.to_string();
+    }
+    let mut fixture = detail_fixture(detail);
+    fixture.kinds = Arc::new(KindList {
+        kinds: vec![generic_kind(group, plural, name)],
+        ..KindList::default()
+    });
+    render(fixture, detail_ui(key, DetailTab::Overview))
+}
+
+/// A ServiceAccount of a binding opens from its name, a link the keyboard reaches; a subject
+/// the app cannot open is plain text.
+#[test]
+fn a_subject_of_a_binding_that_opens_is_a_link() {
+    use kd_api::resources::{RelatedObject, RelationKind};
+    let binding = ResourceId::of("rbac.authorization.k8s.io", "rolebindings");
+    let key = ObjectKey::namespaced(Kind::Resource(binding), "payments", "deployers");
+    let subject = |value: &str| SummaryField {
+        label: "kinds.field.rbac_subject".to_string(),
+        value: value.to_string(),
+    };
+    let subjects = vec![
+        subject("ServiceAccount | payments | ci"),
+        subject("Group |  | developers"),
+    ];
+    let mut detail = fixture::resource_detail(key.clone(), subjects, None);
+    if let DetailSummary::Resource(summary) = &mut detail.summary {
+        let accounts = Kind::Resource(ResourceId::of("", "serviceaccounts"));
+        summary.relations = vec![RelatedObject {
+            relation: RelationKind::Related,
+            label: None,
+            kind_name: "ServiceAccount".to_string(),
+            namespace: Some("payments".to_string()),
+            name: "ci".to_string(),
+            key: Some(ObjectKey::namespaced(accounts, "payments", "ci")),
+        }];
+    }
+    let mut fixture = detail_fixture(detail);
+    fixture.kinds = Arc::new(KindList {
+        kinds: vec![ResourceKind {
+            category: KindCategory::Access,
+            ..generic_kind("rbac.authorization.k8s.io", "rolebindings", "RoleBinding")
+        }],
+        ..KindList::default()
+    });
+    let html = render(fixture, detail_ui(key, DetailTab::Overview));
+    let table = html.split_once("class=\"rules\"").expect("the subjects").1;
+    let table = table.split_once("</table>").expect("its end").0;
+    let link = table.split_once("<a ").expect("a link").1;
+    let link = link.split_once("</a>").expect("its end").0;
+    assert!(link.contains("href=\"#\""), "{link}");
+    assert!(
+        link.contains("title=\"Ouvrir ServiceAccount ci\""),
+        "{link}"
+    );
+    assert!(link.ends_with(">ci"), "{link}");
+    assert_eq!(count(table, "<a "), 1, "{table}");
+    assert!(table.contains("<td>developers</td>"), "{table}");
+}
+
+/// The list of the kind `id`, open, with the row of `key` alone.
+fn table_of(id: ResourceId, columns: &[&str], key: &ObjectKey, cells: &[&str]) -> KindView {
+    let column = |name: &&str| ColumnDef {
+        name: (*name).to_string(),
+        column_type: ColumnType::String,
+        format: String::new(),
+        priority: 0,
+    };
+    let mut table = KindView::closed();
+    table.kind = Some(id);
+    table.columns = columns.iter().map(column).collect();
+    table.primary_columns = columns.len();
+    table.table.rows.push_back_mut(GenericRow {
+        key: key.clone(),
+        uid: None,
+        resource_version: None,
+        cells: (cells.iter())
+            .map(|text| CellValue::Text((*text).to_string()))
+            .collect(),
+        primary_cells: u16::try_from(cells.len()).expect("a few cells"),
+        created_at: None,
+        deleting_at: None,
+        severity: Severity::Unknown,
+        marks: Default::default(),
+        labels: Vec::new(),
+        owners: Vec::new(),
+        volume: None,
+        meters: Default::default(),
+        deleted: false,
+    });
+    table
+}
+
+fn generic_kind(group: &str, plural: &str, name: &str) -> ResourceKind {
+    let id = ResourceId::of(group, plural);
+    ResourceKind {
+        id,
+        kind: Kind::Resource(id),
+        name: name.to_string(),
+        group: group.to_string(),
+        version: "v1".to_string(),
+        plural: plural.to_string(),
+        namespaced: name != "Node",
+        can_list: true,
+        can_watch: true,
+        category: KindCategory::Workloads,
+        dedicated_page: false,
+    }
+}
+
+#[test]
+fn the_pods_of_a_workload_agree_with_their_number() {
+    let page = |ready: &str, desired: &str| {
+        let fields = [
+            ("kinds.field.desired", desired),
+            ("kinds.field.ready", ready),
+        ];
+        generic_page("deployments", "apps", "Deployment", &fields)
+    };
+    let one = page("1", "1");
+    assert!(one.contains(">1 Pod prêt sur 1<"), "{one}");
+    assert!(page("2", "3").contains(">2 Pods prêts sur 3<"));
+    assert!(page("0", "1").contains(">0 Pod prêt sur 1<"));
+}
+
+#[test]
+fn the_endpoints_of_a_service_agree_with_their_number() {
+    use kd_api::detail::DetailSummary;
+    use kd_api::resources::{RelatedObject, RelationKind};
+
+    let key = ObjectKey::namespaced(
+        Kind::Resource(ResourceId::of("", "services")),
+        "payments",
+        "api",
+    );
+    let page = |ready: usize, total: usize| {
+        let selector = SummaryField {
+            label: "kinds.field.service_selector".to_string(),
+            value: "app=api".to_string(),
+        };
+        let mut detail = fixture::resource_detail(key.clone(), vec![selector], None);
+        if let DetailSummary::Resource(summary) = &mut detail.summary {
+            summary.kind_name = "Service".to_string();
+            summary.relations = (0..total)
+                .map(|index| {
+                    let state = if index < ready { "ready" } else { "not_ready" };
+                    RelatedObject {
+                        relation: RelationKind::Related,
+                        label: Some(format!("kinds.relation.selected_pod_{state}")),
+                        kind_name: "Pod".to_string(),
+                        namespace: Some("payments".to_string()),
+                        name: format!("api-{index}"),
+                        key: None,
+                    }
+                })
+                .collect();
+        }
+        let mut fixture = detail_fixture(detail);
+        fixture.kinds = Arc::new(KindList {
+            kinds: vec![ResourceKind {
+                category: KindCategory::Network,
+                ..generic_kind("", "services", "Service")
+            }],
+            ..KindList::default()
+        });
+        render(fixture, detail_ui(key.clone(), DetailTab::Overview)).replace('\u{a0}', " ")
+    };
+    assert!(page(1, 3).contains(">Endpoints : 1 prêt sur 3<"));
+    assert!(page(2, 3).contains(">Endpoints : 2 prêts sur 3<"));
+}
+
+/// A flag reads as the state of a condition, and a time as every other time of the page.
+#[test]
+fn a_fact_is_in_the_words_and_the_time_of_the_app() {
+    let suspend = |value| {
+        let fields = [("kinds.field.suspend", value)];
+        generic_page("cronjobs", "batch", "CronJob", &fields)
+    };
+    let flag = |label: &str, value: &str| format!("<dt>{label}</dt><dd class=\"\">{value}</dd>");
+    let suspended = suspend("true");
+    assert!(suspended.contains(&flag("Suspendu", "oui")), "{suspended}");
+    assert!(suspend("false").contains(&flag("Suspendu", "non")));
+    let paused = [("kinds.field.paused", "true")];
+    let held = generic_page("deployments", "apps", "Deployment", &paused);
+    assert!(held.contains(&flag("En pause", "oui")));
+    let started = [("kinds.field.started_at", "2026-11-13 18:31:29 UTC")];
+    let job = generic_page("jobs", "batch", "Job", &started);
+    let since = "<dt>Démarré</dt><dd class=\"mono\">13/11 18:31</dd>";
+    assert!(job.contains(since), "{job}");
+    // A time of today has no date for a label to announce.
+    let started = [("kinds.field.started_at", "2026-11-14 02:17:04 UTC")];
+    let job = generic_page("jobs", "batch", "Job", &started);
+    let since = "<dt>Démarré</dt><dd class=\"mono\">02:17</dd>";
+    assert!(job.contains(since), "{job}");
+    assert!(!job.contains(" UTC"));
+    // Any other value stays as it is in the object.
+    let schedule = [("kinds.field.schedule", "0 3 * * *")];
+    let nightly = generic_page("cronjobs", "batch", "CronJob", &schedule);
+    assert!(nightly.contains("<dd class=\"mono\">0 3 * * *</dd>"));
+}
+
+/// What a Node has is written as everywhere else in the app: "15,6 Gi", never "16 Gi" beside it.
+#[test]
+fn a_node_says_its_cpu_and_its_memory_as_the_charts_do() {
+    let page = |cpu: &str, memory: &str| {
+        let fields = [
+            ("kinds.field.node_cpu", cpu),
+            ("kinds.field.node_memory", memory),
+        ];
+        generic_page("nodes", "", "Node", &fields).replace('\u{a0}', " ")
+    };
+    let html = page("940m / 4000m", "15360Mi / 15983Mi");
+    assert!(html.contains(">940m / 4</dd>"), "{html}");
+    assert!(html.contains(">15 Gi / 15,6 Gi</dd>"), "{html}");
+    // A Node that says one of the two only.
+    let html = page("4000m", "15983Mi");
+    assert!(html.contains(">4</dd>"), "{html}");
+    assert!(html.contains(">15,6 Gi</dd>"), "{html}");
+    // What the app cannot read stays as the cluster writes it.
+    assert!(page("4 / 4", "lots / 16Gi").contains(">lots / 16Gi</dd>"));
+}
+
+/// The badge of an object that is not ready is the same whether its list was opened or not.
+#[test]
+fn an_object_that_is_not_ready_has_one_word_for_it() {
+    let id = ResourceId::of("keda.sh", "scaledobjects");
+    let key = ObjectKey::namespaced(Kind::Resource(id), "payments", "queue");
+    let mut detail = fixture::resource_detail(key.clone(), Vec::new(), None);
+    if let DetailSummary::Resource(summary) = &mut detail.summary {
+        summary.kind_name = "ScaledObject".to_string();
+        summary.severity = Severity::Failing;
+        summary.conditions = vec![ConditionView {
+            condition_type: "Ready".to_string(),
+            status: ConditionState::False,
+            reason: None,
+            message: None,
+            last_transition_at: None,
+        }];
+    }
+    let table = table_of(id, &["Name", "Ready"], &key, &["queue", "False"]);
+    for table in [KindView::closed(), table] {
+        let mut fixture = detail_fixture(detail.clone());
+        fixture.kinds = Arc::new(KindList {
+            kinds: vec![generic_kind("keda.sh", "scaledobjects", "ScaledObject")],
+            ..KindList::default()
+        });
+        let is_listed = table.kind.is_some();
+        fixture.kind_view = Arc::new(table);
+        let html = render(fixture, detail_ui(key.clone(), DetailTab::Overview));
+        assert!(html.contains(">Pas prêt<"), "listed {is_listed}: {html}");
+        assert!(!html.contains(">Ready · "), "listed {is_listed}");
+    }
+}
+
+/// The badge of a Node is the Status of its list, in the tone of its row, whether that list was
+/// opened or not.
+#[test]
+fn a_node_has_one_word_for_its_state() {
+    let id = ResourceId::of("", "nodes");
+    let key = ObjectKey::cluster(Kind::Resource(id), "worker-1");
+    let cases = [
+        ("Ready", ConditionState::True, Severity::Healthy, "ok"),
+        (
+            "Ready,SchedulingDisabled",
+            ConditionState::True,
+            Severity::Warning,
+            "warn",
+        ),
+        ("NotReady", ConditionState::False, Severity::Failing, "bad"),
+        (
+            "NotReady",
+            ConditionState::Unknown,
+            Severity::Failing,
+            "bad",
+        ),
+    ];
+    for (status, ready, severity, tone) in cases {
+        let field = SummaryField {
+            label: "kinds.field.node_status".to_string(),
+            value: status.to_string(),
+        };
+        let mut detail = fixture::resource_detail(key.clone(), vec![field], None);
+        if let DetailSummary::Resource(summary) = &mut detail.summary {
+            summary.kind_name = "Node".to_string();
+            summary.conditions = vec![ConditionView {
+                condition_type: "Ready".to_string(),
+                status: ready,
+                reason: None,
+                message: None,
+                last_transition_at: None,
+            }];
+        }
+        let mut table = table_of(id, &["Name", "Status"], &key, &["worker-1", status]);
+        let mut row = table.table.rows[0].clone();
+        row.severity = severity;
+        table.table.rows.set_mut(0, row);
+        for table in [KindView::closed(), table] {
+            let mut fixture = detail_fixture(detail.clone());
+            fixture.kinds = Arc::new(KindList {
+                kinds: vec![generic_kind("", "nodes", "Node")],
+                ..KindList::default()
+            });
+            let is_listed = table.kind.is_some();
+            fixture.kind_view = Arc::new(table);
+            let html = render(fixture, detail_ui(key.clone(), DetailTab::Overview));
+            let badge = format!("<span class=\"pbadge {tone}\"><i></i>{status}</span>");
+            assert!(html.contains(&badge), "listed {is_listed}: {html}");
+        }
+    }
+}
+
+/// A CertificateRequest that waits is to check and one that is denied failed, whether their list
+/// was opened or not.
+#[test]
+fn a_request_that_waits_is_not_one_that_failed() {
+    let id = ResourceId::of("cert-manager.io", "certificaterequests");
+    let key = ObjectKey::namespaced(Kind::Resource(id), "payments", "later-1");
+    for (severity, tone) in [(Severity::Warning, "warn"), (Severity::Failing, "bad")] {
+        let mut detail = fixture::resource_detail(key.clone(), Vec::new(), None);
+        if let DetailSummary::Resource(summary) = &mut detail.summary {
+            summary.kind_name = "CertificateRequest".to_string();
+            summary.severity = severity;
+            summary.conditions = vec![ConditionView {
+                condition_type: "Ready".to_string(),
+                status: ConditionState::False,
+                reason: None,
+                message: None,
+                last_transition_at: None,
+            }];
+        }
+        let mut table = table_of(id, &["Name", "Ready"], &key, &["later-1", "False"]);
+        let mut row = table.table.rows[0].clone();
+        row.severity = severity;
+        table.table.rows.set_mut(0, row);
+        for table in [KindView::closed(), table] {
+            let mut fixture = detail_fixture(detail.clone());
+            fixture.kinds = Arc::new(KindList {
+                kinds: vec![generic_kind(
+                    "cert-manager.io",
+                    "certificaterequests",
+                    "CertificateRequest",
+                )],
+                ..KindList::default()
+            });
+            let is_listed = table.kind.is_some();
+            fixture.kind_view = Arc::new(table);
+            let html = render(fixture, detail_ui(key.clone(), DetailTab::Overview));
+            let badge = format!("<span class=\"pbadge {tone}\"><i></i>Pas prêt</span>");
+            assert!(html.contains(&badge), "listed {is_listed}: {html}");
+        }
+    }
+}
+
+/// The state of a linked object is in the words of its own page, whatever the index of the host
+/// holds.
+#[test]
+fn a_linked_object_has_the_word_of_its_page() {
+    use kd_api::resources::{RelatedObject, RelationKind};
+
+    let requests = ResourceId::of("cert-manager.io", "certificaterequests");
+    let request = ObjectKey::namespaced(Kind::Resource(requests), "payments", "later-1");
+    let certificates = ResourceId::of("cert-manager.io", "certificates");
+    let key = ObjectKey::namespaced(Kind::Resource(certificates), "payments", "later");
+    let page = |state: &str| {
+        let mut detail = fixture::resource_detail(key.clone(), Vec::new(), None);
+        if let DetailSummary::Resource(summary) = &mut detail.summary {
+            summary.kind_name = "Certificate".to_string();
+            summary.relations = vec![RelatedObject {
+                relation: RelationKind::Child,
+                label: None,
+                kind_name: "CertificateRequest".to_string(),
+                namespace: Some("payments".to_string()),
+                name: "later-1".to_string(),
+                key: Some(request.clone()),
+            }];
+        }
+        let mut fixture = detail_fixture(detail);
+        let kind = |plural, name| generic_kind("cert-manager.io", plural, name);
+        fixture.kinds = Arc::new(KindList {
+            kinds: vec![
+                kind("certificates", "Certificate"),
+                kind("certificaterequests", "CertificateRequest"),
+            ],
+            ..KindList::default()
+        });
+        fixture.palette = PaletteCell::with_index(PaletteIndex {
+            revision: 1,
+            entries: vec![PaletteEntry::new(
+                request.clone(),
+                state.to_string(),
+                Severity::Warning,
+            )],
+        });
+        let html = render(fixture, detail_ui(key.clone(), DetailTab::Overview));
+        let at = html.find(">later-1<").expect("the request");
+        html[at..].to_string()
+    };
+    for (state, word) in [
+        ("Ready=False", "Pas prêt"),
+        ("Ready=True", "Prêt"),
+        ("2/3", "2/3"),
+    ] {
+        let html = page(state);
+        assert!(html.contains(&format!(">{word}<")), "{state}: {html}");
+        assert!(!html.contains("Ready="), "{state}");
+    }
+}
+
+/// A claim without a volume says what the cluster says of it: a class that does not exist, or
+/// one that waits for a Pod, when none mounts the claim.
+#[test]
+fn a_claim_without_a_volume_says_why() {
+    use kd_api::OverviewRange;
+    use kd_api::detail::{DetailEvent, DetailEventType};
+
+    let page = |events: &[(&str, &str)], is_mounted: bool| {
+        let name = "data-postgres-0";
+        let day = OverviewRange::default();
+        let (mut fixture, ui) = fixture::volume_usage::claim("payments", name, day);
+        let detail = fixture.data.detail.as_mut().expect("the claim");
+        let event = |(reason, message): &(&str, &str)| DetailEvent {
+            event_type: DetailEventType::Normal,
+            reason: Some((*reason).to_string()),
+            message: Some((*message).to_string()),
+            count: 1,
+            first_at: None,
+            last_at: Some(fixture::NOW),
+        };
+        detail.events = events.iter().map(event).collect();
+        if let DetailSummary::Resource(summary) = &mut detail.summary {
+            let phase = &mut summary.fields[0];
+            assert_eq!(phase.label, "kinds.field.volume_phase");
+            phase.value = "Pending".to_string();
+            assert!(!summary.relations.is_empty(), "a Pod mounts it");
+            if !is_mounted {
+                summary.relations.clear();
+            }
+        }
+        let html = render(fixture, ui).replace('\u{a0}', " ");
+        let at = html.find("<h3>Utilisation</h3>").expect("the section");
+        let end = html[at..].find("</section>").expect("its end");
+        html[at..at + end].to_string()
+    };
+    let waits = "En attente : aucun volume n&#39;est encore lié.<";
+    let no_class = "La StorageClass gp3 n&#39;existe pas";
+    let first_pod = "WaitForFirstConsumer";
+    let missing = (
+        "ProvisioningFailed",
+        "storageclass.storage.k8s.io \"gp3\" not found",
+    );
+    let failed = ("ProvisioningFailed", "rpc error: quota exceeded");
+    let consumer = (
+        "WaitForFirstConsumer",
+        "waiting for first consumer to be created before binding",
+    );
+    for (events, is_mounted, says) in [
+        (vec![missing], true, Some(no_class)),
+        (vec![missing, consumer], false, Some(no_class)),
+        // The class was created since.
+        (vec![consumer, missing], false, Some(first_pod)),
+        (vec![consumer], true, None),
+        (vec![failed, consumer], false, None),
+        (Vec::new(), false, None),
+    ] {
+        let part = page(&events, is_mounted);
+        assert!(part.contains(waits), "{events:?}: {part}");
+        for said in [no_class, first_pod] {
+            assert_eq!(
+                part.contains(said),
+                says == Some(said),
+                "{events:?}: {part}"
+            );
+        }
+    }
+}
+
+/// The link of a name in a message names the kind of the object, as the links of "Liés" do.
+#[test]
+fn a_link_in_an_event_names_the_kind_of_its_object() {
+    let nodes = Kind::Resource(ResourceId::of("", "nodes"));
+    let node = ObjectKey::cluster(nodes, "kd-it-control-plane");
+    let mut detail = pod_detail();
+    detail.events[1].message = Some("Stopping on Node kd-it-control-plane".to_string());
+    let mut fixture = detail_fixture(detail);
+    fixture.kinds = Arc::new(KindList {
+        kinds: vec![generic_kind("", "nodes", "Node")],
+        ..KindList::default()
+    });
+    fixture.palette = PaletteCell::with_index(PaletteIndex {
+        revision: 1,
+        entries: vec![PaletteEntry::new(
+            node,
+            "Ready".to_string(),
+            Severity::Healthy,
+        )],
+    });
+    let html = render(fixture, detail_ui(detail_pod(), DetailTab::Events));
+    assert!(
+        html.contains("title=\"Ouvrir Node kd-it-control-plane\""),
+        "{html}"
+    );
+    assert!(!html.contains("Ouvrir Resource"));
 }
 
 #[test]
@@ -319,14 +869,136 @@ fn the_events_tab_lists_events_newest_first() {
     assert!(
         html.contains("class=\"em\" title=\"Back-off restarting failed container app in pod\"")
     );
+}
 
-    let mut quiet = pod_detail();
-    quiet.events.clear();
+/// A Pod that is evicted: `True` is the bad state of that condition, and its message says why.
+#[test]
+fn a_condition_of_a_pod_that_is_bad_when_true_is_red_with_its_message() {
+    let mut detail = pod_detail();
+    let DetailSummary::Pod(pod) = &mut detail.summary else {
+        panic!("a Pod");
+    };
+    let said = |condition_type: &str, status: ConditionState, message: &str| ConditionView {
+        condition_type: condition_type.to_string(),
+        status,
+        reason: None,
+        message: Some(message.to_string()),
+        last_transition_at: None,
+    };
+    pod.conditions = vec![
+        said("DisruptionTarget", ConditionState::True, "evicting"),
+        said("PodResizePending", ConditionState::False, "resized"),
+        said("Ready", ConditionState::True, "serving"),
+        said("Initialized", ConditionState::False, "waiting"),
+    ];
     let html = render(
-        detail_fixture(quiet),
-        detail_ui(detail_pod(), DetailTab::Events),
+        detail_fixture(detail),
+        detail_ui(detail_pod(), DetailTab::Overview),
     );
-    assert!(html.contains(">Aucun événement<"));
+    for (condition, tone) in [
+        ("DisruptionTarget", "crit"),
+        ("PodResizePending", "ok"),
+        ("Ready", "ok"),
+        ("Initialized", "crit"),
+    ] {
+        let row = format!("<i class=\"d0 {tone}\" aria-hidden=\"true\"></i>{condition}<");
+        assert!(html.contains(&row), "{condition}: {html}");
+    }
+    for (condition, message, shown) in [
+        ("DisruptionTarget", "evicting", true),
+        ("PodResizePending", "resized", false),
+        ("Ready", "serving", false),
+        ("Initialized", "waiting", true),
+    ] {
+        // Its tooltip has the type, which the column may cut, then the message.
+        let title = format!("title=\"{condition}\n{message}\"");
+        assert!(html.contains(&title), "{message}");
+        let line = format!("class=\"cmsg\">{message}<");
+        assert_eq!(html.contains(&line), shown, "{message}");
+    }
+}
+
+/// A Node that has no room yet tries again by itself; one that can never hold the new size does
+/// not. Both say why.
+#[test]
+fn a_resize_that_is_put_off_is_amber_and_one_that_cannot_be_is_red() {
+    for (reason, tone) in [
+        (Some("Deferred"), "warn"),
+        (Some("Infeasible"), "crit"),
+        (None, "crit"),
+    ] {
+        let mut detail = pod_detail();
+        let DetailSummary::Pod(pod) = &mut detail.summary else {
+            panic!("a Pod");
+        };
+        pod.conditions = vec![ConditionView {
+            condition_type: "PodResizePending".to_string(),
+            status: ConditionState::True,
+            reason: reason.map(str::to_string),
+            message: Some("not enough cpu".to_string()),
+            last_transition_at: None,
+        }];
+        let html = render(
+            detail_fixture(detail),
+            detail_ui(detail_pod(), DetailTab::Overview),
+        );
+        let row = format!("<i class=\"d0 {tone}\" aria-hidden=\"true\"></i>PodResizePending<");
+        assert!(html.contains(&row), "{reason:?}: {html}");
+        assert!(
+            html.contains("class=\"cmsg\">not enough cpu<"),
+            "{reason:?}"
+        );
+    }
+}
+
+/// "None" is said of what was read, for a Pod as for any other kind. A read that failed says so,
+/// over the events known before it.
+#[test]
+fn an_events_tab_says_none_only_once_they_were_read() {
+    let tab = |mut detail: DetailView, read: EventsRead, known: usize| {
+        detail.events_read = read;
+        detail.events.truncate(known);
+        let key = detail.key.clone();
+        render(detail_fixture(detail), detail_ui(key, DetailTab::Events))
+    };
+    let failed = |code| EventsRead::Failed { code };
+    let none = "Aucun événement";
+    for detail in [
+        pod_detail(),
+        store_detail(),
+        workload_detail(1),
+        external_secret_detail(),
+    ] {
+        for (read, said) in [
+            (EventsRead::Done, none),
+            (
+                EventsRead::NotYet,
+                "Les événements n&#39;ont pas encore été lus",
+            ),
+            (
+                failed(Code::RbacForbidden),
+                "Impossible de lire les Events\u{a0}: accès refusé",
+            ),
+            (
+                failed(Code::ReadFailed),
+                "Impossible de lire les Events (read.failed)",
+            ),
+        ] {
+            let html = tab(detail.clone(), read, 0);
+            assert!(html.contains(&format!(">{said}<")), "{read:?}: {html}");
+            assert_eq!(html.contains(&format!(">{none}<")), said == none);
+            let again = usize::from(read == failed(Code::ReadFailed));
+            assert_eq!(count(&html, ">Réessayer<"), again, "{read:?}");
+        }
+    }
+    let html = tab(pod_detail(), failed(Code::ReadFailed), 1);
+    let said = html.find(">Impossible de lire les Events (read.failed)<");
+    let row = html.find("class=\"evs all\"");
+    assert!(
+        said.expect("why") < row.expect("the events known"),
+        "{html}"
+    );
+    assert_eq!(count(&html, ">Réessayer<"), 1);
 }
 
 #[test]
@@ -354,6 +1026,28 @@ fn the_relations_tab_draws_the_chain_of_the_object() {
         !html.contains("class=\"chain docked\""),
         "no panel next to it"
     );
+}
+
+/// The bar under the header says it on every tab: the chain does not say it again.
+#[test]
+fn the_why_tab_of_a_deleted_object_says_it_once() {
+    let at = fixture::NOW - 60_000;
+    let mut chain = fixture::s1_pod_chain();
+    chain.outcome = kd_api::chain::ChainOutcome::StartDeleted { at };
+    let start = chain.start.clone();
+    let mut detail = pod_detail();
+    detail.key = start.clone();
+    detail.presence = DetailPresence::Deleted { at };
+    let mut fixture = detail_fixture(detail);
+    fixture.data.chain = Some(Box::new(chain));
+    let mut ui = detail_ui(start.clone(), DetailTab::Why);
+    ui.chain.start = Some(start.clone());
+    ui.chain.request_sent = true;
+    let html = render(fixture, ui);
+    assert!(html.contains("class=\"trace deleted"), "{html}");
+    let said = format!(">{} supprimé à ", start.name);
+    assert_eq!(html.matches(&said).count(), 1, "{html}");
+    assert!(html.contains("class=\"detail-deleted\""));
 }
 
 #[test]
@@ -417,10 +1111,134 @@ fn the_yaml_tab_is_read_only_and_copies_its_own_element() {
             (param::NAMESPACE, "payments"),
         ]),
     }));
-    let html = render(fixture, detail_ui(key, DetailTab::Yaml));
+    let html = render(fixture, detail_ui(key.clone(), DetailTab::Yaml));
     assert!(html.contains("detail-state failed"));
     assert!(html.contains("get secrets"));
     assert!(html.contains(">rbac.forbidden<"));
+    assert!(!html.contains(">Copier la commande<"), "none is known");
+
+    // The command that checks it is drawn as the one of the logs.
+    let command = "kubectl auth can-i get secrets --namespace=payments --context=prod";
+    let mut fixture = detail_fixture(secret_detail(KeyList::Unknown));
+    fixture.data.yaml = Some(std::sync::Arc::new(YamlAnswer::Failed {
+        key: key.clone(),
+        code: Code::RbacForbidden,
+        params: params(&[
+            (param::VERB, "get"),
+            (param::RESOURCE, "secrets"),
+            (param::NAMESPACE, "payments"),
+            (param::COMMAND, command),
+        ]),
+    }));
+    let html = render(fixture, detail_ui(key, DetailTab::Yaml));
+    assert!(html.contains(&command_of("kd-yaml-command", command)));
+    assert_eq!(count(&html, "kubectl auth can-i"), 1, "said once");
+    assert!(!html.contains("Vérifier les droits"));
+    assert!(!html.contains(">Réessayer<"), "the right comes first");
+}
+
+/// Nothing asks again for a YAML or a log that failed: the sentence, what the cluster answered,
+/// and the button that does, never "a new try by itself".
+#[test]
+fn what_is_read_once_and_failed_says_so_and_offers_to_try_again() {
+    let key = detail_pod();
+    let mut fixture = detail_fixture(pod_detail());
+    fixture.data.yaml = Some(std::sync::Arc::new(YamlAnswer::Failed {
+        key: key.clone(),
+        code: Code::ReadFailed,
+        params: params(&[
+            (param::KIND, "Pod"),
+            (param::NAMESPACE, "payments"),
+            (param::NAME, "api-0"),
+            (param::STATUS, "500"),
+        ]),
+    }));
+    let yaml = render(fixture, detail_ui(key, DetailTab::Yaml));
+    assert!(yaml.contains(">Échec de la lecture de Pod payments/api-0 (HTTP 500)<"));
+
+    let logs = logs_page(
+        LogState::Failed {
+            code: Code::ReadFailed,
+            params: params(&[
+                (param::STATUS, "400"),
+                (param::MESSAGE, "container <app> is not available"),
+            ]),
+        },
+        Vec::new(),
+        |_| {},
+    );
+    assert!(logs.contains(">Échec de la lecture (HTTP 400)<"));
+    assert!(logs.contains(">container &#60;app&#62; is not available<"));
+    for html in [yaml, logs] {
+        assert_eq!(count(&html, ">Réessayer<"), 1);
+        assert!(html.contains(">read.failed<"));
+        assert!(!html.contains("surveillance"));
+        assert!(!html.contains("Nouvelle tentative"));
+    }
+}
+
+/// Whatever cut it, a YAML or a log is read once: the button for what may come at another try,
+/// nothing that says it comes by itself. A right that misses or an object that is gone has none.
+#[test]
+fn what_may_be_read_at_another_try_has_its_button_and_no_promise() {
+    let yaml = |code: Code| {
+        let key = detail_pod();
+        let mut fixture = detail_fixture(pod_detail());
+        let params = Params::new();
+        let failed = YamlAnswer::Failed {
+            key: key.clone(),
+            code,
+            params,
+        };
+        fixture.data.yaml = Some(std::sync::Arc::new(failed));
+        render(fixture, detail_ui(key, DetailTab::Yaml))
+    };
+    let log = |code: Code| {
+        let params = Params::new();
+        logs_page(LogState::Failed { code, params }, Vec::new(), |_| {})
+    };
+    for (code, again) in [
+        (Code::ReadFailed, true),
+        (Code::WatchUnreachable, true),
+        (Code::WatchThrottled, true),
+        (Code::AuthUnauthorized, true),
+        (Code::DetailOffline, true),
+        (Code::DetailNotFound, false),
+        (Code::RbacForbidden, false),
+        (Code::LogsNoPreviousContainer, false),
+    ] {
+        for html in [yaml(code), log(code)] {
+            assert!(html.contains(&format!(">{code}<")), "{code}");
+            let buttons = count(&html, ">Réessayer<");
+            assert_eq!(buttons, usize::from(again), "{code}: {html}");
+            for promise in ["Nouvelle tentative", "elles-mêmes"] {
+                assert!(!html.contains(promise), "{code}: {promise}");
+            }
+        }
+    }
+}
+
+/// What the API server says of a kubelet that does not answer is on the line of the cut.
+#[test]
+fn a_log_that_the_cluster_cut_says_its_sentence() {
+    let html = logs_page(
+        LogState::Cut {
+            at: None,
+            code: Code::ReadFailed,
+            params: params(&[
+                (param::STATUS, "500"),
+                (param::MESSAGE, "remote error: <tls> internal error"),
+            ]),
+        },
+        Vec::new(),
+        |_| {},
+    );
+    assert!(html.contains(">Flux coupé<"), "{html}");
+    let said = "class=\"selectable log-action\">remote error: &#60;tls&#62; internal error<";
+    assert!(html.contains(said), "{html}");
+    assert!(html.contains(">read.failed<"));
+    assert_eq!(count(&html, ">Reprendre<"), 1);
+    assert_eq!(count(&html, ">Réessayer<"), 0);
 }
 
 #[test]
@@ -518,6 +1336,7 @@ fn every_log_state_has_its_line() {
             LogState::Cut {
                 at: Some(fixture::NOW),
                 code: Code::WatchUnreachable,
+                params: Params::new(),
             },
             "Flux coupé à",
         ),
@@ -559,6 +1378,7 @@ fn every_log_state_has_its_line() {
         LogState::Cut {
             at: None,
             code: Code::WatchUnreachable,
+            params: Params::new(),
         },
         Vec::new(),
         |_| {},
@@ -592,6 +1412,27 @@ fn a_refused_log_read_names_the_permission() {
     assert!(html.contains("get pods/log"));
     assert!(html.contains(">rbac.forbidden<"));
     assert!(!html.contains(&esc("Aucune ligne pour l'instant")));
+    assert!(!html.contains(">Copier la commande<"), "none is known");
+
+    // The command that checks it, alone in its element, with its button.
+    let command = "kubectl auth can-i get pods --namespace=payments --context=prod \
+                   --subresource=log";
+    let html = logs_page(
+        LogState::Failed {
+            code: Code::RbacForbidden,
+            params: params(&[
+                (param::VERB, "get"),
+                (param::RESOURCE, "pods/log"),
+                (param::NAMESPACE, "payments"),
+                (param::COMMAND, command),
+            ]),
+        },
+        Vec::new(),
+        |_| {},
+    );
+    assert!(html.contains(&command_of("kd-logs-command", command)));
+    assert!(!html.contains(">Réessayer<"), "the right comes first");
+    assert_eq!(count(&html, "kubectl auth can-i"), 1, "said once");
 
     let html = logs_page(
         LogState::Failed {
@@ -856,6 +1697,29 @@ fn the_why_tab_shows_only_while_the_object_fails() {
     assert!(html.contains(">Vue d&#39;ensemble<"));
     assert!(!html.contains(">Pourquoi"), "a running Pod has no Why tab");
 
+    // Between two crashes its Status says "Running": it fails until the last one is old.
+    let after = |crash_loop_until: i64| {
+        let mut started = pod_detail();
+        started.header.status = DetailStatus::Pod {
+            status: "Running".to_string(),
+            severity: Severity::Warning,
+            ready: ReadyCount { ready: 1, total: 2 },
+            restarts: 4,
+        };
+        if let DetailSummary::Pod(pod) = &mut started.summary {
+            pod.crash_loop_until = Some(crash_loop_until);
+        }
+        let ui = detail_ui(detail_pod(), DetailTab::Overview);
+        render(detail_fixture(started), ui)
+    };
+    let html = after(fixture::NOW + 60_000);
+    assert!(html.contains(">Pourquoi<i class=\"wdot\""));
+    assert!(
+        html.contains(">Running · 4 redémarrages<"),
+        "as the cluster says"
+    );
+    assert!(!after(fixture::NOW - 1).contains(">Pourquoi"));
+
     // A Deployment, failing or not: no Why tab; its ReplicaSet is in "Liés".
     let key = ObjectKey::namespaced(
         Kind::Resource(ResourceId::of("apps", "deployments")),
@@ -1010,7 +1874,7 @@ fn a_service_detail_shows_port_forward_and_delete_on_its_bar() {
         (">Supprimer…", "detail-delete-reason"),
     ] {
         let tag = button_with(&bar, label);
-        assert!(tag.contains("disabled"), "{tag}");
+        assert!(tag.contains("aria-disabled=\"true\""), "{tag}");
         assert!(tag.contains(&format!("aria-describedby=\"{id}\"")), "{tag}");
         assert!(bar.contains(&format!("<span id=\"{id}\" class=\"protected-reason vh\">")));
     }
@@ -1045,7 +1909,10 @@ fn the_drawer_of_a_pod_has_its_copies_and_its_disabled_reasons() {
         "{html}"
     );
     for label in [">Redirection de port…<", ">Supprimer…<"] {
-        assert!(button_with(&html, label).contains("disabled"), "{label}");
+        assert!(
+            button_with(&html, label).contains("aria-disabled=\"true\""),
+            "{label}"
+        );
     }
 }
 
@@ -1179,7 +2046,7 @@ fn a_service_detail_has_one_forward_per_tcp_port() {
     let html = render(unconfirmed, detail_ui(service.clone(), DetailTab::Overview));
     let ports = section(&html);
     let tag = button_with(&ports, ">Rediriger…<");
-    assert!(tag.contains("disabled"), "{tag}");
+    assert!(tag.contains("aria-disabled=\"true\""), "{tag}");
     assert!(
         tag.contains("aria-describedby=\"detail-forward-reason\""),
         "{tag}"
@@ -1407,6 +2274,16 @@ fn the_logs_of_a_workload_name_the_pod_of_each_line_in_time_order() {
     assert!(!html.contains("class=\"log-state"), "no state line");
 }
 
+/// Whether each text of the state line of the logs has the dot that leads to the next one.
+fn dots(html: &str) -> Vec<bool> {
+    let line = &html[html.find("class=\"log-state").expect("the state line")..];
+    let line = &line[..line.find("</div>").expect("its end")];
+    line.split("<span class=\"")
+        .skip(1)
+        .map(|span| span.split('"').next().unwrap_or(span).contains("log-dot"))
+        .collect()
+}
+
 #[test]
 fn the_logs_of_a_workload_say_what_is_not_read_and_what_changed() {
     let page = |name: &str, pods: LogPods, change: fn(&mut UiState)| {
@@ -1428,6 +2305,8 @@ fn the_logs_of_a_workload_say_what_is_not_read_and_what_changed() {
     assert!(html.contains(&esc("1 Pod n'a pas encore démarré")));
     assert!(html.contains("2 nouveaux Pods"));
     assert!(html.contains("1 Pod parti\u{a0}: tj6vn, ses lignes restent"));
+    // A dot after each of them but the last one.
+    assert_eq!(dots(&html), [true, true, true, false]);
     // Two minutes later the rollout is old news; the Pod that waits is not.
     let mut old = rollout;
     if let Some(change) = old.change.as_mut() {
@@ -1435,6 +2314,7 @@ fn the_logs_of_a_workload_say_what_is_not_read_and_what_changed() {
     }
     let html = page("workload-logs-old", old, |_| {});
     assert!(html.contains(&esc("1 Pod n'a pas encore démarré")));
+    assert_eq!(dots(&html), [true, false]);
     assert!(!html.contains("nouveaux Pods"));
     // The limit, in words, and what to do about it.
     let limit = LogPods {
@@ -1536,5 +2416,143 @@ fn the_logs_of_a_workload_draw_in_every_light_and_layout() {
         // Wrap measures its columns on a hidden row.
         let probe = count(&html, "class=\"ll probe\"");
         assert_eq!(rendered_lines(&html) - probe, 12, "{name}");
+    }
+}
+
+/// What the app says of a Secret is one list of facts: its API version, then what its row of the
+/// open table holds.
+#[test]
+fn the_facts_of_a_secret_are_one_list() {
+    let key = ObjectKey::namespaced(Kind::Secret, "payments", "login");
+    let mut detail = fixture::resource_detail(key.clone(), Vec::new(), None);
+    if let DetailSummary::Resource(summary) = &mut detail.summary {
+        summary.kind_name = "Secret".to_string();
+        summary.api_version = "v1".to_string();
+    }
+    let mut fixture = detail_fixture(detail);
+    let secrets = ResourceKind {
+        kind: Kind::Secret,
+        category: KindCategory::Config,
+        ..generic_kind("", "secrets", "Secret")
+    };
+    let columns = ["Name", "Type", "Data"];
+    fixture.kind_view = Arc::new(table_of(
+        secrets.id,
+        &columns,
+        &key,
+        &["login", "Opaque", "2"],
+    ));
+    fixture.kinds = Arc::new(KindList {
+        kinds: vec![secrets],
+        ..KindList::default()
+    });
+    let html = render(fixture, detail_ui(key, DetailTab::Overview));
+    assert_eq!(count(&html, "<dl class=\"kv\">"), 1, "{html}");
+    let list = html.split("<dl class=\"kv\">").nth(1).expect("the facts");
+    let list = list.split("</dl>").next().expect("its end");
+    let mut last = 0;
+    for part in [
+        ">Version d&#39;API</dt><dd class=\"mono\">v1<",
+        ">Type de Secret</dt><dd class=\"mono\">Opaque<",
+        ">Nombre de clés</dt><dd class=\"mono\">2<",
+    ] {
+        let at = list[last..]
+            .find(part)
+            .unwrap_or_else(|| panic!("{part} missing or out of order: {list}"));
+        last += at;
+    }
+}
+
+/// The button of a CustomResourceDefinition names the table as its entry of the sidebar does.
+#[test]
+fn the_table_of_a_definition_has_the_name_of_its_entry() {
+    let group = "external-secrets.io";
+    for (plural, name, label) in [
+        ("secretstores", "SecretStore", "SecretStores"),
+        ("externalsecrets", "ExternalSecret", "External Secrets"),
+        // The catalog has no word for it: its Kubernetes kind.
+        ("widgets", "Widget", "Widget"),
+    ] {
+        let fields = [
+            ("kinds.field.crd_group", group),
+            ("kinds.field.crd_kind", name),
+            ("kinds.field.crd_plural", plural),
+        ]
+        .map(|(label, value)| SummaryField {
+            label: label.to_string(),
+            value: value.to_string(),
+        });
+        let definitions = ResourceKind {
+            namespaced: false,
+            category: KindCategory::Cluster,
+            ..generic_kind(
+                "apiextensions.k8s.io",
+                "customresourcedefinitions",
+                "CustomResourceDefinition",
+            )
+        };
+        let key = ObjectKey::cluster(definitions.kind, &format!("{plural}.{group}"));
+        let detail = fixture::resource_detail(key.clone(), fields.to_vec(), None);
+        let mut served = ResourceKind {
+            category: KindCategory::Custom,
+            ..generic_kind(group, plural, name)
+        };
+        if name == "ExternalSecret" {
+            served.kind = Kind::ExternalSecret;
+        }
+        let mut fixture = detail_fixture(detail);
+        fixture.kinds = Arc::new(KindList {
+            kinds: vec![definitions, served],
+            ..KindList::default()
+        });
+        let html = render(fixture, detail_ui(key, DetailTab::Overview));
+        let button = format!(">Ouvrir le tableau des {label}</button>");
+        assert!(html.contains(&button), "{button}: {html}");
+    }
+}
+
+/// The type of a condition may be cut: its tooltip has it whole, then the message.
+#[test]
+fn the_tooltip_of_a_condition_has_its_whole_type() {
+    let long = "accesscontextmanager.cnrm.cloud.google.com/AccessLevelConditionsReconciled";
+    let conditions = |message: Option<&str>| {
+        vec![ConditionView {
+            condition_type: long.to_string(),
+            status: ConditionState::True,
+            reason: None,
+            message: message.map(str::to_string),
+            last_transition_at: None,
+        }]
+    };
+    let deployments = generic_kind("apps", "deployments", "Deployment");
+    let key = ObjectKey::namespaced(deployments.kind, "payments", "api");
+    for (message, title) in [
+        (Some("Up to date"), format!("title=\"{long}\nUp to date\"")),
+        (None, format!("title=\"{long}\"")),
+    ] {
+        let mut pod = pod_detail();
+        let DetailSummary::Pod(summary) = &mut pod.summary else {
+            panic!("the summary of a Pod");
+        };
+        summary.conditions = conditions(message);
+        let html = render(
+            detail_fixture(pod),
+            detail_ui(detail_pod(), DetailTab::Overview),
+        );
+        assert!(html.contains(&format!("class=\"cond\" {title}")), "{html}");
+
+        let mut detail = fixture::resource_detail(key.clone(), Vec::new(), None);
+        let DetailSummary::Resource(summary) = &mut detail.summary else {
+            panic!("the summary of a resource");
+        };
+        summary.kind_name = "Deployment".to_string();
+        summary.conditions = conditions(message);
+        let mut fixture = detail_fixture(detail);
+        fixture.kinds = Arc::new(KindList {
+            kinds: vec![deployments.clone()],
+            ..KindList::default()
+        });
+        let html = render(fixture, detail_ui(key.clone(), DetailTab::Overview));
+        assert!(html.contains(&format!("class=\"cond\" {title}")), "{html}");
     }
 }

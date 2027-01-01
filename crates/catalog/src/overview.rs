@@ -25,7 +25,7 @@ pub mod keys {
 
     /// "Redémarrages par heure".
     pub const KPI_RESTARTS: &str = "overview.kpi.restarts";
-    /// "Nœuds prêts".
+    /// "Nodes prêts".
     pub const KPI_NODES: &str = "overview.kpi.nodes";
     /// "{count} il y a 24 h".
     pub const DAY_AGO: &str = "overview.day_ago";
@@ -61,12 +61,16 @@ pub mod keys {
     pub const HISTORY_FILLING: &str = "overview.history_filling";
     /// "L'historique démarre : première minute en cours".
     pub const HISTORY_STARTING: &str = "overview.history_starting";
+    /// "moins d'une minute".
+    pub const DURATION_UNDER_MINUTE: &str = "overview.duration_under_minute";
     /// "{count} min".
     pub const DURATION_MINUTES: &str = "overview.duration_minutes";
     /// "{hours} h".
     pub const DURATION_HOURS: &str = "overview.duration_hours";
     /// "{hours} h {minutes} min".
     pub const DURATION_HOURS_MINUTES: &str = "overview.duration_hours_minutes";
+    /// "{count} j".
+    pub const DURATION_DAYS: &str = "overview.duration_days";
 
     /// "Ready".
     pub const NODE_READY: &str = "overview.node.ready";
@@ -111,9 +115,11 @@ pub const ALL_KEYS: &[&str] = &[
     keys::PERIOD,
     keys::HISTORY_FILLING,
     keys::HISTORY_STARTING,
+    keys::DURATION_UNDER_MINUTE,
     keys::DURATION_MINUTES,
     keys::DURATION_HOURS,
     keys::DURATION_HOURS_MINUTES,
+    keys::DURATION_DAYS,
     keys::NODE_READY,
     keys::NODE_NOT_READY,
     keys::NODE_SCHEDULING_DISABLED,

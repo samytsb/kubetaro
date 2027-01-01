@@ -5,9 +5,10 @@
 //! With `KD_DIOXUS_DUMP_DIR` the pages are written, in both lights.
 
 use dioxus::prelude::*;
-use kd_api::clusters::ClusterReading;
-use kd_api::connection::ConnectionState;
-use kd_api::issues::{IssueList, IssueReason};
+use kd_api::clusters::{ClusterGap, ClusterPart, ClusterReading, GapWhy};
+use kd_api::connection::{ConnectionFailure, ConnectionState};
+use kd_api::issues::{IssueList, IssueReason, IssueSource};
+use kd_api::{Code, Params};
 use kd_catalog::{Catalog, Locale};
 use kd_shell::clusters::{ClusterState, ClusterStep};
 use kd_tokens::room::Light;
@@ -169,7 +170,7 @@ fn the_clusters_with_problems_come_first() {
             "Au moins 7 problèmes critiques sur 3 clusters.",
             "1 cluster n'a rien à signaler, 1 a été lu à moitié, 1 n'a pas pu être lu et 1 lecture date de plus de 30 minutes.",
             "eks-francfort v1.30.8 · 1 Node sur 9 pas prêt 4 critiques et 1 à regarder",
-            "Le nœud ip-10-1-7-203 est NotReady 18m",
+            "Le Node ip-10-1-7-203 est NotReady 18m",
             "orders-worker ne peut pas télécharger son image orders 44m",
             "ledger-db attend un volume ledger 3h",
             "et 2 autres Lu à 14:05 Ouvrir",
@@ -213,7 +214,7 @@ fn nothing_to_report_needs_a_whole_reading() {
     let mut ui = clusters_ui();
     assert!(row(&page("clusters-quiet", &ui), "eks-irlande").contains(quiet));
     let mut half = irlande();
-    half.gaps = pods_gap();
+    half.gaps = pods_gap(GapWhy::Timeout);
     with(&mut ui, "eks-irlande", of(half.clone()));
     let own = row(&page("clusters-half", &ui), "eks-irlande");
     assert!(!own.contains(quiet), "{own}");
@@ -246,13 +247,31 @@ fn nothing_to_report_needs_a_whole_reading() {
     assert!(center(&html).contains("clu-row on old"));
 }
 
-fn pods_gap() -> Vec<kd_api::clusters::ClusterGap> {
-    use kd_api::clusters::{ClusterGap, ClusterPart, GapWhy};
+fn pods_gap(why: GapWhy) -> Vec<ClusterGap> {
     vec![ClusterGap {
         part: ClusterPart::Pods,
-        why: GapWhy::Timeout,
+        why,
         within: Vec::new(),
     }]
+}
+
+/// Whatever the reason, the row names what is missing.
+#[test]
+fn a_list_that_was_not_read_is_named() {
+    for (why, said) in [
+        (GapWhy::Forbidden, "n'a pas le droit de lister : Pods."),
+        (GapWhy::Timeout, "Pas de réponse à temps pour : Pods."),
+        (GapWhy::TooMuch, "Trop d'objets pour tout lire : Pods."),
+        (GapWhy::Unreachable, "N'ont pas pu être lus : Pods."),
+        (GapWhy::Failed, "N'ont pas pu être lus : Pods."),
+    ] {
+        let mut ui = clusters_ui();
+        let mut half = irlande();
+        half.gaps = pods_gap(why);
+        with(&mut ui, "eks-irlande", of(half));
+        let own = row(&page("clusters-gap", &ui), "eks-irlande");
+        assert!(own.contains(said), "{own}");
+    }
 }
 
 /// A context the kubeconfig lost keeps its row, which offers to take it off the page.
@@ -272,6 +291,30 @@ fn a_context_that_is_gone_says_so() {
     assert_eq!(effects, [Effect::Clusters(left)]);
 }
 
+/// What happened and what to do are two lines, as in the banner of the cluster that is open.
+#[test]
+fn a_refused_login_says_what_happened_then_what_to_do() {
+    let failure = ConnectionFailure::new(
+        Code::AuthUnauthorized,
+        Params::from([("context".to_string(), "homelab".to_string())]),
+    );
+    let mut ui = clusters_ui();
+    let failed = ClusterState {
+        step: ClusterStep::Failed { at: NOW, failure },
+        ..ClusterState::default()
+    };
+    with(&mut ui, "homelab", failed);
+    let html = page("clusters-refused", &ui);
+    assert!(
+        center(&html).contains(
+            "<p class=\"clu-said\"><b>Le serveur refuse les identifiants (401) sur homelab</b></p>\
+             <p>Se reconnecter, puis réessayer</p>"
+        ),
+        "{}",
+        row(&html, "homelab")
+    );
+}
+
 // ---------------------------------------------------------------- while it reads
 
 #[test]
@@ -283,7 +326,7 @@ fn one_cluster_signs_in_and_the_others_wait() {
     in_order(
         &text(center(&html)),
         &[
-            "Clusters lus : 2 sur 5 Arrêter",
+            "Lecture : 2 sur 5 Arrêter",
             "6 problèmes critiques sur 2 clusters, lecture en cours.",
             "Une seule connexion à la fois demande votre accord ou votre navigateur. Les autres clusters attendent leur tour.",
             "eks-paris",
@@ -311,7 +354,7 @@ fn the_approval_names_its_cluster_and_is_asked_once() {
         &text(&html[at..]),
         &[
             "Lancer le plugin d'authentification ?",
-            "gke-gcloud-auth-plugin va s'exécuter pour se connecter à gke-analytics",
+            "gke-gcloud-auth-plugin va s'exécuter pour se connecter à gke-analytics.",
             "Programme : /opt/homebrew/bin/gke-gcloud-auth-plugin",
             "1 autre cluster attend son tour pour se connecter.",
             "Passer ce cluster",
@@ -439,6 +482,7 @@ fn enter_opens_the_cluster_on_its_problem() {
     let shown = show_awaited(&mut ui, Some(&list(vec![other.clone(), node.clone()])));
     assert_eq!(shown.as_deref(), Some(node.id.as_str()));
     assert_eq!(ui.issues.selected, Some(node.id.clone()));
+    assert!(ui.issues.reveal, "in view once the list is drawn");
     // Then the user goes where they like.
     kd_ui_dioxus::issues::select(&mut ui, other.id.clone());
     assert!(show_awaited(&mut ui, Some(&list(vec![other, node]))).is_none());
@@ -471,6 +515,24 @@ fn the_open_cluster_is_never_an_old_reading() {
         ],
     );
     assert!(!html.contains(" old\""), "no row is dimmed");
+}
+
+/// A list without a problem that still waits for a source does not say that there is none.
+#[test]
+fn the_open_cluster_has_nothing_to_report_once_all_of_it_was_read() {
+    let ui = ui_of(&[OPEN], Default::default());
+    for (name, waits) in [("read", false), ("first", true)] {
+        let mut host = fixture(true);
+        let list = host.data.issues.as_mut().expect("its problems");
+        list.open.clear();
+        list.counts = Default::default();
+        if waits {
+            list.unanswered = vec![IssueSource::Deployments];
+        }
+        let html = hosted(&format!("clusters-open-{name}"), host, &ui);
+        let own = text(center(&html));
+        assert_eq!(own.contains("Rien à signaler"), !waits, "{name}: {own}");
+    }
 }
 
 /// What is wrong with the connection of the open cluster is on its row. It is neither a
@@ -540,6 +602,10 @@ fn the_first_opening_offers_the_contexts() {
         ],
     );
     assert!(!own.contains("Annuler"), "there is nothing to go back to");
+    // Not the label of the field it stands in.
+    assert!(center(&html).contains("aria-label=\"Tout cocher\""));
+    // The one sign of Enter.
+    assert!(own.contains("⌘↵") && !own.contains('↩'));
     assert!(center(&html).contains("disabled"));
     assert_eq!(center(&html).matches("clu-opt off").count(), 1);
 

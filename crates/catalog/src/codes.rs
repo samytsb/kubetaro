@@ -164,8 +164,9 @@ pub fn code_params(code: Code) -> ParamSpec {
         Code::AuthTlsFailed => (&[], &[SERVER]),
         Code::AuthTlsVerificationDisabled => (&[], &[CONTEXT]),
         // Watch failures carry the scope (`kind`, `namespace` of a per-namespace watch);
-        // an RBAC review adds the verb, the resource and the user.
-        Code::RbacForbidden => (&[KIND], &[NAMESPACE, VERB, RESOURCE, USER]),
+        // an RBAC review adds the verb, the resource and the user, a refused read of logs
+        // the command that checks it.
+        Code::RbacForbidden => (&[KIND], &[NAMESPACE, VERB, RESOURCE, USER, COMMAND]),
         Code::RbacRulesIncomplete => (&[], &[NAMESPACE]),
         Code::RbacNamespaceCap => (&[], &[COUNT, TOTAL]),
         Code::WatchMetadataUnsupported | Code::WatchRelist | Code::WatchError => {
@@ -208,19 +209,21 @@ pub fn code_params(code: Code) -> ParamSpec {
         | Code::RuleSecretStale
         | Code::RuleConfigMapMissing
         | Code::RuleImagePullSecret
-        | Code::RuleSecretUnmanaged
-        | Code::RuleCauseUntracked => (&[], &[CONTAINER, KEY]),
+        | Code::RuleSecretUnmanaged => (&[], &[CONTAINER, KEY]),
+        // `status` only when there is no message to read.
+        Code::RuleCauseUntracked => (&[], &[CONTAINER, KEY, STATUS, STATE, REASON, EXIT_CODE]),
+        // `state` when it says more than the code; how `container` ended when it is known.
+        Code::ReasonPodNotReady | Code::ReasonImagePullBackOff => (&[], &[CONTAINER, KEY, STATE]),
+        Code::ReasonPodFailing => (&[], &[CONTAINER, KEY, STATE, REASON, EXIT_CODE]),
         Code::RuleExternalSecretFailing
         | Code::RuleStoreNotReady
         | Code::RuleStorePerEntryUntracked
         | Code::RuleNoAnomaly => (&[], &[KEY]),
         Code::RuleLinkForbidden => (&[], &[VERB, RESOURCE]),
         Code::ReasonStartingPoint
-        | Code::ReasonPodNotReady
         | Code::ReasonHealthy
         | Code::ReasonCreateContainerConfigError
         | Code::ReasonFailedMount
-        | Code::ReasonImagePullBackOff
         | Code::ReasonObjectAbsent
         | Code::ReasonObjectForbidden
         | Code::ReasonSyncFailed
@@ -254,7 +257,9 @@ pub fn code_params(code: Code) -> ParamSpec {
         Code::DetailNotFound => (&[], &[KIND, NAMESPACE, NAME]),
         Code::DetailOffline | Code::DetailTooLarge => (&[], &[]),
         Code::LogsNoPreviousContainer => (&[], &[CONTAINER]),
-        Code::ProtectedRequestStale | Code::ProtectedReleaseBusy => (&[], &[]),
+        Code::ProtectedRequestStale | Code::ProtectedReleaseBusy | Code::ProtectedObjectGone => {
+            (&[], &[])
+        }
         Code::ProtectedIdentityUnconfirmed => (&[], &[USER]),
         Code::ProtectedOffline => (&[], &[CONTEXT]),
         // A delete refused before its dialog names the namespace of the object too.
@@ -290,15 +295,15 @@ pub fn code_params(code: Code) -> ParamSpec {
         Code::EditFailed => (&[], &[KIND, NAMESPACE, NAME, STATUS, MESSAGE]),
         // The scale or the restart of one workload, the cordon of a Node (no
         // namespace), the suspend or the trigger of a CronJob. `command` is `kubectl
-        // auth can-i patch <plural.group> --namespace=… --context=…` (a trigger: `get
-        // cronjobs.batch` or `create jobs.batch`; a `write.*`: `get`, `patch` or `update`);
-        // `message` the server's
-        // `Status.message`, display-safe and cut at 300 characters.
+        // auth can-i patch <plural.group> --namespace=… --context=…` (a trigger: `create
+        // jobs.batch`; a `read.*`: `get` or `list`; a `write.*`: `patch` or `update`);
+        // `message` the server's `Status.message`, display-safe and cut at 300 characters.
         Code::ScaleForbidden
         | Code::RestartForbidden
         | Code::CordonForbidden
         | Code::SuspendForbidden
         | Code::TriggerForbidden
+        | Code::ReadForbidden
         | Code::WriteForbidden => (&[], &[KIND, NAMESPACE, NAME, USER, COMMAND, MESSAGE]),
         Code::ScaleNotFound
         | Code::ScaleNoAnswer
@@ -353,6 +358,7 @@ pub fn code_params(code: Code) -> ParamSpec {
         | Code::CordonFailed
         | Code::SuspendFailed
         | Code::TriggerFailed
+        | Code::ReadFailed
         | Code::WriteFailed => (&[], &[KIND, NAMESPACE, NAME, STATUS, MESSAGE]),
         // The objects of a text to create. `version` is the `apiVersion` written, `count`
         // the most one text creates; `command` is `kubectl auth can-i create
@@ -396,6 +402,7 @@ pub fn code_params(code: Code) -> ParamSpec {
         | Code::PortForwardUnreachable
         | Code::PortForwardSignIn
         | Code::PortForwardForbidden
+        | Code::PortForwardDenied
         | Code::PortForwardWokeUp => (&[], &[]),
         Code::AssistantNotConfigured
         | Code::AssistantNoKey
@@ -660,6 +667,8 @@ mod tests {
             param::TERMINAL,
             param::SHELL,
             param::STATUS,
+            param::STATE,
+            param::REASON,
             param::MESSAGE,
             param::PORT,
             param::SIGNAL,
@@ -671,6 +680,37 @@ mod tests {
             for name in spec.required.iter().chain(spec.optional) {
                 assert!(known.contains(name), "{code}: unknown parameter {name}");
             }
+        }
+    }
+
+    /// The Status of a Pod that cannot pull its image goes from one state to the other: the chain
+    /// quotes the one that was read, as the list and the summary of a report do.
+    #[test]
+    fn a_container_that_cannot_pull_its_image_is_in_the_state_that_was_read() {
+        let code = Code::ReasonImagePullBackOff;
+        let said = |locale: Locale, state: Option<&str>| {
+            let catalog = crate::Catalog::french_utc().with_locale(locale);
+            let mut params = kd_api::codes::Params::new();
+            params.insert(param::CONTAINER.to_string(), "main".to_string());
+            params.extend(state.map(|state| (param::STATE.to_string(), state.to_string())));
+            (
+                catalog.label(code, &params, 0),
+                catalog.message(code, &params, 0),
+            )
+        };
+        let pair = |label: &str, message: &str| (label.to_string(), message.to_string());
+        assert_eq!(
+            said(Locale::Fr, Some("ErrImagePull")),
+            pair("ErrImagePull", "Conteneur main en ErrImagePull")
+        );
+        assert_eq!(
+            said(Locale::Fr, None),
+            pair("ImagePullBackOff", "Conteneur main en ImagePullBackOff")
+        );
+        for locale in Locale::ALL {
+            let (label, message) = said(locale, Some("ErrImagePull"));
+            assert_eq!(label, "ErrImagePull", "{locale}");
+            assert!(message.contains("main") && message.ends_with("ErrImagePull"));
         }
     }
 

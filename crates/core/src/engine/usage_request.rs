@@ -18,6 +18,8 @@ use crate::usage::{UsageReading, UsageTracker};
 pub(crate) struct UsageRequest {
     pub(crate) tracker: UsageTracker,
     cell: UsageCell,
+    /// A Pod asks for something else than when the usage was last added up.
+    pub(crate) resized: bool,
 }
 
 impl UsageRequest {
@@ -27,6 +29,7 @@ impl UsageRequest {
         UsageRequest {
             tracker: UsageTracker::default(),
             cell,
+            resized: false,
         }
     }
 }
@@ -36,6 +39,15 @@ impl Engine {
     pub fn apply_usage_reading(&mut self, reading: &UsageReading) {
         self.usage.tracker.read(reading, &self.state);
         self.show_usage();
+    }
+
+    /// The list of the Pods is complete, one of them has a new size, or more is known of the
+    /// Nodes: what a Pod asks for and what a Node offers do not wait for the next reading.
+    pub(super) fn recount_usage(&mut self) {
+        self.usage.resized = false;
+        if self.usage.tracker.recount(&self.state) {
+            self.show_usage();
+        }
     }
 
     /// Writes what is used into the rows of the Pods, and publishes the snapshot.
@@ -74,7 +86,7 @@ impl Engine {
             .reduce(|sum, own| (sum.0 + own.0, sum.1 + own.1))
     }
 
-    /// The revision of the last reading: the host wakes the UI when it moved.
+    /// The revision of the last snapshot: the host wakes the UI when it moved.
     pub fn usage_revision(&self) -> u32 {
         self.usage.tracker.revision()
     }

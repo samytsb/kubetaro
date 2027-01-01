@@ -187,10 +187,13 @@ fn start(view: &View, key: &ObjectKey, port: u16) -> Element {
             button {
                 class: "{class}",
                 r#type: "button",
-                disabled: disabled,
+                "aria-disabled": if disabled { "true" },
                 "aria-label": "{name}",
                 "aria-describedby": described,
                 onclick: move |_| {
+                    if disabled {
+                        return;
+                    }
                     let key = target.clone();
                     click_view.update(move |ui| crate::actions::forward_port(ui, &key, port))
                 },

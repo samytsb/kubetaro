@@ -30,6 +30,7 @@
 
 use dioxus::html::geometry::PixelsVector2D;
 use dioxus::prelude::*;
+use kd_api::codes::param;
 use kd_api::connection::ConnectionState;
 use kd_api::detail::{
     ContainerRole, ContainerView, DetailSummary, DetailView, LogPods, LogState, MAX_LOG_STREAMS,
@@ -39,10 +40,12 @@ use kd_api::{Code, Command, ObjectKey, Params, UnixMillis};
 use kd_catalog::detail::keys as dkeys;
 use kd_catalog::keys;
 
+use super::banner::can_i;
 use super::{View, icons};
 use crate::keys::{
-    Effect, FocusTarget, follow_logs, go_to_match, log_scrolled, log_text_measured, log_wheel_up,
-    set_log_level, set_previous_run, show_match, toggle_follow, toggle_wrap,
+    Effect, FocusTarget, focus_back, follow_logs, go_to_match, log_area_resized, log_scrolled,
+    log_text_measured, log_wheel_up, resume_logs, set_log_level, set_previous_run, show_match,
+    toggle_follow, toggle_wrap,
 };
 use crate::logs::{
     BOTTOM_TOLERANCE, Level, LevelCounts, LevelFilter, LogBuffer, NavLines, SharedLogs,
@@ -901,7 +904,7 @@ pub fn download_toast(view: &View) -> Element {
                     close_view
                         .update(|ui| {
                             ui.download = None;
-                            Vec::new()
+                            focus_back(ui)
                         })
                 },
                 {icons::close(12)}
@@ -999,7 +1002,8 @@ fn pod_notes(view: &View, workload: &ObjectKey, state: &LogState, pods: &LogPods
 }
 
 /// The state line: the catalog sentence of the state, "Resume" on a cut stream or an
-/// ended one of the current run, the action and code of a failure, what a workload adds
+/// ended one of the current run, what the cluster answered, the action and code of a
+/// failure, "Réessayer" when another try may give it, what a workload adds
 /// about its Pods, and the lines dropped by a full buffer. The normal states draw no
 /// line (frame A6): a live stream, a previous run being read or read to its end; unless
 /// lines were dropped, or a Pod needs a word.
@@ -1011,7 +1015,7 @@ fn state_line(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
         // A workload whose containers are not known yet waits for its object, which only
         // a connection gives.
         let offline = matches!(
-            view.frame.status.connection.state,
+            view.frame.status.connection.shown_state(),
             ConnectionState::Offline | ConnectionState::Failed { .. }
         );
         if offline && state.logs.start_pending {
@@ -1041,14 +1045,28 @@ fn state_line(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
         .unwrap_or_default();
     let container = display_safe(&container).into_owned();
     let text = display_safe(&catalog.log_state(&shown, &container, now)).into_owned();
+    // The command that checks a refused read says it all: no sentence around it.
+    let command = match &shown {
+        LogState::Failed { params, .. } => params
+            .get(param::COMMAND)
+            .map(|command| display_safe(command).into_owned()),
+        _ => None,
+    };
     let (action, code) = match &shown {
+        LogState::Failed { code, .. } if command.is_some() => (None, Some(code.as_str())),
         LogState::Failed { code, params } => (
             catalog
-                .action(*code, params, now)
+                .action_once(*code, params, now)
+                .or_else(|| params.get(param::MESSAGE).cloned())
                 .map(|action| display_safe(&action).into_owned()),
             Some(code.as_str()),
         ),
-        LogState::Cut { code, .. } => (None, Some(code.as_str())),
+        LogState::Cut { code, params, .. } => (
+            params
+                .get(param::MESSAGE)
+                .map(|said| display_safe(said).into_owned()),
+            Some(code.as_str()),
+        ),
         _ => (None, None),
     };
     // A previous run that ended has nothing more to read: no "Resume".
@@ -1056,47 +1074,69 @@ fn state_line(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
         || (matches!(shown, LogState::Ended) && !previous)
         || pods.resume)
         .then(|| catalog.text(keys::LOGS_RESUME));
+    // Only what the host answered: a session that did not start yet starts by itself.
+    let unread =
+        matches!(&buffer.state, Some(LogState::Failed { code, .. }) if super::may_come(*code));
+    let retry = unread.then(|| super::ask_button(view, keys::ACTION_RETRY, resume_logs));
     let dropped =
         (buffer.dropped > 0).then(|| catalog.text_count(keys::LOGS_DROPPED, buffer.dropped, &[]));
     let class = state_class(&shown);
+    // The text before a note ends with the dot between the two.
+    let dotted = |class: &str, dot: bool| match dot {
+        true => format!("{class} log-dot"),
+        false => class.to_string(),
+    };
+    let count = pods.notes.len();
+    let noted = count > 0;
+    let text_class = dotted(
+        "log-state-text",
+        noted && action.is_none() && code.is_none(),
+    );
+    let action_class = dotted("selectable log-action", noted && code.is_none());
+    let code_class = dotted("mono log-code", noted);
+    let notes = pods
+        .notes
+        .into_iter()
+        .enumerate()
+        .map(|(index, (note, title))| {
+            let class = dotted("log-note", index + 1 < count);
+            rsx! {
+                span { key: "{index}", class: class, title: title, "{note}" }
+            }
+        });
     let resume_view = view.clone();
     rsx! {
         div { class: class, role: "status",
             i {}
-            span { class: "log-state-text", "{text}" }
+            span { class: text_class, "{text}" }
             if let Some(action) = action {
-                span { class: "selectable log-action", "{action}" }
+                span { class: action_class, "{action}" }
+            }
+            if let Some(command) = command {
+                {can_i(view, LOGS_COMMAND_ID, command)}
             }
             if let Some(code) = code {
-                span { class: "mono log-code", "{code}" }
+                span { class: code_class, "{code}" }
             }
-            for (index , (note , title)) in pods.notes.into_iter().enumerate() {
-                span { key: "{index}", class: "log-note", title: title, "{note}" }
-            }
+            {notes}
             if let Some(resume) = resume {
                 button {
                     class: "btn small resume",
                     r#type: "button",
-                    onclick: move |_| {
-                        resume_view
-                            .update(|ui| {
-                                vec![
-                                    Effect::Send {
-                                        table: ui.active_table(),
-                                        command: Command::ResumeLogs,
-                                    },
-                                ]
-                            })
-                    },
+                    onclick: move |_| resume_view.update(resume_logs),
                     "{resume}"
                 }
             }
+            {retry}
             if let Some(dropped) = dropped {
                 span { class: "log-dropped", "{dropped}" }
             }
         }
     }
 }
+
+/// The element of the command of a refused read of logs.
+const LOGS_COMMAND_ID: &str = "kd-logs-command";
 
 /// "18:31:05": the time of a line, seconds included (time zones move whole minutes).
 fn line_time(view: &View, at: UnixMillis) -> String {
@@ -1333,13 +1373,7 @@ fn lines_area(view: &View, state: &DetailUi, buffer: &LogBuffer) -> Element {
                     if let Ok(size) = event.get_content_box_size()
                         && size.height > 0.0
                     {
-                        resize_view
-                            .update(move |ui| {
-                                if let Some(detail) = ui.detail.as_mut() {
-                                    detail.logs.viewport_height = size.height;
-                                }
-                                Vec::new()
-                            })
+                        resize_view.update(move |ui| log_area_resized(ui, size.height))
                     }
                 },
                 if let Some(empty) = empty {

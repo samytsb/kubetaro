@@ -1,8 +1,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use kd_api::detail::DetailTab;
+use kd_api::detail::{ContainerRole, ContainerStateView, DEFAULT_CONTAINER, DetailTab};
 use kd_api::pod_files::{CopyState, FilesEnd};
+use kd_api::pod_shell::ShellEnd;
 
 use super::*;
 use crate::fixture::{detail_pod, detail_ui, pod_detail};
@@ -163,11 +164,11 @@ fn nothing_is_read_before_it_is_asked_for() {
     assert!(!press(&mut ui, &KeyInput::char("j")).handled);
     press(&mut ui, &named(KeyName::Enter));
     assert!(ui.detail.as_ref().is_some_and(on_screen));
-    // The container the Pod starts with, from its root.
+    // The container that runs, from its root.
     let asked = host_of(&mut ui).folder().expect("a folder asked for");
     assert_eq!(
         (asked.path.as_str(), asked.container.as_str()),
-        ("/", "app")
+        ("/", "envoy")
     );
     assert_eq!(asked.state, FolderState::Reading);
     assert_eq!(files_of(&ui).shown, Some(asked));
@@ -177,6 +178,105 @@ fn nothing_is_read_before_it_is_asked_for() {
     files.leave();
     assert_eq!((files.path.as_str(), &files.shown), ("/srv/api", &None));
     assert!(!ui.detail.as_ref().is_some_and(on_screen));
+}
+
+/// The Pod of the fixtures with `containers`, each with its role and whether it runs. Its
+/// logs open on `other`.
+fn pod_of(containers: &[(&str, ContainerRole, bool)]) -> DetailView {
+    let mut detail = pod_detail();
+    let DetailSummary::Pod(pod) = &mut detail.summary else {
+        panic!("not a Pod");
+    };
+    let model = pod.containers.remove(0);
+    pod.containers = (containers.iter())
+        .map(|(name, role, runs)| kd_api::detail::ContainerView {
+            name: name.to_string(),
+            role: *role,
+            state: if *runs {
+                ContainerStateView::Running
+            } else {
+                ContainerStateView::Waiting {
+                    reason: Some(String::from("CrashLoopBackOff")),
+                    message: None,
+                }
+            },
+            ..model.clone()
+        })
+        .collect();
+    pod.default_container = Some(String::from("other"));
+    detail
+}
+
+#[test]
+fn the_tab_starts_in_the_container_kubectl_picks_unless_it_does_not_run() {
+    use ContainerRole::{Init, Regular, Sidecar};
+    let failing = [("main", Regular, true), ("other", Regular, false)];
+    let running = [("main", Regular, true), ("other", Regular, true)];
+    let starting = [
+        ("setup", Init, false),
+        ("proxy", Sidecar, true),
+        ("main", Regular, false),
+        ("other", Regular, false),
+    ];
+    let first_fails = [
+        ("proxy", Sidecar, true),
+        ("main", Regular, false),
+        ("other", Regular, true),
+    ];
+    let stopped = [("setup", Init, false), ("main", Regular, false)];
+    for (containers, named, first) in [
+        (&failing[..], None, "main"),
+        (&failing[..], Some("other"), "main"),
+        (&running[..], None, "main"),
+        (&running[..], Some("other"), "other"),
+        (&running[..], Some("gone"), "main"),
+        (&starting[..], None, "proxy"),
+        (&first_fails[..], None, "other"),
+        (&stopped[..], None, "main"),
+    ] {
+        let mut detail = pod_of(containers);
+        if let Some(named) = named {
+            (detail.metadata.annotations).push((DEFAULT_CONTAINER.to_string(), named.to_string()));
+        }
+        assert_eq!(
+            first_container(&detail).as_deref(),
+            Some(first),
+            "{containers:?} {named:?}"
+        );
+    }
+}
+
+#[test]
+fn nothing_is_asked_of_a_container_that_does_not_run() {
+    let not_running = FolderState::Failed(FilesEnd::Cluster(ShellEnd::NotRunning));
+    let pod = |runs: bool| pod_of(&[("app", ContainerRole::Regular, runs)]);
+    let mut ui = detail_ui(detail_pod(), DetailTab::Files);
+    ask(&mut ui);
+    let host = PodFiles::default();
+    let said = |ui: &UiState| files_of(ui).shown.as_ref().map(|view| view.state.clone());
+    follow(&host, &mut ui, Some(&pod(false)), None);
+    assert_eq!(host.folder(), None);
+    assert_eq!(said(&ui), Some(not_running.clone()));
+    read_again(&mut ui);
+    follow(&host, &mut ui, Some(&pod(false)), None);
+    assert_eq!(host.folder(), None);
+    // It runs: the folder that was asked for is read.
+    follow(&host, &mut ui, Some(&pod(true)), None);
+    assert_eq!(said(&ui), Some(FolderState::Reading));
+    assert_eq!(
+        host.folder().map(|view| view.container),
+        Some(String::from("app"))
+    );
+
+    // It stops: what was read stays until it is read again.
+    let mut ui = reading("/srv");
+    let shown = read("/srv", folder());
+    host.draw_folder(shown.clone());
+    follow(&host, &mut ui, Some(&pod(false)), None);
+    assert_eq!(files_of(&ui).shown, Some(shown));
+    read_again(&mut ui);
+    follow(&host, &mut ui, Some(&pod(false)), None);
+    assert_eq!((host.folder(), said(&ui)), (None, Some(not_running)));
 }
 
 #[test]
@@ -273,7 +373,7 @@ fn a_copy_is_asked_for_by_name_and_only_when_it_can_be() {
     // ⌘S: the row of the keyboard, asked of the host once the folder is there.
     let mut ui = reading("/srv");
     move_to(&mut ui.detail.as_mut().expect("a detail").files, 2);
-    assert!(get_current(&mut ui));
+    get_current(&mut ui);
     let host = PodFiles::default();
     host.draw_folder(read("/srv", folder()));
     let downloads = PathBuf::from("/Users/kd/Downloads");
@@ -288,6 +388,12 @@ fn a_copy_is_asked_for_by_name_and_only_when_it_can_be() {
     // A socket: nothing is asked.
     get_row(&mut ui, 5);
     assert!(files_of(&ui).get.is_none());
+    // The Pod is gone: neither the row nor the folder.
+    ui.detail.as_mut().expect("a detail").gone = true;
+    get_current(&mut ui);
+    get_folder(&mut ui);
+    assert!(files_of(&ui).get.is_none());
+    ui.detail.as_mut().expect("a detail").gone = false;
     // The folder on screen.
     host.stop();
     get_folder(&mut ui);
@@ -308,7 +414,9 @@ fn a_folder_that_failed_can_be_read_again() {
     follow(&host, &mut ui, None, None);
     // Not asked again by itself.
     assert_eq!(host.folder(), Some(failed));
-    press(&mut ui, &KeyInput::char("r"));
+    let pressed = press(&mut ui, &KeyInput::char("r"));
+    assert_eq!(pressed, KeyOutcome::handled(vec![Effect::ReadFolder]));
+    read_again(&mut ui);
     follow(&host, &mut ui, None, None);
     assert_eq!(
         host.folder().map(|view| view.state),

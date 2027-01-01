@@ -30,6 +30,6 @@ pub use self::read::{
     read_image, read_lists, read_rules,
 };
 pub(crate) use self::runs::{Named, Runs, key_of};
-pub use self::wire::{About, ImageReport, RuleReport, RuleResult};
+pub use self::wire::{About, ImageReport, RuleReport, RuleResult, RuleSkip};
 pub(crate) use self::wire::{clean, message};
 pub use self::workload::{Subject, read_workload};

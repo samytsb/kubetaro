@@ -41,8 +41,10 @@ use kd_api::connection::{ConnectionEvent, ConnectionState, IdentityStatus};
 use kd_api::{Code, Command, ConnectionCommand, Event, Freshness, Kind, ObjectKey, ViewCell};
 use kd_catalog::Catalog;
 use kd_core::decode_meta::METADATA_MEDIA_TYPE;
+use kd_core::live::TransportError;
 use kd_core::live::fake::{FakeApiServer, FakeResponse, RouteMatch};
 use serde_json::{Value, json};
+use tokio::sync::watch;
 
 use super::protected_tests::{CAPTURING, capture_turn, captured_logs};
 use super::{Backend, start};
@@ -172,7 +174,7 @@ impl Fixture {
 }
 
 /// A list body.
-fn list_body(kind: &str, api_version: &str, items: &[Value]) -> String {
+pub(super) fn list_body(kind: &str, api_version: &str, items: &[Value]) -> String {
     json!({
         "kind": kind,
         "apiVersion": api_version,
@@ -1047,6 +1049,150 @@ fn a_half_open_watch_makes_its_scope_possibly_stale() {
     );
     // The cached rows stay shown.
     assert_eq!(pod_names(&host), names(&pods));
+    host.shutdown().expect("host stops");
+}
+
+fn no_route() -> TransportError {
+    TransportError::Unreachable {
+        server: "127.0.0.1:6443".to_string(),
+        reason: "connection refused".to_string(),
+    }
+}
+
+fn unreachable() -> FakeResponse {
+    FakeResponse::fail(no_route())
+}
+
+/// Neither a list nor a watch of `path` reaches the server.
+fn cut(server: &FakeApiServer, path: &str) {
+    for (name, value) in [("watch", "true"), ("limit", "500")] {
+        server.always(RouteMatch::get(path).query(name, value), unreachable());
+    }
+}
+
+/// The watches of `path` that open from now on last until the channel says `true`.
+fn lasts_until(server: &FakeApiServer, path: &str, end: &watch::Receiver<bool>) {
+    let opened = FakeResponse::watch().then_fail_on(end.clone(), no_route());
+    server.always(RouteMatch::get(path).query("watch", "true"), opened);
+}
+
+#[test]
+fn a_cluster_that_no_watch_reaches_is_offline_until_one_does() {
+    let fixture = Fixture::new();
+    let pods = dataset_pods(3);
+    let server = pods_cluster("dev", &pods);
+    let (end_pods, pods_end) = watch::channel(false);
+    let (end_events, events_end) = watch::channel(false);
+    lasts_until(&server, "/api/v1/pods", &pods_end);
+    lasts_until(&server, "/api/v1/events", &events_end);
+    let host = start_live(fixture.config(Some("token-context")), &server);
+    wait_live(&host, |status| status.object_count(Kind::Pod) == 3);
+    cut(&server, "/api/v1/pods");
+    end_pods.send_replace(true);
+    let lost = |status: &HostStatus| {
+        status
+            .errors
+            .iter()
+            .filter(|error| error.kind == Some(Kind::Pod))
+            .count()
+            >= 3
+    };
+    assert!(host.wait_for(STEP, lost), "{:?}", host.status().errors);
+    assert!(!host.connection().unreachable, "the Events are still read");
+
+    for selector in ["involvedObject.kind=ExternalSecret", "type=Warning"] {
+        server.always(
+            RouteMatch::get("/api/v1/events")
+                .query("limit", "500")
+                .query("fieldSelector", selector),
+            unreachable(),
+        );
+    }
+    cut(&server, "/api/v1/events");
+    end_events.send_replace(true);
+    assert!(host.wait_for(STEP, |status| status.connection.unreachable));
+    assert_eq!(host.connection().state, ConnectionState::Connected);
+    assert_eq!(pod_names(&host), names(&pods), "the cache stays");
+
+    serve(&server, "/api/v1/pods", "PodList", "v1", &pods);
+    serve_events(&server, &[]);
+    assert!(host.wait_for(STEP, |status| !status.connection.unreachable));
+    host.shutdown().expect("host stops");
+}
+
+#[test]
+fn a_cluster_that_did_not_say_its_kinds_is_asked_again() {
+    let fixture = Fixture::new();
+    let server = pods_cluster("dev", &[]);
+    server.always(
+        RouteMatch::get("/apis"),
+        FakeResponse::kube_status(500, "InternalError", "not now"),
+    );
+    let host = start_live(fixture.config(Some("token-context")), &server);
+    let kinds = host.kinds();
+    wait_until("a discovery that failed", || kinds.load().failure.is_some());
+    assert!(kinds.load().discovered_at.is_none());
+    super::kinds_io::serve_discovery_with(&server, false, true);
+    wait_until("the kinds", || kinds.load().discovered_at.is_some());
+    let served = kinds.load();
+    assert_eq!(served.failure, None);
+    assert!(served.kinds.iter().any(|kind| kind.group == "argoproj.io"));
+    host.shutdown().expect("host stops");
+}
+
+/// The discovery of External Secrets failed when the session started: the cluster is asked
+/// again, and what it says takes the place of the failure.
+#[test]
+fn external_secrets_are_looked_for_again_after_a_failure() {
+    use kd_api::issues::IssueSource;
+
+    const ESO_PATH: &str = "/apis/external-secrets.io";
+    let not_now = || FakeResponse::kube_status(500, "InternalError", "not now");
+
+    // Not installed: nothing of it is missing any more.
+    let fixture = Fixture::new();
+    let server = pods_cluster("dev", &[]);
+    server.on(RouteMatch::get(ESO_PATH), not_now());
+    let host = start_live(fixture.config(Some("token-context")), &server);
+    wait_live(&host, |status| {
+        status.freshness(Kind::Pod, None) == Some(&Freshness::Live)
+    });
+    let events = host.events();
+    host.commands()
+        .send(generation_of(&host.pods().load()), Command::SubscribeIssues)
+        .expect("command sent");
+    let failed = std::cell::Cell::new(false);
+    let is_failed = || {
+        while let Some(message) = events.try_recv() {
+            if let Event::IssuesUpdated { issues } = message.body {
+                failed.set(issues.failed.contains(&IssueSource::ExternalSecrets));
+            }
+        }
+        failed.get()
+    };
+    wait_until("a source that failed", is_failed);
+    wait_until("no such source", || !is_failed());
+    let eso = |status: &HostStatus| {
+        let scopes = status.scopes.iter();
+        let mut kinds = scopes.map(|scope| scope.kind);
+        kinds.any(|kind| matches!(kind, Kind::ExternalSecret | Kind::ClusterSecretStore))
+    };
+    assert!(host.wait_for(STEP, |status| !eso(status)));
+    host.shutdown().expect("host stops");
+
+    // Installed, in an older version than the one tried meanwhile.
+    let fixture = Fixture::new();
+    let server = pods_cluster("dev", &[]);
+    server.on(RouteMatch::get(ESO_PATH), not_now());
+    let group = r#"{"kind":"APIGroup","versions":[{"version":"v1beta1"}]}"#;
+    server.always(RouteMatch::get(ESO_PATH), FakeResponse::json(200, group));
+    let api_version = "external-secrets.io/v1beta1";
+    let path = format!("/apis/{api_version}/externalsecrets");
+    serve(&server, &path, "ExternalSecretList", api_version, &[]);
+    let host = start_live(fixture.config(Some("token-context")), &server);
+    wait_live(&host, |status| {
+        status.freshness(Kind::ExternalSecret, None) == Some(&Freshness::Live)
+    });
     host.shutdown().expect("host stops");
 }
 
