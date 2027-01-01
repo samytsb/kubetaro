@@ -141,7 +141,7 @@ pub struct Sampler {
     dark_ms: i64,
     /// Until when this is known, and whether they were live then.
     looked: (UnixMillis, bool),
-    /// Whether they were live once; `None` while nothing was said of them.
+    /// Whether they were live once in the open minute; `None` while nothing was said of them.
     were_read: Option<bool>,
     pods: PodTracker,
     /// Warning Event key hash to its baseline.
@@ -401,7 +401,7 @@ impl Sampler {
     }
 
     /// Whether the open minute is observed so far (it will be recorded when it closes): not
-    /// before something was read.
+    /// before its sources were live in it.
     pub fn open_minute_observed(&self) -> bool {
         !self.open_unobserved && self.were_read != Some(false)
     }
@@ -460,6 +460,7 @@ impl Sampler {
         self.open = Sample::default();
         self.open_unobserved = false;
         self.dark_ms = 0;
+        self.were_read = None;
         Some(MinuteClosed {
             change,
             readings: self.take_changed_readings(),

@@ -112,7 +112,14 @@ impl Engine {
     pub(super) fn tick_overview(&mut self, now: UnixMillis) {
         let sources_live = counter_sources_live(&self.state, |scope| self.watches.is_seen(scope));
         self.overview.sampler.watch_clock(now);
+        let was_observed = self.overview.sampler.open_minute_observed();
         self.overview.sampler.note_sources(sources_live, now);
+        if was_observed != self.overview.sampler.open_minute_observed()
+            && let Some(subscription) = self.overview.subscription.as_mut()
+        {
+            // The open minute has a count on the page, or has none any more.
+            subscription.series_due = true;
+        }
         // The gauges walk the ExternalSecrets: only when something is due.
         let due = self.overview.sampler.minute_due(now)
             || self

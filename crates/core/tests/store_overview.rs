@@ -586,6 +586,71 @@ fn a_minute_counts_nothing_before_the_first_list() {
     assert!(minutes.contains_key(&start), "{minutes:?}");
 }
 
+/// The network goes and stays away: the minute it went in loses its count once it is too long to
+/// be kept, and a minute that opens later never has one. The page is told at once, not at the next
+/// minute.
+#[test]
+fn a_minute_without_its_sources_has_no_count_on_the_page() {
+    let start = session_start();
+    let (mut engine, handles) = memory_engine(1_024);
+    subscribe(&mut engine, OverviewRange::Hour);
+    list_pods(&mut engine, start + 100, 1);
+    let mut seen = Vec::new();
+    for second in 1..=200 {
+        let at = start + second * 1_000;
+        match second {
+            ..80 => tick_live(&mut engine, at),
+            80 => {
+                engine.apply_delta(&delta(5, at, DeltaOp::WatchError, None), at);
+                engine.tick(at);
+            }
+            _ => engine.tick(at),
+        }
+        if let Some(series) = last_series(&handles) {
+            let open = series.buckets.last().expect("a minute is open");
+            seen.push((second, open.start - start, open.covered));
+        }
+    }
+    let expected = [
+        (1, 0, MINUTE),
+        (60, MINUTE, MINUTE),
+        // 15 s after the last tick that found the sources live.
+        (94, MINUTE, 0),
+        (120, 2 * MINUTE, 0),
+        (180, 3 * MINUTE, 0),
+    ];
+    assert_eq!(seen, expected, "second, minute, time counted");
+    assert_eq!(recorded(&engine), [start]);
+}
+
+/// A minute that opens while a list is read again has its count as soon as the list is there.
+#[test]
+fn a_minute_that_opens_during_a_short_hole_is_counted_once_it_is_over() {
+    let start = session_start();
+    let (mut engine, handles) = memory_engine(1_024);
+    subscribe(&mut engine, OverviewRange::Hour);
+    list_pods(&mut engine, start + 100, 1);
+    for second in 1..59 {
+        tick_live(&mut engine, start + second * 1_000);
+    }
+    let lost = start + 59_000;
+    engine.apply_delta(&delta(5, lost, DeltaOp::WatchError, None), lost);
+    engine.tick(lost);
+    let covered = |handles: &UiHandles| {
+        let series = last_series(handles).expect("the page is told");
+        series.buckets.last().expect("a minute is open").covered
+    };
+    engine.tick(start + MINUTE);
+    assert_eq!(covered(&handles), 0, "nobody counts yet");
+    list_pods(&mut engine, start + MINUTE + 2_000, 1);
+    engine.tick(start + MINUTE + 2_000);
+    assert_eq!(covered(&handles), MINUTE);
+    for second in 3..=60 {
+        tick_live(&mut engine, start + MINUTE + second * 1_000);
+    }
+    assert_eq!(recorded(&engine), [start, start + MINUTE]);
+}
+
 /// The server ends a watch in the normal course of things (410): its list is read again at once.
 #[test]
 fn a_watch_that_is_read_again_at_once_leaves_no_hole_and_loses_no_count() {
