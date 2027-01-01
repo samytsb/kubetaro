@@ -2330,7 +2330,9 @@ wrong, and since when. From top to bottom:
   more namespaces, five and "n autres", which opens the table; a namespace whose last Pod is gone
   is not counted); "Place libre" (cores, memory and
   Pod places that no Pod has asked for: the bar is "demandé"; with metrics-server a thin bar
-  inside it is "utilisé", M5); and a last line with the volume claims and the Services.
+  inside it is "utilisé", M5); and a last line with the volume claims and the Services. A reading
+  that failed names its kind, "Lecture impossible (Services), nouvel essai…", and says why in its
+  tooltip.
 
 The grid is the same in every window. A small one (under 1 240 px wide or 780 px high) has a
 lower header, smaller type and tighter rows; no part is left out. When the charts need more

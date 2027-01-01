@@ -2011,8 +2011,15 @@ fn a_failed_reading_names_what_was_not_read() {
         };
     }
     let html = render("services-failed", fixture, overview_ui());
-    let said = "Lecture impossible (La surveillance des objets services a échoué), nouvel essai…";
-    assert!(html.contains(said));
+    let line = between(&html, "id=\"stop-last\"", "</section>");
+    assert_eq!(
+        count(line, ">Lecture impossible (Services), nouvel essai…<"),
+        1,
+        "{line}"
+    );
+    // The reason is one hover away.
+    let why = "Lecture impossible (La surveillance des objets services a échoué), nouvel essai…";
+    assert!(line.contains(&format!("title=\"{why}\"")), "{line}");
 
     // The Nodes have their own sentence, over the ones seen by their Pods.
     let mut seen = fleet::calm(40);
