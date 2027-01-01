@@ -19,7 +19,7 @@ use crate::overview::deck::WindowClass;
 use crate::overview::marks::Mark;
 use crate::overview::{Entry, Past, Stop, Target, kinds};
 use crate::state::Screen;
-use crate::text::{Weight, display_safe, ui_text_width};
+use crate::text::{Face, Weight, display_safe, face_width, ui_text_width};
 
 /// A button under the headline.
 struct Button {
@@ -344,13 +344,11 @@ enum Fit {
 
 /// The width of the headline, small and usual.
 const WIDTH: (f64, f64) = (446.0, 576.0);
-/// The letters of the headline beside those of the measure: they are wider, and set closer.
-const LETTERS: f64 = 0.97;
 
 /// How `title` stands in a window of `size`.
 fn fit(title: &str, size: WindowClass) -> Fit {
     let width = size.pick(WIDTH.0, WIDTH.1);
-    let fits = |font: f64| ui_text_width(title, font, Weight::Regular) * LETTERS <= width;
+    let fits = |font: f64| face_width(title, font, Face::Headline) <= width;
     if fits(size.pick(26.0, 30.0)) {
         Fit::One
     } else if fits(size.pick(23.0, 26.0)) {
@@ -404,5 +402,16 @@ mod tests {
         let between = "invoice-renderer kann sein Image nicht laden";
         assert_eq!(fit(between, WindowClass::Usual), Fit::Smaller);
         assert_eq!(fit(between, WindowClass::Small), Fit::Two);
+        // Two pixels over the room at the smaller size.
+        let over = "checkout-api está aguardando um volume";
+        assert_eq!(fit(over, WindowClass::Small), Fit::Two);
+        // Drawn on 574 px of the 576, and on 581 where a letter advances by whole pixels.
+        let edge = if cfg!(target_os = "linux") {
+            Fit::Smaller
+        } else {
+            Fit::One
+        };
+        let title = "absent ne peut pas télécharger son image";
+        assert_eq!(fit(title, WindowClass::Usual), edge);
     }
 }

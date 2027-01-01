@@ -1793,9 +1793,9 @@ the index of the host (memory only, kept up to date while the drawer is open). T
 cut below 140 px); the names fit the column the layout uses (330 px in two columns, else
 the width of the page), counted in the letters of the font they are drawn in, so that a cut
 name never overflows its box; when a name and its state do not fit on one line, the
-name is cut in its middle, then the state goes under it, whole. With nothing to show:
-"Aucun objet lié connu". A Secret is a name and a link, never a value. 12 lines at
-most, then "n de plus".
+name is cut in its middle, then the state goes under it, whole. In `ns/name` the name gives way
+first, and the `/` stays. With nothing to show: "Aucun objet lié connu". A Secret is a name and a
+link, never a value. 12 lines at most, then "n de plus".
 
 **D6. No new request.** Opening a detail and moving between its tabs sends what the
 same moves sent before the Triage detail: `OpenDetail` (built by the core from its own

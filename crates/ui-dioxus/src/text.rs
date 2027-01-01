@@ -124,23 +124,39 @@ fn ui_advance(ch: char) -> u32 {
     }
 }
 
+/// WebKitGTK advances each letter by whole pixels; WebKit on macOS and Chromium on Windows by
+/// fractions of one, as the tables of this module say.
+const WHOLE_PIXELS: bool = cfg!(target_os = "linux");
+
+/// The px that letters advance by at `em` px, each of `advances` in thousandths of an em. On
+/// `whole` pixels no letter is counted narrower than its table says: the font drawn is not
+/// always the one of the table.
+fn advance_px(advances: impl Iterator<Item = u32>, em: f64, whole: bool) -> f64 {
+    let px = |thousandths: u32| f64::from(thousandths) / 1_000.0 * em;
+    if whole {
+        advances.map(|own| px(own).max(px(own).round())).sum()
+    } else {
+        px(advances.sum())
+    }
+}
+
 /// The width `text` takes in the UI font of `font_size` px and `weight`, as the webview
 /// draws it (measured advances, [`UI_ADVANCES`]), with one pixel more for the rounding:
 /// never short for the Latin scripts of the catalog. Medium is up to 6 % wider than
 /// regular for a letter (4.5 % taken, the pixel covers the rest); from 13 px the text
 /// is set at most 99.4 % as wide as at 12 px.
 pub fn ui_text_width(text: &str, font_size: f64, weight: Weight) -> f64 {
-    let thousandths: u32 = text.chars().map(ui_advance).sum();
     let medium = match weight {
         Weight::Regular => 1.0,
         Weight::Medium => 1.045,
     };
     let size = if font_size >= 13.0 { 0.994 } else { 1.0 };
-    (f64::from(thousandths) / 1_000.0 * font_size * medium * size + 1.0).ceil()
+    let em = font_size * medium * size;
+    (advance_px(text.chars().map(ui_advance), em, WHOLE_PIXELS) + 1.0).ceil()
 }
 
-/// The letters of a list, in Mona Sans. The width axis of the font is what lets a table hold
-/// this much, so each face has its own advances.
+/// The letters of a list and of the headline, in Mona Sans. The width axis of the font is what
+/// lets a table hold this much, so each face has its own advances.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Face {
     /// A plain cell and the header of a column (the role `cell`).
@@ -149,6 +165,18 @@ pub enum Face {
     Strong,
     /// A status of more than [`LONG_STATUS`] letters, condensed (the role `cell-long`).
     Condensed,
+    /// The sentence of the Overview (the role `headline`).
+    Headline,
+}
+
+impl Face {
+    /// What the role adds after each letter, in em.
+    fn spacing(self) -> f64 {
+        match self {
+            Face::Headline => -0.028,
+            Face::Cell | Face::Strong | Face::Condensed => 0.0,
+        }
+    }
 }
 
 /// A status with more letters than this one is condensed.
@@ -203,24 +231,50 @@ const CONDENSED_ADVANCES: [u16; 95] = [
     432, 432, 273, 373, 243, 437, 376, 577, 389, 368, 319, 303, 214, 303, 495,
 ];
 
+/// The same at `wght` 560, `wdth` 102, figures as they are.
+const HEADLINE_ADVANCES: [u16; 95] = [
+    // ' ' to '/'
+    221, 256, 403, 668, 666, 863, 777, 197, 354, 354, 309, 610, 211, 406, 203, 426,
+    // '0' to '?'
+    629, 393, 569, 591, 640, 603, 627, 573, 607, 627, 203, 211, 610, 610, 610, 547,
+    // '@' to 'O'
+    915, 733, 704, 775, 753, 634, 622, 817, 791, 274, 413, 709, 567, 911, 783, 810,
+    // 'P' to '_'
+    670, 840, 721, 662, 628, 737, 742, 1009, 742, 705, 635, 369, 409, 369, 610, 466,
+    // '`' to 'o'
+    259, 629, 629, 576, 629, 566, 340, 610, 621, 254, 254, 590, 254, 975, 621, 605,
+    // 'p' to '~'
+    629, 629, 388, 527, 385, 622, 558, 769, 592, 554, 521, 407, 284, 407, 610,
+];
+
 /// The advance of `ch` in `face`, in thousandths of an em.
 fn face_advance(ch: char, face: Face) -> u32 {
     let table = match face {
         Face::Cell => &CELL_ADVANCES,
         Face::Strong => &STRONG_ADVANCES,
         Face::Condensed => &CONDENSED_ADVANCES,
+        Face::Headline => &HEADLINE_ADVANCES,
+    };
+    // The headline is wider than the lists.
+    let or = |list: u32, headline: u32| {
+        if face == Face::Headline {
+            headline
+        } else {
+            list
+        }
     };
     let ascii = |byte: u8| u32::from(table[usize::from(byte - b' ')]);
     match ch {
         ' '..='~' => ascii(ch as u8),
         '\u{a0}' | '\u{202f}' => ascii(b' '),
+        'è'..='ë' if face == Face::Headline => 587,
         '\u{c0}'..='\u{ff}' => ascii(LATIN1_LIKE[ch as usize - 0xc0]),
-        '·' => 201,
-        '–' => 483,
-        '—' => 655,
-        ELLIPSIS => 624,
-        '←' | '→' => 702,
-        '↑' | '↓' => 507,
+        '·' => or(201, 215),
+        '–' => or(483, 529),
+        '—' => or(655, 698),
+        ELLIPSIS => or(624, 668),
+        '←' | '→' => or(702, 740),
+        '↑' | '↓' => or(507, 536),
         '↻' => 603,
         // Other scripts come from another font: as wide as a CJK character, never short.
         _ => 1_000,
@@ -230,8 +284,9 @@ fn face_advance(ch: char, face: Face) -> u32 {
 /// The width `text` takes in `face` at `font_size` px, with one pixel more for the kerning
 /// and the rounding: never short.
 pub fn face_width(text: &str, font_size: f64, face: Face) -> f64 {
-    let thousandths: u32 = text.chars().map(|ch| face_advance(ch, face)).sum();
-    f64::from(thousandths) / 1_000.0 * font_size + 1.0
+    let advances = text.chars().map(|ch| face_advance(ch, face));
+    let spacing = face.spacing() * font_size * text.chars().count() as f64;
+    advance_px(advances, font_size, WHOLE_PIXELS) + spacing + 1.0
 }
 
 /// The letters at the end of a name that always show: they tell two Pods of a workload
@@ -250,7 +305,8 @@ pub fn middle_fit(text: &str, width: f64, font_size: f64, face: Face) -> Cow<'_,
     if letters.len() <= tail_floor {
         return Cow::Borrowed(text);
     }
-    let advance = |ch: char| f64::from(face_advance(ch, face)) / 1_000.0 * font_size;
+    // Without the pixel more that a width has.
+    let advance = |ch: char| face_width(ch.encode_utf8(&mut [0; 4]), font_size, face) - 1.0;
     let mut room = width - 1.0 - advance(ELLIPSIS);
     let (mut head, mut tail) = (0, 0);
     // The end first, then one letter from each side in turn.
@@ -490,6 +546,14 @@ mod tests {
         assert_eq!(mono_chars_in(f64::NAN, 12.0), 0);
     }
 
+    /// How much longer than on macOS an estimate may be, for the UI font and for a list: more
+    /// where a letter advances by whole pixels.
+    const LONG_BY: (f64, f64) = if cfg!(target_os = "linux") {
+        (8.0, 8.0)
+    } else {
+        (6.0, 3.0)
+    };
+
     /// The widths the webview measures (SF Pro Text): the estimate is never short and
     /// at most a few pixels long.
     #[test]
@@ -506,7 +570,7 @@ mod tests {
         ] {
             let estimate = ui_text_width(text, size, weight);
             assert!(
-                estimate >= measured && estimate <= measured + 6.0,
+                estimate >= measured && estimate <= measured + LONG_BY.0,
                 "{text}: {estimate} for {measured}"
             );
         }
@@ -533,9 +597,29 @@ mod tests {
         ] {
             let estimate = face_width(text, 12.5, face);
             assert!(
-                estimate >= measured && estimate <= measured + 3.0,
+                estimate >= measured && estimate <= measured + LONG_BY.1,
                 "{text}: {estimate} for {measured}"
             );
+        }
+    }
+
+    /// Three names and a status as WebKitGTK drew them in a window.
+    #[test]
+    fn letters_that_advance_by_whole_pixels_are_counted_as_wide_as_they_are_drawn() {
+        for (text, drawn) in [
+            ("kd-win-understa…b9f8b4ddd-9qxdr", 192.0),
+            ("kd-win-understa…-c59d4d46f-2jwdd", 193.0),
+            ("kd-win-understand/shop-66c9544889-jg7fn", 237.0),
+            ("CrashLoopBackOff", 99.0),
+        ] {
+            let advances = || text.chars().map(|ch| face_advance(ch, Face::Strong));
+            let whole = advance_px(advances(), 12.5, true);
+            assert!(
+                whole >= drawn && whole <= drawn * 1.04,
+                "{text}: {whole} for {drawn}"
+            );
+            // Elsewhere a letter advances by a fraction of a pixel, and takes less.
+            assert!(advance_px(advances(), 12.5, false) < drawn, "{text}");
         }
     }
 
