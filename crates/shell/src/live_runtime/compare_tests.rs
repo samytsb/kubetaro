@@ -106,7 +106,9 @@ impl Clusters {
         namespace(&other, "shop", "shop/api:2.0.0");
         let backend = Arc::new(Two { open, other });
         let transport = Arc::clone(&backend) as Arc<dyn ApiTransport>;
-        let config = fixture.config(Some(context));
+        let mut config = fixture.config(Some(context));
+        // Each reading of the Overview holds the way for its time: `holders` would count it.
+        config.tuning.overview_probe_every = None;
         let host = start(config, None, Backend::InProcess(transport)).expect("live host starts");
         if context == OTHER {
             approve_plugin(&host);
